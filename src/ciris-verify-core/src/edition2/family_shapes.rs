@@ -549,8 +549,9 @@ const KEY_REVOCATION_FAMILY: &str = "key:revocation";
 
 /// `key:revocation:v1` (CC 2.4.1.1), the shape alone: `sub` the revoked
 /// key's identity reference (its thumbprint, never a label); `author` an
-/// identity reference; `dimension` `key:revocation:v1`; `revoked_after`,
-/// where present, an ms-time (absent: revoke-all). Who may revoke and what it
+/// identity reference; `revoked_after`, where present, an ms-time (absent:
+/// revoke-all). The family is unparameterized, so its payload carries no
+/// `dimension` (CC 3.1.3; a member it carries is not read). Who may revoke and what it
 /// ends are read after the door, never here: the revocation's effect is a
 /// read-time reading, never an admission refusal (23.8.1).
 fn check_key_revocation(sub: &str, payload: &Value) -> Result<(), Invalid> {
@@ -563,9 +564,6 @@ fn check_key_revocation(sub: &str, payload: &Value) -> Result<(), Invalid> {
         .is_some_and(is_identity_ref)
     {
         return Err(bad("author"));
-    }
-    if payload.get_text("dimension").and_then(Value::as_text) != Some("key:revocation:v1") {
-        return Err(bad("dimension"));
     }
     if payload
         .get_text("revoked_after")

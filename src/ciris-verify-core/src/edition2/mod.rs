@@ -2105,12 +2105,14 @@ mod tests {
     fn a_key_revocations_shape() {
         let k = key(1);
         let iss = identity_ref(&thumbprint(k.public_key()));
-        let rev = |sub: &str, after: Option<Value>, dim: &str| {
+        let rev = |sub: &str, after: Option<Value>, dim: Option<&str>| {
             let mut m = vec![
                 (t("author"), t(&iss)),
                 (t("asserted_at"), Value::Uint(1_763_200_000_123)),
-                (t("dimension"), t(dim)),
             ];
+            if let Some(d) = dim {
+                m.push((t("dimension"), t(d)));
+            }
             if let Some(a) = after {
                 m.push((t("revoked_after"), a));
             }
@@ -2126,9 +2128,16 @@ mod tests {
             .unwrap();
             verify_row_statement(&b, &dir(&[&k]))
         };
-        let v = "key:revocation:v1";
+        // The CDDL's shape: no `dimension` (23.8.1 refused it as
+        // malformed:dimension). One carried that names this family is not
+        // read by the shape rule.
+        let v = None;
         assert!(matches!(
             rev(&iss, Some(Value::Uint(1_763_200_000_000)), v),
+            Verdict::Valid(_)
+        ));
+        assert!(matches!(
+            rev(&iss, None, Some("key:revocation:v1")),
             Verdict::Valid(_)
         ));
         assert!(matches!(rev(&iss, None, v), Verdict::Valid(_)));
