@@ -1506,7 +1506,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "k1"
+      "$key_ref": "k1"
      },
      "authorship": "authored",
      "author": "k1",
@@ -1724,7 +1724,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "k1"
+      "$key_ref": "k1"
      },
      "authorship": "authored",
      "author": "k1",
@@ -3124,7 +3124,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "p1b"
+      "$key_ref": "p1b"
      },
      "authorship": "authored",
      "author": "p1",
@@ -3563,7 +3563,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "p1"
+      "$key_ref": "p1"
      },
      "authorship": "authored",
      "author": "p1",

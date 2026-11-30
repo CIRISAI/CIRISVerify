@@ -1543,7 +1543,7 @@
      "row_id_hex": "51b82a961c05834759fd0a750fe8b3ec8d35b9f4f712471515a2d24b88d5504e"
     },
     "brv": {
-     "row_id_hex": "0d2b87099412782ae5632af3800dbde75a638288a87987a7b6cd2bac6dab3a15"
+     "row_id_hex": "9d65f15fb1243c222d24b12d380e714b58121645c8d99818a6e66af1727e07b2"
     },
     "e1d": {
      "row_id_hex": "e87bcc81eb2374f0652f0d6bc5880627caa8b02967e7eaf110c61e5b93c29274"
@@ -1710,9 +1710,9 @@
      "key": "p1b",
      "label": "brv/p1b",
      "of": "brv",
-     "row_id_hex": "0d2b87099412782ae5632af3800dbde75a638288a87987a7b6cd2bac6dab3a15",
-     "statement": "631f147bd4e96805",
-     "statement_id_hex": "6156698044bfe4292912e77090ee29b066edea7adfdd8e4879736d1b184cfabe"
+     "row_id_hex": "9d65f15fb1243c222d24b12d380e714b58121645c8d99818a6e66af1727e07b2",
+     "statement": "f5175b0adda74a23",
+     "statement_id_hex": "5776a299fa951220423577ef292fa23b135d8d4f0589be80adab82f53048e8a5"
     }
    ]
   },
@@ -2956,7 +2956,7 @@
  "form": "ciris-verify-minted-cases/1",
  "minted_from": {
   "constitution": "CIRISConstitution rc23-next d5d42bf",
-  "file_sha256": "cfdbe07f780ceccd3ae20a40efca6a5247585190b094378dce60ae84bc0ab38e",
+  "file_sha256": "7ed443a5fc616cf68638e9d279e8cfce98bb0b94aef92d4dc377525632597943",
   "form": "ciris-kernel-cases/1"
  },
  "minter": "CIRISVerify tests/vectors/edition2/kernel_cases/mint_cases.py",

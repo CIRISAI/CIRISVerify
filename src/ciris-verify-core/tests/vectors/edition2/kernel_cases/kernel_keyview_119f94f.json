@@ -2008,7 +2008,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "C"
+      "$key_ref": "C"
      },
      "authorship": "authored",
      "author": "C",
@@ -3224,7 +3224,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "C"
+      "$key_ref": "C"
      },
      "authorship": "authored",
      "author": "C",
@@ -4459,7 +4459,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "C"
+      "$key_ref": "C"
      },
      "authorship": "authored",
      "author": "C",
@@ -5694,7 +5694,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "C"
+      "$key_ref": "C"
      },
      "authorship": "authored",
      "author": "C",
@@ -6929,7 +6929,7 @@
      "row_type": "scores",
      "family": "key:revocation",
      "sub": {
-      "$identity": "C"
+      "$key_ref": "C"
      },
      "authorship": "authored",
      "author": "C",

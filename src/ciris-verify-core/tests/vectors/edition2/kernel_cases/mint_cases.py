@@ -37,6 +37,9 @@
 #   - $commitment [names]: [-16, SHA-256(CDE(["CEG-recovery/2", the set of the keys' COSE keys]))].
 #   - $seat_commitment: [-16, SHA-256(CDE(["CEG-seat/2", group id, room key thumbprint, person's identity
 #     reference, nonce]))].
+#   - $room_wrap {seed, dek, eseed}: a key_grant's wrapped_dek to a room key (CC 2.6.1.11): HPKE base mode over
+#     X-Wing to the room key whose X-Wing secret is the seed byte x 32 ($xwing_pubkey's), info CEG-room-wrap/2, empty
+#     aad, plaintext CDE({"dek": dek}), X-Wing's randomness the 64-byte eseed; enc (1120 bytes) then ciphertext.
 #   - $group: "group-" + base64url-nopad(SHA-256(CDE(["CEG-group/2", group_kind, the set of the first members'
 #     identity references, founded_at, nonce]))), or the stated id.
 #
@@ -46,8 +49,10 @@ import base64, datetime, hashlib, json, os, sys
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives import serialization as ser
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import hmac
 from dilithium_py.ml_dsa import ML_DSA_65
 from kyber_py.ml_kem import ML_KEM_768
 
@@ -166,6 +171,37 @@ def xwing_pk(sk):
     pk = ek + x25519_pub(x[64:])
     assert len(pk) == 1216
     return pk
+
+
+def x25519_dh(k, u):
+    return X25519PrivateKey.from_private_bytes(k).exchange(X25519PublicKey.from_public_bytes(u))
+
+
+def xwing_encaps(pk, eseed):                         # X-Wing Encaps with the 64-byte seed as its randomness
+    assert len(pk) == 1216 and len(eseed) == 64
+    pk_m, pk_x = pk[:1184], pk[1184:]
+    ct_x = x25519_pub(eseed[32:])
+    ss_m, ct_m = ML_KEM_768._encaps_internal(pk_m, eseed[:32])
+    ss = hashlib.sha3_256(ss_m + x25519_dh(eseed[32:], pk_x) + ct_x + pk_x + bytes.fromhex("5c2e2f2f5e5c")).digest()
+    return ct_m + ct_x, ss
+
+
+HPKE_SUITE = b"HPKE" + bytes.fromhex("647a00010002")     # X-Wing, HKDF-SHA256, AES-256-GCM (RFC 9180)
+
+
+def hpke_base_seal(pk, eseed, info, aad, pt):
+    def ext(salt, label, ikm):
+        return hmac.new(salt or bytes(32), b"HPKE-v1" + HPKE_SUITE + label + ikm, hashlib.sha256).digest()
+
+    def exp(prk, label, ctx, n):
+        info_, out, t, i = n.to_bytes(2, "big") + b"HPKE-v1" + HPKE_SUITE + label + ctx, b"", b"", 1
+        while len(out) < n:
+            t = hmac.new(prk, t + info_ + bytes([i]), hashlib.sha256).digest(); out += t; i += 1
+        return out[:n]
+    enc_, ss = xwing_encaps(pk, eseed)
+    ctx = b"\x00" + ext(b"", b"psk_id_hash", b"") + ext(b"", b"info_hash", info)
+    secret = ext(ss, b"secret", b"")
+    return enc_ + AESGCM(exp(secret, b"key", ctx, 32)).encrypt(exp(secret, b"base_nonce", ctx, 12), pt, aad)
 
 
 NB = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
@@ -379,6 +415,12 @@ class Minter:
         if t == "$digest": return hd(self.id_of(a, where))
         if t == "$commitment": return hd(sha(enc(["CEG-recovery/2", cset([self.key(n).cose for n in a])])))
         if t == "$xwing_pubkey": return xwing_pk(bytes([a["seed"]]) * 32)
+        if t == "$room_wrap":                        # CC 2.6.1.11: HPKE base to a room key, enc (1120) then ct
+            if set(a) != {"seed", "dek", "eseed"}: refuse(self.cid, "%s: $room_wrap takes seed, dek, eseed" % where)
+            dek, es = self.value(a["dek"], where), self.value(a["eseed"], where)
+            if not (isinstance(dek, bytes) and len(dek) == 32 and isinstance(es, bytes) and len(es) == 64):
+                refuse(self.cid, "%s: $room_wrap dek 32 bytes, eseed 64 bytes" % where)
+            return hpke_base_seal(xwing_pk(bytes([a["seed"]]) * 32), es, b"CEG-room-wrap/2", b"", enc({"dek": dek}))
         if t == "$seat_commitment":
             nonce = self.value(a["nonce"], where)
             room = self.value({"$group": a["room"]}, where)
@@ -547,6 +589,15 @@ class Minter:
                     and self.kspec.get(raw["$identity"], {}).get("kind") == "occurrence":
                 refuse(self.cid, "%s: occurrence_key_id is {\"$identity\": \"%s\"}, the person; a key of kind "
                        "occurrence is bound by {\"$key_ref\": \"%s\"}" % (label, raw["$identity"], raw["$identity"]))
+        # A key revocation's sub is the revoked key's own reference (CC 2.4.1.1): sub written
+        # {"$identity": NAME} for a key whose identity is another's (an occurrence or rotated key) names
+        # that person's genesis key, revoking it in NAME's place. Write {"$key_ref": NAME}.
+        if label in self.rows and self.rows[label]["family"] == "key:revocation":
+            raw = self.rows[label].get("sub")
+            if isinstance(raw, dict) and set(raw) == {"$identity"} \
+                    and self.kspec.get(raw["$identity"], {}).get("identity", raw["$identity"]) != raw["$identity"]:
+                refuse(self.cid, "%s: key:revocation sub is {\"$identity\": \"%s\"}, the person; the revoked "
+                       "key is named by {\"$key_ref\": \"%s\"}" % (label, raw["$identity"], raw["$identity"]))
         # The bound key's own statement over its identity:occurrence is its proof of possession, signed as
         # itself (CC 2.6.1.7 way (a), CC 3.3.6.4; the family model's second-signer role `occurrence` names
         # occurrence_key_id, and a role's iss is the party it names): iss = the occurrence key, not the person.
