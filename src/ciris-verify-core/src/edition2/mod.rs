@@ -193,6 +193,21 @@ pub enum Invalid {
     /// directory proves the issuer's by a rotation chain from that genesis
     /// key ([`KeyDirectory::key_of`]; CC 2.6.1.7, CC 2.4.1.1, CC 3.1.3).
     KidNotOfIss,
+    /// `kid_not_of_iss`, detail `statement_after_revocation`: the signing key
+    /// revoked itself (`key:revocation:v1` signed by the key, CC 2.4.1.1), and
+    /// the statement's `asserted_at` is not before the key's effective
+    /// `revoked_after` (the least over its own revocations, an absent member
+    /// revoking all). Final: nothing revives a key. A read-time reading, only
+    /// under a directory holding the revocation
+    /// ([`keys::KeyRecordDirectory::insert_revocation`]), never a refusal of
+    /// admission (CC 2.4.1.1, CC 2.7): a store's door holds no revocations
+    /// and takes whether the row counts from the kernel's key view. The
+    /// detail is provisional until CIRISConstitution names it at the rc23 cut.
+    StatementAfterRevocation,
+    /// `kid_not_of_iss`, detail `rotation_after_revocation`: the signing key
+    /// is reached only through a rotation whose predecessor key revoked itself
+    /// at or before the rotation's `asserted_at` (CC 2.6.1.7, CC 2.4.1.1).
+    RotationAfterRevocation,
     /// `body_number_unrepresentable`: a number in the payload outside
     /// `body-decimal` and CBOR's integer range, such as a bignum (CC 2.6.1.4).
     BodyNumberUnrepresentable,
@@ -240,7 +255,9 @@ impl Invalid {
     #[must_use]
     pub fn token(&self) -> Option<&'static str> {
         match self {
-            Self::KidNotOfIss => Some("kid_not_of_iss"),
+            Self::KidNotOfIss | Self::StatementAfterRevocation | Self::RotationAfterRevocation => {
+                Some("kid_not_of_iss")
+            },
             Self::ValidUntilNotAfterAssertedAt => Some("valid_until_not_after_asserted_at"),
             Self::BodyNumberUnrepresentable => Some("body_number_unrepresentable"),
             Self::DialHintMalformed => Some("dial_hint_malformed"),
@@ -253,6 +270,16 @@ impl Invalid {
             Self::LeafVouchPresentationInvalid => Some("leaf_vouch_presentation_invalid"),
             Self::RoomBindingMlKem768Reuse => Some("room_binding_ml_kem_768_reuse"),
             Self::RoomBindingX25519Reuse => Some("room_binding_x25519_reuse"),
+            _ => None,
+        }
+    }
+
+    /// The detail beside the token, where this reader names one.
+    #[must_use]
+    pub fn detail(&self) -> Option<&'static str> {
+        match self {
+            Self::StatementAfterRevocation => Some("statement_after_revocation"),
+            Self::RotationAfterRevocation => Some("rotation_after_revocation"),
             _ => None,
         }
     }
@@ -278,6 +305,19 @@ pub enum Verdict {
 pub enum MissingKey {
     /// A composite key, by its thumbprint: no record of it is held.
     Kid(Digest32),
+    /// The proof that the key `kid` is a key of the issuer whose genesis key
+    /// is `iss`, where no row held names it: the key is unproven with what is
+    /// held, and nothing held disproves it (CIRISConstitution's ruling for
+    /// CC 2.6.1.7 step 8, 2026-11-29). Ask again when a key record, an
+    /// occurrence or a rotation of `iss` is held. A door holds the statement
+    /// and presents it to nobody meanwhile; only a disproof is Invalid
+    /// `kid_not_of_iss`.
+    Proof {
+        /// The signing key's thumbprint.
+        kid: Digest32,
+        /// The thumbprint inside the statement's `iss`.
+        iss: Digest32,
+    },
     /// A record of the key `kid` that covers the instant `at_ms`. A record of
     /// the key is held, but it ends (`valid_until`) before `at_ms`; a row whose
     /// signed instant no held record of its key covers is retryable (CC
@@ -326,6 +366,21 @@ pub enum KeyLookup {
     Waiting(Vec<MissingKey>),
     /// Its key record is Invalid.
     Invalid,
+    /// The key is held, and it revoked itself at or before the statement's
+    /// instant (CC 2.4.1.1): the signature is checked under it, and the
+    /// statement is then `kid_not_of_iss` ([`Invalid::StatementAfterRevocation`]).
+    Revoked(Box<CompositePublicKey>),
+    /// A record of the key is held and none covers the statement's instant:
+    /// the key is known, so the reader checks the signature under it first,
+    /// and a statement that verifies then waits on `missing` (a covering
+    /// record, retryable, CC 2.4.1.1). A bad signature under a known key is
+    /// refused, never held.
+    Uncovered {
+        /// The key a held record of it records.
+        key: Box<CompositePublicKey>,
+        /// What the statement waits on.
+        missing: Vec<MissingKey>,
+    },
 }
 
 /// What a valid row statement says, for the family-level rules a caller applies.
@@ -369,6 +424,10 @@ pub enum KeyOf {
     No,
     /// A link of the chain is not held; the statement waits on it.
     Waiting(Vec<MissingKey>),
+    /// The one way that reaches the issuer passes through a rotation made at
+    /// or after its predecessor key's own `revoked_after`
+    /// ([`Invalid::RotationAfterRevocation`]).
+    RotationAfterRevocation,
 }
 
 /// The keys a reader holds, by thumbprint.
@@ -1006,8 +1065,15 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
 
     // The shape rules of the reply, objection and keeps families
     // (`family_shapes`): one function each, called here so no adopter skips
-    // one, and public for producers.
-    family_shapes::check_family_shape(&family, &sub, &payload)?;
+    // one, and public for producers. They are the rules of a row OF the
+    // family. A `withdraws` or `recants` carries its target's family id and
+    // no `dimension` (CC 2.4.1): it is a composer over that row, never a row
+    // of the family's own shape, so the family's shape rule does not read it
+    // (CIRISPersist: an owner's withdrawal of an owner-binding read as a
+    // binding with no `delegation_purpose`).
+    if !matches!(row_type.as_str(), "withdraws" | "recants") {
+        family_shapes::check_family_shape(&family, &sub, &payload)?;
+    }
 
     // A delegation's term is ms-time on every `delegates_to` row, whatever
     // its family (CC 2.6.2).
@@ -1032,8 +1098,18 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     let disclosures = disclosure::open(&payload, sd_claims)?;
 
     // Key, then signature.
+    let mut revoked = false;
+    let mut uncovered = None;
     let pk = match keys.lookup(&kid, asserted_at) {
         KeyLookup::Held(pk) => pk,
+        KeyLookup::Uncovered { key, missing } => {
+            uncovered = Some(missing);
+            key
+        },
+        KeyLookup::Revoked(pk) => {
+            revoked = true;
+            pk
+        },
         KeyLookup::NotHeld => {
             return Ok(Verdict::Waiting {
                 missing: vec![MissingKey::Kid(kid)],
@@ -1047,6 +1123,15 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     }
     pk.verify(&sig_structure(prot_bytes, payload_bytes), sig)
         .map_err(|_| Invalid::BadSignature)?;
+    // Its own revocation outranks any wait: no later row revives the key.
+    if revoked {
+        return Err(Invalid::StatementAfterRevocation);
+    }
+    // Signed under a known key whose held records do not cover the instant:
+    // it waits on a covering record.
+    if let Some(missing) = uncovered {
+        return Ok(Verdict::Waiting { missing });
+    }
 
     // The signing key is a key of `iss` (CC 2.6.1.7: `iss` names the
     // signer's genesis key, so it stays when the key rotates): the key `iss`
@@ -1055,6 +1140,7 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
         match keys.key_of_at(&kid, &iss_kid, asserted_at) {
             KeyOf::Yes => {},
             KeyOf::No => return Err(Invalid::KidNotOfIss),
+            KeyOf::RotationAfterRevocation => return Err(Invalid::RotationAfterRevocation),
             KeyOf::Waiting(missing) => return Ok(Verdict::Waiting { missing }),
         }
     }
@@ -1242,8 +1328,18 @@ fn read_object_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Object
     // the caller's (a genesis bundle's are its schema, CC 2.6.1.11): a payload
     // fault is the object's own, shared by every statement over it, never a
     // reason to refuse one statement apart from the others.
+    let mut revoked = false;
+    let mut uncovered = None;
     let pk = match keys.lookup(&kid, iat.map_or(0, |s| s.saturating_mul(1000))) {
         KeyLookup::Held(pk) => pk,
+        KeyLookup::Uncovered { key, missing } => {
+            uncovered = Some(missing);
+            key
+        },
+        KeyLookup::Revoked(pk) => {
+            revoked = true;
+            pk
+        },
         KeyLookup::NotHeld => {
             return Ok(ObjectVerdict::Waiting {
                 missing: vec![MissingKey::Kid(kid)],
@@ -1257,6 +1353,12 @@ fn read_object_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Object
     }
     pk.verify(&sig_structure(prot_bytes, payload_bytes), sig)
         .map_err(|_| Invalid::BadSignature)?;
+    if revoked {
+        return Err(Invalid::StatementAfterRevocation);
+    }
+    if let Some(missing) = uncovered {
+        return Ok(ObjectVerdict::Waiting { missing });
+    }
     Ok(ObjectVerdict::Valid(Box::new(VerifiedObject {
         object_id: object_id(&typ, author.as_deref(), payload_bytes),
         statement_id: statement_id(prot_bytes, payload_bytes),

@@ -1,0 +1,705 @@
+{
+  "form": "ciris-kernel-cases/1",
+  "constitution": "CIRISConstitution rc23-next d5d42bf",
+  "_note": "Verify's own self-test of mint_cases.py: every typed value, every refs role, every fault kind, supplied records and bindings. Not a Kernel case: its questions are placeholders and no answer of the kernel is claimed. tests/edition2_kernel_cases_minted.rs reads the minted bytes back through verify.",
+  "cases": [
+    {
+      "id": "selftest.rows",
+      "source": {
+        "check": "CIRISVerify mint_cases.py",
+        "case": "self-test: rows"
+      },
+      "keys": [
+        {
+          "name": "A",
+          "seed": 1,
+          "identity": "A",
+          "identity_type": [
+            "user"
+          ],
+          "kind": "genesis",
+          "records": "minter_supplies"
+        },
+        {
+          "name": "B",
+          "seed": 2,
+          "identity": "B",
+          "identity_type": [
+            "user"
+          ],
+          "kind": "genesis",
+          "records": "minter_supplies"
+        },
+        {
+          "name": "C",
+          "seed": 3,
+          "identity": "C",
+          "identity_type": [
+            "user"
+          ],
+          "kind": "genesis",
+          "records": "minter_supplies"
+        },
+        {
+          "name": "N",
+          "seed": 40,
+          "identity": "N",
+          "identity_type": [
+            "node"
+          ],
+          "kind": "genesis",
+          "records": "minter_supplies"
+        },
+        {
+          "name": "A.phone",
+          "seed": 11,
+          "identity": "A",
+          "identity_type": [
+            "user"
+          ],
+          "kind": "occurrence",
+          "records": [
+            "rec.A.phone"
+          ]
+        },
+        {
+          "name": "rk.a0",
+          "seed": 21,
+          "identity": "rk.a0",
+          "identity_type": [
+            "user"
+          ],
+          "kind": "room",
+          "room": "g",
+          "records": [
+            "rec.rk.a0"
+          ]
+        }
+      ],
+      "placement": {
+        "groups": {
+          "g": {
+            "founding": {
+              "group_kind": "community",
+              "first_members": [
+                "A",
+                "B",
+                "C"
+              ],
+              "founded_at": {
+                "$ms": 1000
+              },
+              "nonce": {
+                "$fill": {
+                  "byte": 7,
+                  "len": 32
+                }
+              }
+            }
+          }
+        }
+      },
+      "rows": {
+        "g": {
+          "row_type": "scores",
+          "family": "group:roster",
+          "sub": {
+            "$group": "g"
+          },
+          "authorship": "authored",
+          "author": "A",
+          "payload": {
+            "group_kind": "community",
+            "group": {
+              "$group": "g"
+            },
+            "name": "a room",
+            "version": 1,
+            "nonce": {
+              "$fill": {
+                "byte": 7,
+                "len": 32
+              }
+            },
+            "founded_at": {
+              "$ms": 1000
+            },
+            "consensus_protocol": "majority",
+            "members": {
+              "$set": [
+                {
+                  "key": {
+                    "$identity": "A"
+                  },
+                  "joined_at": {
+                    "$ms": 1000
+                  },
+                  "role": "founder"
+                },
+                {
+                  "key": {
+                    "$identity": "B"
+                  },
+                  "joined_at": {
+                    "$ms": 1000
+                  },
+                  "role": "founder"
+                },
+                {
+                  "key": {
+                    "$identity": "C"
+                  },
+                  "joined_at": {
+                    "$ms": 1000
+                  },
+                  "role": "founder"
+                }
+              ]
+            },
+            "asserted_at": {
+              "$ms": 1000
+            }
+          }
+        },
+        "rec.A.phone": {
+          "row_type": "scores",
+          "family": "key:record",
+          "sub": {
+            "$key_ref": "A.phone"
+          },
+          "authorship": "authored",
+          "author": "A",
+          "payload": {
+            "key": {
+              "$cose_key": "A.phone"
+            },
+            "identity_type": {
+              "$set": [
+                "user"
+              ]
+            },
+            "asserted_at": {
+              "$ms": 500
+            },
+            "room_binding_note": {
+              "$xwing_pubkey": {
+                "seed": 5
+              }
+            }
+          }
+        },
+        "occ.A.phone": {
+          "row_type": "scores",
+          "family": "identity:occurrence",
+          "sub": {
+            "$identity": "A"
+          },
+          "authorship": "authored",
+          "author": "A",
+          "payload": {
+            "identity_key_id": {
+              "$identity": "A"
+            },
+            "occurrence_key_id": {
+              "$key_ref": "A.phone"
+            },
+            "device_class": "phone",
+            "asserted_at": {
+              "$ms": 600
+            }
+          },
+          "refs": {
+            "head": {
+              "label": "rec:A",
+              "id": "row"
+            },
+            "also": {
+              "cites": [
+                {
+                  "label": "rec.A.phone",
+                  "id": "row"
+                }
+              ]
+            }
+          }
+        },
+        "rec.rk.a0": {
+          "row_type": "scores",
+          "family": "key:record",
+          "sub": {
+            "$key_ref": "rk.a0"
+          },
+          "authorship": "authored",
+          "author": "rk.a0",
+          "payload": {
+            "key": {
+              "$cose_key": "rk.a0"
+            },
+            "identity_type": {
+              "$set": [
+                "user"
+              ]
+            },
+            "asserted_at": {
+              "$ms": 1500
+            },
+            "room": {
+              "$group": "g"
+            },
+            "kem_xwing_pubkey": {
+              "$xwing_pubkey": {
+                "seed": 21
+              }
+            },
+            "seat_commitment": {
+              "$seat_commitment": {
+                "room": "g",
+                "room_key": "rk.a0",
+                "person": "A",
+                "nonce": {
+                  "$fill": {
+                    "byte": 9,
+                    "len": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "md": {
+          "row_type": "scores",
+          "family": "membership:.stage",
+          "dimension": "membership:widening:v1",
+          "sub": {
+            "$identity": "N"
+          },
+          "authorship": "counted",
+          "payload": {
+            "group_kind": "community",
+            "group": {
+              "$group": "g"
+            },
+            "member": {
+              "$identity": "N"
+            },
+            "joined_at": {
+              "$ms": 2000
+            },
+            "effective_at": {
+              "$ms": 2000
+            },
+            "asserted_at": {
+              "$ms": 2000
+            },
+            "valid_from": {
+              "$ms": 2000
+            },
+            "valid_until": {
+              "$ms": 900000
+            },
+            "ranks": {
+              "$seq": [
+                {
+                  "$identity": "C"
+                },
+                {
+                  "$identity": "A"
+                }
+              ]
+            },
+            "pair": {
+              "$tuple": [
+                1,
+                "two"
+              ]
+            },
+            "blob": {
+              "$bytes": "00ff10"
+            },
+            "thumb": {
+              "$kid": "B"
+            },
+            "flags": {
+              "$set": [
+                "z",
+                "a",
+                "m"
+              ]
+            },
+            "nested": {
+              "deep": {
+                "n": 300,
+                "list": {
+                  "$seq": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            }
+          },
+          "refs": {
+            "head": {
+              "label": "g",
+              "id": "row"
+            },
+            "also": {
+              "cites": [
+                {
+                  "label": "occ.A.phone",
+                  "id": "row"
+                },
+                {
+                  "label": "rec.A.phone",
+                  "id": "row"
+                }
+              ]
+            }
+          }
+        },
+        "edge": {
+          "row_type": "delegates_to",
+          "family": "trust:.job:.version",
+          "dimension": "trust:accepts:v1",
+          "sub": {
+            "$identity": "B"
+          },
+          "authorship": "authored",
+          "author": "A",
+          "payload": {
+            "trust_classes": {
+              "$set": [
+                "licensor",
+                "admission"
+              ]
+            },
+            "trust_depth": 2,
+            "asserted_at": {
+              "$ms": 3000
+            },
+            "attached_head_digest": {
+              "$digest": {
+                "label": "b0",
+                "id": "object"
+              }
+            },
+            "body": {
+              "ratio": {
+                "$decimal": {
+                  "exponent": -2,
+                  "mantissa": 125
+                }
+              }
+            }
+          }
+        },
+        "wd": {
+          "row_type": "withdraws",
+          "family": "membership:.stage",
+          "sub": {
+            "$identity": "N"
+          },
+          "authorship": "counted",
+          "payload": {
+            "asserted_at": {
+              "$ms": 4000
+            }
+          },
+          "refs": {
+            "target": {
+              "label": "md",
+              "id": "row"
+            },
+            "head": {
+              "label": "g",
+              "id": "row"
+            },
+            "further_heads": [
+              {
+                "label": "md",
+                "id": "row"
+              }
+            ],
+            "trusted_through": [
+              {
+                "label": "md",
+                "id": "row"
+              }
+            ],
+            "also": {
+              "ack": [
+                {
+                  "label": "md",
+                  "id": "row"
+                }
+              ],
+              "under": [
+                {
+                  "label": "edge",
+                  "id": "row"
+                }
+              ],
+              "stands_on": [
+                {
+                  "label": "edge",
+                  "id": "row"
+                }
+              ],
+              "voice": [
+                {
+                  "label": "g",
+                  "id": "row"
+                }
+              ]
+            }
+          }
+        },
+        "dimrow": {
+          "row_type": "scores",
+          "family": "licensure:.authority_id",
+          "dimension": "licensure:{thumb:C}:v1",
+          "sub": {
+            "$identity": "A"
+          },
+          "authorship": "authored",
+          "author": "C",
+          "payload": {
+            "class": "medical",
+            "asserted_at": {
+              "$ms": 5000
+            },
+            "scope_of": {
+              "$group": "g"
+            },
+            "note": "for {identity:B} in {group:g}",
+            "by_key": {
+              "{identity:A}": 1,
+              "{thumb:C}": 2
+            }
+          }
+        }
+      },
+      "objects": {
+        "b0": {
+          "typ": "ceg-genesis-bundle/2",
+          "author": null,
+          "iat": 1,
+          "payload": {
+            "version": 1,
+            "asserted_at": {
+              "$ms": 1000
+            },
+            "family_key_id": "selftest-lineage",
+            "holders": {
+              "$set": [
+                {
+                  "$identity": "A"
+                },
+                {
+                  "$identity": "B"
+                }
+              ]
+            },
+            "serve_nodes": {
+              "$set": [
+                {
+                  "$identity": "N"
+                }
+              ]
+            },
+            "charter": {
+              "recovery_commitments": {
+                "{identity:A}": {
+                  "$commitment": [
+                    "C"
+                  ]
+                }
+              },
+              "scope": {
+                "$set": [
+                  "infra:serve",
+                  "infra:attest"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "statements": [
+        {
+          "of": "g",
+          "key": "A",
+          "as": "self"
+        },
+        {
+          "of": "rec.A.phone",
+          "key": "A.phone",
+          "as": "occurrence"
+        },
+        {
+          "of": "occ.A.phone",
+          "key": "A",
+          "as": "self"
+        },
+        {
+          "of": "occ.A.phone",
+          "key": "A.phone",
+          "as": "occurrence"
+        },
+        {
+          "of": "rec.rk.a0",
+          "key": "rk.a0",
+          "as": "room"
+        },
+        {
+          "of": "b0",
+          "key": "A",
+          "as": "self"
+        },
+        {
+          "of": "b0",
+          "key": "B",
+          "as": "self",
+          "fault": {
+            "kind": "bad_signature_half",
+            "half": "ed25519"
+          }
+        },
+        {
+          "label": "b0/B.iat",
+          "of": "b0",
+          "key": "B",
+          "as": "self",
+          "fault": {
+            "kind": "iat_mismatch",
+            "iat": 2
+          }
+        },
+        {
+          "of": "md",
+          "key": "A",
+          "as": "self",
+          "first_held_at": 5000
+        },
+        {
+          "of": "md",
+          "key": "B",
+          "as": "self",
+          "fault": {
+            "kind": "bad_signature_half",
+            "half": "ml_dsa_65"
+          }
+        },
+        {
+          "of": "md",
+          "key": "C",
+          "as": "self",
+          "fault": {
+            "kind": "wrong_signer",
+            "key": "B"
+          }
+        },
+        {
+          "label": "md/A.phone",
+          "of": "md",
+          "key": "A.phone",
+          "as": "occurrence"
+        },
+        {
+          "of": "edge",
+          "key": "A",
+          "as": "self"
+        },
+        {
+          "label": "edge/A.unsorted",
+          "of": "edge",
+          "key": "A",
+          "as": "self",
+          "fault": {
+            "kind": "unsorted_set",
+            "path": "payload.trust_classes"
+          }
+        },
+        {
+          "label": "edge/A.missing",
+          "of": "edge",
+          "key": "A",
+          "as": "self",
+          "fault": {
+            "kind": "missing_member",
+            "path": "payload.trust_depth"
+          }
+        },
+        {
+          "label": "edge/A.int",
+          "of": "edge",
+          "key": "A",
+          "as": "self",
+          "fault": {
+            "kind": "second_encoding",
+            "path": "payload.trust_depth",
+            "how": "non_shortest_int"
+          }
+        },
+        {
+          "label": "edge/A.indef",
+          "of": "edge",
+          "key": "A",
+          "as": "self",
+          "fault": {
+            "kind": "second_encoding",
+            "path": "payload.trust_classes",
+            "how": "indefinite_length"
+          }
+        },
+        {
+          "label": "edge/A.keys",
+          "of": "edge",
+          "key": "A",
+          "as": "self",
+          "fault": {
+            "kind": "second_encoding",
+            "path": "payload",
+            "how": "unsorted_map_keys"
+          }
+        },
+        {
+          "of": "wd",
+          "key": "A",
+          "as": "self"
+        },
+        {
+          "of": "wd",
+          "key": "B",
+          "as": "self"
+        },
+        {
+          "of": "dimrow",
+          "key": "C",
+          "as": "self"
+        }
+      ],
+      "reader": {
+        "identity": "A",
+        "key": "A.phone",
+        "anchor": {
+          "bundle": {
+            "label": "b0",
+            "id": "object"
+          }
+        },
+        "trust_store": {
+          "attestation_roots": [
+            "mock"
+          ]
+        }
+      },
+      "questions": [
+        {
+          "fn": "(minter self-test: no kernel function)",
+          "expected": "none"
+        }
+      ]
+    }
+  ]
+}

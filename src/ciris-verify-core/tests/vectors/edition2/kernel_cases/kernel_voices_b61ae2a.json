@@ -1,0 +1,2438 @@
+{
+ "form": "ciris-kernel-cases/1",
+ "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "cases": [
+  {
+   "id": "voices.room_key_is_voice",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a room key of a voice: the voice is its person"
+   },
+   "keys": [
+    {
+     "name": "rk:a0",
+     "seed": 1,
+     "identity": "rk:a0",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "vA"
+     ]
+    },
+    {
+     "name": "rk:a1",
+     "seed": 2,
+     "identity": "rk:a0",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.rk:a1"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 3,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.x"
+     ]
+    },
+    {
+     "name": "person.rk:a0",
+     "seed": 4,
+     "identity": "person.rk:a0",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "person.x",
+     "seed": 5,
+     "identity": "person.x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "rk:a0",
+        "x"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 8,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "vA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "rk:a0"
+     },
+     "authorship": "authored",
+     "author": "rk:a0",
+     "payload": {
+      "key": {
+       "$cose_key": "rk:a0"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 1
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "rk:a0",
+        "person": "person.rk:a0",
+        "nonce": {
+         "$fill": {
+          "byte": 10,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 3
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "x",
+        "person": "person.x",
+        "nonce": {
+         "$fill": {
+          "byte": 12,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "rk:a0"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "x"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 8,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "membership": "private",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "voice": [
+        {
+         "label": "vA",
+         "id": "row"
+        }
+       ],
+       "cites": [
+        {
+         "label": "rec.x",
+         "id": "row"
+        },
+        {
+         "label": "vA",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.rk:a1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "rk:a1"
+     },
+     "authorship": "authored",
+     "author": "rk:a0",
+     "payload": {
+      "key": {
+       "$cose_key": "rk:a1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 2
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "rk:a1",
+        "person": "person.rk:a0",
+        "nonce": {
+         "$fill": {
+          "byte": 11,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vA+1": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "rk:a1"
+     },
+     "authorship": "authored",
+     "author": "rk:a0",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "rk:a0"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "rk:a1"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "vA",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.rk:a1",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "vA+1",
+         "id": "row"
+        }
+       ],
+       "voice": [
+        {
+         "label": "rec.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "vA",
+     "key": "rk:a0",
+     "as": "room"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "rk:a0",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "x",
+     "as": "room"
+    },
+    {
+     "of": "rec.rk:a1",
+     "key": "rk:a1",
+     "as": "room"
+    },
+    {
+     "of": "vA+1",
+     "key": "rk:a0",
+     "as": "room"
+    },
+    {
+     "of": "vA+1",
+     "key": "rk:a1",
+     "as": "room"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "room"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "rk:a1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "rk:a0"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "rk:a0"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "rk:a0"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "rk:a0"
+     },
+     "expected": [
+      "rk:a0",
+      "rk:a1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "voices.keys_first_and_two_added",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "0.5.1 a voice's roster: its first room key and the two it added"
+   },
+   "keys": [
+    {
+     "name": "v1",
+     "seed": 1,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "V"
+     ]
+    },
+    {
+     "name": "v2",
+     "seed": 2,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v2"
+     ]
+    },
+    {
+     "name": "v3",
+     "seed": 3,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v3"
+     ]
+    },
+    {
+     "name": "person.v1",
+     "seed": 4,
+     "identity": "person.v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "v1"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 8,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "V": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 1
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v1",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 10,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "v1"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 8,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "membership": "private",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "voice": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ],
+       "cites": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 2
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v2",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 11,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v2"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "V",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 3
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v3",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 12,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v3"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av2",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "V",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "rec.v2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "rec.v3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v3",
+     "as": "room"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "v1"
+     },
+     "expected": [
+      "v1",
+      "v2",
+      "v3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "voices.keys_first_evicted",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "0.5.1 a voice's first room key evicted by its other two: no live key of the voice"
+   },
+   "keys": [
+    {
+     "name": "v1",
+     "seed": 1,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "V"
+     ]
+    },
+    {
+     "name": "v2",
+     "seed": 2,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v2"
+     ]
+    },
+    {
+     "name": "v3",
+     "seed": 3,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v3"
+     ]
+    },
+    {
+     "name": "person.v1",
+     "seed": 4,
+     "identity": "person.v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "v1"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 8,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "V": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 1
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v1",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 10,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "v1"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 8,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "membership": "private",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "voice": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ],
+       "cites": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 2
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v2",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 11,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v2"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "V",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 3
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v3",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 12,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v3"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av2",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "ve1": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v1"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av3",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "av2",
+         "id": "row"
+        },
+        {
+         "label": "av3",
+         "id": "row"
+        },
+        {
+         "label": "rec.v2",
+         "id": "row"
+        },
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "V",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "rec.v2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "rec.v3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "ve1",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "ve1",
+     "key": "v3",
+     "as": "room"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "v1"
+     },
+     "expected": [
+      "v2",
+      "v3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "voices.keys_later_evicted",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "0.5.1 a voice's later room key evicted: unchanged, the first key and the other"
+   },
+   "keys": [
+    {
+     "name": "v1",
+     "seed": 1,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "V"
+     ]
+    },
+    {
+     "name": "v2",
+     "seed": 2,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v2"
+     ]
+    },
+    {
+     "name": "v3",
+     "seed": 3,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v3"
+     ]
+    },
+    {
+     "name": "person.v1",
+     "seed": 4,
+     "identity": "person.v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "v1"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 8,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "V": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 1
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v1",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 10,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "v1"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 8,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "membership": "private",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "voice": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ],
+       "cites": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 2
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v2",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 11,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v2"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "V",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 3
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v3",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 12,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v3"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av2",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "ve3": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v3"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av3",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "V",
+         "id": "row"
+        },
+        {
+         "label": "av2",
+         "id": "row"
+        },
+        {
+         "label": "rec.v2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "V",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "rec.v2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "rec.v3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "ve3",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "ve3",
+     "key": "v2",
+     "as": "room"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "v1"
+     },
+     "expected": [
+      "v1",
+      "v2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "voices.first_key_evicted_at",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "0.5.1 a voice's evicted first room key, at a row naming the eviction: no voice"
+   },
+   "keys": [
+    {
+     "name": "v1",
+     "seed": 1,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "V"
+     ]
+    },
+    {
+     "name": "v2",
+     "seed": 2,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v2"
+     ]
+    },
+    {
+     "name": "v3",
+     "seed": 3,
+     "identity": "v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.v3"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 4,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "room",
+     "room": "room",
+     "records": [
+      "rec.x"
+     ]
+    },
+    {
+     "name": "person.v1",
+     "seed": 5,
+     "identity": "person.v1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "person.x",
+     "seed": 6,
+     "identity": "person.x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "v1",
+        "x"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 8,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "V": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 1
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v1",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 10,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 4
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "x",
+        "person": "person.x",
+        "nonce": {
+         "$fill": {
+          "byte": 13,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "v1"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "x"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 8,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "membership": "private",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "voice": [
+        {
+         "label": "V",
+         "id": "row"
+        }
+       ],
+       "cites": [
+        {
+         "label": "V",
+         "id": "row"
+        },
+        {
+         "label": "rec.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 2
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v2",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 11,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v2"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v2"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "V",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.v3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "key": {
+       "$cose_key": "v3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "room": {
+       "$group": "room"
+      },
+      "kem_xwing_pubkey": {
+       "$xwing_pubkey": {
+        "seed": 3
+       }
+      },
+      "seat_commitment": {
+       "$seat_commitment": {
+        "room": "room",
+        "room_key": "v3",
+        "person": "person.v1",
+        "nonce": {
+         "$fill": {
+          "byte": 12,
+          "len": 32
+         }
+        }
+       }
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "av3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "v3"
+     },
+     "authorship": "authored",
+     "author": "v1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v3"
+      },
+      "device_class": "phone",
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av2",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "ve1": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "v1"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "v1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "v1"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "av3",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "av2",
+         "id": "row"
+        },
+        {
+         "label": "av3",
+         "id": "row"
+        },
+        {
+         "label": "rec.v2",
+         "id": "row"
+        },
+        {
+         "label": "rec.v3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "ve1",
+         "id": "row"
+        }
+       ],
+       "voice": [
+        {
+         "label": "rec.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "V",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "room",
+     "key": "x",
+     "as": "room"
+    },
+    {
+     "of": "rec.v2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av2",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "rec.v3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v1",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "av3",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "ve1",
+     "key": "v2",
+     "as": "room"
+    },
+    {
+     "of": "ve1",
+     "key": "v3",
+     "as": "room"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "room"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "v1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": null
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "v2"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "v1"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "v3"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "v1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "v1"
+     },
+     "expected": [
+      "v2",
+      "v3"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,5461 @@
+{
+ "form": "ciris-kernel-cases/1",
+ "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "cases": [
+  {
+   "id": "persons.first_key",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the first key of a self roster, at a row naming the roster"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 2,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "S",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.device_added",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a key added by the roster's count, at a row naming the addition"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "k2",
+     "seed": 2,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k2"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 3,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.k2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S",
+       "id": "row"
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "a2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.k2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a2",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k2"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1",
+      "k2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.device_not_yet",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the same key at a row that does not have the addition in its past: no person yet"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "k2",
+     "seed": 2,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k2"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 3,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.k2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S",
+       "id": "row"
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "S",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.k2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a2",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k2"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": null
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1",
+      "k2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.device_evicted",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the third key evicted by the roster's count, at a row naming the eviction: no person"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "k2",
+     "seed": 2,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k2"
+     ]
+    },
+    {
+     "name": "k3",
+     "seed": 3,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k3"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 4,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.k2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S",
+       "id": "row"
+      }
+     }
+    },
+    "rec.k3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k3"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a2",
+       "id": "row"
+      }
+     }
+    },
+    "e3": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k3"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a3",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S",
+         "id": "row"
+        },
+        {
+         "label": "rec.k2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "e3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.k2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a2",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.k3",
+     "key": "k3",
+     "as": "occurrence"
+    },
+    {
+     "of": "a3",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a3",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a3",
+     "key": "k3",
+     "as": "occurrence"
+    },
+    {
+     "of": "e3",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "e3",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k3"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": null
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k2"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1",
+      "k2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.others_keep_person",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the other keys keep their person after the eviction"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "k2",
+     "seed": 2,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k2"
+     ]
+    },
+    {
+     "name": "k3",
+     "seed": 3,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.k3"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 4,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.k2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k2"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S",
+       "id": "row"
+      }
+     }
+    },
+    "rec.k3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a3": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k3"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a2",
+       "id": "row"
+      }
+     }
+    },
+    "e3": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "k3"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "k3"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a3",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S",
+         "id": "row"
+        },
+        {
+         "label": "rec.k2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "e3",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.k2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a2",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a2",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.k3",
+     "key": "k3",
+     "as": "occurrence"
+    },
+    {
+     "of": "a3",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "a3",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "a3",
+     "key": "k3",
+     "as": "occurrence"
+    },
+    {
+     "of": "e3",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "e3",
+     "key": "k2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k2"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k3"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": null
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1",
+      "k2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.revoked_key",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the key's own revocation in the row's past ends its person (the liveness half)"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S",
+      "rec"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 2,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "cites": [
+        {
+         "label": "S",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rv": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$identity": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "trusted_through": [
+       {
+        "label": "S",
+        "id": "row"
+       },
+       {
+        "label": "rec",
+        "id": "row"
+       }
+      ]
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "rv",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rv",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": null
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "persons.revocation_not_in_past",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "the key's revocation not in the row's past"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S",
+      "rec"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 2,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "cites": [
+        {
+         "label": "S",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rv": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$identity": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "trusted_through": [
+       {
+        "label": "S",
+        "id": "row"
+       },
+       {
+        "label": "rec",
+        "id": "row"
+       }
+      ]
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "S",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rv",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "persons.device_speaks_for_person",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a person's device key speaks for its person: met"
+   },
+   "keys": [
+    {
+     "name": "p1",
+     "seed": 1,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S1"
+     ]
+    },
+    {
+     "name": "p1b",
+     "seed": 2,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1b"
+     ]
+    },
+    {
+     "name": "p2",
+     "seed": 3,
+     "identity": "p2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S2"
+     ]
+    },
+    {
+     "name": "p3",
+     "seed": 4,
+     "identity": "p3",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S3"
+     ]
+    },
+    {
+     "name": "p4",
+     "seed": 5,
+     "identity": "p4",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S4"
+     ]
+    },
+    {
+     "name": "z",
+     "seed": 6,
+     "identity": "z",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.z"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "gc": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "p1",
+        "p2",
+        "p3",
+        "p4"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "S1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "S2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p2"
+     },
+     "authorship": "authored",
+     "author": "p2",
+     "payload": {
+      "key": {
+       "$cose_key": "p2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "S3": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p3"
+     },
+     "authorship": "authored",
+     "author": "p3",
+     "payload": {
+      "key": {
+       "$cose_key": "p3"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "S4": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p4"
+     },
+     "authorship": "authored",
+     "author": "p4",
+     "payload": {
+      "key": {
+       "$cose_key": "p4"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.p1b": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1b": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1b"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S1",
+       "id": "row"
+      }
+     }
+    },
+    "gc": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "gc"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "gc"
+      },
+      "name": "gc",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "p1"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "p2"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "p3"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "p4"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "cites": [
+        {
+         "label": "S2",
+         "id": "row"
+        },
+        {
+         "label": "S3",
+         "id": "row"
+        },
+        {
+         "label": "S4",
+         "id": "row"
+        },
+        {
+         "label": "a1b",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rec.z": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "z"
+     },
+     "authorship": "authored",
+     "author": "z",
+     "payload": {
+      "key": {
+       "$cose_key": "z"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "prop.az": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "z"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "gc"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "gc"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "gc",
+       "id": "row"
+      }
+     }
+    },
+    "acc.az": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "z"
+     },
+     "authorship": "authored",
+     "author": "z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "gc"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "gc"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.az",
+       "id": "row"
+      }
+     }
+    },
+    "az": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "gc"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "gc"
+      },
+      "member": {
+       "$identity": "z"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "gc",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.az",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S1",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "S2",
+     "key": "p2",
+     "as": "self"
+    },
+    {
+     "of": "S3",
+     "key": "p3",
+     "as": "self"
+    },
+    {
+     "of": "S4",
+     "key": "p4",
+     "as": "self"
+    },
+    {
+     "of": "rec.p1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1b",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "gc",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "gc",
+     "key": "p2",
+     "as": "self"
+    },
+    {
+     "of": "gc",
+     "key": "p3",
+     "as": "self"
+    },
+    {
+     "of": "gc",
+     "key": "p4",
+     "as": "self"
+    },
+    {
+     "of": "rec.z",
+     "key": "z",
+     "as": "self"
+    },
+    {
+     "of": "prop.az",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "acc.az",
+     "key": "z",
+     "as": "self"
+    },
+    {
+     "of": "az",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "az",
+     "key": "p2",
+     "as": "self"
+    },
+    {
+     "of": "az",
+     "key": "p3",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "az",
+      "id": "row"
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p1"
+     },
+     "expected": [
+      "p1",
+      "p1b"
+     ]
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p2"
+     },
+     "expected": [
+      "p2"
+     ]
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p3"
+     },
+     "expected": [
+      "p3"
+     ]
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p4"
+     },
+     "expected": [
+      "p4"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.keys_two_devices_one_evicted",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a person with two live devices and one evicted: its genesis key and the two"
+   },
+   "keys": [
+    {
+     "name": "p1",
+     "seed": 1,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S1"
+     ]
+    },
+    {
+     "name": "p1b",
+     "seed": 2,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1b"
+     ]
+    },
+    {
+     "name": "p1c",
+     "seed": 3,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1c"
+     ]
+    },
+    {
+     "name": "p1d",
+     "seed": 4,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1d"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.p1b": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1b": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1b"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1c": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1c"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1c": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1c"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1b",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1d": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1d"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1c",
+       "id": "row"
+      }
+     }
+    },
+    "e1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1d",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S1",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1b",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1c",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S1",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "rec.p1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1b",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1c",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "e1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1c",
+     "as": "occurrence"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p1"
+     },
+     "expected": [
+      "p1",
+      "p1b",
+      "p1c"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.keys_device_revoked",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a device that revoked itself is no live key"
+   },
+   "keys": [
+    {
+     "name": "p1",
+     "seed": 1,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S1"
+     ]
+    },
+    {
+     "name": "p1b",
+     "seed": 2,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1b",
+      "brec"
+     ]
+    },
+    {
+     "name": "p1c",
+     "seed": 3,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1c"
+     ]
+    },
+    {
+     "name": "p1d",
+     "seed": 4,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1d"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.p1b": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1b": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1b"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1c": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1c"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1c": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1c"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1b",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1d": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1d"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1c",
+       "id": "row"
+      }
+     }
+    },
+    "e1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1d",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S1",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1b",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1c",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "brec": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "brv": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$identity": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "trusted_through": [
+       {
+        "label": "brec",
+        "id": "row"
+       },
+       {
+        "label": "e1d",
+        "id": "row"
+       }
+      ]
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S1",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "rec.p1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1b",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1c",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "e1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "brec",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "brv",
+     "key": "p1b",
+     "as": "occurrence"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p1"
+     },
+     "expected": [
+      "p1",
+      "p1c"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.keys_genesis_revoked",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a person whose genesis key revoked itself has no live key"
+   },
+   "keys": [
+    {
+     "name": "p1",
+     "seed": 1,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S1",
+      "prec"
+     ]
+    },
+    {
+     "name": "p1b",
+     "seed": 2,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1b"
+     ]
+    },
+    {
+     "name": "p1c",
+     "seed": 3,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1c"
+     ]
+    },
+    {
+     "name": "p1d",
+     "seed": 4,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1d"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.p1b": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1b": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1b"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1c": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1c"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1c": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1c"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1b",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1d": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1d"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1c",
+       "id": "row"
+      }
+     }
+    },
+    "e1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1d",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S1",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1b",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1c",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prec": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "cites": [
+        {
+         "label": "S1",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prv": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$identity": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "trusted_through": [
+       {
+        "label": "e1d",
+        "id": "row"
+       },
+       {
+        "label": "prec",
+        "id": "row"
+       }
+      ]
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S1",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "rec.p1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1b",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1c",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "e1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "prec",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "prv",
+     "key": "p1",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p1"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "persons.keys_agent_key",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "built from its row builders: agent_key"
+   },
+   "keys": [
+    {
+     "name": "ag",
+     "seed": 1,
+     "identity": "ag",
+     "identity_type": [
+      "agent"
+     ],
+     "kind": "genesis",
+     "records": [
+      "agrec"
+     ]
+    },
+    {
+     "name": "p1",
+     "seed": 2,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S1"
+     ]
+    },
+    {
+     "name": "p1b",
+     "seed": 3,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1b"
+     ]
+    },
+    {
+     "name": "p1c",
+     "seed": 4,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1c"
+     ]
+    },
+    {
+     "name": "p1d",
+     "seed": 5,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.p1d"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.p1b": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1b"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1b": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1b"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1b"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1c": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1c"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1c": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1c"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1c"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1b",
+       "id": "row"
+      }
+     }
+    },
+    "rec.p1d": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "key": {
+       "$cose_key": "p1d"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "a1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1c",
+       "id": "row"
+      }
+     }
+    },
+    "e1d": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "p1d"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "p1d"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1d",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "S1",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1b",
+         "id": "row"
+        },
+        {
+         "label": "rec.p1c",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "agrec": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "ag"
+     },
+     "authorship": "authored",
+     "author": "ag",
+     "payload": {
+      "key": {
+       "$cose_key": "ag"
+      },
+      "identity_type": {
+       "$set": [
+        "agent"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "aag": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "ag"
+     },
+     "authorship": "authored",
+     "author": "p1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "p1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "ag"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "a1c",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S1",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "rec.p1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1b",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1b",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1c",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1c",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.p1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "a1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "a1d",
+     "key": "p1d",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "e1d",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "e1d",
+     "key": "p1c",
+     "as": "occurrence"
+    },
+    {
+     "of": "agrec",
+     "key": "ag",
+     "as": "self"
+    },
+    {
+     "of": "aag",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "aag",
+     "key": "p1b",
+     "as": "occurrence"
+    },
+    {
+     "of": "aag",
+     "key": "ag",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "p1"
+     },
+     "expected": [
+      "p1",
+      "p1b",
+      "p1c"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.occurrence_of_itself",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "built from its row builders: occurrence_of_itself"
+   },
+   "keys": [
+    {
+     "name": "k1",
+     "seed": 1,
+     "identity": "k1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "S"
+     ]
+    },
+    {
+     "name": "x",
+     "seed": 2,
+     "identity": "x",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.x"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "S": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "key": {
+       "$cose_key": "k1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "occ": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$identity": "k1"
+     },
+     "authorship": "authored",
+     "author": "k1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "k1"
+      },
+      "occurrence_key_id": {
+       "$identity": "k1"
+      },
+      "device_class": "server",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "S",
+       "id": "row"
+      }
+     }
+    },
+    "rec.x": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "key": {
+       "$cose_key": "x"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "at": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "x"
+     },
+     "authorship": "authored",
+     "author": "x",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "occ",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "S",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "occ",
+     "key": "k1",
+     "as": "self"
+    },
+    {
+     "of": "rec.x",
+     "key": "x",
+     "as": "self"
+    },
+    {
+     "of": "at",
+     "key": "x",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::person_at",
+     "subject": {
+      "key": "k1"
+     },
+     "args": {
+      "at": {
+       "label": "at",
+       "id": "row"
+      }
+     },
+     "expected": "k1"
+    },
+    {
+     "fn": "seat::person_keys",
+     "subject": {
+      "key": "k1"
+     },
+     "expected": [
+      "k1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "persons.nodes_two_bound",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "an owner with two bound nodes"
+   },
+   "keys": [
+    {
+     "name": "n1",
+     "seed": 1,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n1"
+     ]
+    },
+    {
+     "name": "n2",
+     "seed": 2,
+     "identity": "n2",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n2"
+     ]
+    },
+    {
+     "name": "o1",
+     "seed": 3,
+     "identity": "o1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o1"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "rec.n1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n1"
+     },
+     "authorship": "authored",
+     "author": "n1",
+     "payload": {
+      "key": {
+       "$cose_key": "n1"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "rec.o1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "key": {
+       "$cose_key": "o1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb1": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.n2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n2"
+     },
+     "authorship": "authored",
+     "author": "n2",
+     "payload": {
+      "key": {
+       "$cose_key": "n2"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "nb2": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n2"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "rec.n1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.n2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "o1",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::nodes_of",
+     "subject": {
+      "key": "o1"
+     },
+     "expected": [
+      "n1",
+      "n2"
+     ]
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n1"
+     },
+     "expected": "o1"
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n2"
+     },
+     "expected": "o1"
+    }
+   ]
+  },
+  {
+   "id": "persons.nodes_rebound_new_owner",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "built from its row builders: rebound_o2"
+   },
+   "keys": [
+    {
+     "name": "n1",
+     "seed": 1,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n1"
+     ]
+    },
+    {
+     "name": "n2",
+     "seed": 2,
+     "identity": "n2",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n2"
+     ]
+    },
+    {
+     "name": "o1",
+     "seed": 3,
+     "identity": "o1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o1"
+     ]
+    },
+    {
+     "name": "o2",
+     "seed": 4,
+     "identity": "o2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o2"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "rec.n1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n1"
+     },
+     "authorship": "authored",
+     "author": "n1",
+     "payload": {
+      "key": {
+       "$cose_key": "n1"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "rec.o1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "key": {
+       "$cose_key": "o1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb1": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.n2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n2"
+     },
+     "authorship": "authored",
+     "author": "n2",
+     "payload": {
+      "key": {
+       "$cose_key": "n2"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "nb2": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n2"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nwb": {
+     "row_type": "withdraws",
+     "family": "ownership:.relation:.target_kind:.version",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "nb1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.o2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o2"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "key": {
+       "$cose_key": "o2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "rec.n1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.n2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nwb",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o2",
+     "key": "o2",
+     "as": "self"
+    },
+    {
+     "of": "nb",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb",
+     "key": "o2",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::nodes_of",
+     "subject": {
+      "key": "o2"
+     },
+     "expected": [
+      "n1"
+     ]
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n1"
+     },
+     "expected": "o2"
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n2"
+     },
+     "expected": "o1"
+    }
+   ]
+  },
+  {
+   "id": "persons.nodes_rebound_old_owner",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "built from its row builders: rebound_o1"
+   },
+   "keys": [
+    {
+     "name": "n1",
+     "seed": 1,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n1"
+     ]
+    },
+    {
+     "name": "n2",
+     "seed": 2,
+     "identity": "n2",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n2"
+     ]
+    },
+    {
+     "name": "o1",
+     "seed": 3,
+     "identity": "o1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o1"
+     ]
+    },
+    {
+     "name": "o2",
+     "seed": 4,
+     "identity": "o2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o2"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "rec.n1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n1"
+     },
+     "authorship": "authored",
+     "author": "n1",
+     "payload": {
+      "key": {
+       "$cose_key": "n1"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "rec.o1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "key": {
+       "$cose_key": "o1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb1": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.n2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n2"
+     },
+     "authorship": "authored",
+     "author": "n2",
+     "payload": {
+      "key": {
+       "$cose_key": "n2"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "nb2": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n2"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nwb": {
+     "row_type": "withdraws",
+     "family": "ownership:.relation:.target_kind:.version",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "nb1",
+       "id": "row"
+      }
+     }
+    },
+    "rec.o2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o2"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "key": {
+       "$cose_key": "o2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "rec.n1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.n2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "n2",
+     "as": "self"
+    },
+    {
+     "of": "nb2",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nwb",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o2",
+     "key": "o2",
+     "as": "self"
+    },
+    {
+     "of": "nb",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb",
+     "key": "o2",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::nodes_of",
+     "subject": {
+      "key": "o1"
+     },
+     "expected": [
+      "n2"
+     ]
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n1"
+     },
+     "expected": "o2"
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n2"
+     },
+     "expected": "o1"
+    }
+   ]
+  },
+  {
+   "id": "persons.nodes_two_owners",
+   "source": {
+    "check": "models/causal_kernel/check_key_person.py",
+    "case": "a node bound to two live owners is neither's"
+   },
+   "keys": [
+    {
+     "name": "n1",
+     "seed": 1,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n1"
+     ]
+    },
+    {
+     "name": "n4",
+     "seed": 2,
+     "identity": "n4",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.n4"
+     ]
+    },
+    {
+     "name": "o1",
+     "seed": 3,
+     "identity": "o1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o1"
+     ]
+    },
+    {
+     "name": "o2",
+     "seed": 4,
+     "identity": "o2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "rec.o2"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "rec.n1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n1"
+     },
+     "authorship": "authored",
+     "author": "n1",
+     "payload": {
+      "key": {
+       "$cose_key": "n1"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "rec.o1": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "key": {
+       "$cose_key": "o1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb1": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n1"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.n4": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "n4"
+     },
+     "authorship": "authored",
+     "author": "n4",
+     "payload": {
+      "key": {
+       "$cose_key": "n4"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 7776000000
+      }
+     }
+    },
+    "nb4a": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n4"
+     },
+     "authorship": "authored",
+     "author": "o1",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "rec.o2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "o2"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "key": {
+       "$cose_key": "o2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "nb4b": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "n4"
+     },
+     "authorship": "authored",
+     "author": "o2",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "self",
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "rec.n1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "n1",
+     "as": "self"
+    },
+    {
+     "of": "nb1",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.n4",
+     "key": "n4",
+     "as": "self"
+    },
+    {
+     "of": "nb4a",
+     "key": "n4",
+     "as": "self"
+    },
+    {
+     "of": "nb4a",
+     "key": "o1",
+     "as": "self"
+    },
+    {
+     "of": "rec.o2",
+     "key": "o2",
+     "as": "self"
+    },
+    {
+     "of": "nb4b",
+     "key": "n4",
+     "as": "self"
+    },
+    {
+     "of": "nb4b",
+     "key": "o2",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::nodes_of",
+     "subject": {
+      "key": "o1"
+     },
+     "expected": [
+      "n1"
+     ]
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n1"
+     },
+     "expected": "o1"
+    },
+    {
+     "fn": "seat::Seats::owner",
+     "subject": {
+      "key": "n4"
+     },
+     "expected": null
+    }
+   ]
+  }
+ ]
+}

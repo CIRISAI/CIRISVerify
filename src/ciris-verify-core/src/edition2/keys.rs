@@ -26,8 +26,8 @@
 //! a row is retryable).
 
 use super::{
-    cde, identity_ref_thumbprint, row_id, thumbprint, verify_row_statement, Digest32, KeyDirectory,
-    KeyLookup, KeyOf, MissingKey, Value, Verdict, VerifiedRow,
+    cde, identity_ref_thumbprint, row_id, thumbprint, verify_row_statement, Digest32, Invalid,
+    KeyDirectory, KeyLookup, KeyOf, MissingKey, Value, Verdict, VerifiedRow,
 };
 use crate::prelude::*;
 use ciris_crypto::composite::{CompositePublicKey, COSE_ALG};
@@ -38,6 +38,9 @@ use subtle::ConstantTimeEq;
 pub const KEY_RECORD_MAX_SECS: u64 = 31_536_000;
 /// The family of a key record.
 pub const KEY_RECORD_FAMILY: &str = "key:record";
+/// The family of a key-plane revocation (CC 2.4.1.1, CC 3.1.3; wire
+/// `key:revocation:v1`).
+pub const KEY_REVOCATION_FAMILY: &str = "key:revocation";
 /// How deep a chain of key records is followed before the key is refused.
 pub const MAX_RECORD_DEPTH: usize = 8;
 
@@ -367,6 +370,8 @@ pub struct KeyRecordDirectory {
     seats: BTreeMap<Digest32, CompositePublicKey>,
     /// A bundle in force the caller knows of and does not hold.
     pending_bundle: Option<Digest32>,
+    /// `key:revocation` statements, by the key their `sub` names.
+    revocations: BTreeMap<Digest32, Vec<Vec<u8>>>,
 }
 
 impl KeyRecordDirectory {
@@ -415,6 +420,63 @@ impl KeyRecordDirectory {
         Some(kid)
     }
 
+    /// Hold a `key:revocation:v1` statement (CC 2.4.1.1), filed under the key
+    /// its `sub` names. Only the key's own revocation ends its liveness: one
+    /// signed by the key it names. An owner's or a roster's revocation is
+    /// held and ends nothing here (its standing is the reader's to judge).
+    /// A revocation may arrive before the record of its key; it takes effect
+    /// once that key is held. It is judged when a lookup reaches it.
+    ///
+    /// This is a read-time reading (CC 2.4.1.1: "a pure read-time function"),
+    /// not an admission rule: a statement at or after the bound reads
+    /// `kid_not_of_iss` / `statement_after_revocation` only under a directory
+    /// that holds the revocation. A store that admits rows by arrival and
+    /// leaves the revocation's effect to a later reading (CIRISKernel's key
+    /// view) holds revocations elsewhere and does not call this; the shape of
+    /// a `key:revocation` statement is checked by `verify_row_statement` on
+    /// the revocation itself either way.
+    ///
+    /// Returns the kid it is filed under, or `None` if the bytes are not a
+    /// `key:revocation` statement whose `sub` names a key.
+    pub fn insert_revocation(&mut self, statement: Vec<u8>) -> Option<Digest32> {
+        let (family, sub) = family_and_sub(&statement)?;
+        if family != KEY_REVOCATION_FAMILY {
+            return None;
+        }
+        let kid = identity_ref_thumbprint(&sub)?;
+        let all = self.revocations.entry(kid).or_default();
+        if !all.contains(&statement) {
+            all.push(statement);
+        }
+        Some(kid)
+    }
+
+    /// The effective `revoked_after` of `kid` under its key `key`: the least
+    /// over its own revocations that verify (an absent member is revoke-all,
+    /// read as 0, before every instant). `None`: it has not revoked itself.
+    fn revocation_bound(&self, kid: &Digest32, key: &CompositePublicKey) -> Option<u64> {
+        let own = Possession(*kid, key);
+        self.revocations
+            .get(kid)?
+            .iter()
+            .filter_map(|st| match verify_row_statement(st, &own) {
+                Verdict::Valid(r)
+                    if r.family == KEY_REVOCATION_FAMILY
+                        && ct_eq(&r.kid, kid)
+                        && identity_ref_thumbprint(&r.sub).is_some_and(|s| ct_eq(&s, kid)) =>
+                {
+                    Some(
+                        r.payload
+                            .get_text("revoked_after")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0),
+                    )
+                },
+                _ => None,
+            })
+            .min()
+    }
+
     /// Hold an `identity:occurrence_revocation` statement: from its
     /// `effective_at` the occurrence it names binds nothing, where a key of
     /// the identity signs it.
@@ -449,21 +511,46 @@ impl KeyRecordDirectory {
         if depth > MAX_RECORD_DEPTH {
             return KeyOf::No;
         }
-        let mut waiting = None;
-        for way in [
+        match best([
             self.chain(kid, iss, depth),
             self.seat(kid, iss),
             self.occurrence(kid, iss, at, depth),
-        ] {
-            match way {
-                KeyOf::Yes => return KeyOf::Yes,
-                KeyOf::Waiting(m) => {
-                    waiting.get_or_insert(m);
-                },
-                _ => {},
-            }
+        ]) {
+            KeyOf::No if !self.disproved(kid, iss) => KeyOf::Waiting(vec![MissingKey::Proof {
+                kid: *kid,
+                iss: *iss,
+            }]),
+            other => other,
         }
-        waiting.map_or(KeyOf::No, KeyOf::Waiting)
+    }
+
+    /// Whether the bytes held disprove that `kid` is a key of `iss`, where no
+    /// way proves it (CIRISConstitution's ruling for CC 2.6.1.7 step 8): every
+    /// held record of `kid` is of another identity; or a held rotation of
+    /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
+    /// fails on what is held; or a held occurrence of `kid` binds it nowhere
+    /// for `iss` (another identity's, evicted, or not covering). A first
+    /// record of `kid` under `iss` names no predecessor and so is no attempt
+    /// at a chain: it disproves nothing, and the statement waits for the
+    /// occurrence or rotation that proves it.
+    fn disproved(&self, kid: &Digest32, iss: &Digest32) -> bool {
+        if self.occurrences.get(kid).is_some_and(|o| !o.is_empty()) {
+            return true;
+        }
+        let Some(all) = self.statements.get(kid) else {
+            return false;
+        };
+        let under_iss: Vec<&Vec<u8>> = all
+            .iter()
+            .filter(|s| peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss))))
+            .collect();
+        if under_iss.is_empty() {
+            // Records of the key are held and every one is another identity's.
+            return !all.is_empty();
+        }
+        under_iss
+            .iter()
+            .any(|s| payload_of(s).is_some_and(|p| target_in(&p).is_some()))
     }
 
     /// Way (c): the bundle in force seats `kid` for `iss`.
@@ -616,7 +703,9 @@ impl KeyRecordDirectory {
         };
         let own_key = match self.resolve(kid, at, depth + 1) {
             KeyLookup::Held(k) => *k,
-            KeyLookup::Waiting(m) => return KeyOf::Waiting(m),
+            KeyLookup::Waiting(m) | KeyLookup::Uncovered { missing: m, .. } => {
+                return KeyOf::Waiting(m)
+            },
             KeyLookup::NotHeld => return KeyOf::Waiting(vec![MissingKey::Kid(*kid)]),
             _ => return KeyOf::No,
         };
@@ -764,15 +853,47 @@ impl KeyRecordDirectory {
                 if rec.kid != *kid {
                     return KeyLookup::Invalid;
                 }
-                // The record is valid but ends before the instant: a newer
-                // record of the key may cover it, so the row waits (CC 2.4.1.1).
-                // A record covers [asserted_at, valid_until): the end
-                // instant itself is not covered (CC 2.6.2; CWT `exp`).
-                if rec.valid_until.is_some_and(|u| at >= u) {
-                    return KeyLookup::Waiting(vec![MissingKey::CoveringRecord {
-                        kid: *kid,
-                        at_ms: at,
-                    }]);
+                // The key's own revocation took effect by the instant: final,
+                // ahead of any wait on a record (CC 2.4.1.1).
+                if self
+                    .revocation_bound(kid, &rec.key)
+                    .is_some_and(|b| at >= b)
+                {
+                    return KeyLookup::Revoked(Box::new(rec.key));
+                }
+                // A record covers [asserted_at, valid_until): the end instant
+                // itself is not covered (CC 2.6.2; CWT `exp`). Where the latest
+                // does not cover the instant, another of the key's own valid
+                // records may; else a record not yet held may, so the row
+                // waits (CC 2.4.1.1: live where one of its records covers).
+                let covers =
+                    |r: &KeyRecord| r.asserted_at <= at && r.valid_until.is_none_or(|u| at < u);
+                if !covers(&rec) {
+                    let older = self
+                        .statements
+                        .get(kid)
+                        .into_iter()
+                        .flatten()
+                        .find_map(|o| {
+                            if core::ptr::eq(o.as_slice(), st.as_slice())
+                                || !peek(o).is_some_and(|pk| ct_eq(&pk.kid, kid))
+                            {
+                                return None;
+                            }
+                            valid_record(o, &self.scoped(kid, o, depth), kid)
+                                .map(|(_, r)| r)
+                                .filter(|r| covers(r))
+                        });
+                    return older.map_or_else(
+                        || KeyLookup::Uncovered {
+                            key: Box::new(rec.key),
+                            missing: vec![MissingKey::CoveringRecord {
+                                kid: *kid,
+                                at_ms: at,
+                            }],
+                        },
+                        |r| KeyLookup::Held(Box::new(r.key)),
+                    );
                 }
                 KeyLookup::Held(Box::new(rec.key))
             },
@@ -798,17 +919,10 @@ impl KeyRecordDirectory {
             .filter(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss)))
             .map(|pk| pk.row_id)
             .collect();
-        let mut waiting = None;
-        for row_id in &rows {
-            match self.rotation(kid, iss, row_id, all, depth) {
-                KeyOf::Yes => return KeyOf::Yes,
-                KeyOf::Waiting(m) => {
-                    waiting.get_or_insert(m);
-                },
-                KeyOf::No => {},
-            }
-        }
-        waiting.map_or(KeyOf::No, KeyOf::Waiting)
+        best(
+            rows.iter()
+                .map(|row_id| self.rotation(kid, iss, row_id, all, depth)),
+        )
     }
 
     /// One record of `kid` (row `row_id`) as a rotation from its
@@ -867,6 +981,13 @@ impl KeyRecordDirectory {
         if !of_iss || !self.prev_record_covers(&prev, &target, at, depth) {
             return KeyOf::No;
         }
+        // The predecessor revoked itself at or before the rotation: the link
+        // fails by that alone if every other rule holds (CC 2.6.1.7).
+        let prev_revoked = prev_own
+            .iter()
+            .find_map(|s| record_key(s))
+            .and_then(|k| self.revocation_bound(&prev, &k))
+            .is_some_and(|b| at >= b);
         // The new key's own voice (possession), of this issuer.
         let own: Vec<&Vec<u8>> = voices
             .iter()
@@ -909,6 +1030,15 @@ impl KeyRecordDirectory {
                         KeyOf::No
                     } else {
                         KeyOf::Yes
+                    };
+                },
+                // The predecessor's voice verified and is refused only for
+                // its own revocation.
+                Verdict::Invalid(Invalid::StatementAfterRevocation) if prev_revoked => {
+                    return if self.rival_rotation(&prev, kid, depth) {
+                        KeyOf::No
+                    } else {
+                        KeyOf::RotationAfterRevocation
                     };
                 },
                 Verdict::Waiting { missing } => {
@@ -1152,9 +1282,63 @@ fn record_kid(statement: &[u8]) -> Option<Digest32> {
     record_key(statement).as_ref().map(thumbprint)
 }
 
+/// The strongest answer of several ways: Yes, else the first wait, else a
+/// link failed only by its predecessor's revocation, else No.
+fn best(ways: impl IntoIterator<Item = KeyOf>) -> KeyOf {
+    let mut waiting = None;
+    let mut revoked = false;
+    for way in ways {
+        match way {
+            KeyOf::Yes => return KeyOf::Yes,
+            KeyOf::Waiting(m) => {
+                waiting.get_or_insert(m);
+            },
+            KeyOf::RotationAfterRevocation => revoked = true,
+            _ => {},
+        }
+    }
+    match (waiting, revoked) {
+        (Some(m), _) => KeyOf::Waiting(m),
+        (None, true) => KeyOf::RotationAfterRevocation,
+        (None, false) => KeyOf::No,
+    }
+}
+
+/// One key, by possession: its statement proves only that the key signed.
+struct Possession<'a>(Digest32, &'a CompositePublicKey);
+
+impl KeyDirectory for Possession<'_> {
+    fn lookup(&self, kid: &Digest32, _: u64) -> KeyLookup {
+        if ct_eq(kid, &self.0) {
+            KeyLookup::Held(Box::new(self.1.clone()))
+        } else {
+            KeyLookup::NotHeld
+        }
+    }
+
+    fn key_of(&self, kid: &Digest32, _: &Digest32) -> KeyOf {
+        if ct_eq(kid, &self.0) {
+            KeyOf::Yes
+        } else {
+            KeyOf::No
+        }
+    }
+}
+
+/// The family (protected -70002) and CWT `sub` of a statement.
+fn family_and_sub(statement: &[u8]) -> Option<(String, String)> {
+    let Value::Tag(18, inner) = cde::decode(statement).ok()? else {
+        return None;
+    };
+    let prot = cde::decode(inner.as_array()?.first()?.as_bytes()?).ok()?;
+    let family = prot.get_int(-70002)?.as_text()?.to_owned();
+    let sub = prot.get_int(15)?.get_int(2)?.as_text()?.to_owned();
+    Some((family, sub))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::{cose_key, identity_ref, sign_row_statement, Invalid};
+    use super::super::{cose_key, identity_ref, sign_row_statement};
     use super::*;
     use ciris_crypto::composite::CompositeSigningKey;
 
@@ -1311,12 +1495,13 @@ mod tests {
         // The end instant is not covered: [asserted_at, valid_until).
         assert!(matches!(
             d.lookup(&node_kid, T0 + 1000),
-            KeyLookup::Waiting(_)
+            KeyLookup::Uncovered { .. }
         ));
         // Past valid_until: no held record covers the instant, so the key
-        // waits on one that does (CC 2.4.1.1: retryable), never Invalid.
+        // waits on one that does (CC 2.4.1.1: retryable), never Invalid. The
+        // key is known, so the reader checks the signature under it first.
         match d.lookup(&node_kid, T0 + 1001) {
-            KeyLookup::Waiting(m) => assert_eq!(
+            KeyLookup::Uncovered { missing: m, .. } => assert_eq!(
                 m,
                 vec![MissingKey::CoveringRecord {
                     kid: node_kid,
@@ -1436,6 +1621,188 @@ mod tests {
             Verdict::Waiting {
                 missing: vec![MissingKey::Kid(thumbprint(k.public_key()))]
             }
+        );
+    }
+
+    /// #360 (CC 2.4.1.1, CIRISConstitution's reading for #239, provisional):
+    /// a key's own `key:revocation:v1` ends it from its `revoked_after` (the
+    /// least over its own revocations; absent: revoke-all), finally, ahead of
+    /// any wait; a revocation by another key ends nothing here; a statement
+    /// before its record's `asserted_at` waits on a covering record; a
+    /// rotation made at or after its predecessor's own bound is
+    /// `rotation_after_revocation`.
+    #[test]
+    fn own_revocation_ends_a_key() {
+        let fam = "evidence:.suite:.kind:.cell:.prefix";
+        let iref = |k: &CompositeSigningKey| identity_ref(&thumbprint(k.public_key()));
+        let stmt = |k: &CompositeSigningKey, iss: &str, at: u64| {
+            let p = Value::Map(vec![(t("asserted_at"), Value::Uint(at))]);
+            sign_row_statement(k, iss, "s", "scores", fam, &p, vec![]).unwrap()
+        };
+        let revocation =
+            |signer: &CompositeSigningKey, of: &CompositeSigningKey, after: Option<u64>| {
+                let mut m = vec![
+                    (t("author"), t(&iref(signer))),
+                    (t("dimension"), t("key:revocation:v1")),
+                    (t("asserted_at"), Value::Uint(T0 + 500)),
+                ];
+                if let Some(a) = after {
+                    m.push((t("revoked_after"), Value::Uint(a)));
+                }
+                sign_row_statement(
+                    signer,
+                    &iref(signer),
+                    &iref(of),
+                    "scores",
+                    KEY_REVOCATION_FAMILY,
+                    &Value::Map(m),
+                    vec![],
+                )
+                .unwrap()
+            };
+        let a = key(1);
+        let other = key(2);
+        let mut d = KeyRecordDirectory::new();
+        d.insert(signed_record(&a, &a, &rec(&a, &["user"], None)));
+        d.insert(signed_record(&other, &other, &rec(&other, &["user"], None)));
+        let ia = iref(&a);
+        let valid = |d: &KeyRecordDirectory, at| {
+            matches!(
+                verify_row_statement(&stmt(&a, &ia, at), d),
+                Verdict::Valid(_)
+            )
+        };
+        assert!(valid(&d, T0 + 300));
+        // Before the record's own start: waits on a covering record.
+        assert!(matches!(
+            verify_row_statement(&stmt(&a, &ia, T0 - 1), &d),
+            Verdict::Waiting { missing } if matches!(missing[..], [MissingKey::CoveringRecord { .. }])
+        ));
+        // Another key's revocation of `a` ends nothing.
+        d.insert_revocation(revocation(&other, &a, Some(T0 + 100)));
+        assert!(valid(&d, T0 + 300));
+        // Its own, with a bound: before it stands, at and after it is final.
+        d.insert_revocation(revocation(&a, &a, Some(T0 + 200)));
+        assert!(valid(&d, T0 + 199));
+        let after = verify_row_statement(&stmt(&a, &ia, T0 + 200), &d);
+        assert_eq!(after, Verdict::Invalid(Invalid::StatementAfterRevocation));
+        let Verdict::Invalid(i) = after else { panic!() };
+        assert_eq!(
+            (i.token(), i.detail()),
+            (Some("kid_not_of_iss"), Some("statement_after_revocation"))
+        );
+        // A later revocation only lowers the bound; one with no bound voids all.
+        d.insert_revocation(revocation(&a, &a, Some(T0 + 900)));
+        assert!(!valid(&d, T0 + 250));
+        d.insert_revocation(revocation(&a, &a, None));
+        assert!(!valid(&d, T0 + 1));
+        // Its own revocation outranks the wait before its record's start.
+        assert_eq!(
+            verify_row_statement(&stmt(&a, &ia, T0 - 1), &d),
+            Verdict::Invalid(Invalid::StatementAfterRevocation)
+        );
+    }
+
+    #[test]
+    fn rotation_after_its_predecessors_revocation() {
+        let fam = "evidence:.suite:.kind:.cell:.prefix";
+        let a = key(1);
+        let b = key(2);
+        let ia = identity_ref(&thumbprint(a.public_key()));
+        let ib = identity_ref(&thumbprint(b.public_key()));
+        let a_rec = signed_record(&a, &a, &rec(&a, &["user"], None));
+        let a_row = peek(&a_rec).unwrap().row_id;
+        let rotate_at = T0 + 50;
+        let Value::Map(mut m) = rec(&b, &["user"], None) else {
+            panic!()
+        };
+        m.retain(|(k, _)| k.as_text() != Some("asserted_at"));
+        m.push((t("asserted_at"), Value::Uint(rotate_at)));
+        m.push((
+            t("refs"),
+            Value::Map(vec![(
+                t("target"),
+                Value::Array(vec![
+                    Value::Uint(2),
+                    Value::Array(vec![Value::int(-16), Value::Bytes(a_row.to_vec())]),
+                ]),
+            )]),
+        ));
+        let p = Value::Map(m);
+        let by_b =
+            sign_row_statement(&b, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
+        let by_a =
+            sign_row_statement(&a, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
+        let st = {
+            let q = Value::Map(vec![(t("asserted_at"), Value::Uint(T0 + 400))]);
+            sign_row_statement(&b, &ia, "s", "scores", fam, &q, vec![]).unwrap()
+        };
+        let revoke = |after: u64| {
+            let m = Value::Map(vec![
+                (t("author"), t(&ia)),
+                (t("dimension"), t("key:revocation:v1")),
+                (t("asserted_at"), Value::Uint(T0 + 500)),
+                (t("revoked_after"), Value::Uint(after)),
+            ]);
+            sign_row_statement(&a, &ia, &ia, "scores", KEY_REVOCATION_FAMILY, &m, vec![]).unwrap()
+        };
+        let dir = |after: u64| {
+            let mut d = KeyRecordDirectory::new();
+            d.insert(a_rec.clone());
+            d.insert(by_b.clone());
+            d.insert(by_a.clone());
+            d.insert_revocation(revoke(after));
+            d
+        };
+        // A link made while its predecessor was live stands after the key ended.
+        assert!(matches!(
+            verify_row_statement(&st, &dir(T0 + 100)),
+            Verdict::Valid(_)
+        ));
+        // Made at or after the predecessor's own bound: rotation_after_revocation.
+        let v = verify_row_statement(&st, &dir(rotate_at));
+        assert_eq!(v, Verdict::Invalid(Invalid::RotationAfterRevocation));
+        let Verdict::Invalid(i) = v else { panic!() };
+        assert_eq!(
+            (i.token(), i.detail()),
+            (Some("kid_not_of_iss"), Some("rotation_after_revocation"))
+        );
+    }
+
+    /// A record of the key is held and none covers the statement's instant:
+    /// the signature is checked under the known key first (CIRISPersist's
+    /// review), so a bad one is refused, and only a good one waits.
+    #[test]
+    fn a_bad_signature_under_a_known_key_is_refused_not_held() {
+        let node = key(7);
+        let mut d = KeyRecordDirectory::new();
+        d.insert(signed_record(
+            &node,
+            &node,
+            &rec(&node, &["node"], Some(T0 + 1000)),
+        ));
+        let iss = identity_ref(&thumbprint(node.public_key()));
+        let p = Value::Map(vec![(t("asserted_at"), Value::Uint(T0 + 5000))]);
+        let good = sign_row_statement(
+            &node,
+            &iss,
+            "s",
+            "scores",
+            "evidence:.suite:.kind:.cell:.prefix",
+            &p,
+            vec![],
+        )
+        .unwrap();
+        assert!(matches!(
+            verify_row_statement(&good, &d),
+            Verdict::Waiting { missing } if matches!(missing[..], [MissingKey::CoveringRecord { .. }])
+        ));
+        let mut bad = good.clone();
+        let n = bad.len();
+        bad[n - 1] ^= 1;
+        assert_eq!(
+            verify_row_statement(&bad, &d),
+            Verdict::Invalid(super::super::Invalid::BadSignature)
         );
     }
 }

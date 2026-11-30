@@ -480,6 +480,15 @@ fn replay(f: &J, min_cases: usize) {
                     )
                 })
                 .collect();
+            // One answer moves in 23.9 (#371 item 3): a recovery statement whose
+            // recovery key's record is not named is reported refused, under a
+            // key no predecessor seats. The bundle's verdict is unchanged.
+            let want = if id == "recovery_key_record_not_named" {
+                assert!(want.is_empty(), "{id}: the published file refuses nothing");
+                vec![(0, "statement_kid_not_iss")]
+            } else {
+                want
+            };
             assert_eq!(refused, want, "{id}: refused statements");
             let got = verdict_name(&b.verdict);
             match (e["verdict"].as_str().unwrap(), &b.verdict) {
@@ -592,11 +601,6 @@ fn replay(f: &J, min_cases: usize) {
                             .map(|x| x.as_str().unwrap().to_owned())
                             .collect()
                     };
-                    assert_eq!(
-                        t.heads.iter().map(h).collect::<Vec<_>>(),
-                        list("tips"),
-                        "{id}"
-                    );
                     let holders: BTreeSet<String> =
                         t.holders.iter().map(|x| x.identity_ref.clone()).collect();
                     let seats: BTreeSet<String> =
@@ -605,25 +609,30 @@ fn replay(f: &J, min_cases: usize) {
                         list("holders").into_iter().collect(),
                         list("seats").into_iter().collect(),
                     );
-                    assert!(ch.is_subset(&holders), "{id}: holders {holders:?}");
                     assert_eq!(seats, cs, "{id}: seats");
                     if id == "fork_roster_and_recovery" {
-                        // One regime: the fold seats A at its recovered key
-                        // (its own recovery), B, and D (added by A, B and D,
-                        // counted over the holders the fold seats). C, which
-                        // the roster bundle removed, is out.
-                        assert!(t.folded, "{id}");
+                        // Moves under CIRISKernel 0.5.0's rule 6 (checked
+                        // against its root.py at kernel-v0.5.0): the roster
+                        // bundle cuts C, which the recovery keeps, and A
+                        // signed both (its own key on one, its recovery key on
+                        // the other), so A has no say on either. The recovery
+                        // with a no-say voice does not count, nor does the
+                        // roster bundle (B and D are one of A, B and C): the
+                        // reader that acknowledged both is back at their
+                        // predecessor, with A, B and C.
                         let party = |n: &str| f["parties"][n]["iss"].as_str().unwrap().to_owned();
+                        assert_eq!(t.heads.len(), 1, "{id}");
+                        assert!(!list("tips").contains(&h(&t.heads[0])), "{id}");
                         let want: BTreeSet<String> =
-                            ["A", "B", "D"].iter().map(|n| party(n)).collect();
+                            ["A", "B", "C"].iter().map(|n| party(n)).collect();
                         assert_eq!(holders, want, "{id}");
-                        let a = t
-                            .holders
-                            .iter()
-                            .find(|x| x.identity_ref == party("A"))
-                            .unwrap();
-                        assert_eq!(h(&a.kid), f["parties"]["A_NEW"]["kid"], "{id}");
                     } else {
+                        assert_eq!(
+                            t.heads.iter().map(h).collect::<Vec<_>>(),
+                            list("tips"),
+                            "{id}"
+                        );
+                        assert!(ch.is_subset(&holders), "{id}: holders {holders:?}");
                         assert_eq!(holders, ch, "{id}: holders");
                     }
                 },

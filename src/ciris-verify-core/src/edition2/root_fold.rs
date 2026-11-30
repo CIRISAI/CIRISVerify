@@ -602,24 +602,148 @@ impl<'a> Lineage<'a> {
         (acc, rv)
     }
 
+    // ---- rules 6 and 5 (CIRISKernel 0.5.0 `Root.contested`)
+
+    /// `b` and `c` extend the same bundles, neither in the other's past.
+    fn siblings(&self, b: &RootBundle, c: &RootBundle) -> bool {
+        b.id != c.id
+            && !b.prev.is_empty()
+            && b.prev.iter().collect::<BTreeSet<_>>() == c.prev.iter().collect::<BTreeSet<_>>()
+            && !self.past(&c.id).contains(&b.id)
+            && !self.past(&b.id).contains(&c.id)
+    }
+
+    /// `b` removes holder key `k`: a predecessor seats it and `b` does not.
+    fn removes(&self, b: &RootBundle, k: &Id) -> bool {
+        !b.holders.contains(k)
+            && b.prev
+                .iter()
+                .any(|p| self.by.get(p).is_some_and(|pb| pb.holders.contains(k)))
+    }
+
+    /// Siblings `b` and `c`, one cutting a holder the other keeps.
+    fn cut(&self, b: &RootBundle, c: &RootBundle) -> bool {
+        let cuts = |x: &RootBundle, y: &RootBundle| {
+            self.by.get(&x.prev[0]).is_some_and(|p0| {
+                p0.holders
+                    .iter()
+                    .any(|k| self.removes(x, k) && y.holders.contains(k))
+            })
+        };
+        self.siblings(b, c) && (cuts(b, c) || cuts(c, b))
+    }
+
+    /// Of `ids` (the bundles counting for a reader before these rules), those
+    /// that do not count. Rule 6: a holder (as its owner) that signed two
+    /// siblings, one cutting a holder the other keeps, has no say in any count
+    /// at that head, and a bundle that meets its count only with such a voice
+    /// (a recovery with one at all) does not count. Rule 5: of the siblings
+    /// left, one that needs a voice its sibling removes does not count. Then
+    /// every bundle built on one but a join.
+    fn rule_contested(&self, ids: &Set) -> Set {
+        let bs: Vec<&RootBundle> = ids
+            .iter()
+            .filter_map(|i| self.by.get(i).copied())
+            .filter(|b| !b.prev.is_empty())
+            .collect();
+        let key = |b: &RootBundle| b.prev.iter().copied().collect::<BTreeSet<Id>>();
+        let mut doubles: BTreeMap<BTreeSet<Id>, Set> = BTreeMap::new();
+        for b in &bs {
+            for c in &bs {
+                if !self.cut(b, c) {
+                    continue;
+                }
+                let oc = self.own(&self.voices(c));
+                doubles
+                    .entry(key(b))
+                    .or_default()
+                    .extend(self.own(&self.voices(b)).intersection(&oc).copied());
+            }
+        }
+        let mut out = Set::new();
+        let mut no: BTreeMap<Id, Set> = BTreeMap::new();
+        for b in &bs {
+            let d = doubles.get(&key(b)).cloned().unwrap_or_default();
+            let ks: Set = self
+                .voices(b)
+                .into_iter()
+                .filter(|k| d.contains(&self.owner(k)))
+                .collect();
+            if !ks.is_empty() {
+                let rest: Set = self.voices(b).difference(&ks).copied().collect();
+                if b.recovers.is_some() || !self.meets(b, &rest, None) {
+                    out.insert(b.id);
+                }
+            }
+            no.insert(b.id, ks);
+        }
+        let live: Vec<&&RootBundle> = bs.iter().filter(|b| !out.contains(&b.id)).collect();
+        let needs = |y: &RootBundle, k: &Id| {
+            let v: Set = self.voices(y).difference(&no[&y.id]).copied().collect();
+            let mut less = v.clone();
+            less.remove(k);
+            v.contains(k) && self.meets(y, &v, None) && !self.meets(y, &less, None)
+        };
+        let mut dep = Set::new();
+        for x in &live {
+            for y in &live {
+                if self.siblings(x, y)
+                    && self.by.get(&x.prev[0]).is_some_and(|p0| {
+                        p0.holders.iter().any(|k| self.removes(x, k) && needs(y, k))
+                    })
+                {
+                    dep.insert(y.id);
+                }
+            }
+        }
+        out.extend(dep);
+        loop {
+            let before = out.len();
+            for i in ids {
+                let b = self.by[i];
+                if !out.contains(i) && b.prev.len() < 2 && b.prev.iter().any(|p| out.contains(p)) {
+                    out.insert(*i);
+                }
+            }
+            if out.len() == before {
+                break;
+            }
+        }
+        out
+    }
+
     /// The bundles in force for the reader, sorted; `None` where it roots on
     /// nothing.
     #[must_use]
     pub fn heads(&self, rd: &Reader) -> Option<Vec<Id>> {
         let first = self.first(rd)?;
         let (line, rv) = self.reader_line(rd);
-        let held: Set = self
+        let base: Set = self
             .valid()
             .into_iter()
             .filter(|i| (*i == first || self.past(i).contains(&first)) && !rv.contains(i))
             .collect();
+        let ct = self.rule_contested(&base);
+        let held: Set = base.difference(&ct).copied().collect();
+        if held.is_empty() {
+            return None;
+        }
         let mut acked: Set = line.into_iter().filter(|i| held.contains(i)).collect();
-        // A contested bundle the reader acknowledged leaves it at the
-        // bundles that one extends, and so on down.
+        // A contested bundle the reader acknowledged (a forked join, a rival
+        // recovery, one rules 5 and 6 leave uncounted, or one its own line
+        // holds void) leaves it at the bundles that one extends, and so on
+        // down.
+        let down: Set = self
+            .contest
+            .iter()
+            .chain(&ct)
+            .copied()
+            .chain(rd.acks.iter().filter(|a| rv.contains(*a)).copied())
+            .collect();
         let mut todo: Vec<Id> = rd
             .acks
             .iter()
-            .filter(|i| self.contest.contains(*i))
+            .filter(|i| down.contains(*i))
             .copied()
             .collect();
         let mut seen = Set::new();
@@ -631,7 +755,7 @@ impl<'a> Lineage<'a> {
             for p in &xb.prev {
                 if held.contains(p) {
                     acked.insert(*p);
-                } else if self.contest.contains(p) {
+                } else if down.contains(p) {
                     todo.push(*p);
                 }
             }
@@ -865,4 +989,55 @@ fn fill_past(
         }
     }
     past.insert(i, out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u8) -> Id {
+        [n; 32]
+    }
+    fn set(ns: &[u8]) -> Set {
+        ns.iter().map(|n| id(*n)).collect()
+    }
+    fn bundle(i: u8, prev: &[u8], holders: &[u8], voices: &[u8]) -> RootBundle {
+        RootBundle {
+            id: id(i),
+            prev: prev.iter().map(|n| id(*n)).collect(),
+            version: u32::from(!prev.is_empty()),
+            holders: set(holders),
+            seats: set(&[90]),
+            regime: b"c0".to_vec(),
+            voices: set(voices),
+            recovers: None,
+            concluded: true,
+        }
+    }
+
+    /// #371 item 8, as CIRISKernel 0.5.0 reads it: b0 seats h1 at k1, h2
+    /// and h3; b1 rotates h1 to k1' (k1 and h2 sign); b2, a sibling, keeps
+    /// k1 and adds h4 (h2, h3 and h4 sign). b1 cuts a holder key b2 keeps,
+    /// and h2 signed both, so rule 6 leaves h2 no say on either: neither
+    /// meets its count, and a reader that acknowledged both is back at b0.
+    /// A wait, not a capture: no one gains a count from h1's absence. The
+    /// fold by holder identity (Kernel 0.5.1) moves this case.
+    #[test]
+    fn rotation_beside_a_sibling_waits_at_the_fork() {
+        let (k1, k1r, h2, h3, h4) = (1, 11, 2, 3, 4);
+        let bs = alloc::vec![
+            bundle(100, &[], &[k1, h2, h3], &[k1, h2, h3]),
+            bundle(101, &[100], &[k1r, h2, h3], &[k1, h2]),
+            bundle(102, &[100], &[k1, h2, h3, h4], &[h2, h3, h4]),
+        ];
+        let owners: BTreeMap<Id, Id> = [(id(k1r), id(k1))].into_iter().collect();
+        let l = Lineage::new(&bs, &[], &owners);
+        let rd = Reader {
+            anchor: Some(ReaderAnchor::Bundle(id(100))),
+            acks: alloc::vec![id(101), id(102)],
+        };
+        let f = l.in_force(&rd).unwrap();
+        assert_eq!(f.heads, alloc::vec![id(100)]);
+        assert_eq!(f.holders, set(&[k1, h2, h3]));
+    }
 }

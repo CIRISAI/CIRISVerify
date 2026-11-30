@@ -22,7 +22,7 @@ use ciris_verify_core::cde::{self, Value};
 use ciris_verify_core::edition2::keys::{KeyRecordDirectory, KEY_RECORD_FAMILY};
 use ciris_verify_core::edition2::{
     cose_key, identity_ref, row_id, row_ref, sign_row_statement, thumbprint, Digest32,
-    KeyDirectory, KeyOf,
+    KeyDirectory, KeyOf, MissingKey,
 };
 
 const MODEL: &str = include_str!("vectors/edition2/key_of_iss_model.tsv");
@@ -266,6 +266,9 @@ fn letter(d: &KeyRecordDirectory, kid: &str, iss: &str) -> char {
     match d.key_of(&k, &i) {
         KeyOf::Yes => 'y',
         KeyOf::No => 'n',
+        // Waiting on nothing but the proof itself (CC's step-8 ruling for
+        // 23.9: unproven and not disproved by the bytes held).
+        KeyOf::Waiting(m) if m.iter().all(|x| matches!(x, MissingKey::Proof { .. })) => 'p',
         KeyOf::Waiting(_) => 'w',
         _ => '?',
     }
@@ -289,6 +292,7 @@ fn key_record_directory_agrees_with_the_model() {
         .collect();
 
     let mut checked = 0usize;
+    let mut proof_waits = 0usize;
     let mut diffs: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // Every row in a release build (about 70 s). An unoptimised build (CI's
     // test profile, where ML-DSA verification is slow) replays every 64th
@@ -327,7 +331,11 @@ fn key_record_directory_agrees_with_the_model() {
             for (j, (kid, iss)) in stmts.iter().enumerate() {
                 let got = letter(&d, kid, iss);
                 checked += 1;
-                if got != want[j] {
+                // The one move from the model (its formal KeyOfIss predates
+                // the ruling): an unproven key it answers No waits on proof.
+                if want[j] == 'n' && got == 'p' {
+                    proof_waits += 1;
+                } else if got != want[j] {
                     diffs
                         .entry(format!("{kid}/{iss} model={} verify={got}", want[j]))
                         .or_default()
@@ -338,6 +346,7 @@ fn key_record_directory_agrees_with_the_model() {
     }
     assert_eq!(replayed, (1usize << ENTRIES.len()).div_ceil(stride));
     assert_eq!(checked, replayed * stmts.len() * 2);
+    println!("model No, verify Waiting on proof: {proof_waits}");
     if !diffs.is_empty() {
         let mut msg = String::new();
         for (k, v) in &diffs {

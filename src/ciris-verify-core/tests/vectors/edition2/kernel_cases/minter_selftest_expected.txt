@@ -1,0 +1,26 @@
+rec:A valid
+rec:B valid
+rec:C valid
+rec:N valid
+bind:N valid
+g/A family:author_column
+rec.A.phone/A.phone invalid:kid_not_of_iss
+occ.A.phone/A valid
+occ.A.phone/A.phone valid
+rec.rk.a0/rk.a0 valid
+b0/A valid
+b0/B invalid:BadSignature
+b0/B.iat valid
+md/A valid
+md/B invalid:BadSignature
+md/C invalid:BadSignature
+md/A.phone valid
+edge/A valid
+edge/A.unsorted invalid:trust_accepts_classes_malformed
+edge/A.missing valid
+edge/A.int invalid:NotDeterministic { part: "payload", error: NonShortest }
+edge/A.indef invalid:NotDeterministic { part: "payload", error: Indefinite }
+edge/A.keys invalid:NotDeterministic { part: "payload", error: KeyOrder }
+wd/A valid
+wd/B valid
+dimrow/C valid

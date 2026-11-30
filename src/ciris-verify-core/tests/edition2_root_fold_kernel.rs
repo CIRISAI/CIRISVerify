@@ -2,8 +2,9 @@
 //! trust root's lineage, replayed through `edition2::root_fold`.
 //!
 //! `tests/vectors/edition2/genesis/kernel_root_reader.json` is CIRISKernel's
-//! `crates/ciris-kernel/tests/fixtures/root_reader.json` (branch `root-fold`
-//! 272fcd6), byte for byte, written by its model `models/trust_root/root.py`.
+//! `crates/ciris-kernel/tests/fixtures/root_reader.json` at `kernel-v0.5.1`
+//! (7ef837c; 24 cases), byte for byte, written by its model
+//! `models/trust_root/root.py`.
 //! The model names keys and bundles by short names; here each name is its
 //! SHA-256. Each bundle's own count (the model's `counted`) is restated in
 //! this test, since `root_fold` reads bundles whose count another reader has
@@ -17,7 +18,7 @@ use serde_json::Value as J;
 use sha2::Digest as _;
 
 const FILE: &str = include_str!("vectors/edition2/genesis/kernel_root_reader.json");
-const FILE_SHA256: &str = "196afcde24e602a37dcbbcaaf7463ff0407eb093d1d092330b49aa9e600f96d0";
+const FILE_SHA256: &str = "3bfb4f36e28f9b0b4cc620455dc3e0b6e12f0f5e4a7750d18ef7f582bca77bb2";
 
 fn id(name: &str) -> Digest32 {
     sha2::Sha256::digest(name.as_bytes()).into()
@@ -178,7 +179,7 @@ fn kernel_root_reader_cases() {
     );
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 22);
+    assert_eq!(cases.len(), 24);
     let mut bad = Vec::new();
     for c in cases {
         let name = c["name"].as_str().unwrap();

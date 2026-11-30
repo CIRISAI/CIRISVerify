@@ -106,8 +106,12 @@ fn every_case_gives_its_outcome() {
         //  - a rotation lacking a voice waits on it (`waiting:Voice`) where v1
         //    refused it (`invalid:kid_not_of_iss`).
         let expect = c["expect"].as_str().unwrap();
+        // And CC's step-8 ruling (23.9): a key unproven of its iss, which
+        // nothing held disproves, waits on the proof (`waiting:Proof`) where
+        // v1 refused it.
         let moved = (expect.starts_with("waiting:kid:") && got.starts_with("waiting:record:"))
-            || (expect == "invalid:kid_not_of_iss" && got.starts_with("waiting:Voice"));
+            || (expect == "invalid:kid_not_of_iss"
+                && (got.starts_with("waiting:Voice") || got.starts_with("waiting:Proof")));
         if moved {
             moved_ids.push(id.to_owned());
         } else if got != expect {
