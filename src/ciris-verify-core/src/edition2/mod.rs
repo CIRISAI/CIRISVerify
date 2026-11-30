@@ -2162,4 +2162,86 @@ mod tests {
             Verdict::Invalid(Invalid::NotCoseSign1)
         );
     }
+
+    #[test]
+    fn a_withdrawal_is_not_read_by_its_targets_shape_rule() {
+        let k = key(1);
+        let iss = identity_ref(&thumbprint(k.public_key()));
+        let node = identity_ref(&[9; 32]);
+        let target = Value::Array(vec![
+            Value::Uint(2),
+            Value::Array(vec![Value::int(-16), Value::Bytes([7; 32].to_vec())]),
+        ]);
+        let p = Value::Map(vec![
+            (t("author"), t(&iss)),
+            (t("asserted_at"), Value::Uint(1_763_200_000_123)),
+            (t("refs"), Value::Map(vec![(t("target"), target)])),
+        ]);
+        let fam = "ownership:.relation:.target_kind:.version";
+        for rt in ["withdraws", "recants"] {
+            let b = sign_row_statement(&k, &iss, &node, rt, fam, &p, vec![]).unwrap();
+            assert!(
+                matches!(verify_row_statement(&b, &dir(&[&k])), Verdict::Valid(_)),
+                "{rt}"
+            );
+        }
+        // The binding itself still reads its rule.
+        let b = sign_row_statement(&k, &iss, &node, "delegates_to", fam, &p, vec![]).unwrap();
+        assert!(matches!(
+            verify_row_statement(&b, &dir(&[&k])),
+            Verdict::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn a_key_revocations_shape() {
+        let k = key(1);
+        let iss = identity_ref(&thumbprint(k.public_key()));
+        let rev = |sub: &str, after: Option<Value>, dim: Option<&str>| {
+            let mut m = vec![
+                (t("author"), t(&iss)),
+                (t("asserted_at"), Value::Uint(1_763_200_000_123)),
+            ];
+            if let Some(d) = dim {
+                m.push((t("dimension"), t(d)));
+            }
+            if let Some(a) = after {
+                m.push((t("revoked_after"), a));
+            }
+            let b = sign_row_statement(
+                &k,
+                &iss,
+                sub,
+                "scores",
+                "key:revocation",
+                &Value::Map(m),
+                vec![],
+            )
+            .unwrap();
+            verify_row_statement(&b, &dir(&[&k]))
+        };
+        // The CDDL's shape: no `dimension` (23.8.1 refused it as
+        // malformed:dimension). One carried that names this family is not
+        // read by the shape rule.
+        let v = None;
+        assert!(matches!(
+            rev(&iss, Some(Value::Uint(1_763_200_000_000)), v),
+            Verdict::Valid(_)
+        ));
+        assert!(matches!(
+            rev(&iss, None, Some("key:revocation:v1")),
+            Verdict::Valid(_)
+        ));
+        assert!(matches!(rev(&iss, None, v), Verdict::Valid(_)));
+        assert_eq!(
+            rev(&iss, Some(t("yesterday")), v),
+            Verdict::Invalid(Invalid::Malformed {
+                member: "revoked_after"
+            })
+        );
+        assert_eq!(
+            rev("frank-laptop", None, v),
+            Verdict::Invalid(Invalid::Malformed { member: "sub" })
+        );
+    }
 }
