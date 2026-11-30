@@ -1007,7 +1007,13 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     // The shape rules of the reply, objection and keeps families
     // (`family_shapes`): one function each, called here so no adopter skips
     // one, and public for producers.
-    family_shapes::check_family_shape(&family, &sub, &payload)?;
+    // They are the rules of a row OF the family. A `withdraws` or `recants`
+    // carries its target's family id and no `dimension` (CC 2.4.1): it is a
+    // composer over that row, never a row of the family's own shape, so the
+    // family's shape rule does not read it (23.8.1).
+    if !matches!(row_type.as_str(), "withdraws" | "recants") {
+        family_shapes::check_family_shape(&family, &sub, &payload)?;
+    }
 
     // A delegation's term is ms-time on every `delegates_to` row, whatever
     // its family (CC 2.6.2).
@@ -2058,6 +2064,83 @@ mod tests {
         assert_eq!(
             verify_row_statement(&b[1..], &dir(&[&k])),
             Verdict::Invalid(Invalid::NotCoseSign1)
+        );
+    }
+
+    /// 23.8.1: a family's shape rule is the rule of a row OF the family; a
+    /// `withdraws` or `recants` carrying the family id is not one. An owner's
+    /// withdrawal of an owner-binding carries no `delegation_purpose`.
+    #[test]
+    fn a_withdrawal_is_not_read_by_its_targets_shape_rule() {
+        let k = key(1);
+        let iss = identity_ref(&thumbprint(k.public_key()));
+        let node = identity_ref(&[9; 32]);
+        let target = Value::Array(vec![
+            Value::Uint(2),
+            Value::Array(vec![Value::int(-16), Value::Bytes([7; 32].to_vec())]),
+        ]);
+        let p = Value::Map(vec![
+            (t("author"), t(&iss)),
+            (t("asserted_at"), Value::Uint(1_763_200_000_123)),
+            (t("refs"), Value::Map(vec![(t("target"), target)])),
+        ]);
+        let fam = "ownership:.relation:.target_kind:.version";
+        for rt in ["withdraws", "recants"] {
+            let b = sign_row_statement(&k, &iss, &node, rt, fam, &p, vec![]).unwrap();
+            assert!(
+                matches!(verify_row_statement(&b, &dir(&[&k])), Verdict::Valid(_)),
+                "{rt}"
+            );
+        }
+        // The binding itself still reads its rule.
+        let b = sign_row_statement(&k, &iss, &node, "delegates_to", fam, &p, vec![]).unwrap();
+        assert!(matches!(
+            verify_row_statement(&b, &dir(&[&k])),
+            Verdict::Invalid(_)
+        ));
+    }
+
+    /// 23.8.1: the shape of a `key:revocation:v1` row.
+    #[test]
+    fn a_key_revocations_shape() {
+        let k = key(1);
+        let iss = identity_ref(&thumbprint(k.public_key()));
+        let rev = |sub: &str, after: Option<Value>, dim: &str| {
+            let mut m = vec![
+                (t("author"), t(&iss)),
+                (t("asserted_at"), Value::Uint(1_763_200_000_123)),
+                (t("dimension"), t(dim)),
+            ];
+            if let Some(a) = after {
+                m.push((t("revoked_after"), a));
+            }
+            let b = sign_row_statement(
+                &k,
+                &iss,
+                sub,
+                "scores",
+                "key:revocation",
+                &Value::Map(m),
+                vec![],
+            )
+            .unwrap();
+            verify_row_statement(&b, &dir(&[&k]))
+        };
+        let v = "key:revocation:v1";
+        assert!(matches!(
+            rev(&iss, Some(Value::Uint(1_763_200_000_000)), v),
+            Verdict::Valid(_)
+        ));
+        assert!(matches!(rev(&iss, None, v), Verdict::Valid(_)));
+        assert_eq!(
+            rev(&iss, Some(t("yesterday")), v),
+            Verdict::Invalid(Invalid::Malformed {
+                member: "revoked_after"
+            })
+        );
+        assert_eq!(
+            rev("frank-laptop", None, v),
+            Verdict::Invalid(Invalid::Malformed { member: "sub" })
         );
     }
 }

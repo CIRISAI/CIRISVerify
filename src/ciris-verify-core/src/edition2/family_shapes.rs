@@ -543,6 +543,39 @@ pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Inva
     Ok(())
 }
 
+/// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3; wire
+/// `key:revocation:v1`).
+const KEY_REVOCATION_FAMILY: &str = "key:revocation";
+
+/// `key:revocation:v1` (CC 2.4.1.1), the shape alone: `sub` the revoked
+/// key's identity reference (its thumbprint, never a label); `author` an
+/// identity reference; `dimension` `key:revocation:v1`; `revoked_after`,
+/// where present, an ms-time (absent: revoke-all). Who may revoke and what it
+/// ends are read after the door, never here: the revocation's effect is a
+/// read-time reading, never an admission refusal (23.8.1).
+fn check_key_revocation(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    if !is_identity_ref(sub) {
+        return Err(bad("sub"));
+    }
+    if !payload
+        .get_text("author")
+        .and_then(Value::as_text)
+        .is_some_and(is_identity_ref)
+    {
+        return Err(bad("author"));
+    }
+    if payload.get_text("dimension").and_then(Value::as_text) != Some("key:revocation:v1") {
+        return Err(bad("dimension"));
+    }
+    if payload
+        .get_text("revoked_after")
+        .is_some_and(|v| v.as_u64().is_none())
+    {
+        return Err(bad("revoked_after"));
+    }
+    Ok(())
+}
+
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
 /// its `dimension` binds. Other families have no rule here.
 pub(super) fn check_family_shape(
@@ -562,6 +595,7 @@ pub(super) fn check_family_shape(
             _ => Ok(()),
         },
         OWNERSHIP_FAMILY => check_owner_binding(payload),
+        KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),
         WINDOW_FAMILY => check_window_step(
             family::dimension_leaf(family_id, payload).as_deref(),
