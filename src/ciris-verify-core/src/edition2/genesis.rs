@@ -201,16 +201,96 @@ pub struct GenesisCharter {
     pub receipt_quorum: Option<u32>,
     /// The transparency-service directory (empty: witnessed mode off).
     pub transparency_services: Vec<String>,
-    /// The charter's `suites`, as carried (a non-empty map), where it names
-    /// any: the signature, key-exchange and digest suites in force
-    /// (CIRISConstitution, the suite rotation, 2026-11-30). Absent: the one
-    /// composite suite of today; the empty map is `genesis_bundle_schema`
-    /// (it would name no suite, or say "absent" a second way). This reader
-    /// checks only that it is a non-empty map, never its contents,
-    /// so a bundle that adds a suite this node does not know still reads,
-    /// and the caller can say the node is behind. No suite other than the
-    /// composite verifies here.
-    pub suites: Option<Value>,
+    /// The charter's `suites`, where it names them: the signature,
+    /// key-exchange and digest suites in force (CC 2.6.1.13, CDDL
+    /// `genesis-suites`). Absent: the suites the text names. This reader
+    /// checks the shape only and refuses no bundle for a suite it does not
+    /// implement, so a bundle that adds one still reads and its caller can
+    /// say the node is behind. No signature suite but the composite
+    /// verifies here.
+    pub suites: Option<GenesisSuites>,
+}
+
+/// The suites in force a charter names (CC 2.6.1.13): a map of exactly
+/// three members, each a non-empty set. An empty map, a missing or empty
+/// member, any other member or an element of the wrong type is
+/// `genesis_bundle_schema`; a set out of order or holding a repeat is
+/// `federation_set_semantics_unsorted`. Each set is kept in its carried
+/// (sorted) order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenesisSuites {
+    /// COSE algorithm identifiers (the composite is -70100).
+    pub signature: Vec<i128>,
+    /// `wrap_algorithm` wire strings (CC 3.3.2).
+    pub key_exchange: Vec<String>,
+    /// COSE hash algorithm identifiers (SHA-256 is -16).
+    pub digest: Vec<i128>,
+}
+
+impl GenesisSuites {
+    /// The map as the charter carries it.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        let int = |n: &i128| {
+            if *n >= 0 {
+                Value::Uint(u64::try_from(*n).unwrap_or(u64::MAX))
+            } else {
+                Value::Nint(u64::try_from(-1 - *n).unwrap_or(u64::MAX))
+            }
+        };
+        let text = |k: &str| Value::Text(k.to_owned());
+        let mut m = vec![
+            (
+                text("digest"),
+                Value::Array(self.digest.iter().map(int).collect()),
+            ),
+            (
+                text("signature"),
+                Value::Array(self.signature.iter().map(int).collect()),
+            ),
+            (
+                text("key_exchange"),
+                Value::Array(self.key_exchange.iter().map(|k| text(k)).collect()),
+            ),
+        ];
+        m.sort_by_key(|(k, _)| cde::encode(k));
+        Value::Map(m)
+    }
+
+    fn read(v: &Value) -> Result<Self, Malformed> {
+        const M: &str = "suites";
+        closed_map(v, &["signature", "key_exchange", "digest"], &[], M)?;
+        let set = |k: &str| -> Result<&[Value], Malformed> {
+            let a = v
+                .get_text(k)
+                .and_then(Value::as_array)
+                .filter(|a| !a.is_empty())
+                .ok_or(schema(M))?;
+            Ok(a)
+        };
+        let ints = |a: &[Value]| -> Result<Vec<i128>, Malformed> {
+            a.iter()
+                .map(|x| match *x {
+                    Value::Uint(n) => Ok(i128::from(n)),
+                    Value::Nint(n) => Ok(-1 - i128::from(n)),
+                    _ => Err(schema(M)),
+                })
+                .collect()
+        };
+        let (sig, kex, dig) = (set("signature")?, set("key_exchange")?, set("digest")?);
+        let out = Self {
+            signature: ints(sig)?,
+            key_exchange: kex
+                .iter()
+                .map(|x| x.as_text().map(str::to_owned).ok_or(schema(M)))
+                .collect::<Result<_, _>>()?,
+            digest: ints(dig)?,
+        };
+        for a in [sig, kex, dig] {
+            check_set_order(a, M)?;
+        }
+        Ok(out)
+    }
 }
 
 impl GenesisCharter {
@@ -358,7 +438,7 @@ impl GenesisPlacement {
             m.push((text("transparency_services"), set(&c.transparency_services)));
         }
         if let Some(v) = &c.suites {
-            m.push((text("suites"), v.clone()));
+            m.push((text("suites"), v.to_value()));
         }
         // The deterministic order of a map: by each key's encoding.
         m.sort_by_key(|(k, _)| cde::encode(k));
@@ -1415,12 +1495,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
         .get_text("transparency_services")
         .map(|w| identity_ref_set(w, "transparency_services"))
         .transpose()?;
-    // A non-empty map whose contents a later model settles: read as carried.
-    let suites = match ch.get_text("suites") {
-        None => None,
-        Some(v) if v.as_map().is_some_and(|m| !m.is_empty()) => Some(v.clone()),
-        Some(_) => return Err(schema("suites")),
-    };
+    let suites = ch.get_text("suites").map(GenesisSuites::read).transpose()?;
 
     // The prose checks.
     if prev.is_some() == (version == 1) {
@@ -2742,10 +2817,11 @@ mod tests {
         let a = placement(1, None);
         let mut b = placement(2, None);
         assert_eq!(a.regime(), b.regime());
-        b.charter.suites = Some(Value::Map(vec![(
-            Value::Text("sign".into()),
-            Value::Nint(70099),
-        )]));
+        b.charter.suites = Some(GenesisSuites {
+            signature: vec![-70100],
+            key_exchange: vec!["x25519_mlkem768_aes256_gcm_hkdf_sha256".into()],
+            digest: vec![-16],
+        });
         assert_ne!(a.regime(), b.regime());
     }
 

@@ -164,7 +164,7 @@ fn check_placement(id: &str, p: &GenesisPlacement, e: &J) {
         p.charter
             .suites
             .as_ref()
-            .map(|v| hex::encode(cde::encode(v))),
+            .map(|v| hex::encode(cde::encode(&v.to_value()))),
         e["suites"].as_str().map(str::to_owned),
         "{id}: suites"
     );
@@ -394,22 +394,24 @@ fn join_cases() {
     replay(&f, 46);
 }
 
-/// A charter naming the suites in force (CIRISConstitution, the suite
-/// rotation, 2026-11-30): `genesis_suites_v1.json` and its pool, written by
-/// `gen_genesis_suites_v1.py` over the join generator. The day-one reader
-/// admits `suites` as any non-empty map and carries it (the empty map is
-/// `genesis_bundle_schema`); every other unknown charter
-/// member stays `genesis_bundle_schema`; the count is today's.
+/// A charter naming the suites in force (CC 2.6.1.13, CIRISConstitution
+/// v1.0-rc23-pre9 45434457): `genesis_suites_v2.json` and its pool, written by
+/// `gen_genesis_suites_v2.py` over the join generator. `suites` is a map of
+/// exactly `signature`, `key_exchange` and `digest`, each a non-empty set;
+/// anything else is `genesis_bundle_schema`, a set out of order or repeating
+/// `federation_set_semantics_unsorted`; a suite this reader lacks refuses no
+/// bundle. v1 (any non-empty map, contents unread) stays byte-identical and is
+/// no longer replayed.
 #[test]
 fn suites_cases() {
     const FILES: [(&str, &str); 2] = [
         (
-            include_str!("vectors/edition2/genesis/genesis_suites_v1.json"),
-            "508e62b6458de1a025aeadd4b6371f5a3d4747804f31b0432c6111b8178d62a4",
+            include_str!("vectors/edition2/genesis/genesis_suites_v2.json"),
+            "9935afbc6b91b0f8f33bc503ee5af0ec408d06207d06741540b20c63aad8f886",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_suites_v1.json"),
-            "d1c5ed07fef9c36f5be7ff9106460de957893ea634fcd55f8cf02a389fbdf65f",
+            include_str!("vectors/edition2/genesis/pool_suites_v2.json"),
+            "b42711b5c167755cd758bb55d8b5d2256cbc97f8af85f7399f76e4a9cf2296fd",
         ),
     ];
     for (text, sha) in FILES {
@@ -417,7 +419,115 @@ fn suites_cases() {
     }
     let mut f: J = serde_json::from_str(FILES[0].0).unwrap();
     f["pool"] = serde_json::from_str(FILES[1].0).unwrap();
-    replay(&f, 12);
+    replay(&f, 30);
+}
+
+/// v1 of the suites file (published under the day-one reader, any non-empty
+/// map) read under rc23-pre9's three-member rule: what moves. v1's map
+/// `{sign, kex, digest, since}` is no longer a `genesis-suites`, so every
+/// bundle carrying it is `genesis_bundle_schema` (charter shape is read before
+/// the count and before the recovery rule), and a bundle on one of them
+/// concludes nothing (`prev_not_valid`). The other cases keep their answers.
+#[test]
+fn suites_v1_under_three_member_rule() {
+    let text = include_str!("vectors/edition2/genesis/genesis_suites_v1.json");
+    assert_eq!(
+        sha_hex(text.as_bytes()),
+        "508e62b6458de1a025aeadd4b6371f5a3d4747804f31b0432c6111b8178d62a4"
+    );
+    let mut f: J = serde_json::from_str(text).unwrap();
+    f["pool"] =
+        serde_json::from_str(include_str!("vectors/edition2/genesis/pool_suites_v1.json")).unwrap();
+    let roots = store(f["attestation_root_der"].as_str().unwrap());
+    SEAT_XWING.with(|m| {
+        for v in f["seat_xwing"].as_object().unwrap().values() {
+            m.borrow_mut().insert((
+                v["transit_xwing_pubkey"].as_str().unwrap().to_owned(),
+                v["onion_hop_xwing_pubkey"].as_str().unwrap().to_owned(),
+            ));
+        }
+    });
+    let short = |v: &GenesisVerdict| match v {
+        GenesisVerdict::Valid(_) => "valid".to_owned(),
+        GenesisVerdict::Invalid(m) => format!("invalid:{}", m.reason()),
+        GenesisVerdict::Waiting(_) => "waiting".to_owned(),
+        GenesisVerdict::Nothing(i) => format!("nothing:{}", i.token()),
+    };
+    let was = |e: &J| match e["verdict"].as_str().unwrap() {
+        "valid" => "valid".to_owned(),
+        "invalid" => format!("invalid:{}", e["detail"].as_str().unwrap()),
+        "waiting" => "waiting".to_owned(),
+        _ => format!("nothing:{}", e["token"].as_str().unwrap()),
+    };
+    // Each case's bundle, by case id: its placement where Valid, else its id.
+    let mut valid: BTreeMap<String, GenesisPlacement> = BTreeMap::new();
+    let mut not_valid: BTreeMap<String, Digest32> = BTreeMap::new();
+    let mut moved = vec![];
+    for c in f["cases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let statements: Vec<Vec<u8>> = c["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| pool(&f, k))
+            .collect();
+        let rows: BTreeMap<Digest32, Vec<u8>> = c["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (hex32(r["id"].as_str().unwrap()), pool(&f, &r["statement"])))
+            .collect();
+        let anchor = anchor(&c["anchor"]);
+        let named: Vec<&str> = c["predecessors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("case")?.as_str())
+            .collect();
+        let mut preds: Vec<Predecessor<'_>> = vec![];
+        for k in &named {
+            match (valid.get(*k), not_valid.get(*k)) {
+                (Some(p), _) => preds.push(Predecessor::Valid(p)),
+                (None, Some(o)) => preds.push(Predecessor::NotValid(*o)),
+                _ => {},
+            }
+        }
+        let reading = read_genesis_bundles(&GenesisInput {
+            statements: &statements,
+            rows: &rows,
+            anchor: anchor.as_ref(),
+            predecessors: &preds,
+            attestation_roots: &roots,
+        });
+        let expect = c["expect"].as_array().unwrap();
+        assert_eq!(reading.bundles.len(), expect.len(), "{id}");
+        for (b, e) in reading.bundles.iter().zip(expect) {
+            let (now, then) = (short(&b.verdict), was(e));
+            if now != then {
+                moved.push(format!("{id}: {then} -> {now}"));
+            }
+            match &b.verdict {
+                GenesisVerdict::Valid(p) => {
+                    valid.insert(id.to_owned(), (**p).clone());
+                },
+                _ => {
+                    not_valid.insert(id.to_owned(), b.object_id);
+                },
+            }
+        }
+    }
+    let schema = "invalid:genesis_bundle_schema";
+    assert_eq!(
+        moved,
+        [
+            format!("suites_named: valid -> {schema}"),
+            format!("suites_named_majority: valid -> {schema}"),
+            format!("suites_named_count_unmet: nothing:genesis_bundle_count_unmet -> {schema}"),
+            format!("recovery_adds_suites: invalid:recovery_changes_other_seat -> {schema}"),
+            format!("suites_kept: valid -> {schema}"),
+            "suites_dropped: valid -> nothing:genesis_bundle_prev_not_valid".to_owned(),
+        ]
+    );
 }
 
 /// Replays every case of a case file of v3's shape (`pool` merged in).
