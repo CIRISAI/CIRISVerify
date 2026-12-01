@@ -244,7 +244,7 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel kernel-v0.6.0 e02b7b2, `tests/vectors/persons.json`, eighteen cases),
+/// Kernel's persons cases (CIRISKernel kernel-v0.6.2 6f7222d, `tests/vectors/persons.json`, eighteen cases),
 /// minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_persons_door_verdicts() {
