@@ -158,6 +158,16 @@ fn check_placement(id: &str, p: &GenesisPlacement, e: &J) {
         e["recovered"].as_str(),
         "{id}: recovered"
     );
+    // The charter's `suites`, as carried (files before the suites file carry
+    // none and read null).
+    assert_eq!(
+        p.charter
+            .suites
+            .as_ref()
+            .map(|v| hex::encode(cde::encode(v))),
+        e["suites"].as_str().map(str::to_owned),
+        "{id}: suites"
+    );
     let set = |k: &str| -> Vec<String> {
         e[k].as_array()
             .unwrap()
@@ -382,6 +392,31 @@ fn join_cases() {
     }
     f["pool"] = J::Object(pool);
     replay(&f, 46);
+}
+
+/// A charter naming the suites in force (CIRISConstitution, the suite
+/// rotation, 2026-11-30): `genesis_suites_v1.json` and its pool, written by
+/// `gen_genesis_suites_v1.py` over the join generator. The day-one reader
+/// admits `suites` as any map and carries it; every other unknown charter
+/// member stays `genesis_bundle_schema`; the count is today's.
+#[test]
+fn suites_cases() {
+    const FILES: [(&str, &str); 2] = [
+        (
+            include_str!("vectors/edition2/genesis/genesis_suites_v1.json"),
+            "eb6945d864637fad92d7b84d773e9773c890a9bb920ffb8ac930a8c54dd27ec8",
+        ),
+        (
+            include_str!("vectors/edition2/genesis/pool_suites_v1.json"),
+            "d1c5ed07fef9c36f5be7ff9106460de957893ea634fcd55f8cf02a389fbdf65f",
+        ),
+    ];
+    for (text, sha) in FILES {
+        assert_eq!(sha_hex(text.as_bytes()), sha);
+    }
+    let mut f: J = serde_json::from_str(FILES[0].0).unwrap();
+    f["pool"] = serde_json::from_str(FILES[1].0).unwrap();
+    replay(&f, 12);
 }
 
 /// Replays every case of a case file of v3's shape (`pool` merged in).

@@ -201,6 +201,14 @@ pub struct GenesisCharter {
     pub receipt_quorum: Option<u32>,
     /// The transparency-service directory (empty: witnessed mode off).
     pub transparency_services: Vec<String>,
+    /// The charter's `suites`, as carried (a map), where it names any: the
+    /// signature, key-exchange and digest suites in force (CIRISConstitution,
+    /// the suite rotation, 2026-11-30). Absent: the one composite suite of
+    /// today. This reader checks only that it is a map, never its contents,
+    /// so a bundle that adds a suite this node does not know still reads,
+    /// and the caller can say the node is behind. No suite other than the
+    /// composite verifies here.
+    pub suites: Option<Value>,
 }
 
 impl GenesisCharter {
@@ -346,6 +354,9 @@ impl GenesisPlacement {
         }
         if !c.transparency_services.is_empty() {
             m.push((text("transparency_services"), set(&c.transparency_services)));
+        }
+        if let Some(v) = &c.suites {
+            m.push((text("suites"), v.clone()));
         }
         // The deterministic order of a map: by each key's encoding.
         m.sort_by_key(|(k, _)| cde::encode(k));
@@ -1335,6 +1346,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
             "receipt_cadence_secs",
             "receipt_quorum",
             "transparency_services",
+            "suites",
         ],
         "genesis-charter",
     )?;
@@ -1373,6 +1385,12 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
         .get_text("transparency_services")
         .map(|w| identity_ref_set(w, "transparency_services"))
         .transpose()?;
+    // A map whose contents a later model settles: read as carried.
+    let suites = match ch.get_text("suites") {
+        None => None,
+        Some(v) if v.as_map().is_some() => Some(v.clone()),
+        Some(_) => return Err(schema("suites")),
+    };
 
     // The prose checks.
     if prev.is_some() == (version == 1) {
@@ -1418,6 +1436,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
             receipt_cadence_secs,
             receipt_quorum,
             transparency_services: transparency_services.unwrap_or_default(),
+            suites,
         },
     })
 }
@@ -2116,7 +2135,8 @@ fn recovery_rules(
         && c.attach_window_secs == pc.attach_window_secs
         && c.receipt_cadence_secs == pc.receipt_cadence_secs
         && c.receipt_quorum == pc.receipt_quorum
-        && c.transparency_services == pc.transparency_services;
+        && c.transparency_services == pc.transparency_services
+        && c.suites == pc.suites;
     let same_rows = same_roster
         && pp
             .holders
@@ -2687,6 +2707,15 @@ mod tests {
         assert_eq!(identity_ref_thumbprint("urn:x"), None);
     }
 
+    #[test]
+    fn suites_are_part_of_the_regime() {
+        let a = placement(1, None);
+        let mut b = placement(2, None);
+        assert_eq!(a.regime(), b.regime());
+        b.charter.suites = Some(Value::Map(vec![]));
+        assert_ne!(a.regime(), b.regime());
+    }
+
     fn placement(oid: u8, prev: Option<u8>) -> GenesisPlacement {
         GenesisPlacement {
             object_id: [oid; 32],
@@ -2707,6 +2736,7 @@ mod tests {
                 receipt_cadence_secs: None,
                 receipt_quorum: None,
                 transparency_services: vec![],
+                suites: None,
             },
             counted: vec![],
             recovered: None,
