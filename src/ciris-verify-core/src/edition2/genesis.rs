@@ -201,10 +201,12 @@ pub struct GenesisCharter {
     pub receipt_quorum: Option<u32>,
     /// The transparency-service directory (empty: witnessed mode off).
     pub transparency_services: Vec<String>,
-    /// The charter's `suites`, as carried (a map), where it names any: the
-    /// signature, key-exchange and digest suites in force (CIRISConstitution,
-    /// the suite rotation, 2026-11-30). Absent: the one composite suite of
-    /// today. This reader checks only that it is a map, never its contents,
+    /// The charter's `suites`, as carried (a non-empty map), where it names
+    /// any: the signature, key-exchange and digest suites in force
+    /// (CIRISConstitution, the suite rotation, 2026-11-30). Absent: the one
+    /// composite suite of today; the empty map is `genesis_bundle_schema`
+    /// (it would name no suite, or say "absent" a second way). This reader
+    /// checks only that it is a non-empty map, never its contents,
     /// so a bundle that adds a suite this node does not know still reads,
     /// and the caller can say the node is behind. No suite other than the
     /// composite verifies here.
@@ -1385,10 +1387,10 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
         .get_text("transparency_services")
         .map(|w| identity_ref_set(w, "transparency_services"))
         .transpose()?;
-    // A map whose contents a later model settles: read as carried.
+    // A non-empty map whose contents a later model settles: read as carried.
     let suites = match ch.get_text("suites") {
         None => None,
-        Some(v) if v.as_map().is_some() => Some(v.clone()),
+        Some(v) if v.as_map().is_some_and(|m| !m.is_empty()) => Some(v.clone()),
         Some(_) => return Err(schema("suites")),
     };
 
@@ -2712,7 +2714,10 @@ mod tests {
         let a = placement(1, None);
         let mut b = placement(2, None);
         assert_eq!(a.regime(), b.regime());
-        b.charter.suites = Some(Value::Map(vec![]));
+        b.charter.suites = Some(Value::Map(vec![(
+            Value::Text("sign".into()),
+            Value::Nint(70099),
+        )]));
         assert_ne!(a.regime(), b.regime());
     }
 

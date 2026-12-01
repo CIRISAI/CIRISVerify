@@ -397,14 +397,15 @@ fn join_cases() {
 /// A charter naming the suites in force (CIRISConstitution, the suite
 /// rotation, 2026-11-30): `genesis_suites_v1.json` and its pool, written by
 /// `gen_genesis_suites_v1.py` over the join generator. The day-one reader
-/// admits `suites` as any map and carries it; every other unknown charter
+/// admits `suites` as any non-empty map and carries it (the empty map is
+/// `genesis_bundle_schema`); every other unknown charter
 /// member stays `genesis_bundle_schema`; the count is today's.
 #[test]
 fn suites_cases() {
     const FILES: [(&str, &str); 2] = [
         (
             include_str!("vectors/edition2/genesis/genesis_suites_v1.json"),
-            "eb6945d864637fad92d7b84d773e9773c890a9bb920ffb8ac930a8c54dd27ec8",
+            "508e62b6458de1a025aeadd4b6371f5a3d4747804f31b0432c6111b8178d62a4",
         ),
         (
             include_str!("vectors/edition2/genesis/pool_suites_v1.json"),

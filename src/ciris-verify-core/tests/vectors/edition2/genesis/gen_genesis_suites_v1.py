@@ -2,8 +2,9 @@
 # 2026-11-30, the day-one reader). Earlier files and their pools are unchanged and still replayed.
 #
 # The rules these cases fix:
-#   - the charter admits ONE more optional member, `suites`, and it must be a map (else genesis_bundle_schema);
-#     the day-one reader checks nothing inside it and refuses nothing for it: any map, the empty map included;
+#   - the charter admits ONE more optional member, `suites`, and it must be a non-empty map (else
+#     genesis_bundle_schema: the empty map would either name no suite in force or say "absent" a second way);
+#     the day-one reader checks nothing inside a non-empty map and refuses nothing for its contents;
 #   - absent, the charter reads as today (the minted genesis is unchanged);
 #   - a bundle naming suites stands or falls by everything else, counted exactly as today (a strict majority of
 #     the predecessor's holders); the placement carries the map as signed (`suites`: its CBOR, hex);
@@ -60,8 +61,9 @@ PS3 = later((A, B, C), GN, 2, OID, at=T2 + 2000, charter_edit=with_suites(SUITES
 case("suites_named_count_unmet", "The same change signed by A alone: counted as today, it concludes nothing.",
      [voice(A, PS3)], held(*GN), None, none(PS3, "genesis_bundle_count_unmet"), predecessors=pre("first"))
 PE = later((A, B, C), GN, 2, OID, at=T2 + 3000, charter_edit=with_suites({}))
-case("suites_empty_map", "suites as the empty map: a map, unchecked, Valid.", [voice(k, PE) for k in (A, B, C)],
-     held(*GN), None, valid(PE, placed(PE, (A, B, C), (A, B, C), [G])), predecessors=pre("first"))
+case("suites_empty_map", "suites as the empty map: genesis_bundle_schema (absent is today's suites; present names "
+     "at least one).", [voice(k, PE) for k in (A, B, C)], held(*GN), None, inv(PE, "genesis_bundle_schema"),
+     predecessors=pre("first"))
 PA = later((A, B, C), GN, 2, OID, at=T2 + 4000, charter_edit=with_suites(["ml-dsa-65-ed25519"]))
 case("suites_not_a_map", "suites as an array: genesis_bundle_schema.", [voice(k, PA) for k in (A, B, C)],
      held(*GN), None, inv(PA, "genesis_bundle_schema"), predecessors=pre("first"))
