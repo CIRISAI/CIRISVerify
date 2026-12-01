@@ -1013,21 +1013,19 @@ pub fn in_force(
                 .and_then(|pp| pp.holder(h))?;
             Some((old.kid, p.holder(h)?.kid))
         });
-        // A routine rotation (CIRISKernel WIRE_MAP G43): outside a recovery,
-        // a holder whose identity reference is unchanged and whose cited key
-        // record moves, from the one key the held predecessors seat it at to
-        // a key none of them seats. `rotates` carries one; a bundle that
-        // moves several holders' keys presents none, and each move reads as
-        // a removal and an addition, as before.
-        let rotates = if p.recovered.is_some() {
-            None
+        // The routine rotations (CIRISKernel WIRE_MAP G43): outside a
+        // recovery, each holder whose identity reference is unchanged and
+        // whose cited key record moves, from the one key the held
+        // predecessors seat it at, to its new key. The fold checks each
+        // pair's shape on its own.
+        let rotates: Vec<(Digest32, Digest32)> = if p.recovered.is_some() {
+            Vec::new()
         } else {
             let preds: Vec<&GenesisPlacement> = p
                 .predecessors()
                 .filter_map(|x| by.get(&x).copied())
                 .collect();
-            let moved: Vec<(Digest32, Digest32)> = p
-                .holders
+            p.holders
                 .iter()
                 .filter_map(|h| {
                     let olds: BTreeSet<Digest32> = preds
@@ -1038,11 +1036,7 @@ pub fn in_force(
                     let old = *olds.iter().next()?;
                     (olds.len() == 1 && old != h.kid).then_some((old, h.kid))
                 })
-                .collect();
-            match moved.as_slice() {
-                [one] => Some(*one),
-                _ => None,
-            }
+                .collect()
         };
         bundles.push(RootBundle {
             id: p.object_id,

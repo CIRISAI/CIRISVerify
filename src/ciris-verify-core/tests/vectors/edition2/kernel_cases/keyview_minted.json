@@ -435,7 +435,6 @@
       "A",
       "B",
       "C",
-      "D",
       "E"
      ],
      "fn": "seat::voices_with",
@@ -790,14 +789,6 @@
      "statement_id_hex": "bf7d498292c92fd4f17bd7326461f4a2a34e134f633acc56a8e2da1122c38da3"
     },
     {
-     "key": "D",
-     "label": "x/D",
-     "of": "x",
-     "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
-     "statement": "426b42c3cc9f8c7c",
-     "statement_id_hex": "3e0b23ffae4416ab6e290c2ca0e09bd5b453b2cbd4730427942f108695bc709f"
-    },
-    {
      "key": "E",
      "label": "x/E",
      "of": "x",
@@ -978,7 +969,7 @@
     "identity": null
    },
    "source": {
-    "case": "a cosigned row: C, one cosigner, revoked itself after 2 (naming nothing); x signed at 3: C's voice drops, A B D E F stay (five of seven, the admission's count: x concludes)",
+    "case": "a cosigned row: C, one cosigner, revoked itself after 2 (naming nothing); x signed at 3: C's voice drops, A B D E F stay (five of seven, more than the room's majority: x concludes)",
     "check": "models/causal_kernel/check_key_view.py"
    },
    "statements": [
@@ -1877,14 +1868,6 @@
      "statement_id_hex": "3e0b23ffae4416ab6e290c2ca0e09bd5b453b2cbd4730427942f108695bc709f"
     },
     {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
-     "statement": "e90b61575da829cd",
-     "statement_id_hex": "9ce431c4547fe36d14e062231349e2880c51d9d555d86a66aeb5870e64c0ef71"
-    },
-    {
      "key": "F",
      "label": "rF/F",
      "of": "rF",
@@ -2417,14 +2400,6 @@
      "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
      "statement": "426b42c3cc9f8c7c",
      "statement_id_hex": "3e0b23ffae4416ab6e290c2ca0e09bd5b453b2cbd4730427942f108695bc709f"
-    },
-    {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
-     "statement": "e90b61575da829cd",
-     "statement_id_hex": "9ce431c4547fe36d14e062231349e2880c51d9d555d86a66aeb5870e64c0ef71"
     },
     {
      "key": "F",
@@ -2961,14 +2936,6 @@
      "statement_id_hex": "3e0b23ffae4416ab6e290c2ca0e09bd5b453b2cbd4730427942f108695bc709f"
     },
     {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
-     "statement": "e90b61575da829cd",
-     "statement_id_hex": "9ce431c4547fe36d14e062231349e2880c51d9d555d86a66aeb5870e64c0ef71"
-    },
-    {
      "key": "F",
      "label": "rF/F",
      "of": "rF",
@@ -3114,6 +3081,9 @@
     "rA": {
      "row_id_hex": "d98de11da5ebda762005ee01fe0b8507300018abba17584ed01c8a80b692ce8e"
     },
+    "rE": {
+     "row_id_hex": "caeecf9cd61686a59855453fbea966313eb74bcb9e5e76d5f1e1051aace3dc94"
+    },
     "rF": {
      "row_id_hex": "78df3b9dbf1d9184f95357b91c8476f65f49da6bdc46a09a59c7e4b88355a025"
     },
@@ -3154,7 +3124,7 @@
     "identity": null
    },
    "source": {
-    "case": "and with x final by acknowledgement (three of seven receipts): x stands for everyone, a reader with no line too",
+    "case": "and with x final by acknowledgement (four of seven receipts): x stands for everyone, a reader with no line too",
     "check": "models/causal_kernel/check_key_view.py"
    },
    "statements": [
@@ -3511,14 +3481,6 @@
      "statement_id_hex": "3e0b23ffae4416ab6e290c2ca0e09bd5b453b2cbd4730427942f108695bc709f"
     },
     {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "bca083f2c9766b64e36585e06657ef79aaa764a273e883b8cbc9ee3c8c65d86d",
-     "statement": "e90b61575da829cd",
-     "statement_id_hex": "9ce431c4547fe36d14e062231349e2880c51d9d555d86a66aeb5870e64c0ef71"
-    },
-    {
      "key": "F",
      "label": "rF/F",
      "of": "rF",
@@ -3541,6 +3503,14 @@
      "row_id_hex": "d98de11da5ebda762005ee01fe0b8507300018abba17584ed01c8a80b692ce8e",
      "statement": "ff48a37c43b656be",
      "statement_id_hex": "4088499b1abddcf4c0a2a334a4ccf0c286445eb7a3b222e35f8f3bf0f188074a"
+    },
+    {
+     "key": "E",
+     "label": "rE/E",
+     "of": "rE",
+     "row_id_hex": "caeecf9cd61686a59855453fbea966313eb74bcb9e5e76d5f1e1051aace3dc94",
+     "statement": "3433840d0d2d9961",
+     "statement_id_hex": "3d6d02b16ec745a197caa8b98759acab6caafe51c9b95308c3b1e88c0e9173f7"
     }
    ]
   },
@@ -4116,14 +4086,6 @@
      "row_id_hex": "691578e4c33b0998cec2fc35508b3a63e9a0fa3b56b59b8282b5967953c55142",
      "statement": "15bc9c3bd16b06a4",
      "statement_id_hex": "23e035520792ad7ae53efacae4c41cb5526bb1d4ff24c7e1470dac32eaa51f02"
-    },
-    {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "691578e4c33b0998cec2fc35508b3a63e9a0fa3b56b59b8282b5967953c55142",
-     "statement": "b2786c7b4e0a96df",
-     "statement_id_hex": "daf2de6d2f42f703af4a67db90096b34e87f98ea5db789257ad5e0da6b65a127"
     },
     {
      "key": "P1",
@@ -4760,14 +4722,6 @@
      "statement_id_hex": "23e035520792ad7ae53efacae4c41cb5526bb1d4ff24c7e1470dac32eaa51f02"
     },
     {
-     "key": "E",
-     "label": "x/E",
-     "of": "x",
-     "row_id_hex": "691578e4c33b0998cec2fc35508b3a63e9a0fa3b56b59b8282b5967953c55142",
-     "statement": "b2786c7b4e0a96df",
-     "statement_id_hex": "daf2de6d2f42f703af4a67db90096b34e87f98ea5db789257ad5e0da6b65a127"
-    },
-    {
      "key": "P1",
      "label": "SP/P1",
      "of": "SP",
@@ -4845,7 +4799,7 @@
  "form": "ciris-verify-minted-cases/1",
  "minted_from": {
   "constitution": "CIRISConstitution rc23-next d5d42bf",
-  "file_sha256": "a2727a44cf1260d23bc01c38d83980fc88580c9f8915e5570acbb43e2a012c1c",
+  "file_sha256": "4ca896bf9b987624a32a595db747596b804eabe8a0c2138612ae1f272779eef1",
   "form": "ciris-kernel-cases/1"
  },
  "minter": "CIRISVerify tests/vectors/edition2/kernel_cases/mint_cases.py",

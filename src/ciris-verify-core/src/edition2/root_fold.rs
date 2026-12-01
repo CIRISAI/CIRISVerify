@@ -72,26 +72,38 @@ pub struct RootBundle {
     pub voices: Set,
     /// A recovery: the holder key it replaces and the key it seats.
     pub recovers: Option<(Id, Id)>,
-    /// A routine rotation by this (ordinary, counted) bundle: the holder's
-    /// old key and its new key. Read only where the old key's statement
-    /// over this bundle is a voice and the bundle has the shape of one (the
-    /// old key a predecessor seats and this bundle does not, the new key
-    /// this bundle seats and no predecessor does); so read, it is no removal
-    /// of the holder. Caller duty (CIRISKernel WIRE_MAP G43): present it
-    /// only where the holder's identity reference is unchanged and only its
-    /// cited key record moves, outside a recovery.
-    pub rotates: Option<(Id, Id)>,
+    /// The routine rotations by this (ordinary, counted) bundle, each a
+    /// holder's old key and its new key; a bundle may rotate several holders
+    /// (CC 2.6.1.11, "Which key a later bundle seats"; CIRISKernel 0.6). Each
+    /// pair is read alone, only where the old key's statement over this
+    /// bundle is a voice and the pair has the shape of one (the old key a
+    /// predecessor seats and this bundle does not, the new key this bundle
+    /// seats and no predecessor does): a malformed pair links no keys and the
+    /// others still count. So read, a rotation is no removal of the holder.
+    /// Caller duty (CIRISKernel WIRE_MAP G43): present a pair only where the
+    /// holder's identity reference is unchanged and only its cited key record
+    /// moves, outside a recovery.
+    pub rotates: Vec<(Id, Id)>,
     /// Its own count concluded (its predecessors' included).
     pub concluded: bool,
 }
 
 /// A holder key's revocation, as the caller read it.
+///
+/// The bound comes from the revocation's `revoked_after` alone (CC 2.4.1.1:
+/// absent is revoke-all; a later revocation may lower it, never raise it):
+/// with several revocations of a key a statement counts only on a bundle at
+/// or before every bound. A revocation's `trusted_through` bounds nothing, so
+/// a caller does not present it as `bound`. A bound never unmakes the
+/// lineage's first bundle (CC 2.6.1.11, "The first bundle's count stands";
+/// CIRISKernel 0.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyRevocation {
     /// The key.
     pub key: Id,
-    /// The last bundle its statements are good on; `None`: no bound, and the
-    /// key leaves the live holders.
+    /// The last bundle its statements are good on, the caller's reading of
+    /// `revoked_after` (a bundle whose `iat` is not after it); `None`: no
+    /// bound, and the key leaves the live holders.
     pub bound: Option<Id>,
 }
 
@@ -231,41 +243,53 @@ impl<'a> Lineage<'a> {
         b.voices
             .iter()
             .filter(|k| {
-                let mut bounds = self
-                    .revokes
-                    .iter()
-                    .filter(|r| r.key == **k)
-                    .filter_map(|r| r.bound)
-                    .peekable();
-                bounds.peek().is_none()
-                    || bounds.any(|x| self.by.contains_key(&x) && self.in_line(&b.id, &x))
+                // The effective bound is the least across the key's
+                // revocations: the statement counts only on a bundle at or
+                // before every bound; the first bundle's count stands.
+                b.prev.is_empty()
+                    || self
+                        .revokes
+                        .iter()
+                        .filter(|r| r.key == **k)
+                        .filter_map(|r| r.bound)
+                        .all(|x| self.by.contains_key(&x) && self.in_line(&b.id, &x))
             })
             .copied()
             .collect()
     }
 
-    /// `b`'s rotation, where the old key signed it and it has the shape of
-    /// one; a declared rotation onto a key a predecessor already seats is a
-    /// removal and links no keys.
-    fn signed_rotation(&self, b: &RootBundle) -> Option<(Id, Id)> {
-        let (old, new) = b.rotates?;
+    /// `b`'s rotations whose old key signed it and which have the shape of
+    /// one, each pair read alone; a declared rotation onto a key a
+    /// predecessor already seats is a removal and links no keys.
+    fn signed_rotations(&self, b: &RootBundle) -> Vec<(Id, Id)> {
+        if b.rotates.is_empty() {
+            return Vec::new();
+        }
         let ps: Vec<&RootBundle> = b
             .prev
             .iter()
             .filter_map(|p| self.by.get(p).copied())
             .collect();
-        let shaped = old != new
-            && !b.holders.contains(&old)
-            && b.holders.contains(&new)
-            && ps.iter().any(|p| p.holders.contains(&old))
-            && !ps.iter().any(|p| p.holders.contains(&new));
-        (shaped && self.voices(b).contains(&old)).then_some((old, new))
+        let voices = self.voices(b);
+        b.rotates
+            .iter()
+            .copied()
+            .filter(|(old, new)| {
+                old != new
+                    && !b.holders.contains(old)
+                    && b.holders.contains(new)
+                    && ps.iter().any(|p| p.holders.contains(old))
+                    && !ps.iter().any(|p| p.holders.contains(new))
+                    && voices.contains(old)
+            })
+            .collect()
     }
 
-    /// `b`'s signed rotation moves the holder at key `k` to a new key: `b`
-    /// keeps that holder (CC 2.6.1.11, which key a later bundle seats).
+    /// One of `b`'s signed rotations moves the holder at key `k` to a new
+    /// key: `b` keeps that holder (CC 2.6.1.11, which key a later bundle
+    /// seats).
     fn rotates_holder(&self, b: &RootBundle, k: &Id) -> bool {
-        self.signed_rotation(b).is_some_and(|(old, _)| old == *k)
+        self.signed_rotations(b).iter().any(|(old, _)| old == k)
     }
 
     /// The fold's holder identity at `tips`: keys are one holder where a
@@ -282,13 +306,12 @@ impl<'a> Lineage<'a> {
             if !lines.contains(&b.id) || !b.concluded {
                 continue;
             }
-            let Some((old, new)) = self.signed_rotation(b) else {
-                continue;
-            };
-            let (ra, rb) = (find_in(&own, &old), find_in(&own, &new));
-            if ra != rb {
-                let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-                own.insert(hi, lo);
+            for (old, new) in self.signed_rotations(b) {
+                let (ra, rb) = (find_in(&own, &old), find_in(&own, &new));
+                if ra != rb {
+                    let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+                    own.insert(hi, lo);
+                }
             }
         }
         own
@@ -743,11 +766,12 @@ impl<'a> Lineage<'a> {
                 // rotating the same old key to a different new key are no
                 // cut, but the holder signed both and is a double signer
                 // there (as its owner, so under any of its keys).
-                if let (Some((ob, nb)), Some((oc, nc))) =
-                    (self.signed_rotation(b), self.signed_rotation(c))
-                {
-                    if ob == oc && nb != nc && self.siblings(b, c) {
-                        doubles.entry(key(b)).or_default().insert(self.owner(&ob));
+                let rc = self.signed_rotations(c);
+                for (ob, nb) in self.signed_rotations(b) {
+                    for &(oc, nc) in &rc {
+                        if ob == oc && nb != nc && self.siblings(b, c) {
+                            doubles.entry(key(b)).or_default().insert(self.owner(&ob));
+                        }
                     }
                 }
                 if !self.cut(b, c) {
@@ -1034,8 +1058,7 @@ impl<'a> Lineage<'a> {
                     // that neither rotates nor recovers it) takes it out.
                     let srot = a
                         .filter(|_| f == Field::Holders)
-                        .and_then(|a| self.signed_rotation(a))
-                        .filter(|r| r.1 == *k);
+                        .and_then(|a| self.signed_rotations(a).into_iter().find(|r| r.1 == *k));
                     if let Some((old, _)) = srot {
                         let out = self.removals(&t2.id, &old, f).iter().any(|r| {
                             r.recovers.is_none()
@@ -1156,7 +1179,7 @@ mod tests {
             regime: b"c0".to_vec(),
             voices: set(voices),
             recovers: None,
-            rotates: None,
+            rotates: vec![],
             concluded: true,
         }
     }
@@ -1197,7 +1220,7 @@ mod tests {
     fn a_declared_rotation_beside_a_sibling_folds() {
         let (k1, k1r, h2, h3, h4) = (1, 11, 2, 3, 4);
         let mut b1 = bundle(101, &[100], &[k1r, h2, h3], &[k1, h2]);
-        b1.rotates = Some((id(k1), id(k1r)));
+        b1.rotates = vec![(id(k1), id(k1r))];
         let bs = alloc::vec![
             bundle(100, &[], &[k1, h2, h3], &[k1, h2, h3]),
             b1,
@@ -1215,7 +1238,7 @@ mod tests {
         assert_eq!(l.holder_at(&id(k1r), &f.heads), id(k1));
         // Not signed by the old key: no rotation, a removal (a cut, as before).
         let mut b1u = bundle(101, &[100], &[k1r, h2, h3], &[h2, h3]);
-        b1u.rotates = Some((id(k1), id(k1r)));
+        b1u.rotates = vec![(id(k1), id(k1r))];
         let bs = alloc::vec![
             bundle(100, &[], &[k1, h2, h3], &[k1, h2, h3]),
             b1u,

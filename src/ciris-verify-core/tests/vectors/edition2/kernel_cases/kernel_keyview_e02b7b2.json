@@ -1660,11 +1660,6 @@
     },
     {
      "of": "x",
-     "key": "D",
-     "as": "self"
-    },
-    {
-     "of": "x",
      "key": "E",
      "as": "self"
     }
@@ -1694,7 +1689,6 @@
       "A",
       "B",
       "C",
-      "D",
       "E"
      ]
     }
@@ -1704,7 +1698,7 @@
    "id": "key.view.cosigner_revoked_after",
    "source": {
     "check": "models/causal_kernel/check_key_view.py",
-    "case": "a cosigned row: C, one cosigner, revoked itself after 2 (naming nothing); x signed at 3: C's voice drops, A B D E F stay (five of seven, the admission's count: x concludes)"
+    "case": "a cosigned row: C, one cosigner, revoked itself after 2 (naming nothing); x signed at 3: C's voice drops, A B D E F stay (five of seven, more than the room's majority: x concludes)"
    },
    "keys": [
     {
@@ -4116,11 +4110,6 @@
      "as": "self"
     },
     {
-     "of": "x",
-     "key": "E",
-     "as": "self"
-    },
-    {
      "of": "rF",
      "key": "F",
      "as": "self"
@@ -5348,11 +5337,6 @@
     {
      "of": "x",
      "key": "D",
-     "as": "self"
-    },
-    {
-     "of": "x",
-     "key": "E",
      "as": "self"
     },
     {
@@ -6586,11 +6570,6 @@
      "as": "self"
     },
     {
-     "of": "x",
-     "key": "E",
-     "as": "self"
-    },
-    {
      "of": "rF",
      "key": "F",
      "as": "self"
@@ -6625,7 +6604,7 @@
    "id": "key.view.final_by_ack",
    "source": {
     "check": "models/causal_kernel/check_key_view.py",
-    "case": "and with x final by acknowledgement (three of seven receipts): x stands for everyone, a reader with no line too"
+    "case": "and with x final by acknowledgement (four of seven receipts): x stands for everyone, a reader with no line too"
    },
    "keys": [
     {
@@ -7647,6 +7626,31 @@
        ]
       }
      }
+    },
+    "rE": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
     }
    },
    "statements": [
@@ -7871,11 +7875,6 @@
      "as": "self"
     },
     {
-     "of": "x",
-     "key": "E",
-     "as": "self"
-    },
-    {
      "of": "rF",
      "key": "F",
      "as": "self"
@@ -7888,6 +7887,11 @@
     {
      "of": "rA",
      "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "rE",
+     "key": "E",
      "as": "self"
     }
    ],
@@ -9267,11 +9271,6 @@
     {
      "of": "x",
      "key": "D",
-     "as": "self"
-    },
-    {
-     "of": "x",
-     "key": "E",
      "as": "self"
     },
     {
@@ -10731,11 +10730,6 @@
     {
      "of": "x",
      "key": "D",
-     "as": "self"
-    },
-    {
-     "of": "x",
-     "key": "E",
      "as": "self"
     },
     {

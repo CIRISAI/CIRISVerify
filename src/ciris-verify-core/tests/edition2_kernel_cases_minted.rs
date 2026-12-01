@@ -219,7 +219,7 @@ fn kernel_seats_read_back_valid() {
     assert_eq!(n, 279);
 }
 
-/// Kernel's key-view cases (CIRISKernel `k052-roomkey-map` 119f94f, `tests/vectors/keyview.json`, eleven cases;
+/// Kernel's key-view cases (CIRISKernel kernel-v0.6.0 e02b7b2, `tests/vectors/keyview.json`, eleven cases;
 /// case 31's old-key statement marked `outside_record`), minted here. Every statement's
 /// verdict at verify's door, the case's own records, occurrences and nothing else held: no revocation is put in
 /// the directory (CC 2.4.1.1: the after-revocation reading is read-time only, never a door refusal).
@@ -244,7 +244,7 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel `k052-roomkey-map` 119f94f, `tests/vectors/persons.json`, seventeen cases),
+/// Kernel's persons cases (CIRISKernel kernel-v0.6.0 e02b7b2, `tests/vectors/persons.json`, eighteen cases),
 /// minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_persons_door_verdicts() {

@@ -51,7 +51,6 @@ key.view.expired_in_time_vote acc.x/Z valid
 key.view.expired_in_time_vote x/A valid
 key.view.expired_in_time_vote x/B valid
 key.view.expired_in_time_vote x/C valid
-key.view.expired_in_time_vote x/D valid
 key.view.expired_in_time_vote x/E valid
 key.view.cosigner_revoked_after kA/A valid
 key.view.cosigner_revoked_after kB/B valid
@@ -143,7 +142,6 @@ key.view.wipe_no_bound x/A valid
 key.view.wipe_no_bound x/B valid
 key.view.wipe_no_bound x/C valid
 key.view.wipe_no_bound x/D valid
-key.view.wipe_no_bound x/E valid
 key.view.wipe_no_bound rF/F valid
 key.view.reader_took_up kA/A valid
 key.view.reader_took_up kB/B valid
@@ -189,7 +187,6 @@ key.view.reader_took_up x/A valid
 key.view.reader_took_up x/B valid
 key.view.reader_took_up x/C valid
 key.view.reader_took_up x/D valid
-key.view.reader_took_up x/E valid
 key.view.reader_took_up rF/F valid
 key.view.reader_never_took_up kA/A valid
 key.view.reader_never_took_up kB/B valid
@@ -235,7 +232,6 @@ key.view.reader_never_took_up x/A valid
 key.view.reader_never_took_up x/B valid
 key.view.reader_never_took_up x/C valid
 key.view.reader_never_took_up x/D valid
-key.view.reader_never_took_up x/E valid
 key.view.reader_never_took_up rF/F valid
 key.view.final_by_ack kA/A valid
 key.view.final_by_ack kB/B valid
@@ -281,10 +277,10 @@ key.view.final_by_ack x/A valid
 key.view.final_by_ack x/B valid
 key.view.final_by_ack x/C valid
 key.view.final_by_ack x/D valid
-key.view.final_by_ack x/E valid
 key.view.final_by_ack rF/F valid
 key.view.final_by_ack rG/G valid
 key.view.final_by_ack rA/A valid
+key.view.final_by_ack rE/E valid
 key.view.rotation_unvoided kA/A valid
 key.view.rotation_unvoided kB/B valid
 key.view.rotation_unvoided kC/C valid
@@ -331,7 +327,6 @@ key.view.rotation_unvoided x/A valid
 key.view.rotation_unvoided x/B valid
 key.view.rotation_unvoided x/C valid
 key.view.rotation_unvoided x/D valid
-key.view.rotation_unvoided x/E valid
 key.view.rotation_unvoided SP/P1 valid
 key.view.rotation_unvoided aP2/P1 valid
 key.view.rotation_unvoided aP2/P2 valid
@@ -385,7 +380,6 @@ key.view.eviction_voids_rotation x/A valid
 key.view.eviction_voids_rotation x/B valid
 key.view.eviction_voids_rotation x/C valid
 key.view.eviction_voids_rotation x/D valid
-key.view.eviction_voids_rotation x/E valid
 key.view.eviction_voids_rotation SP/P1 valid
 key.view.eviction_voids_rotation aP2/P1 valid
 key.view.eviction_voids_rotation aP2/P2 valid

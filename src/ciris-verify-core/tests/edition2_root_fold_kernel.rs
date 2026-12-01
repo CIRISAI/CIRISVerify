@@ -2,15 +2,10 @@
 //! trust root's lineage, replayed through `edition2::root_fold`.
 //!
 //! `tests/vectors/edition2/genesis/kernel_root_reader.json` is CIRISKernel's
-//! `crates/ciris-kernel/tests/fixtures/root_reader.json` at 39a8478 (branch
-//! `k057-root-holder`: kernel-v0.5.6 with the fold by holder identity,
-//! CIRISKernel#63; 29 cases), byte for byte, written by its model
-//! `models/trust_root/root.py`.
-//! The file does not carry a bundle's `rotates`; each is restated here by
-//! WIRE_MAP G43's rule as keys can state it: outside a recovery, exactly one
-//! key of the first predecessor leaves and exactly one key no predecessor
-//! seats enters. That matches the `rotates` of Kernel's `root.json` (same
-//! commit, same case names) on every bundle of all 29 cases.
+//! `crates/ciris-kernel/tests/fixtures/root_reader.json` at kernel-v0.6.0
+//! (e02b7b2: the fold by holder identity, CIRISKernel#63, with `rotates` a
+//! set of pairs exported per bundle; 29 cases), byte for byte, written by its
+//! model `models/trust_root/root.py`.
 //! The model names keys and bundles by short names; here each name is its
 //! SHA-256. Each bundle's own count (the model's `counted`) is restated in
 //! this test, since `root_fold` reads bundles whose count another reader has
@@ -26,7 +21,7 @@ use serde_json::Value as J;
 use sha2::Digest as _;
 
 const FILE: &str = include_str!("vectors/edition2/genesis/kernel_root_reader.json");
-const FILE_SHA256: &str = "b835634c57d11973da011ac690b3c2a10a9d5e158ba979ab1da5c4e32f8bc878";
+const FILE_SHA256: &str = "3b98ba7550800ad84540da8b67027652c814c85d8bd0f7e5912d4f0d4c645d00";
 
 fn id(name: &str) -> Digest32 {
     sha2::Sha256::digest(name.as_bytes()).into()
@@ -54,8 +49,8 @@ struct Named<'a> {
     seats: BTreeSet<&'a str>,
     charter: &'a str,
     recovers: Option<(&'a str, &'a str)>,
-    /// A routine rotation, restated by G43 (see the module doc).
-    rotates: Option<(&'a str, &'a str)>,
+    /// The routine rotations, as the file carries them (WIRE_MAP G43).
+    rotates: Vec<(&'a str, &'a str)>,
     /// The keys whose statement carries the bundle's `iat`.
     stmts: BTreeSet<String>,
 }
@@ -73,7 +68,12 @@ fn named(b: &J) -> Named<'_> {
         recovers: b["recovers"]
             .as_array()
             .map(|r| (r[0].as_str().unwrap(), r[1].as_str().unwrap())),
-        rotates: None,
+        rotates: b["rotates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r[0].as_str().unwrap(), r[1].as_str().unwrap()))
+            .collect(),
         stmts: b["stmts"]
             .as_array()
             .unwrap()
@@ -94,7 +94,7 @@ fn root_bundle(n: &Named<'_>, concluded: bool) -> RootBundle {
         regime: n.charter.as_bytes().to_vec(),
         voices: n.stmts.iter().map(|k| id(k)).collect(),
         recovers: n.recovers.map(|(a, b)| (id(a), id(b))),
-        rotates: n.rotates.map(|(a, b)| (id(a), id(b))),
+        rotates: n.rotates.iter().map(|(a, b)| (id(a), id(b))).collect(),
         concluded,
     }
 }
@@ -187,34 +187,6 @@ fn conclude<'a>(
         .collect()
 }
 
-/// G43 as keys state it: outside a recovery, one key of the first
-/// predecessor leaves and one key no predecessor seats enters.
-fn restate_rotations(ns: &mut [Named<'_>]) {
-    let holders: BTreeMap<&str, BTreeSet<&str>> =
-        ns.iter().map(|n| (n.name, n.holders.clone())).collect();
-    for n in ns.iter_mut() {
-        if n.recovers.is_some() || n.prev.is_empty() {
-            continue;
-        }
-        let ps: Vec<&BTreeSet<&str>> = n.prev.iter().filter_map(|p| holders.get(p)).collect();
-        let Some(first) = ps.first() else { continue };
-        let gone: Vec<&str> = first
-            .iter()
-            .filter(|k| !n.holders.contains(*k))
-            .copied()
-            .collect();
-        let new: Vec<&str> = n
-            .holders
-            .iter()
-            .filter(|k| !ps.iter().any(|p| p.contains(*k)))
-            .copied()
-            .collect();
-        if let ([old], [new]) = (gone.as_slice(), new.as_slice()) {
-            n.rotates = Some((old, new));
-        }
-    }
-}
-
 #[test]
 fn kernel_root_reader_cases() {
     assert_eq!(
@@ -236,8 +208,7 @@ fn kernel_root_reader_cases() {
                 bound: r["bound"].as_str().map(id),
             })
             .collect();
-        let mut ns: Vec<Named<'_>> = c["bundles"].as_array().unwrap().iter().map(named).collect();
-        restate_rotations(&mut ns);
+        let ns: Vec<Named<'_>> = c["bundles"].as_array().unwrap().iter().map(named).collect();
         // A holder is one voice whatever key it signs with: its key, its
         // recovery key, and the key a recovery seats.
         let mut owners: BTreeMap<Digest32, Digest32> = BTreeMap::new();
