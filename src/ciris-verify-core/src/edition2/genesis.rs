@@ -1013,7 +1013,7 @@ pub fn in_force(
                 .and_then(|pp| pp.holder(h))?;
             Some((old.kid, p.holder(h)?.kid))
         });
-        // A routine rotation (CIRISKernel WIRE_MAP G35): outside a recovery,
+        // A routine rotation (CIRISKernel WIRE_MAP G43): outside a recovery,
         // a holder whose identity reference is unchanged and whose cited key
         // record moves, from the one key the held predecessors seat it at to
         // a key none of them seats. `rotates` carries one; a bundle that

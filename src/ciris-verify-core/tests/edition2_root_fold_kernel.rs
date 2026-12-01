@@ -7,7 +7,7 @@
 //! CIRISKernel#63; 29 cases), byte for byte, written by its model
 //! `models/trust_root/root.py`.
 //! The file does not carry a bundle's `rotates`; each is restated here by
-//! WIRE_MAP G35's rule as keys can state it: outside a recovery, exactly one
+//! WIRE_MAP G43's rule as keys can state it: outside a recovery, exactly one
 //! key of the first predecessor leaves and exactly one key no predecessor
 //! seats enters. That matches the `rotates` of Kernel's `root.json` (same
 //! commit, same case names) on every bundle of all 29 cases.
@@ -54,7 +54,7 @@ struct Named<'a> {
     seats: BTreeSet<&'a str>,
     charter: &'a str,
     recovers: Option<(&'a str, &'a str)>,
-    /// A routine rotation, restated by G35 (see the module doc).
+    /// A routine rotation, restated by G43 (see the module doc).
     rotates: Option<(&'a str, &'a str)>,
     /// The keys whose statement carries the bundle's `iat`.
     stmts: BTreeSet<String>,
@@ -187,7 +187,7 @@ fn conclude<'a>(
         .collect()
 }
 
-/// G35 as keys state it: outside a recovery, one key of the first
+/// G43 as keys state it: outside a recovery, one key of the first
 /// predecessor leaves and one key no predecessor seats enters.
 fn restate_rotations(ns: &mut [Named<'_>]) {
     let holders: BTreeMap<&str, BTreeSet<&str>> =

@@ -77,7 +77,7 @@ pub struct RootBundle {
     /// over this bundle is a voice and the bundle has the shape of one (the
     /// old key a predecessor seats and this bundle does not, the new key
     /// this bundle seats and no predecessor does); so read, it is no removal
-    /// of the holder. Caller duty (CIRISKernel WIRE_MAP G35): present it
+    /// of the holder. Caller duty (CIRISKernel WIRE_MAP G43): present it
     /// only where the holder's identity reference is unchanged and only its
     /// cited key record moves, outside a recovery.
     pub rotates: Option<(Id, Id)>,
