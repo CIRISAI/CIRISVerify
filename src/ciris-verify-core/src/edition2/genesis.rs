@@ -935,7 +935,9 @@ pub struct ActOn {
     pub heads: Vec<Digest32>,
     /// The holders to act on, each at the key in force, by identity
     /// reference. One head: its own. Several of one regime: their fold.
-    /// Several whose regimes differ: those every head seats at one key.
+    /// Several whose regimes differ: those every head seats, by identity. At
+    /// unjoined heads a holder one head rotated is listed under both keys
+    /// (each the key a head seats it at; CIRISKernel#63), one holder.
     pub holders: Vec<PlacedHolder>,
     /// The seats to act on, likewise (a seat is the same seat only with the
     /// same key and the same two X-Wing keys).
@@ -1011,6 +1013,37 @@ pub fn in_force(
                 .and_then(|pp| pp.holder(h))?;
             Some((old.kid, p.holder(h)?.kid))
         });
+        // A routine rotation (CIRISKernel WIRE_MAP G35): outside a recovery,
+        // a holder whose identity reference is unchanged and whose cited key
+        // record moves, from the one key the held predecessors seat it at to
+        // a key none of them seats. `rotates` carries one; a bundle that
+        // moves several holders' keys presents none, and each move reads as
+        // a removal and an addition, as before.
+        let rotates = if p.recovered.is_some() {
+            None
+        } else {
+            let preds: Vec<&GenesisPlacement> = p
+                .predecessors()
+                .filter_map(|x| by.get(&x).copied())
+                .collect();
+            let moved: Vec<(Digest32, Digest32)> = p
+                .holders
+                .iter()
+                .filter_map(|h| {
+                    let olds: BTreeSet<Digest32> = preds
+                        .iter()
+                        .filter_map(|pp| pp.holder(&h.identity_ref))
+                        .map(|o| o.kid)
+                        .collect();
+                    let old = *olds.iter().next()?;
+                    (olds.len() == 1 && old != h.kid).then_some((old, h.kid))
+                })
+                .collect();
+            match moved.as_slice() {
+                [one] => Some(*one),
+                _ => None,
+            }
+        };
         bundles.push(RootBundle {
             id: p.object_id,
             prev: p.predecessors().collect(),
@@ -1020,6 +1053,7 @@ pub fn in_force(
             regime: p.regime(),
             voices: p.voices.iter().map(|(_, kid)| *kid).collect(),
             recovers,
+            rotates,
             concluded: true,
         });
     }

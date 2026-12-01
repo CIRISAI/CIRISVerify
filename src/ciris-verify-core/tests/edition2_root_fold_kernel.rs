@@ -2,9 +2,15 @@
 //! trust root's lineage, replayed through `edition2::root_fold`.
 //!
 //! `tests/vectors/edition2/genesis/kernel_root_reader.json` is CIRISKernel's
-//! `crates/ciris-kernel/tests/fixtures/root_reader.json` at `kernel-v0.5.1`
-//! (7ef837c; 24 cases), byte for byte, written by its model
+//! `crates/ciris-kernel/tests/fixtures/root_reader.json` at 39a8478 (branch
+//! `k057-root-holder`: kernel-v0.5.6 with the fold by holder identity,
+//! CIRISKernel#63; 29 cases), byte for byte, written by its model
 //! `models/trust_root/root.py`.
+//! The file does not carry a bundle's `rotates`; each is restated here by
+//! WIRE_MAP G35's rule as keys can state it: outside a recovery, exactly one
+//! key of the first predecessor leaves and exactly one key no predecessor
+//! seats enters. That matches the `rotates` of Kernel's `root.json` (same
+//! commit, same case names) on every bundle of all 29 cases.
 //! The model names keys and bundles by short names; here each name is its
 //! SHA-256. Each bundle's own count (the model's `counted`) is restated in
 //! this test, since `root_fold` reads bundles whose count another reader has
@@ -12,13 +18,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ciris_verify_core::edition2::root_fold::{Lineage, Reader, ReaderAnchor, RootBundle};
+use ciris_verify_core::edition2::root_fold::{
+    KeyRevocation, Lineage, Reader, ReaderAnchor, RootBundle,
+};
 use ciris_verify_core::edition2::Digest32;
 use serde_json::Value as J;
 use sha2::Digest as _;
 
 const FILE: &str = include_str!("vectors/edition2/genesis/kernel_root_reader.json");
-const FILE_SHA256: &str = "3bfb4f36e28f9b0b4cc620455dc3e0b6e12f0f5e4a7750d18ef7f582bca77bb2";
+const FILE_SHA256: &str = "b835634c57d11973da011ac690b3c2a10a9d5e158ba979ab1da5c4e32f8bc878";
 
 fn id(name: &str) -> Digest32 {
     sha2::Sha256::digest(name.as_bytes()).into()
@@ -46,6 +54,8 @@ struct Named<'a> {
     seats: BTreeSet<&'a str>,
     charter: &'a str,
     recovers: Option<(&'a str, &'a str)>,
+    /// A routine rotation, restated by G35 (see the module doc).
+    rotates: Option<(&'a str, &'a str)>,
     /// The keys whose statement carries the bundle's `iat`.
     stmts: BTreeSet<String>,
 }
@@ -63,6 +73,7 @@ fn named(b: &J) -> Named<'_> {
         recovers: b["recovers"]
             .as_array()
             .map(|r| (r[0].as_str().unwrap(), r[1].as_str().unwrap())),
+        rotates: None,
         stmts: b["stmts"]
             .as_array()
             .unwrap()
@@ -83,6 +94,7 @@ fn root_bundle(n: &Named<'_>, concluded: bool) -> RootBundle {
         regime: n.charter.as_bytes().to_vec(),
         voices: n.stmts.iter().map(|k| id(k)).collect(),
         recovers: n.recovers.map(|(a, b)| (id(a), id(b))),
+        rotates: n.rotates.map(|(a, b)| (id(a), id(b))),
         concluded,
     }
 }
@@ -98,10 +110,14 @@ fn past<'a>(by: &BTreeMap<&'a str, &Named<'a>>, i: &str, out: &mut BTreeSet<&'a 
 
 /// The model's `consistent` and `recovery_ok`, and its count through the
 /// module's `meets`: each bundle's own conclusion, predecessors first.
-fn conclude<'a>(ns: &[Named<'a>], owners: &BTreeMap<Digest32, Digest32>) -> BTreeSet<&'a str> {
+fn conclude<'a>(
+    ns: &[Named<'a>],
+    revokes: &[KeyRevocation],
+    owners: &BTreeMap<Digest32, Digest32>,
+) -> BTreeSet<&'a str> {
     let by: BTreeMap<&str, &Named<'_>> = ns.iter().map(|n| (n.name, n)).collect();
     let raw: Vec<RootBundle> = ns.iter().map(|n| root_bundle(n, false)).collect();
-    let lineage = Lineage::new(&raw, &[], owners);
+    let lineage = Lineage::new(&raw, revokes, owners);
     let mut done: BTreeMap<&str, bool> = BTreeMap::new();
     while done.len() < ns.len() {
         let before = done.len();
@@ -171,6 +187,34 @@ fn conclude<'a>(ns: &[Named<'a>], owners: &BTreeMap<Digest32, Digest32>) -> BTre
         .collect()
 }
 
+/// G35 as keys state it: outside a recovery, one key of the first
+/// predecessor leaves and one key no predecessor seats enters.
+fn restate_rotations(ns: &mut [Named<'_>]) {
+    let holders: BTreeMap<&str, BTreeSet<&str>> =
+        ns.iter().map(|n| (n.name, n.holders.clone())).collect();
+    for n in ns.iter_mut() {
+        if n.recovers.is_some() || n.prev.is_empty() {
+            continue;
+        }
+        let ps: Vec<&BTreeSet<&str>> = n.prev.iter().filter_map(|p| holders.get(p)).collect();
+        let Some(first) = ps.first() else { continue };
+        let gone: Vec<&str> = first
+            .iter()
+            .filter(|k| !n.holders.contains(*k))
+            .copied()
+            .collect();
+        let new: Vec<&str> = n
+            .holders
+            .iter()
+            .filter(|k| !ps.iter().any(|p| p.contains(*k)))
+            .copied()
+            .collect();
+        if let ([old], [new]) = (gone.as_slice(), new.as_slice()) {
+            n.rotates = Some((old, new));
+        }
+    }
+}
+
 #[test]
 fn kernel_root_reader_cases() {
     assert_eq!(
@@ -179,12 +223,21 @@ fn kernel_root_reader_cases() {
     );
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 24);
+    assert_eq!(cases.len(), 29);
     let mut bad = Vec::new();
     for c in cases {
         let name = c["name"].as_str().unwrap();
-        assert!(c["revokes"].as_array().unwrap().is_empty(), "{name}");
-        let ns: Vec<Named<'_>> = c["bundles"].as_array().unwrap().iter().map(named).collect();
+        let revokes: Vec<KeyRevocation> = c["revokes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| KeyRevocation {
+                key: id(r["key"].as_str().unwrap()),
+                bound: r["bound"].as_str().map(id),
+            })
+            .collect();
+        let mut ns: Vec<Named<'_>> = c["bundles"].as_array().unwrap().iter().map(named).collect();
+        restate_rotations(&mut ns);
         // A holder is one voice whatever key it signs with: its key, its
         // recovery key, and the key a recovery seats.
         let mut owners: BTreeMap<Digest32, Digest32> = BTreeMap::new();
@@ -194,12 +247,12 @@ fn kernel_root_reader_cases() {
                 owners.insert(id(&format!("r:{h}")), id(h));
             }
         }
-        let concluded = conclude(&ns, &owners);
+        let concluded = conclude(&ns, &revokes, &owners);
         let bundles: Vec<RootBundle> = ns
             .iter()
             .map(|n| root_bundle(n, concluded.contains(n.name)))
             .collect();
-        let lineage = Lineage::new(&bundles, &[], &owners);
+        let lineage = Lineage::new(&bundles, &revokes, &owners);
         let reader = Reader {
             anchor: c["reader"]["anchor"]
                 .as_str()
