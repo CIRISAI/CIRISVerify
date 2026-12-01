@@ -4,7 +4,7 @@ rec:C valid
 rec:N valid
 bind:N valid
 g/A family:author_column
-rec.A.phone/A.phone invalid:kid_not_of_iss
+rec.A.phone/A.phone waiting
 occ.A.phone/A valid
 occ.A.phone/A.phone valid
 rec.rk.a0/rk.a0 valid

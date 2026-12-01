@@ -516,10 +516,12 @@ impl KeyRecordDirectory {
             self.seat(kid, iss),
             self.occurrence(kid, iss, at, depth),
         ]) {
-            KeyOf::No if !self.disproved(kid, iss) => KeyOf::Waiting(vec![MissingKey::Proof {
-                kid: *kid,
-                iss: *iss,
-            }]),
+            KeyOf::No if !self.disproved(kid, iss, at, depth) => {
+                KeyOf::Waiting(vec![MissingKey::Proof {
+                    kid: *kid,
+                    iss: *iss,
+                }])
+            },
             other => other,
         }
     }
@@ -528,13 +530,26 @@ impl KeyRecordDirectory {
     /// way proves it (CIRISConstitution's ruling for CC 2.6.1.7 step 8): every
     /// held record of `kid` is of another identity; or a held rotation of
     /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
-    /// fails on what is held; or a held occurrence of `kid` binds it nowhere
-    /// for `iss` (another identity's, evicted, or not covering). A first
+    /// fails on what is held; or a held occurrence of `kid` for `iss` is
+    /// evicted by an eviction that has concluded, effective by the instant
+    /// (CIRISConstitution 2026-12-01). An occurrence of another identity
+    /// disproves nothing (it is not a row of `iss`), nor does one of `iss`
+    /// whose span begins after the instant (way (d) waits on it). A first
     /// record of `kid` under `iss` names no predecessor and so is no attempt
     /// at a chain: it disproves nothing, and the statement waits for the
     /// occurrence or rotation that proves it.
-    fn disproved(&self, kid: &Digest32, iss: &Digest32) -> bool {
-        if self.occurrences.get(kid).is_some_and(|o| !o.is_empty()) {
+    fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
+        let of_iss = self.occurrences.get(kid).is_some_and(|o| {
+            o.iter().any(|s| {
+                payload_of(s).is_some_and(|p| {
+                    p.get_text("identity_key_id")
+                        .and_then(Value::as_text)
+                        .and_then(identity_ref_thumbprint)
+                        .is_some_and(|i| ct_eq(&i, iss))
+                })
+            })
+        });
+        if of_iss && matches!(self.evicted(kid, iss, at, depth), KeyOf::Yes) {
             return true;
         }
         let Some(all) = self.statements.get(kid) else {
@@ -669,8 +684,15 @@ impl KeyRecordDirectory {
         let Some(from) = p.get_text("asserted_at").and_then(Value::as_u64) else {
             return KeyOf::No;
         };
+        // A span that begins after the instant is no disproof (CC 2.6.1.7
+        // step 8, CIRISConstitution 2026-12-01): it says the key is this
+        // identity's from `from` and nothing about `at`, so the statement
+        // waits on an occurrence covering it.
         if at < from {
-            return KeyOf::No;
+            return KeyOf::Waiting(vec![MissingKey::Proof {
+                kid: *kid,
+                iss: *iss,
+            }]);
         }
         if p.get_text("valid_until")
             .and_then(Value::as_u64)
