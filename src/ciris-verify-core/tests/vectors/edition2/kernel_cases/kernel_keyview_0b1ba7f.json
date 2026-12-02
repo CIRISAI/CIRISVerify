@@ -19,7 +19,8 @@
      "kind": "genesis",
      "records": [
       "pA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -31,7 +32,8 @@
      "kind": "rotated",
      "records": [
       "qB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "X",
@@ -43,7 +45,8 @@
      "kind": "genesis",
      "records": [
       "pX"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -69,7 +72,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "pA": {
@@ -94,7 +98,8 @@
       },
       "valid_until": {
        "$ms": 10000
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "qB": {
@@ -119,7 +124,8 @@
       },
       "valid_until": {
        "$ms": 18000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "target": {
@@ -190,7 +196,8 @@
      "kind": "genesis",
      "records": [
       "pA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -202,7 +209,8 @@
      "kind": "rotated",
      "records": [
       "qB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "X",
@@ -214,7 +222,8 @@
      "kind": "genesis",
      "records": [
       "pX"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -240,7 +249,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "pA": {
@@ -265,7 +275,8 @@
       },
       "valid_until": {
        "$ms": 10000
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "qB": {
@@ -290,7 +301,8 @@
       },
       "valid_until": {
        "$ms": 17000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "target": {
@@ -360,7 +372,8 @@
      "kind": "genesis",
      "records": [
       "pA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -372,7 +385,8 @@
      "kind": "rotated",
      "records": [
       "qB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "X",
@@ -384,7 +398,8 @@
      "kind": "genesis",
      "records": [
       "pX"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -410,7 +425,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "pA": {
@@ -435,7 +451,8 @@
       },
       "valid_until": {
        "$ms": 10000
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "qB": {
@@ -460,7 +477,8 @@
       },
       "valid_until": {
        "$ms": 17000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "target": {
@@ -525,7 +543,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -537,7 +556,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -549,7 +569,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -561,7 +582,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -573,7 +595,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -585,7 +608,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -597,7 +621,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -609,7 +634,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -655,7 +681,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -677,7 +704,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -699,7 +727,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -721,7 +750,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -746,7 +776,8 @@
       },
       "valid_until": {
        "$ms": 4000
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -768,7 +799,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -790,7 +822,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -812,7 +845,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -878,6 +912,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -1711,7 +1749,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -1723,7 +1762,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -1735,7 +1775,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -1747,7 +1788,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -1759,7 +1801,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -1771,7 +1814,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -1783,7 +1827,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -1795,7 +1840,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -1841,7 +1887,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -1863,7 +1910,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -1885,7 +1933,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -1907,7 +1956,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -1929,7 +1979,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -1951,7 +2002,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -1973,7 +2025,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -1995,7 +2048,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "vC": {
@@ -2012,7 +2066,8 @@
       },
       "asserted_at": {
        "$ms": 2000
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -2078,6 +2133,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -2927,7 +2986,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -2939,7 +2999,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -2951,7 +3012,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -2963,7 +3025,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -2975,7 +3038,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -2987,7 +3051,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -2999,7 +3064,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -3011,7 +3077,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -3057,7 +3124,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -3079,7 +3147,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -3101,7 +3170,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -3123,7 +3193,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -3145,7 +3216,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -3167,7 +3239,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -3189,7 +3262,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -3211,7 +3285,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "vC": {
@@ -3228,7 +3303,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -3294,6 +3370,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -3874,6 +3954,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -4157,7 +4241,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -4169,7 +4254,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -4181,7 +4267,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -4193,7 +4280,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -4205,7 +4293,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -4217,7 +4306,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -4229,7 +4319,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -4241,7 +4332,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -4287,7 +4379,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -4309,7 +4402,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -4331,7 +4425,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -4353,7 +4448,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -4375,7 +4471,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -4397,7 +4494,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -4419,7 +4517,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -4441,7 +4540,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "vC": {
@@ -4458,7 +4558,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -4524,6 +4625,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -5104,6 +5209,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -5387,7 +5496,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -5399,7 +5509,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -5411,7 +5522,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -5423,7 +5535,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -5435,7 +5548,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -5447,7 +5561,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -5459,7 +5574,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -5471,7 +5587,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -5517,7 +5634,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -5539,7 +5657,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -5561,7 +5680,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -5583,7 +5703,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -5605,7 +5726,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -5627,7 +5749,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -5649,7 +5772,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -5671,7 +5795,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "vC": {
@@ -5688,7 +5813,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -5754,6 +5880,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -6334,6 +6464,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -6617,7 +6751,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -6629,7 +6764,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -6641,7 +6777,8 @@
      "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -6653,7 +6790,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -6665,7 +6803,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -6677,7 +6816,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -6689,7 +6829,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -6701,7 +6842,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -6747,7 +6889,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -6769,7 +6912,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -6791,7 +6935,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -6813,7 +6958,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -6835,7 +6981,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -6857,7 +7004,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -6879,7 +7027,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -6901,7 +7050,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "vC": {
@@ -6918,7 +7068,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "g": {
@@ -6984,6 +7135,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -7564,6 +7719,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -7589,6 +7748,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -7614,6 +7777,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -7639,6 +7806,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -7923,10 +8094,11 @@
    ]
   },
   {
-   "id": "key.view.rotation_unvoided",
+   "id": "key.view.final_by_ack_elsewhere",
    "source": {
     "check": "models/causal_kernel/check_key_view.py",
-    "case": "N2a: a person's device C (P's self roster: P1, P2, C), rotated by the thief to T naming only C's record: an end of C: x (C's vote at 0) is cut for a reader with no line"
+    "case": "and with x final by acknowledgement (four of seven receipts): x stands for everyone, a reader with no line too",
+    "note": "receipts rA are placed at federation, elsewhere than the community scope of x: kept, and no receipt of x (CC 2.7.5); the model's answer is over the rows with them left out"
    },
    "keys": [
     {
@@ -7939,7 +8111,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -7951,19 +8124,21 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
      "seed": 3,
-     "identity": "P1",
+     "identity": "C",
      "identity_type": [
       "pseudonym"
      ],
-     "kind": "occurrence",
+     "kind": "genesis",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -7975,7 +8150,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -7987,7 +8163,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -7999,7 +8176,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -8011,47 +8189,12 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
-    },
-    {
-     "name": "P1",
-     "seed": 8,
-     "identity": "P1",
-     "identity_type": [
-      "user"
      ],
-     "kind": "genesis",
-     "records": [
-      "SP"
-     ]
-    },
-    {
-     "name": "P2",
-     "seed": 9,
-     "identity": "P1",
-     "identity_type": [
-      "user"
-     ],
-     "kind": "occurrence",
-     "records": [
-      "rec.P2"
-     ]
-    },
-    {
-     "name": "T",
-     "seed": 10,
-     "identity": "P1",
-     "identity_type": [
-      "pseudonym"
-     ],
-     "kind": "rotated",
-     "records": [
-      "kT"
-     ]
+     "scope": "federation"
     },
     {
      "name": "Z",
-     "seed": 11,
+     "seed": 8,
      "identity": "Z",
      "identity_type": [
       "pseudonym"
@@ -8059,7 +8202,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -8105,7 +8249,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -8127,7 +8272,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -8137,7 +8283,7 @@
       "$key_ref": "C"
      },
      "authorship": "authored",
-     "author": "P1",
+     "author": "C",
      "payload": {
       "key": {
        "$cose_key": "C"
@@ -8149,7 +8295,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -8171,7 +8318,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -8193,7 +8341,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -8215,7 +8364,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -8237,7 +8387,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -8259,7 +8410,1401 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rF": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rG": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rA": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rE": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "rF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "rG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "rA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "rE",
+     "key": "E",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": false
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "key.view.rotation_unvoided",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "N2a: a person's device C (P's self roster: P1, P2, C), rotated by the thief to T naming only C's record: an end of C: x (C's vote at 0) is cut for a reader with no line"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "kC"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "P1",
+     "seed": 8,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "SP"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "P2",
+     "seed": 9,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.P2"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "T",
+     "seed": 10,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "rotated",
+     "records": [
+      "kT"
+     ],
+     "scope": "federation"
+    },
+    {
+     "name": "Z",
+     "seed": 11,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ],
+     "scope": "federation"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "cohort_scope": "federation"
      }
     },
     "kT": {
@@ -8281,7 +9826,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "qT": {
@@ -8303,7 +9849,8 @@
       },
       "asserted_at": {
        "$ms": 1000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "target": {
@@ -8375,6 +9922,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -8962,7 +10513,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "aP2": {
@@ -8983,7 +10535,8 @@
       "device_class": "phone",
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "self"
      },
      "refs": {
       "head": {
@@ -9011,7 +10564,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "aC": {
@@ -9032,6 +10586,10 @@
       "device_class": "phone",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -9351,7 +10909,8 @@
      "kind": "genesis",
      "records": [
       "kA"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "B",
@@ -9363,7 +10922,8 @@
      "kind": "genesis",
      "records": [
       "kB"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "C",
@@ -9375,7 +10935,8 @@
      "kind": "occurrence",
      "records": [
       "kC"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "D",
@@ -9387,7 +10948,8 @@
      "kind": "genesis",
      "records": [
       "kD"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "E",
@@ -9399,7 +10961,8 @@
      "kind": "genesis",
      "records": [
       "kE"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "F",
@@ -9411,7 +10974,8 @@
      "kind": "genesis",
      "records": [
       "kF"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "G",
@@ -9423,7 +10987,8 @@
      "kind": "genesis",
      "records": [
       "kG"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "P1",
@@ -9435,7 +11000,8 @@
      "kind": "genesis",
      "records": [
       "SP"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "P2",
@@ -9447,7 +11013,8 @@
      "kind": "occurrence",
      "records": [
       "rec.P2"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "T",
@@ -9459,7 +11026,8 @@
      "kind": "rotated",
      "records": [
       "kT"
-     ]
+     ],
+     "scope": "federation"
     },
     {
      "name": "Z",
@@ -9471,7 +11039,8 @@
      "kind": "genesis",
      "records": [
       "kZ"
-     ]
+     ],
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -9517,7 +11086,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kB": {
@@ -9539,7 +11109,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kC": {
@@ -9561,7 +11132,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kD": {
@@ -9583,7 +11155,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kE": {
@@ -9605,7 +11178,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kF": {
@@ -9627,7 +11201,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kG": {
@@ -9649,7 +11224,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kZ": {
@@ -9671,7 +11247,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "kT": {
@@ -9693,7 +11270,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "qT": {
@@ -9715,7 +11293,8 @@
       },
       "asserted_at": {
        "$ms": 1000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "target": {
@@ -9787,6 +11366,10 @@
          }
         ]
        }
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      }
     },
@@ -10374,7 +11957,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "aP2": {
@@ -10395,7 +11979,8 @@
       "device_class": "phone",
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "self"
      },
      "refs": {
       "head": {
@@ -10423,7 +12008,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "federation"
      }
     },
     "aC": {
@@ -10444,6 +12030,10 @@
       "device_class": "phone",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -10475,7 +12065,8 @@
       },
       "asserted_at": {
        "$ms": 0
-      }
+      },
+      "cohort_scope": "self"
      },
      "refs": {
       "head": {

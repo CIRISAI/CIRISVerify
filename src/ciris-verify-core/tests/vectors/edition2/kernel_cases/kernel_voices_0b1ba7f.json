@@ -20,7 +20,11 @@
      "room": "room",
      "records": [
       "vA"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "rk:a1",
@@ -33,7 +37,11 @@
      "room": "room",
      "records": [
       "rec.rk:a1"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "x",
@@ -46,7 +54,11 @@
      "room": "room",
      "records": [
       "rec.x"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.rk:a0",
@@ -56,7 +68,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     },
     {
      "name": "person.x",
@@ -66,7 +79,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -132,6 +146,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -175,6 +193,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -225,6 +247,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -288,6 +314,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -342,6 +372,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -464,7 +498,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -477,7 +515,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v3",
@@ -490,7 +532,11 @@
      "room": "room",
      "records": [
       "rec.v3"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -500,7 +546,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -565,6 +612,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -607,6 +658,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -666,6 +721,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -748,6 +807,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -873,7 +936,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -886,7 +953,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v3",
@@ -899,7 +970,11 @@
      "room": "room",
      "records": [
       "rec.v3"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -909,7 +984,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -974,6 +1050,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1016,6 +1096,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -1075,6 +1159,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1157,6 +1245,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1346,7 +1438,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -1359,7 +1455,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v3",
@@ -1372,7 +1472,11 @@
      "room": "room",
      "records": [
       "rec.v3"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -1382,7 +1486,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -1447,6 +1552,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1489,6 +1598,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -1548,6 +1661,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1630,6 +1747,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1815,7 +1936,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -1828,7 +1953,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v3",
@@ -1841,7 +1970,11 @@
      "room": "room",
      "records": [
       "rec.v3"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "x",
@@ -1854,7 +1987,11 @@
      "room": "room",
      "records": [
       "rec.x"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -1864,7 +2001,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     },
     {
      "name": "person.x",
@@ -1874,7 +2012,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -1940,6 +2079,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -1983,6 +2126,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2033,6 +2180,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -2096,6 +2247,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2178,6 +2333,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2287,6 +2446,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -2452,7 +2615,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -2465,7 +2632,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "w1",
@@ -2478,7 +2649,11 @@
      "room": "room",
      "records": [
       "W"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -2488,7 +2663,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     },
     {
      "name": "person.w1",
@@ -2498,7 +2674,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -2564,6 +2741,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2607,6 +2788,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2657,6 +2842,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -2720,6 +2909,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -2901,7 +3094,11 @@
      "room": "room",
      "records": [
       "V"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "v2",
@@ -2914,7 +3111,11 @@
      "room": "room",
      "records": [
       "rec.v2"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "w1",
@@ -2927,7 +3128,11 @@
      "room": "room",
      "records": [
       "W"
-     ]
+     ],
+     "scope": "community",
+     "community_id": {
+      "$group": "room"
+     }
     },
     {
      "name": "person.v1",
@@ -2937,7 +3142,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     },
     {
      "name": "person.w1",
@@ -2947,7 +3153,8 @@
       "user"
      ],
      "kind": "genesis",
-     "records": "minter_supplies"
+     "records": "minter_supplies",
+     "scope": "federation"
     }
    ],
    "placement": {
@@ -3013,6 +3220,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -3056,6 +3267,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -3106,6 +3321,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {
@@ -3169,6 +3388,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      }
     },
@@ -3249,6 +3472,10 @@
       },
       "asserted_at": {
        "$ms": 0
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
       }
      },
      "refs": {

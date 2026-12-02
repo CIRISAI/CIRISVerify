@@ -1,6 +1,6 @@
 {
   "form": "ciris-kernel-cases/1",
-  "constitution": "CIRISConstitution rc23-next d5d42bf",
+  "constitution": "CIRISConstitution v1.0-rc23-pre12 8bf8e0d",
   "_note": "Verify's own self-test of mint_cases.py: every typed value, every refs role, every fault kind, supplied records and bindings. Not a Kernel case: its questions are placeholders and no answer of the kernel is claimed. tests/edition2_kernel_cases_minted.rs reads the minted bytes back through verify.",
   "cases": [
     {
@@ -18,7 +18,8 @@
             "user"
           ],
           "kind": "genesis",
-          "records": "minter_supplies"
+          "records": "minter_supplies",
+          "scope": "federation"
         },
         {
           "name": "B",
@@ -28,7 +29,8 @@
             "user"
           ],
           "kind": "genesis",
-          "records": "minter_supplies"
+          "records": "minter_supplies",
+          "scope": "federation"
         },
         {
           "name": "C",
@@ -38,7 +40,8 @@
             "user"
           ],
           "kind": "genesis",
-          "records": "minter_supplies"
+          "records": "minter_supplies",
+          "scope": "federation"
         },
         {
           "name": "N",
@@ -48,7 +51,8 @@
             "node"
           ],
           "kind": "genesis",
-          "records": "minter_supplies"
+          "records": "minter_supplies",
+          "scope": "federation"
         },
         {
           "name": "A.phone",
@@ -158,7 +162,8 @@
             },
             "asserted_at": {
               "$ms": 1000
-            }
+            },
+            "cohort_scope": "self"
           }
         },
         "rec.A.phone": {
@@ -185,7 +190,8 @@
               "$xwing_pubkey": {
                 "seed": 5
               }
-            }
+            },
+            "cohort_scope": "federation"
           }
         },
         "occ.A.phone": {
@@ -206,7 +212,8 @@
             "device_class": "phone",
             "asserted_at": {
               "$ms": 600
-            }
+            },
+            "cohort_scope": "federation"
           },
           "refs": {
             "head": {
@@ -263,7 +270,8 @@
                   }
                 }
               }
-            }
+            },
+            "cohort_scope": "federation"
           }
         },
         "md": {
@@ -336,7 +344,8 @@
                   ]
                 }
               }
-            }
+            },
+            "cohort_scope": "self"
           },
           "refs": {
             "head": {
@@ -390,7 +399,8 @@
                   "mantissa": 125
                 }
               }
-            }
+            },
+            "cohort_scope": "self"
           }
         },
         "wd": {
@@ -403,7 +413,8 @@
           "payload": {
             "asserted_at": {
               "$ms": 4000
-            }
+            },
+            "cohort_scope": "self"
           },
           "refs": {
             "target": {
@@ -475,7 +486,8 @@
             "by_key": {
               "{identity:A}": 1,
               "{thumb:C}": 2
-            }
+            },
+            "cohort_scope": "self"
           }
         }
       },
