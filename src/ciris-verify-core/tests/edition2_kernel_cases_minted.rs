@@ -236,8 +236,10 @@ fn selftest_minted_reads_back() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's seat cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `crates/ciris-kernel/tests/vectors/seats.json`,
-/// sixteen cases), minted here. None carries a fault, so every statement is Valid at the door, the private room's and
+/// Kernel's seat cases (CIRISKernel kernel-v0.6.12 f5d2c58, `crates/ciris-kernel/tests/vectors/seats.json`,
+/// eighteen cases: r8 to r10 re-cut, the grant naming a node whose owner accepts it, and the two negatives
+/// `r8_acceptance_by_grantee_not_seated` and `r8_person_grantee_not_seated`, whose answers are the kernel's), minted
+/// here. None carries a fault, so every statement is Valid at the door, the private room's and
 /// the genesis bundle's included. Every row states its placement (CC 2.1, pre12) but the twelve key records a case's
 /// first genesis bundle names, which that bundle places (CC 2.6.1.11); `read_case` holds them as placed.
 #[test]
@@ -247,6 +249,7 @@ fn kernel_seats_read_back_valid() {
         &[
             include_str!("vectors/edition2/kernel_cases/seats_minted_pool_0.json"),
             include_str!("vectors/edition2/kernel_cases/seats_minted_pool_1.json"),
+            include_str!("vectors/edition2/kernel_cases/seats_minted_pool_2.json"),
         ],
     );
     let mut n = 0;
@@ -257,10 +260,10 @@ fn kernel_seats_read_back_valid() {
             n += 1;
         }
     }
-    assert_eq!(n, 279);
+    assert_eq!(n, 329);
 }
 
-/// Kernel's key-view cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `tests/vectors/keyview.json`, twelve cases;
+/// Kernel's key-view cases (CIRISKernel kernel-v0.6.12 f5d2c58, `tests/vectors/keyview.json`, twelve cases;
 /// case 31's old-key statement marked `outside_record`), minted here. Every statement's
 /// verdict at verify's door, the case's own records, occurrences and nothing else held: no revocation is put in
 /// the directory (CC 2.4.1.1: the after-revocation reading is read-time only, never a door refusal).
@@ -285,8 +288,10 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `tests/vectors/persons.json`, eighteen cases),
-/// minted here: every statement's verdict at the door, row level then family check.
+/// Kernel's persons cases (CIRISKernel kernel-v0.6.12 f5d2c58, `tests/vectors/persons.json`, eighteen cases),
+/// minted here: every statement's verdict at the door, row level then family check. An occurrence carries its
+/// author's and the new key's statements; another roster key approves by an `objection:assent:v1` row (`cohort`
+/// self, `cohort_key_id` the identity, `cohort_scope` self, `refs.answers` the occurrence), labelled `as.*`.
 #[test]
 fn kernel_persons_door_verdicts() {
     let m = load(
@@ -307,7 +312,7 @@ fn kernel_persons_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's voices cases, room keys at scope `key` (CIRISKernel kernel-v0.6.11 0b1ba7f,
+/// Kernel's voices cases, room keys at scope `key` (CIRISKernel kernel-v0.6.12 f5d2c58,
 /// `tests/vectors/voices.json`), minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_voices_door_verdicts() {
