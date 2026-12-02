@@ -178,8 +178,30 @@ fn v2_answers_under_pre11() {
     assert_eq!(unmoved, V2_UNMOVED);
 }
 
-/// The v2 cases whose answer is reached before the grant statement is read.
-const V2_UNMOVED: &[&str] = &[];
+/// The v2 cases whose answer is reached before the grant statement's placement
+/// is read: a build row or blob fault, a grant fault the reader meets first,
+/// or a wait on what is not held.
+const V2_UNMOVED: &[&str] = &[
+    "row_no_head",
+    "row_dimension_v2",
+    "row_dimension_off_family",
+    "row_hash_not_in_evidence",
+    "row_build_fifth_member",
+    "row_build_missing_member",
+    "row_size_zero",
+    "row_sub_not_author",
+    "row_project_bad_charset",
+    "blob_size_mismatch",
+    "blob_hash_mismatch",
+    "blob_project_mismatch",
+    "blob_version_mismatch",
+    "blob_target_mismatch",
+    "grant_no_head",
+    "grant_dimension_other",
+    "count_bundle_not_held",
+    "count_void_fork",
+    "grant_missing",
+];
 
 /// Replays one case file; returns each case whose verdict differs from the
 /// file's, as `id: then -> now` (every other expectation is asserted).

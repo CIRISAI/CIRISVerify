@@ -203,11 +203,12 @@ fn selftest_minted_reads_back() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's seat cases (CIRISKernel 0.6.10 314a822, `crates/ciris-kernel/tests/vectors/seats.json`, sixteen
-/// cases), minted here. None carries a fault, so every statement is Valid at the door, the private room's and the
-/// genesis bundle's included. Re-minted for 23.11.0 from Kernel's file at 314a822, whose rows carry the pre11
-/// payload table (CC 2.6.1.4: `cohort_scope` on a grant and on each reply to it; CC 3.3.4: a roster member is
-/// `{key, joined_at, ?role}`); at d81c670 they did not, and the pre11 reader refuses those rows.
+/// Kernel's seat cases (CIRISKernel main eb77263, after kernel-v0.6.10, `crates/ciris-kernel/tests/vectors/seats.json`,
+/// sixteen cases), minted here. None carries a fault, so every statement is Valid at the door, the private room's and
+/// the genesis bundle's included. Re-minted for 23.11.0 from Kernel's file at eb77263, whose rows carry the pre11
+/// payload table (CC 2.6.1.4: `cohort_scope` on a grant and on each reply to it, a reply placed as the row it answers;
+/// CC 3.3.4: a roster member is `{key, joined_at, ?role}`); at 314a822 a duty conferral's acceptances and the root
+/// grants stated no placement, and the pre11 reader refuses those rows.
 #[test]
 fn kernel_seats_read_back_valid() {
     let m = load(

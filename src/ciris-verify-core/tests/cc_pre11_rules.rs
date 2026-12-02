@@ -425,7 +425,7 @@ fn a_resignation_is_the_members_own_row() {
 }
 
 #[test]
-fn a_reply_states_its_placement_and_a_reply_to_a_grant_is_at_federation() {
+fn a_reply_states_its_placement_and_the_door_reads_nothing_of_what_it_answers() {
     let owner = key(1);
     let grantee = iss(&key(2));
     let reply = m(vec![
@@ -437,11 +437,19 @@ fn a_reply_states_its_placement_and_a_reply_to_a_grant_is_at_federation() {
     ]);
     let r = |p: &Value, sub: &str| read(&owner, sub, "scores", "membership:.stage", p);
     assert_eq!(r(&reply, &grantee), "valid");
-    // The grantee is the sub, never the author.
-    assert_eq!(r(&reply, &iss(&owner)), "edition2_payload_invalid:sub");
+    // What the reply answers is the walk's (CC 2.6.1.4 as CIRISConstitution
+    // ruled for pre12): a holder's own acceptance of a duty conferral, author
+    // = sub, with no group, at federation or where the conferral is placed.
+    assert_eq!(r(&reply, &iss(&owner)), "valid");
+    let conferral_reply = with(
+        &with(&reply, "cohort_scope", t("community")),
+        "community_id",
+        t(&group(5)),
+    );
+    assert_eq!(r(&conferral_reply, &iss(&owner)), "valid");
     assert_eq!(
-        r(&with(&reply, "cohort_scope", t("self")), &grantee),
-        "edition2_payload_invalid:cohort_scope"
+        r(&without(&conferral_reply, "community_id"), &iss(&owner)),
+        "edition2_payload_invalid:community_id"
     );
     assert_eq!(
         r(&without(&reply, "cohort_scope"), &grantee),
@@ -916,30 +924,45 @@ fn step_8_occurrence_arms() {
     let (_, head) = record(&a);
     let first = occurrence(&a, &d, head, T0, None);
     // A live occurrence covering the instant binds the key.
-    assert_eq!(step8(&[first.clone()], &[], T0 + 10), "valid");
+    assert_eq!(step8(std::slice::from_ref(&first), &[], T0 + 10), "valid");
     // No occurrence held, and nothing held disproves: Waiting. (The device
     // key's own record names its own identity, so held alone it is a record
     // of another identity: kid_not_of_iss, as before.)
     assert_eq!(step8_held(false, &[], &[], T0 + 10), "waiting");
     assert_eq!(step8(&[], &[], T0 + 10), "kid_not_of_iss");
     // Held and not covering the statement, before or after its span: Waiting.
-    assert_eq!(step8(&[first.clone()], &[], T0 - 10), "waiting");
+    assert_eq!(step8(std::slice::from_ref(&first), &[], T0 - 10), "waiting");
     let ended = occurrence(&a, &d, head, T0, Some(T0 + 5));
     assert_eq!(step8(&[ended], &[], T0 + 10), "waiting");
     // A concluded eviction, the statement after it, no later occurrence held:
     // the key is not of iss.
     let evict = eviction(&a, &d, head, T0 + 20);
     assert_eq!(
-        step8(&[first.clone()], &[evict.clone()], T0 + 30),
+        step8(
+            std::slice::from_ref(&first),
+            std::slice::from_ref(&evict),
+            T0 + 30
+        ),
         "kid_not_of_iss"
     );
     // Before the eviction the occurrence still binds.
-    assert_eq!(step8(&[first.clone()], &[evict.clone()], T0 + 10), "valid");
+    assert_eq!(
+        step8(
+            std::slice::from_ref(&first),
+            std::slice::from_ref(&evict),
+            T0 + 10
+        ),
+        "valid"
+    );
     // A later occurrence is held: the eviction ended the earlier one only. It
     // binds where it covers, and where it does not the statement waits.
     let later = occurrence(&a, &d, head, T0 + 40, None);
     assert_eq!(
-        step8(&[first.clone(), later.clone()], &[evict.clone()], T0 + 50),
+        step8(
+            &[first.clone(), later.clone()],
+            std::slice::from_ref(&evict),
+            T0 + 50
+        ),
         "valid"
     );
     assert_eq!(step8(&[first, later], &[evict], T0 + 30), "waiting");

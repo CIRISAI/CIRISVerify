@@ -37,6 +37,8 @@ fn edition2_and_namespace_surfaces() {
 }
 
 #[test]
+// The signatures are spelled out in full: that is what this test pins.
+#[allow(clippy::type_complexity)]
 fn server_surfaces() {
     use ciris_verify_core::fedcode::{FedCode, FedCodeError, FedKind};
     let _: fn(&str, &[u8]) -> String = ciris_verify_core::fedcode::derive_key_id;

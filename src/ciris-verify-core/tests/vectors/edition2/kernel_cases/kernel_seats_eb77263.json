@@ -655,6 +655,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 3000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -939,6 +943,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 3000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -1461,6 +1469,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 6000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -1510,6 +1522,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 8000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -1991,6 +2007,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 6000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -2448,6 +2468,10 @@
      "payload": {
       "asserted_at": {
        "$ms": 6000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
       }
      },
      "refs": {
@@ -3000,6 +3024,7 @@
         "{group:room}"
        ]
       },
+      "cohort_scope": "federation",
       "asserted_at": {
        "$ms": 2000
       }
@@ -3023,7 +3048,8 @@
      "payload": {
       "asserted_at": {
        "$ms": 3000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "answers": {
@@ -3438,6 +3464,7 @@
         "{group:room}"
        ]
       },
+      "cohort_scope": "federation",
       "asserted_at": {
        "$ms": 2000
       }
@@ -3461,7 +3488,8 @@
      "payload": {
       "asserted_at": {
        "$ms": 3000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "answers": {
@@ -3921,6 +3949,7 @@
         "{group:room}"
        ]
       },
+      "cohort_scope": "federation",
       "asserted_at": {
        "$ms": 2000
       }
@@ -3944,7 +3973,8 @@
      "payload": {
       "asserted_at": {
        "$ms": 3000
-      }
+      },
+      "cohort_scope": "federation"
      },
      "refs": {
       "answers": {

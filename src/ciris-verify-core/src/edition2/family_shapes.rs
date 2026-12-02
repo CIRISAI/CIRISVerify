@@ -629,26 +629,20 @@ pub fn check_cohort_placement(payload: &Value) -> Result<&str, Invalid> {
     Ok(cohort)
 }
 
-/// A reply's placement (`membership-reply`, CC 2.6.1.4, CC 3.1.2.1): it
-/// states `cohort_scope` and the group id pair it asks. A reply that names
-/// no `group` answers a grant: it is placed at `federation`, and its CWT
-/// `sub` is the grantee, never its author.
+/// A reply's placement (`membership-reply`, CC 2.6.1.4, CC 2.1): it states
+/// `cohort_scope` and the group id pair it asks. Nothing here depends on the
+/// row the reply answers: a reply is placed as that row is (a proposal's
+/// group, a duty conferral's placement, a root grant's `federation`), and its
+/// `sub` against its author is likewise the walk's, with the answered row held
+/// (`build_standing`), so the door reads the same on every node whatever it
+/// holds.
 ///
 /// # Errors
 ///
-/// [`Invalid::PayloadInvalid`] naming `cohort_scope`, `community_id`,
-/// `family_id` or `sub`.
-pub fn check_reply_placement(sub: &str, payload: &Value) -> Result<(), Invalid> {
-    let cohort = check_cohort_placement(payload)?;
-    if payload.get_text("group").is_none() {
-        if cohort != "federation" {
-            return Err(invalid("cohort_scope"));
-        }
-        if text_of(payload, "author") == Some(sub) {
-            return Err(invalid("sub"));
-        }
-    }
-    Ok(())
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope`, `community_id` or
+/// `family_id`.
+pub fn check_reply_placement(payload: &Value) -> Result<(), Invalid> {
+    check_cohort_placement(payload).map(|_| ())
 }
 
 /// `membership:resignation:v1` (`membership-resignation`, CC 2.6.1.4,
@@ -936,7 +930,7 @@ pub(super) fn check_family_shape(
         MEMBERSHIP_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
             Some("acceptance" | "decline") => {
                 check_reply(payload)?;
-                check_reply_placement(sub, payload)
+                check_reply_placement(payload)
             },
             Some("keeps") => check_membership_keeps(payload),
             Some("resignation") => check_membership_resignation(sub, payload),

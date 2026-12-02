@@ -291,6 +291,9 @@ pub enum StandingRefusal {
     AcceptanceOtherGrant,
     /// The answer's CWT `sub` is not the grantee: `acceptance_other_grantee`.
     AcceptanceOtherGrantee,
+    /// The answer is not placed at `federation`, where a root's grant is:
+    /// `acceptance_other_scope`.
+    AcceptanceOtherScope,
     /// The pipeline withdrew the build row: `build_manifest_withdrawn`.
     BuildWithdrawn,
     /// The build row is superseded at the same (project, version, target):
@@ -340,6 +343,7 @@ impl StandingRefusal {
             Self::BuildRowStandsOnNothing => "build_row_stands_on_nothing".into(),
             Self::AcceptanceOtherGrant => "acceptance_other_grant".into(),
             Self::AcceptanceOtherGrantee => "acceptance_other_grantee".into(),
+            Self::AcceptanceOtherScope => "acceptance_other_scope".into(),
             Self::BuildWithdrawn => "build_manifest_withdrawn".into(),
             Self::BuildSuperseded => "build_manifest_superseded".into(),
             Self::Equivocation => "build_manifest_equivocation".into(),
@@ -1463,6 +1467,11 @@ fn answer_shape(
     let author = row.author.as_deref().unwrap_or_default();
     if author == grant.grantee {
         return Err(StandingRefusal::AcceptanceByGrantee);
+    }
+    // A reply is placed as the row it answers; a root grant is placed at
+    // `federation` (CC 2.6.1.4), so its reply is too.
+    if p.get_text("cohort_scope").and_then(Value::as_text) != Some("federation") {
+        return Err(StandingRefusal::AcceptanceOtherScope);
     }
     if let Some(binding) = binding {
         if binding.key != grant.grantee {
