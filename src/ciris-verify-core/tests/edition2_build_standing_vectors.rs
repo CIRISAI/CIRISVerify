@@ -18,14 +18,31 @@ use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
 use serde_json::Value as J;
 
-const CASES: &str = include_str!("vectors/edition2/build_standing/build_standing_v2.json");
+const CASES_V2: &str = include_str!("vectors/edition2/build_standing/build_standing_v2.json");
+/// v3 (`gen_build_standing_v3.py`): v2's cases with the grant and its answers
+/// placed at `federation` (CC 2.6.1.4, CIRISConstitution v1.0-rc23-pre11).
+const CASES: &str = include_str!("vectors/edition2/build_standing/build_standing_v3.json");
 const POOL_0: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v1_0.json");
 const POOL_1: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v1_1.json");
 const POOL_2: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v2_0.json");
+const POOL_3: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_0.json");
+const POOL_4: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_1.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 4] = [
+const PINS: [(&str, &str); 7] = [
     (
         CASES,
+        "88ddf1bd3c9ea518a7ffa4217b9ccc8b1aa8e2fff8068d705deb1c9e955a7749",
+    ),
+    (
+        POOL_3,
+        "f92f4a65a37c6a499902b1da2815e0cc06e9e6683035538ceff850a4d54033ab",
+    ),
+    (
+        POOL_4,
+        "5eeec9a50ccadc7bad53dd1c9b5287a54946c2f4ef7816f84839760e4ab3f68d",
+    ),
+    (
+        CASES_V2,
         "3d8010a78d147b46f95084912d9738f755e02f2bf0ee317e64a0e1303f35b632",
     ),
     (
@@ -48,7 +65,7 @@ fn key(n: u8) -> CompositeSigningKey {
 
 fn pool() -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
-    for p in [POOL_0, POOL_1, POOL_2] {
+    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4] {
         let j: J = serde_json::from_str(p).unwrap();
         for (k, v) in j["statements"].as_object().unwrap() {
             out.insert(k.clone(), hex::decode(v.as_str().unwrap()).unwrap());
@@ -136,8 +153,40 @@ fn scope_match() {
 
 #[test]
 fn build_standing_cases() {
-    let f: J = serde_json::from_str(CASES).unwrap();
+    let off = replay(CASES);
+    assert!(off.is_empty(), "v3 answers off the file: {off:#?}");
+}
+
+/// v2 stays byte-identical. Under CIRISConstitution v1.0-rc23-pre11 (c43bf0a),
+/// CC 2.6.1.4, a root's grant (`trust:confers`) states `cohort_scope`
+/// `federation`; v2's grants state none, so each v2 case whose walk reads its
+/// grant now answers that the grant statement is refused, and no other v2
+/// answer moves. v3 carries every v2 case with the placement stated.
+#[test]
+fn v2_answers_under_pre11() {
+    let grant_refused = "refused:grant_statement_invalid:edition2_payload_invalid:cohort_scope";
+    let moved = replay(CASES_V2);
+    let v2: J = serde_json::from_str(CASES_V2).unwrap();
+    let mut unmoved = vec![];
+    for c in v2["cases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        match moved.iter().find(|m| m.starts_with(&format!("{id}: "))) {
+            Some(m) => assert!(m.ends_with(&format!(" -> {grant_refused}")), "{m}"),
+            None => unmoved.push(id),
+        }
+    }
+    assert_eq!(unmoved, V2_UNMOVED);
+}
+
+/// The v2 cases whose answer is reached before the grant statement is read.
+const V2_UNMOVED: &[&str] = &[];
+
+/// Replays one case file; returns each case whose verdict differs from the
+/// file's, as `id: then -> now` (every other expectation is asserted).
+fn replay(cases_json: &str) -> Vec<String> {
+    let f: J = serde_json::from_str(cases_json).unwrap();
     let pool = pool();
+    let mut moved: Vec<String> = vec![];
     let st = |id: &J| -> &[u8] { pool[id.as_str().unwrap()].as_slice() };
 
     let mut keys = KeyRecordDirectory::new();
@@ -226,7 +275,14 @@ fn build_standing_cases() {
         };
         let got = evaluate_build_standing(&input);
         let e = &c["expect"];
-        assert_eq!(got.token(), e["verdict"].as_str().unwrap(), "{id}: {got:?}");
+        if got.token() != e["verdict"].as_str().unwrap() {
+            moved.push(format!(
+                "{id}: {} -> {}",
+                e["verdict"].as_str().unwrap(),
+                got.token()
+            ));
+            continue;
+        }
         assert_eq!(got.stands, e["verdict"] == "stands", "{id}");
         if let Some(w) = e["withdrawal_state"].as_str() {
             assert_eq!(got.withdrawal_state.as_str(), w, "{id}");
@@ -260,4 +316,5 @@ fn build_standing_cases() {
             assert_eq!(got.owner, owner.binding().map(|b| b.owner.clone()), "{id}");
         }
     }
+    moved
 }

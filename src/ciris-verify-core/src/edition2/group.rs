@@ -161,3 +161,74 @@ pub fn check_group_roster_founding(payload: &Value) -> Result<(), Invalid> {
     }
     Ok(())
 }
+
+/// The members of a `group:roster` version and its duty map (CC 3.3.4,
+/// CC 4.5.4; `group-roster` and `roster-member` in CC 2.6.1.4):
+///
+/// - each entry of `members` is a closed map of `key` (an identity
+///   reference), `joined_at` (ms-time) and, where the record gives the
+///   member one, `role` (text). A founder is a member whose `role` is
+///   `founder`; the roster names its founders nowhere else.
+/// - `duty_holders` stands only on a community's founding record (its first
+///   version, `group_kind` `community`): a family record carries none, and
+///   neither does a later version. Where carried it maps each duty name to a
+///   set of at least one identity reference, each a member the record lists.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `members` or `duty_holders`;
+/// [`Invalid::SetOrder`] for a holder set out of order or holding a repeat.
+pub fn check_group_roster_members(payload: &Value) -> Result<(), Invalid> {
+    let invalid = |member: &'static str| Invalid::PayloadInvalid { member };
+    let members = payload
+        .get_text("members")
+        .and_then(Value::as_array)
+        .ok_or(invalid("members"))?;
+    let mut keys = Vec::with_capacity(members.len());
+    for m in members {
+        let map = m.as_map().ok_or(invalid("members"))?;
+        let closed = map
+            .iter()
+            .all(|(k, _)| matches!(k.as_text(), Some("key" | "joined_at" | "role")));
+        let key = m
+            .get_text("key")
+            .and_then(Value::as_text)
+            .filter(|k| is_identity_ref(k));
+        let joined = m.get_text("joined_at").and_then(Value::as_u64).is_some();
+        let role = m.get_text("role").is_none_or(|r| r.as_text().is_some());
+        match key {
+            Some(k) if closed && joined && role => keys.push(k),
+            _ => return Err(invalid("members")),
+        }
+    }
+    let Some(duties) = payload.get_text("duty_holders") else {
+        return Ok(());
+    };
+    let first = payload
+        .get_text("refs")
+        .and_then(|r| r.get_text("head"))
+        .is_none();
+    let community = payload.get_text("group_kind").and_then(Value::as_text) == Some("community");
+    if !first || !community {
+        return Err(invalid("duty_holders"));
+    }
+    let map = duties
+        .as_map()
+        .filter(|m| !m.is_empty())
+        .ok_or(invalid("duty_holders"))?;
+    for (name, holders) in map {
+        let set = holders
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or(invalid("duty_holders"))?;
+        if name.as_text().is_none()
+            || !set
+                .iter()
+                .all(|h| h.as_text().is_some_and(|h| keys.contains(&h)))
+        {
+            return Err(invalid("duty_holders"));
+        }
+        super::check_set(set, "duty_holders")?;
+    }
+    Ok(())
+}

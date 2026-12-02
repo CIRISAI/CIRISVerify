@@ -6481,7 +6481,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "founder"
         },
         {
          "key": {
@@ -6489,7 +6490,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "member"
         },
         {
          "key": {
@@ -6497,7 +6499,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "member"
         }
        ]
       },
@@ -6512,15 +6515,6 @@
        "$fill": {
         "byte": 7,
         "len": 32
-       }
-      },
-      "duty_holders": {
-       "founder": {
-        "$set": [
-         {
-          "$identity": "A"
-         }
-        ]
        }
       }
      }
@@ -6547,7 +6541,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "founder"
         },
         {
          "key": {
@@ -6555,7 +6550,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "member"
         },
         {
          "key": {
@@ -6563,7 +6559,8 @@
          },
          "joined_at": {
           "$ms": 1000
-         }
+         },
+         "role": "member"
         }
        ]
       },
@@ -6831,6 +6828,10 @@
      "payload": {
       "group_kind": "community",
       "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
        "$group": "g"
       },
       "member": {
@@ -7382,6 +7383,10 @@
      "payload": {
       "group_kind": "community",
       "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
        "$group": "g"
       },
       "member": {

@@ -99,18 +99,18 @@ impl FamilyModel for BTreeMap<String, FamilyRule> {
 
 /// CC's canonical extract of the family model's `authorship` and
 /// `second_signers` cells (`manifests/family_authorship.json`,
-/// CIRISConstitution rc23 0e80f21), vendored at
+/// CIRISConstitution v1.0-rc23-pre11 c43bf0a), vendored at
 /// `data/cc/family_authorship.json`.
 pub const FAMILY_AUTHORSHIP_JSON: &str = include_str!("../../data/cc/family_authorship.json");
 /// The CC commit the extract comes from.
-pub const FAMILY_MODEL_CC_COMMIT: &str = "0e80f21";
+pub const FAMILY_MODEL_CC_COMMIT: &str = "c43bf0a";
 /// SHA-256 (lowercase hex) of the vendored extract, LF line endings.
 pub const FAMILY_AUTHORSHIP_SHA256: &str =
-    "dc31863464ac27b8b5272dbc8f102e85f22bd93d780a046fb3b842f3e3e12dd4";
+    "ffae492d2de8d2c577ee73a959a5a4feb8a68cf734891200749c6917ca9c5e1a";
 /// SHA-256 of the family model the extract is cut from (its
 /// `_meta.source_sha256`).
 pub const FAMILY_MODEL_SHA256: &str =
-    "9d49c2a7d197cb95310165ca8052732c6c274b27e09e61da3d43dae6dce66bcc";
+    "73ee34a1b73fdd85e9ee00ace930d1fb355b00c8bc80c1710204c0db3edb01f6";
 
 /// Second-signer members the vendored model cannot resolve from the row: a
 /// `gap` (the text names no member), `owner_of_sub` (the owner the

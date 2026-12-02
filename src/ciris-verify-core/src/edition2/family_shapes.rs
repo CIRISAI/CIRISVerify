@@ -572,6 +572,359 @@ pub fn check_key_revocation(sub: &str, payload: &Value) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The family id of `consent:replication:{version}`.
+pub const CONSENT_REPLICATION_FAMILY: &str = "consent:replication:.version";
+/// The family id of `consent:state:{stance}`.
+pub const CONSENT_STATE_FAMILY: &str = "consent:state:.stance";
+/// The family id of `config:{scope}`.
+pub const CONFIG_FAMILY: &str = "config:.scope";
+/// The family id of `file:{version}`.
+pub const FILE_FAMILY: &str = "file:.version";
+/// The largest file carried in its row: 16,384 bytes by the file's whole
+/// size (CC 3.1.3.4, `shaped_file_max_bytes`).
+pub const FILE_IN_ROW_MAX_BYTES: u64 = 16_384;
+/// The scopes of a replication grant's cohort entry (CC 3.3.7).
+pub const REPLICATION_COHORT_SCOPES: [&str; 4] = ["self", "family", "community", "affiliations"];
+
+fn invalid(member: &'static str) -> Invalid {
+    Invalid::PayloadInvalid { member }
+}
+
+fn text_of<'a>(payload: &'a Value, name: &str) -> Option<&'a str> {
+    payload.get_text(name).and_then(Value::as_text)
+}
+
+fn identity_member<'a>(payload: &'a Value, name: &'static str) -> Result<&'a str, Invalid> {
+    text_of(payload, name)
+        .filter(|s| is_identity_ref(s))
+        .ok_or(invalid(name))
+}
+
+/// Where a row of a CC 2.6.1.4 payload table is placed: `cohort_scope` is
+/// one of the seven of CC 2.1, `community_id` is present iff it is
+/// `community` or `affiliations`, `family_id` iff it is `family`, each a
+/// group-ref. Returns the scope.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope`, `community_id` or
+/// `family_id`.
+pub fn check_cohort_placement(payload: &Value) -> Result<&str, Invalid> {
+    let cohort = text_of(payload, "cohort_scope")
+        .filter(|c| COHORT_SCOPES.contains(c))
+        .ok_or(invalid("cohort_scope"))?;
+    for (name, wanted) in [
+        (
+            "community_id",
+            matches!(cohort, "community" | "affiliations"),
+        ),
+        ("family_id", cohort == "family"),
+    ] {
+        match payload.get_text(name) {
+            None if !wanted => {},
+            Some(v) if wanted && v.as_text().is_some_and(is_group_ref) => {},
+            _ => return Err(invalid(name)),
+        }
+    }
+    Ok(cohort)
+}
+
+/// A reply's placement (`membership-reply`, CC 2.6.1.4, CC 3.1.2.1): it
+/// states `cohort_scope` and the group id pair it asks. A reply that names
+/// no `group` answers a grant: it is placed at `federation`, and its CWT
+/// `sub` is the grantee, never its author.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope`, `community_id`,
+/// `family_id` or `sub`.
+pub fn check_reply_placement(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    let cohort = check_cohort_placement(payload)?;
+    if payload.get_text("group").is_none() {
+        if cohort != "federation" {
+            return Err(invalid("cohort_scope"));
+        }
+        if text_of(payload, "author") == Some(sub) {
+            return Err(invalid("sub"));
+        }
+    }
+    Ok(())
+}
+
+/// `membership:resignation:v1` (`membership-resignation`, CC 2.6.1.4,
+/// CC 3.1.3.2, CC 3.3.4): authored by the leaving member alone, `author`
+/// equal to `member` and to the CWT `sub`; `group_kind` and `group`; a
+/// `reason` code where carried; `cohort_scope` and its group id pair; the
+/// roster head it acts from in `refs.head`. It names no target and answers
+/// nothing.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming the member off its rule.
+pub fn check_membership_resignation(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    let author = identity_member(payload, "author")?;
+    if identity_member(payload, "member")? != author {
+        return Err(invalid("member"));
+    }
+    if sub != author {
+        return Err(invalid("sub"));
+    }
+    if !matches!(text_of(payload, "group_kind"), Some("family" | "community")) {
+        return Err(invalid("group_kind"));
+    }
+    if !text_of(payload, "group").is_some_and(is_group_ref) {
+        return Err(invalid("group"));
+    }
+    if payload
+        .get_text("reason")
+        .is_some_and(|r| r.as_u64().is_none())
+    {
+        return Err(invalid("reason"));
+    }
+    check_cohort_placement(payload)?;
+    if refs_member(payload, "head").is_none()
+        || refs_member(payload, "target").is_some()
+        || refs_member(payload, "answers").is_some()
+    {
+        return Err(invalid("refs"));
+    }
+    Ok(())
+}
+
+/// `trust:confers:v1` (`trust-confers`, CC 2.6.1.4, CC 3.1.2.1): a root's
+/// grant is placed at `federation`.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope` (absent or not
+/// `federation`), or a group id the placement does not ask.
+pub fn check_trust_confers(payload: &Value) -> Result<(), Invalid> {
+    if check_cohort_placement(payload)? != "federation" {
+        return Err(invalid("cohort_scope"));
+    }
+    Ok(())
+}
+
+/// Whether `v` is a set of text: an array of text, sorted by encoding with
+/// no repeat (CC 2.6.1.2); `non_empty` asks at least one.
+fn text_set(v: &Value, member: &'static str, non_empty: bool) -> Result<(), Invalid> {
+    let a = v
+        .as_array()
+        .filter(|a| (!non_empty || !a.is_empty()) && a.iter().all(|t| t.as_text().is_some()))
+        .ok_or(invalid(member))?;
+    super::check_set(a, member)
+}
+
+/// `consent:replication:{version}` (`consent-replication`, CC 2.6.1.4,
+/// CC 3.3.7), with the row's CWT `sub` (the recipient peer).
+///
+/// Authored (the granting node, or the owner on an owner's grant);
+/// `subject_kind` the constant `consent_replication` and `grants` the
+/// constant `replication`; `attestation_prefixes` a set of at least one
+/// prefix; `subject_key_ids` exactly the recipient peer, equal to `sub`;
+/// `for_key_id` an identity reference where carried, and `cohorts` only
+/// beside it, a set of closed entries (`scope` one of `self`, `family`,
+/// `community`, `affiliations`; `target` a group-ref, absent iff the scope is
+/// `self`). The grant is placed at `federation`, or at `self` (an owner's
+/// cohorts grant, or an unannounced node's); at `federation` it cites the
+/// federation owner-bindings of its two nodes under `refs.also.cites`.
+/// Which rows those are, and whether they are held and live, are the fold's.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming the member off its rule;
+/// [`Invalid::SetOrder`] for a set out of order or holding a repeat.
+pub fn check_consent_replication(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    identity_member(payload, "author")?;
+    if text_of(payload, "subject_kind") != Some("consent_replication") {
+        return Err(invalid("subject_kind"));
+    }
+    if text_of(payload, "grants") != Some("replication") {
+        return Err(invalid("grants"));
+    }
+    text_set(
+        payload
+            .get_text("attestation_prefixes")
+            .ok_or(invalid("attestation_prefixes"))?,
+        "attestation_prefixes",
+        true,
+    )?;
+    let one = payload
+        .get_text("subject_key_ids")
+        .and_then(Value::as_array)
+        .is_some_and(|a| matches!(a, [p] if p.as_text() == Some(sub) && is_identity_ref(sub)));
+    if !one {
+        return Err(invalid("subject_key_ids"));
+    }
+    let for_key = match payload.get_text("for_key_id") {
+        None => false,
+        Some(v) if v.as_text().is_some_and(is_identity_ref) => true,
+        Some(_) => return Err(invalid("for_key_id")),
+    };
+    if let Some(c) = payload.get_text("cohorts") {
+        if !for_key {
+            return Err(invalid("cohorts"));
+        }
+        let entries = c.as_array().ok_or(invalid("cohorts"))?;
+        for e in entries {
+            let m = e.as_map().ok_or(invalid("cohorts"))?;
+            let scope = e
+                .get_text("scope")
+                .and_then(Value::as_text)
+                .filter(|s| REPLICATION_COHORT_SCOPES.contains(s))
+                .ok_or(invalid("cohorts"))?;
+            let target = e.get_text("target");
+            let closed = m
+                .iter()
+                .all(|(k, _)| matches!(k.as_text(), Some("scope" | "target")));
+            let target_ok = match target {
+                None => scope == "self",
+                Some(t) => scope != "self" && t.as_text().is_some_and(is_group_ref),
+            };
+            if !closed || !target_ok {
+                return Err(invalid("cohorts"));
+            }
+        }
+        super::check_set(entries, "cohorts")?;
+    }
+    match check_cohort_placement(payload)? {
+        "federation" => {
+            let cites = payload
+                .get_text("refs")
+                .and_then(|r| r.get_text("also"))
+                .and_then(|a| a.get_text("cites"))
+                .is_some();
+            if !cites {
+                return Err(invalid("refs"));
+            }
+        },
+        "self" => {},
+        _ => return Err(invalid("cohort_scope")),
+    }
+    Ok(())
+}
+
+/// A consent row of any leaf other than replication (`consent-leaf`,
+/// CC 2.6.1.4, CC 3.3.1), by its leaf: authored by the emitter its class
+/// names; `scope` (a bare token or a set of tokens) on `consent:state:granted`
+/// and on no other leaf, a granted row without it malformed; `for_key_id` an
+/// identity reference where carried; `cohort_scope` and its group id pair.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming the member off its rule;
+/// [`Invalid::SetOrder`] for a `scope` set out of order or holding a repeat.
+pub fn check_consent_leaf(granted: bool, payload: &Value) -> Result<(), Invalid> {
+    identity_member(payload, "author")?;
+    match (payload.get_text("scope"), granted) {
+        (None, false) => {},
+        (Some(Value::Text(_)), true) => {},
+        (Some(v @ Value::Array(_)), true) => text_set(v, "scope", false)?,
+        _ => return Err(invalid("scope")),
+    }
+    if payload
+        .get_text("for_key_id")
+        .is_some_and(|v| !v.as_text().is_some_and(is_identity_ref))
+    {
+        return Err(invalid("for_key_id"));
+    }
+    check_cohort_placement(payload)?;
+    Ok(())
+}
+
+/// A node's configuration, `config:{scope}` (`config-row`, CC 2.6.1.4,
+/// CC 3.1.9, CC 3.4.5), with the row's CWT `sub` (the node): authored by the
+/// node or its live owner; the configuration value in `body`; `cohort_scope`
+/// and its group id pair. A node's own row (its `author` is `sub`) names no
+/// head; an owner's row about its node names the owner-binding in
+/// `refs.head` (CC 3.4.5). Whether that binding is the live owner's is the
+/// fold's.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `author`, `body`, `cohort_scope`,
+/// `community_id`, `family_id` or `refs`.
+pub fn check_config_row(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    let author = identity_member(payload, "author")?;
+    if payload.get_text("body").and_then(Value::as_map).is_none() {
+        return Err(invalid("body"));
+    }
+    check_cohort_placement(payload)?;
+    let head = refs_member(payload, "head").is_some();
+    if head == (author == sub) {
+        return Err(invalid("refs"));
+    }
+    Ok(())
+}
+
+fn digest_of(v: &Value) -> Option<[u8; 32]> {
+    match v {
+        Value::Array(a) => match a.as_slice() {
+            [alg, d] if alg.as_i64() == Some(-16) => d.as_bytes()?.try_into().ok(),
+            _ => None,
+        },
+        Value::Text(t) => {
+            let h = t.strip_prefix("sha256:")?;
+            if h.len() != 64 || h.bytes().any(|b| b.is_ascii_uppercase()) {
+                return None;
+            }
+            hex::decode(h).ok()?.try_into().ok()
+        },
+        _ => None,
+    }
+}
+
+/// A small file in its row (CC 3.1.3.4): the body of a `file:{version}` row
+/// carries `bytes` iff its `size` is at most [`FILE_IN_ROW_MAX_BYTES`], and
+/// the row of a chunked file, which names its stream (`stream_id`), never
+/// does. Where carried, the length of `bytes` is `size` and its SHA-256 is
+/// `digest` (a hash-digest `[-16, digest]`, or `sha256:` and 64 lowercase hex
+/// digits). Checked with no key. A row with no `body` is not read here.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] (token `edition2_payload_invalid`) naming
+/// `bytes`, `size` or `digest`.
+pub fn check_file_bytes(payload: &Value) -> Result<(), Invalid> {
+    use sha2::{Digest as _, Sha256};
+    let Some(body) = payload.get_text("body") else {
+        return Ok(());
+    };
+    let bytes = body.get_text("bytes");
+    let chunked = body.get_text("stream_id").is_some() || payload.get_text("stream_id").is_some();
+    if chunked {
+        return match bytes {
+            Some(_) => Err(invalid("bytes")),
+            None => Ok(()),
+        };
+    }
+    let size = match body.get_text("size") {
+        None if bytes.is_none() => return Ok(()),
+        None => return Err(invalid("size")),
+        Some(s) => s.as_u64().ok_or(invalid("size"))?,
+    };
+    let Some(bytes) = bytes else {
+        return if size <= FILE_IN_ROW_MAX_BYTES {
+            Err(invalid("bytes"))
+        } else {
+            Ok(())
+        };
+    };
+    let b = bytes.as_bytes().ok_or(invalid("bytes"))?;
+    if size > FILE_IN_ROW_MAX_BYTES || u64::try_from(b.len()).ok() != Some(size) {
+        return Err(invalid("bytes"));
+    }
+    let digest = body
+        .get_text("digest")
+        .and_then(digest_of)
+        .ok_or(invalid("digest"))?;
+    let got: [u8; 32] = Sha256::digest(b).into();
+    if !bool::from(subtle::ConstantTimeEq::ct_eq(&got[..], &digest[..])) {
+        return Err(invalid("digest"));
+    }
+    Ok(())
+}
+
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
 /// its `dimension` binds. Other families have no rule here.
 pub(super) fn check_family_shape(
@@ -581,15 +934,28 @@ pub(super) fn check_family_shape(
 ) -> Result<(), Invalid> {
     match family_id {
         MEMBERSHIP_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
-            Some("acceptance" | "decline") => check_reply(payload),
+            Some("acceptance" | "decline") => {
+                check_reply(payload)?;
+                check_reply_placement(sub, payload)
+            },
             Some("keeps") => check_membership_keeps(payload),
+            Some("resignation") => check_membership_resignation(sub, payload),
             _ => Ok(()),
         },
         ACT_ACK_FAMILY => check_act_ack(payload),
         TRUST_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
             Some("accepts") => check_trust_accepts(sub, payload),
+            Some("confers") => check_trust_confers(payload),
             _ => Ok(()),
         },
+        CONSENT_REPLICATION_FAMILY => check_consent_replication(sub, payload),
+        CONFIG_FAMILY => check_config_row(sub, payload),
+        FILE_FAMILY => check_file_bytes(payload),
+        f if f.starts_with("consent:") => check_consent_leaf(
+            f == CONSENT_STATE_FAMILY
+                && family::dimension_leaf(family_id, payload).as_deref() == Some("granted"),
+            payload,
+        ),
         OWNERSHIP_FAMILY => check_owner_binding(payload),
         KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),

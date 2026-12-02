@@ -45,6 +45,7 @@ fn reply_and_refs_shapes() {
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 78);
+    let mut moved = vec![];
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
@@ -60,6 +61,9 @@ fn reply_and_refs_shapes() {
             Verdict::Invalid(Invalid::DimensionRefused { token }) => {
                 format!("invalid:dimension_refused:{token}")
             },
+            Verdict::Invalid(Invalid::PayloadInvalid { member }) => {
+                format!("invalid:edition2_payload_invalid:{member}")
+            },
             Verdict::Invalid(i) => match i.token() {
                 Some(t) => format!("invalid:{t}"),
                 None => format!("invalid:{i:?}"),
@@ -67,9 +71,25 @@ fn reply_and_refs_shapes() {
             // None of prev / further_prev / trusted_through makes a statement wait.
             Verdict::Waiting { .. } => "waiting".to_owned(),
         };
-        assert_eq!(got, c["expect"].as_str().unwrap(), "{id}");
+        let then = c["expect"].as_str().unwrap();
+        if got != then {
+            moved.push(format!("{id}: {then} -> {got}"));
+        }
     }
+    // The file stays byte-identical; these answers moved under CIRISConstitution
+    // v1.0-rc23-pre11 (c43bf0a), CC 2.6.1.4: a reply to a grant (an acceptance
+    // or decline naming no group) states `cohort_scope` `federation`, and a
+    // root's grant (`trust:confers`) states `cohort_scope` `federation`. The
+    // placed forms are replayed by `cc_pre11_rules.rs`.
+    let want: Vec<String> = MOVED_PRE11.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(moved, want);
 }
+
+const MOVED_PRE11: &[&str] = &[
+    "acceptance_answers: valid -> invalid:edition2_payload_invalid:cohort_scope",
+    "decline_answers: valid -> invalid:edition2_payload_invalid:cohort_scope",
+    "confers_is_not_an_edge: valid -> invalid:edition2_payload_invalid:cohort_scope",
+];
 
 fn payload_verdict(r: Result<(), Invalid>) -> String {
     match r {

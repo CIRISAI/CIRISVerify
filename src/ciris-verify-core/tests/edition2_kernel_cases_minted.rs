@@ -36,7 +36,14 @@ fn load(main: &str, pools: &[&str]) -> Minted {
 
 /// The refusal token, else the variant, as this reader names it.
 fn tok(i: &ciris_verify_core::edition2::Invalid) -> String {
-    i.token().map_or_else(|| format!("{i:?}"), str::to_owned)
+    use ciris_verify_core::edition2::Invalid;
+    match i {
+        // The member a pre11 payload rule names (CC 2.6.1.4, CC 2.6.1.10).
+        Invalid::PayloadInvalid { member } | Invalid::BlindMemberSealed { member } => {
+            format!("{}:{member}", i.token().unwrap_or_default())
+        },
+        _ => i.token().map_or_else(|| format!("{i:?}"), str::to_owned),
+    }
 }
 
 fn h32(v: &J) -> [u8; 32] {
@@ -196,9 +203,11 @@ fn selftest_minted_reads_back() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's seat cases (CIRISKernel `vectors-keyview` d81c670, `tests/vectors/seats.json`, sixteen cases: a
-/// candidate until it merges after the 0.5.0 tag), minted here. None carries a fault, so every statement is
-/// Valid at the door, the private room's and the genesis bundle's included.
+/// Kernel's seat cases (CIRISKernel 0.6.10 314a822, `crates/ciris-kernel/tests/vectors/seats.json`, sixteen
+/// cases), minted here. None carries a fault, so every statement is Valid at the door, the private room's and the
+/// genesis bundle's included. Re-minted for 23.11.0 from Kernel's file at 314a822, whose rows carry the pre11
+/// payload table (CC 2.6.1.4: `cohort_scope` on a grant and on each reply to it; CC 3.3.4: a roster member is
+/// `{key, joined_at, ?role}`); at d81c670 they did not, and the pre11 reader refuses those rows.
 #[test]
 fn kernel_seats_read_back_valid() {
     let m = load(

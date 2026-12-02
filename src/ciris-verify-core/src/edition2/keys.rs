@@ -531,26 +531,35 @@ impl KeyRecordDirectory {
     /// held record of `kid` is of another identity; or a held rotation of
     /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
     /// fails on what is held; or a held occurrence of `kid` for `iss` is
-    /// evicted by an eviction that has concluded, effective by the instant
-    /// (CIRISConstitution 2026-12-01). An occurrence of another identity
+    /// evicted by an eviction that has concluded, effective by the instant,
+    /// and no occurrence of `iss` for `kid` later than that eviction is held
+    /// (CIRISConstitution v1.0-rc23-pre11). An occurrence of another identity
     /// disproves nothing (it is not a row of `iss`), nor does one of `iss`
     /// whose span begins after the instant (way (d) waits on it). A first
     /// record of `kid` under `iss` names no predecessor and so is no attempt
     /// at a chain: it disproves nothing, and the statement waits for the
     /// occurrence or rotation that proves it.
     fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
-        let of_iss = self.occurrences.get(kid).is_some_and(|o| {
-            o.iter().any(|s| {
-                payload_of(s).is_some_and(|p| {
+        // The start of the latest occurrence of `iss` held for `kid`. An
+        // eviction disproves only where no later occurrence is held (CC
+        // 2.6.1.7 step 8, CIRISConstitution v1.0-rc23-pre11): one effective
+        // at or after that start, and by the instant, leaves none later.
+        let latest = self.occurrences.get(kid).and_then(|o| {
+            o.iter()
+                .filter_map(|s| payload_of(s))
+                .filter(|p| {
                     p.get_text("identity_key_id")
                         .and_then(Value::as_text)
                         .and_then(identity_ref_thumbprint)
                         .is_some_and(|i| ct_eq(&i, iss))
                 })
-            })
+                .filter_map(|p| p.get_text("asserted_at").and_then(Value::as_u64))
+                .max()
         });
-        if of_iss && matches!(self.evicted(kid, iss, at, depth), KeyOf::Yes) {
-            return true;
+        if let Some(since) = latest {
+            if matches!(self.evicted(kid, iss, at, since, depth), KeyOf::Yes) {
+                return true;
+            }
         }
         let Some(all) = self.statements.get(kid) else {
             return false;
@@ -708,7 +717,9 @@ impl KeyRecordDirectory {
         // 2.7), so the occurrence stands; a caller sees it through
         // [`KeyRecordDirectory::pending_evictions`]. Waiting here would let a
         // stranger stall any device key with an eviction that never resolves.
-        if matches!(self.evicted(kid, iss, at, depth), KeyOf::Yes) {
+        // An eviction effective before this occurrence's start evicted an
+        // earlier occurrence of the pair, not this one.
+        if matches!(self.evicted(kid, iss, at, from, depth), KeyOf::Yes) {
             return KeyOf::No;
         }
         // The bound key's own voice (possession), signed as itself: its
@@ -781,16 +792,17 @@ impl KeyRecordDirectory {
     /// or when one has concluded.
     #[must_use]
     pub fn pending_evictions(&self, kid: &Digest32, iss: &Digest32, at: u64) -> Vec<MissingKey> {
-        match self.evicted(kid, iss, at, 0) {
+        match self.evicted(kid, iss, at, 0, 0) {
             KeyOf::Waiting(m) => m,
             _ => Vec::new(),
         }
     }
 
-    /// An `identity:occurrence_revocation` of (`iss`, `kid`), effective by
-    /// `at`: [`KeyOf::Yes`] when one is signed by a key of `iss`,
-    /// [`KeyOf::Waiting`] when one waits on its signer, else [`KeyOf::No`].
-    fn evicted(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> KeyOf {
+    /// An `identity:occurrence_revocation` of (`iss`, `kid`), effective from
+    /// `since` and by `at`: [`KeyOf::Yes`] when one is signed by a key of
+    /// `iss`, [`KeyOf::Waiting`] when one waits on its signer, else
+    /// [`KeyOf::No`].
+    fn evicted(&self, kid: &Digest32, iss: &Digest32, at: u64, since: u64, depth: usize) -> KeyOf {
         let deeper = Deeper {
             dir: self,
             depth: depth + 1,
@@ -807,7 +819,7 @@ impl KeyRecordDirectory {
                 && thumb("occurrence_key_id").is_some_and(|k| ct_eq(&k, kid))
                 && p.get_text("effective_at")
                     .and_then(Value::as_u64)
-                    .is_some_and(|t| t <= at);
+                    .is_some_and(|t| since <= t && t <= at);
             if !names {
                 continue;
             }

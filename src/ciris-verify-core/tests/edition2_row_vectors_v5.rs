@@ -53,6 +53,25 @@ const FILE: &str = include_str!("vectors/edition2/row_statements_v5.json");
 /// The refusals section, in its own file for the repository's size limit.
 const REFUSALS: &str = include_str!("vectors/edition2/row_statements_v5_refusals.json");
 
+/// The answers that moved under CIRISConstitution v1.0-rc23-pre10 and pre11
+/// (c43bf0a), by case id: the file stays byte-identical, and each of these is
+/// read to the text's answer. CC 2.6.1.10: a row that carries clear a member
+/// its family blinds (`body.note`, the family model's blind column) is
+/// refused, `blind_member_sealed`. CC 2.6.1.4: a root's grant
+/// (`trust:confers`) states `cohort_scope` `federation`.
+const MOVED_PRE11: &[(&str, &str)] = &[
+    ("counted_with_refs", "invalid:blind_member_sealed:body.note"),
+    ("second_voice", "invalid:blind_member_sealed:body.note"),
+    (
+        "v_when_role_admitted",
+        "invalid:edition2_payload_invalid:cohort_scope",
+    ),
+];
+
+fn moved(id: &str) -> Option<&'static str> {
+    MOVED_PRE11.iter().find(|(i, _)| *i == id).map(|(_, w)| *w)
+}
+
 /// The vector set: the main file with the refusals section put back.
 fn file() -> J {
     let mut f: J = serde_json::from_str(FILE).unwrap();
@@ -116,6 +135,12 @@ fn label(v: &Verdict) -> String {
             Invalid::DimensionRefused { token } => format!("invalid:dimension_refused:{token}"),
             Invalid::DimensionUnregistered => "invalid:dimension_unregistered".into(),
             Invalid::BodyNumberUnrepresentable => "invalid:body_number_unrepresentable".into(),
+            Invalid::BlindMemberSealed { member } => {
+                format!("invalid:blind_member_sealed:{member}")
+            },
+            Invalid::PayloadInvalid { member } => {
+                format!("invalid:edition2_payload_invalid:{member}")
+            },
             other => format!("invalid:{other:?}"),
         },
     }
@@ -171,7 +196,12 @@ fn valid_statements_verify_and_match_our_producer() {
         let id = c["id"].as_str().unwrap();
         let n = c["key_seed"].as_u64().unwrap() as u8;
         let bytes = hx(&c["statement_hex"]);
-        let Verdict::Valid(v) = verify_row_statement(&bytes, &dir([n])) else {
+        let verdict = verify_row_statement(&bytes, &dir([n]));
+        if let Some(want) = moved(id) {
+            assert_eq!(label(&verdict), want, "{id}");
+            continue;
+        }
+        let Verdict::Valid(v) = verdict else {
             panic!("{id}: {:?}", verify_row_statement(&bytes, &dir([n])));
         };
         assert_eq!(hex::encode(v.kid), c["kid_hex"].as_str().unwrap(), "{id}");
@@ -287,6 +317,18 @@ fn valid_statements_are_valid_under_the_vendored_model() {
         let id = c["id"].as_str().unwrap();
         assert_eq!(c["family_vendored_expect"].as_str(), Some("valid"), "{id}");
         let n = c["key_seed"].as_u64().unwrap() as u8;
+        if let Some(want) = moved(id) {
+            assert_eq!(
+                family_label(verify_row_in_family(
+                    &hx(&c["statement_hex"]),
+                    &dir([n]),
+                    &VendoredFamilyModel
+                )),
+                want,
+                "{id}"
+            );
+            continue;
+        }
         match verify_row_in_family(&hx(&c["statement_hex"]), &dir([n]), &VendoredFamilyModel) {
             FamilyVerdict::Valid { row, role: None } => {
                 assert_eq!(
@@ -318,18 +360,17 @@ fn second_voice_is_a_voice_of_the_counted_row() {
     assert_eq!(counted["row_id_hex"], second["row_id_hex"]);
     assert_ne!(counted["statement_id_hex"], second["statement_id_hex"]);
     assert_ne!(counted["kid_hex"], second["kid_hex"]);
-    let n = counted["key_seed"].as_u64().unwrap() as u8;
-    let Verdict::Valid(row) = verify_row_statement(&hx(&counted["statement_hex"]), &dir([n]))
-    else {
-        panic!()
-    };
-    assert_eq!(row.author, None);
-    assert_eq!(
-        VendoredFamilyModel.rule(&row.family).map(|r| r.authored),
-        Some(false),
-        "{} is counted in CC's model",
-        row.family
-    );
+    // Both voices carry `body.note` clear, which the family blinds (CC
+    // 2.6.1.10 at v1.0-rc23-pre11): each is refused at the door, and the
+    // counted reading of several voices is replayed by
+    // `family_groups_under_the_vendored_model`.
+    for c in [&counted, &second] {
+        let n = c["key_seed"].as_u64().unwrap() as u8;
+        assert_eq!(
+            label(&verify_row_statement(&hx(&c["statement_hex"]), &dir([n]))),
+            "invalid:blind_member_sealed:body.note"
+        );
+    }
 }
 
 #[test]
@@ -521,6 +562,7 @@ fn family_label(verdict: FamilyVerdict) -> String {
 }
 
 fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
+    let mut off = vec![];
     for c in cases.as_array().unwrap() {
         let id = c["id"].as_str().unwrap();
         let bytes = hx(&c["statement_hex"]);
@@ -533,7 +575,15 @@ fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
             Some("as_given") => verify_row_in_family_as_given(&bytes, &held(c), model, &ctx),
             Some(other) => panic!("{id}: read {other}"),
         };
-        assert_eq!(family_label(verdict), c["expect"].as_str().unwrap(), "{id}");
+        let got = family_label(verdict);
+        let want = moved(id).unwrap_or_else(|| c["expect"].as_str().unwrap());
+        if got != want {
+            off.push(format!("{id}: {want} -> {got}"));
+            continue;
+        }
+        if moved(id).is_some() {
+            continue;
+        }
         // The act the reader derives from the one statement.
         if let Some(act) = c.get("act").and_then(J::as_str) {
             let Verdict::Valid(row) = verify_row_statement(&bytes, &held(c)) else {
@@ -549,6 +599,7 @@ fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
             }
         }
     }
+    assert!(off.is_empty(), "answers off the text: {off:#?}");
 }
 
 #[test]

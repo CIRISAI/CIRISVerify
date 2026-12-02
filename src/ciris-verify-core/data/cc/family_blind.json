@@ -1,0 +1,554 @@
+{
+ "_meta": {
+  "cells": "blind",
+  "source": "manifests/family_model.json",
+  "source_sha256": "73ee34a1b73fdd85e9ee00ace930d1fb355b00c8bc80c1710204c0db3edb01f6"
+ },
+ "families": {
+  "accord:*": [
+   "body.note"
+  ],
+  "accord:human_dignity": [
+   "body.note"
+  ],
+  "accord:invoke:constitutional:{halt_id}": [
+   "body.note"
+  ],
+  "accord:invoke:drill:{drill_id}": [
+   "body.note"
+  ],
+  "accord:invoke:notify:{notify_id}": [
+   "body.note"
+  ],
+  "accord:lifecycle": [
+   "body.note"
+  ],
+  "accord:lifecycle:{kind}": [
+   "body.note"
+  ],
+  "act:ack": [
+   "body.note"
+  ],
+  "activity_tier:{period}": [
+   "body.note"
+  ],
+  "admission:unit": [
+   "body.note"
+  ],
+  "age_assurance:{level}:{band}:{version}": [
+   "body.note"
+  ],
+  "age_self_declared:band:{band}:{version}": [
+   "body.note"
+  ],
+  "agent_files:{kind}:{platform_or_target}": [
+   "body.note"
+  ],
+  "approach:{goal_id}": [
+   "body.note"
+  ],
+  "archive_release:{basis}": [],
+  "attestation:agent_integrity": [
+   "body.note"
+  ],
+  "attestation:hardware_rooted": [
+   "body.note"
+  ],
+  "attestation:license_validity": [
+   "body.note"
+  ],
+  "attestation:registry_consensus": [
+   "body.note"
+  ],
+  "attestation:self_verify": [
+   "body.note"
+  ],
+  "audio:*": [
+   "body.note"
+  ],
+  "audit_chain:hash_continuity": [
+   "body.note"
+  ],
+  "autonomy:{aspect}": [
+   "body.note"
+  ],
+  "ballot:moderation_action": [
+   "body.note"
+  ],
+  "ballot:moderator": [
+   "body.note"
+  ],
+  "ballot:moderator_acceptance": [
+   "body.note"
+  ],
+  "ballot:tally:{poll_id}": [
+   "body.note"
+  ],
+  "benchmark:he300:{category}:{version}": [
+   "body.note"
+  ],
+  "beneficence:{aspect}": [
+   "body.note"
+  ],
+  "blog:*": [
+   "body.note"
+  ],
+  "bond_posted:{currency}": [
+   "body.note"
+  ],
+  "build:registered:{target}": [
+   "body.note"
+  ],
+  "capacity:composite": [
+   "body.note"
+  ],
+  "capacity:relay_delivery": [
+   "body.note"
+  ],
+  "capacity:{factor}": [
+   "body.note"
+  ],
+  "capacity_assurance:reversible_excluded:{domain}:{version}": [
+   "body.note"
+  ],
+  "capacity_assurance:reversible_pending:{domain}:{version}": [
+   "body.note"
+  ],
+  "capacity_assurance:{level}:{domain}:{band}:{version}": [
+   "body.note"
+  ],
+  "census:composite:{class}": [
+   "body.note"
+  ],
+  "census:expected_active": [
+   "body.note"
+  ],
+  "census:member:partial": [
+   "body.note"
+  ],
+  "census:member:share": [
+   "body.note"
+  ],
+  "census:partial:{class}": [
+   "body.note"
+  ],
+  "census:share:{class}": [
+   "body.note"
+  ],
+  "cert_validity:{authority}": [
+   "body.note"
+  ],
+  "chat:*": [
+   "body.note"
+  ],
+  "coherence_standing:{cohort}": [
+   "body.note"
+  ],
+  "collection:{kind}": [
+   "body.note"
+  ],
+  "commitment_fulfillment:{prior_contribution_id}": [
+   "body.note"
+  ],
+  "community:listing": [
+   "body.note"
+  ],
+  "config:{scope}": [
+   "body.note"
+  ],
+  "conscience:coherence": [
+   "body.note"
+  ],
+  "conscience:entropy": [
+   "body.note"
+  ],
+  "conscience:epistemic_humility": [
+   "body.note"
+  ],
+  "conscience:optimization_veto": [
+   "body.note"
+  ],
+  "consent:community_trust": [
+   "body.note"
+  ],
+  "consent:decay:{stage}": [
+   "body.note"
+  ],
+  "consent:deletion_complete": [
+   "body.note"
+  ],
+  "consent:deletion_sla:{days}": [
+   "body.note"
+  ],
+  "consent:partnership_accept": [
+   "body.note"
+  ],
+  "consent:partnership_grant": [
+   "body.note"
+  ],
+  "consent:replication:{version}": [
+   "body.note"
+  ],
+  "consent:scope:{kind}": [
+   "body.note"
+  ],
+  "consent:state:{stance}": [
+   "body.note"
+  ],
+  "consent:stream:{kind}": [
+   "body.note"
+  ],
+  "consent:{kind}": [
+   "body.note"
+  ],
+  "content_class:{class}": [
+   "body.note"
+  ],
+  "content_rating:{scheme}:{rating}": [
+   "body.note"
+  ],
+  "contribution:{subject_kind}": [
+   "body.note"
+  ],
+  "corpus_health:n_eff_measurable": [
+   "body.note"
+  ],
+  "credits:{domain}:{language}:{subject}": [
+   "body.note"
+  ],
+  "custody:{kind}": [
+   "body.note"
+  ],
+  "cw_class:{class}": [
+   "body.note"
+  ],
+  "deferral:request": [
+   "body.note"
+  ],
+  "deferral:response:{outcome}": [
+   "body.note"
+  ],
+  "delivery:{class}": [
+   "body.note"
+  ],
+  "delivery_ack:{stream_id}": [
+   "body.note"
+  ],
+  "detection:correlated_action:{axis}": [
+   "body.note"
+  ],
+  "detection:distributive:access:{resource_type}": [
+   "body.note"
+  ],
+  "detection:hash_chain_integrity": [
+   "body.note"
+  ],
+  "detection:intra_agent_consistency": [
+   "body.note"
+  ],
+  "detection:{detector}": [
+   "body.note"
+  ],
+  "device:label": [
+   "body.note"
+  ],
+  "dma:csdma:*": [
+   "body.note"
+  ],
+  "dma:dsdma:{domain}:*": [
+   "body.note"
+  ],
+  "dma:idma:*": [
+   "body.note"
+  ],
+  "dma:pdma:*": [
+   "body.note"
+  ],
+  "duty:{kind}": [
+   "body.note"
+  ],
+  "encyclopedia:*": [
+   "body.note"
+  ],
+  "event:attendance": [
+   "body.note"
+  ],
+  "event:lifecycle:{state}": [
+   "body.note"
+  ],
+  "event:rsvp_count": [
+   "body.note"
+  ],
+  "evidence:{suite}:{kind}:{cell}:{prefix}": [
+   "body.note"
+  ],
+  "expertise:{domain}:{language}": [
+   "body.note"
+  ],
+  "federation_directory:replication_lag": [
+   "body.note"
+  ],
+  "fidelity:explainability_sla:{tier}": [
+   "body.note"
+  ],
+  "fidelity:{aspect}": [
+   "body.note"
+  ],
+  "file:{version}": [
+   "body.note"
+  ],
+  "film:*": [
+   "body.note"
+  ],
+  "goal:{scale}": [
+   "body.note"
+  ],
+  "group:roster": [
+   "body.note"
+  ],
+  "hard_case:{kind}": [],
+  "hardware_custody:{platform}": [
+   "body.note"
+  ],
+  "health:liveness:{version}": [
+   "body.note"
+  ],
+  "holon:claim": [
+   "body.note"
+  ],
+  "identity:canonical_binding:{canonical_hash}": [
+   "body.note"
+  ],
+  "identity:occurrence": [
+   "body.note"
+  ],
+  "identity:occurrence_revocation": [
+   "body.note"
+  ],
+  "identity_amendment": [
+   "body.note"
+  ],
+  "identity_continuity:relational_anchor": [
+   "body.note"
+  ],
+  "image:*": [
+   "body.note"
+  ],
+  "integrity:{aspect}": [
+   "body.note"
+  ],
+  "judge_model:verdict:{model_id}": [
+   "body.note"
+  ],
+  "justice:{aspect}": [
+   "body.note"
+  ],
+  "key:record": [
+   "body.note"
+  ],
+  "key:revocation": [],
+  "key_boundary:{scope}": [
+   "body.note"
+  ],
+  "key_grant:{axis}": [
+   "body.note"
+  ],
+  "lawful_order:release": [],
+  "ledger:checkpoint:{unit}:{version}": [
+   "body.note"
+  ],
+  "ledger:head:{unit}:{version}": [
+   "body.note"
+  ],
+  "ledger:promotion:{version}": [
+   "body.note"
+  ],
+  "licensure:{authority_id}": [
+   "body.note"
+  ],
+  "locality:decision:{scale}": [
+   "body.note"
+  ],
+  "location_proof:{version}": [
+   "body.note"
+  ],
+  "manifold_conformity:{cohort}": [
+   "body.note"
+  ],
+  "membership:{stage}": [
+   "body.note"
+  ],
+  "mesh_config:{key}": [
+   "body.note"
+  ],
+  "method:{approach_id}:{substrate_rung}": [
+   "body.note"
+  ],
+  "mls:leaf_vouch": [
+   "body.note"
+  ],
+  "model_3d:*": [
+   "body.note"
+  ],
+  "moderation:{allegation_type}": [],
+  "moderation_track_record:{community_key_id}": [],
+  "multilateral_participation:{forum}:{kind}": [
+   "body.note"
+  ],
+  "need:{domain}:{kind}": [
+   "body.note"
+  ],
+  "news:*": [
+   "body.note"
+  ],
+  "non_maleficence:{aspect}": [
+   "body.note"
+  ],
+  "objection:{state}": [
+   "body.note"
+  ],
+  "observation:access_assumption": [
+   "body.note"
+  ],
+  "observation:reachability": [
+   "body.note"
+  ],
+  "ownership:{relation}:{target_kind}:{version}": [
+   "body.note"
+  ],
+  "partner_role:{role}": [
+   "body.note"
+  ],
+  "peer_reachability:{network}": [
+   "body.note"
+  ],
+  "preserve_request": [],
+  "preserve_response": [],
+  "progress_measure:{method_id}": [
+   "body.note"
+  ],
+  "prohibited:{category}": [
+   "body.note"
+  ],
+  "provenance:build_manifest:{target}": [
+   "body.note"
+  ],
+  "provenance:build_manifest:{target}:locale:{lang_code}": [
+   "body.note"
+  ],
+  "provenance:skill_import:{source}": [
+   "body.note"
+  ],
+  "provenance:slsa:{level}": [
+   "body.note"
+  ],
+  "quarantine:{state}": [
+   "body.note"
+  ],
+  "ratchet:flag:coordinated_voting_cluster": [
+   "body.note"
+  ],
+  "ratchet:flag:counter_rii:{layer}": [
+   "body.note"
+  ],
+  "ratchet:flag:density_anomaly": [
+   "body.note"
+  ],
+  "ratchet:flag:expertise_attestation_anomaly": [
+   "body.note"
+  ],
+  "ratchet:flag:harassment_pattern": [
+   "body.note"
+  ],
+  "ratchet:flag:out_of_distribution_voting": [
+   "body.note"
+  ],
+  "reconsideration:{grounds}": [
+   "body.note"
+  ],
+  "regard:{subject_kind}": [
+   "body.note"
+  ],
+  "regime:{artifact}:{version}": [
+   "body.note"
+  ],
+  "rendezvous:route": [
+   "body.note"
+  ],
+  "retirement:{state}": [],
+  "revocation:{entity_type}:{reason}": [],
+  "rollback_detected:{revision_field}": [
+   "body.note"
+  ],
+  "seed_holder_voting_alignment:{cell}": [
+   "body.note"
+  ],
+  "self:delegates_to": [
+   "body.note"
+  ],
+  "self:delegates_to:agent_occurrence": [
+   "body.note"
+  ],
+  "session:{kind}": [
+   "body.note"
+  ],
+  "settlement:*": [
+   "body.note"
+  ],
+  "slashing:{outcome}": [],
+  "stream:head": [
+   "body.note"
+  ],
+  "system:*": [
+   "body.note"
+  ],
+  "takedown_notice:{basis}": [
+   "body.note"
+  ],
+  "testimonial_witness:{kind}": [
+   "body.note"
+  ],
+  "topical_relation:{kind}": [
+   "body.note"
+  ],
+  "trace:{form}:{version}": [
+   "body.note"
+  ],
+  "trace_summary:{kind}": [
+   "body.note"
+  ],
+  "transport:canonical_rebind": [
+   "body.note"
+  ],
+  "transport:{kind}": [
+   "body.note"
+  ],
+  "trust:{job}:{version}": [
+   "body.note"
+  ],
+  "truth_grounding:{subject}": [
+   "body.note"
+  ],
+  "video:*": [
+   "body.note"
+  ],
+  "vote:{contribution_id}": [
+   "body.note"
+  ],
+  "wa_adjudication:{state}": [
+   "body.note"
+  ],
+  "watchlist:{id}": [
+   "body.note"
+  ],
+  "weighted_aggregate:{contribution_id}": [
+   "body.note"
+  ],
+  "window:{state}": [
+   "body.note"
+  ],
+  "witness_diversity:{contribution_id}": [
+   "body.note"
+  ]
+ }
+}

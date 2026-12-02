@@ -24,6 +24,7 @@
 
 // The accord halt rows of edition 2 (CC 4.2.1.1, 4.2.1.3).
 pub mod accord_halt;
+pub mod blind;
 // The `ciris-binary-manifest/1` blob a build row cites (FSD-008 §6); not a
 // signed object.
 pub mod build_manifest;
@@ -55,6 +56,8 @@ use ciris_crypto::composite::{CompositePublicKey, COSE_ALG, SIGNATURE_LEN};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+/// The refusal token of a payload that breaks its family's rule (CC 2.6.1.4).
+pub const EDITION2_PAYLOAD_INVALID: &str = "edition2_payload_invalid";
 /// The constant `cty` of a row (CC 2.6.1.3).
 pub const ROW_CTY: &str = "application/vnd.ciris.row+cbor";
 /// The `typ` of a row.
@@ -248,6 +251,19 @@ pub enum Invalid {
     /// `room_binding_xwing_pubkey` equals that half of another KEM key on
     /// the row, or the transport X25519 key (CC 3.3.6.1).
     RoomBindingX25519Reuse,
+    /// `blind_member_sealed`: the row carries clear a member its family
+    /// blinds, by the family model's blind column ([`blind`]; CC 2.6.1.10).
+    BlindMemberSealed {
+        /// The member, as the model names it (`body.note`).
+        member: &'static str,
+    },
+    /// `edition2_payload_invalid`: the payload breaks its family's rule of
+    /// CC 2.6.1.4 (the payload tables and CC 3.1.3.4's small file in its
+    /// row), at step 3 of CC 2.6.1.8.
+    PayloadInvalid {
+        /// The member off its rule.
+        member: &'static str,
+    },
 }
 
 impl Invalid {
@@ -270,6 +286,8 @@ impl Invalid {
             Self::LeafVouchPresentationInvalid => Some("leaf_vouch_presentation_invalid"),
             Self::RoomBindingMlKem768Reuse => Some("room_binding_ml_kem_768_reuse"),
             Self::RoomBindingX25519Reuse => Some("room_binding_x25519_reuse"),
+            Self::BlindMemberSealed { .. } => Some(blind::BLIND_MEMBER_SEALED),
+            Self::PayloadInvalid { .. } => Some(EDITION2_PAYLOAD_INVALID),
             _ => None,
         }
     }
@@ -1085,7 +1103,12 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     // first version; `group`). A composer of the family is not a version.
     if family == group::GROUP_ROSTER_FAMILY && !is_composer(&row_type) {
         group::check_group_roster_founding(&payload)?;
+        group::check_group_roster_members(&payload)?;
     }
+
+    // A member its family blinds is never carried clear (CC 2.6.1.10): the
+    // family model's blind column, on every row of the family.
+    blind::check_blind(&family, &payload)?;
 
     // Every disclosure presented must open a digest the payload carries.
     // Checked on every statement, so a repeated digest is refused even when
