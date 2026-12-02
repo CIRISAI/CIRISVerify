@@ -109,6 +109,14 @@ pub const LEAF_VOUCH_MAX_SECS: u64 = 30 * 86_400;
 pub const LEAF_VOUCH_LENGTHS: [usize; 3] = [1, 8, 32];
 /// The window rows' family id (registry prefix `window:{state}`).
 pub const WINDOW_FAMILY: &str = "window:.state";
+/// `mls:key_package` (CC 5.1, CC 3.1.4).
+pub const MLS_KEY_PACKAGE_FAMILY: &str = "mls:key_package";
+/// `mls:commit` (CC 5.1, CC 3.1.4).
+pub const MLS_COMMIT_FAMILY: &str = "mls:commit";
+/// `mls:welcome` (CC 5.1, CC 5.4.4).
+pub const MLS_WELCOME_FAMILY: &str = "mls:welcome";
+/// `view_consent:{class}` (CC 4.5.13, CC 3.1.9.2).
+pub const VIEW_CONSENT_FAMILY: &str = "view_consent:.class";
 /// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
 pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
@@ -919,6 +927,102 @@ pub fn check_file_bytes(payload: &Value) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The `also` roles a row's `refs` carries, each with its entry count, and
+/// whether `refs` carries any member but `also`. `None` where `refs` is
+/// absent.
+fn also_roles(payload: &Value) -> Option<(Vec<(&str, usize)>, bool)> {
+    let refs = payload.get_text("refs")?;
+    let mut other = false;
+    let mut roles = Vec::new();
+    for (k, v) in refs.as_map().unwrap_or(&[]) {
+        match k.as_text() {
+            Some("also") => {
+                for (r, e) in v.as_map().unwrap_or(&[]) {
+                    let n = e.as_array().map_or(1, <[Value]>::len);
+                    roles.push((r.as_text().unwrap_or(""), n));
+                }
+            },
+            _ => other = true,
+        }
+    }
+    Some((roles, other))
+}
+
+fn message_bytes(payload: &Value) -> Result<&[u8], Invalid> {
+    payload
+        .get_text("message")
+        .and_then(Value::as_bytes)
+        .ok_or(invalid("message"))
+}
+
+/// An `mls:key_package:v1` row (CC 5.1, CC 3.1.4): `message` a byte string
+/// (the serialized KeyPackage), and `refs`, where present, only the head of
+/// the signer's voice roster under the `also` role `voice`.
+///
+/// # Errors
+/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
+    message_bytes(payload)?;
+    match also_roles(payload) {
+        None => Ok(()),
+        Some((roles, false)) if roles.iter().all(|(r, _)| *r == "voice") && !roles.is_empty() => {
+            Ok(())
+        },
+        Some(_) => Err(invalid("refs")),
+    }
+}
+
+/// An `mls:commit:v1` row (CC 5.1, CC 3.1.4): `message` a byte string (the
+/// serialized Commit) and `refs` naming the roster head it realises under
+/// `head`; the KeyPackages it spends ride under the `also` role `cites`.
+///
+/// # Errors
+/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+pub fn check_mls_commit(payload: &Value) -> Result<(), Invalid> {
+    message_bytes(payload)?;
+    if refs_member(payload, "head").is_none() {
+        return Err(invalid("refs"));
+    }
+    match also_roles(payload) {
+        Some((roles, _)) if roles.iter().all(|(r, _)| *r == "cites") => Ok(()),
+        _ => Err(invalid("refs")),
+    }
+}
+
+/// An `mls:welcome:v1` row (CC 5.1, CC 5.4.4): placed at `self`; `message`
+/// the deterministic encoding of `[enc, ct]` with `enc` exactly 1120 bytes;
+/// `refs` naming exactly one Commit under the `also` role `cites`, and no
+/// head. Whether it opens is the joiner's alone (`mls_welcome_unopened`,
+/// [`super::room::open_mls_welcome`]), never the door's.
+///
+/// # Errors
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope`, `message` or `refs`.
+pub fn check_mls_welcome(payload: &Value) -> Result<(), Invalid> {
+    if text_of(payload, "cohort_scope") != Some("self") {
+        return Err(invalid("cohort_scope"));
+    }
+    if super::room::mls_welcome_parts(message_bytes(payload)?).is_none() {
+        return Err(invalid("message"));
+    }
+    match also_roles(payload) {
+        Some((roles, false)) if roles.as_slice() == [("cites", 1)] => Ok(()),
+        _ => Err(invalid("refs")),
+    }
+}
+
+/// A `view_consent:{class}` row (CC 4.5.13, CC 3.1.9.2): `refs` names the
+/// one item it answers under the `also` role `cites`, and no other row.
+/// That its author is its `sub` is the family model's (`subject`).
+///
+/// # Errors
+/// [`Invalid::PayloadInvalid`] naming `refs`.
+pub fn check_view_consent(payload: &Value) -> Result<(), Invalid> {
+    match also_roles(payload) {
+        Some((roles, false)) if roles.as_slice() == [("cites", 1)] => Ok(()),
+        _ => Err(invalid("refs")),
+    }
+}
+
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
 /// its `dimension` binds. Other families have no rule here.
 pub(super) fn check_family_shape(
@@ -953,6 +1057,10 @@ pub(super) fn check_family_shape(
         OWNERSHIP_FAMILY => check_owner_binding(payload),
         KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),
+        MLS_KEY_PACKAGE_FAMILY => check_mls_key_package(payload),
+        MLS_COMMIT_FAMILY => check_mls_commit(payload),
+        MLS_WELCOME_FAMILY => check_mls_welcome(payload),
+        VIEW_CONSENT_FAMILY => check_view_consent(payload),
         WINDOW_FAMILY => check_window_step(
             family::dimension_leaf(family_id, payload).as_deref(),
             payload,

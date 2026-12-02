@@ -838,7 +838,7 @@ fn record(k: &CompositeSigningKey) -> (Vec<u8>, Digest32) {
     let p = m(vec![
         ("key", cose_key(k.public_key())),
         ("identity_type", Value::Array(vec![t("user")])),
-        ("cohort_scope", t("self")),
+        ("cohort_scope", t("federation")),
         ("asserted_at", Value::Uint(T0)),
     ]);
     let id = row_id("scores", KR, &iss(k), None, &cde::encode(&p));
@@ -860,7 +860,7 @@ fn occurrence(
         ("occurrence_key_id", t(&iss(d))),
         ("device_class", t("phone")),
         ("refs", m(vec![("head", rref(head))])),
-        ("cohort_scope", t("self")),
+        ("cohort_scope", t("federation")),
         ("asserted_at", Value::Uint(from)),
     ];
     if let Some(u) = until {
@@ -881,7 +881,7 @@ fn eviction(a: &CompositeSigningKey, d: &CompositeSigningKey, head: Digest32, at
         ("revoked_at", Value::Uint(at)),
         ("effective_at", Value::Uint(at)),
         ("refs", m(vec![("head", rref(head))])),
-        ("cohort_scope", t("self")),
+        ("cohort_scope", t("federation")),
         ("asserted_at", Value::Uint(at)),
     ]);
     signed(a, a, &iss(d), OREV, &p)

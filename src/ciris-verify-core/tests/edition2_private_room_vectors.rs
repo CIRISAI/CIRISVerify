@@ -1,10 +1,20 @@
 //! Replays `tests/vectors/edition2/room/private_room_v1.json` and
-//! `private_room_rows_v1.json` (`gen_private_room_v1.py`, independent of
-//! verify): the seat commitment, the binding of a voice to its person, the
+//! `private_room_rows_v2.json` (`gen_private_room_v1.py` and
+//! `gen_private_room_v2.py`, independent of verify): the seat commitment, the binding of a voice to its person, the
 //! sealed plaintexts of a room, a room's MLS group ids, `refs.also.voice`,
 //! the leaf vouch and its door, the window rows, the room-key members of a
 //! key record and an occurrence's binding key (CC 2.6.1.11, CC 3.3.6.1,
 //! CC 3.3.6.4, CC 5.1; CIRISConstitution v1.0-rc22).
+//!
+//! The rows file is v2: every row states its placement (CC 2.1, CC 3.1.3.2,
+//! CIRISConstitution v1.0-rc23-pre12), a room's rows at `community` with the
+//! room's id (a room key's record too), a person's leaf vouch at `self`,
+//! other key records and the person's occurrences at `federation` (CC 3.1),
+//! with the `placement_*` cases added. `private_room_rows_v1.json` stays
+//! byte-identical and is no longer replayed (its rows state no
+//! placement, so under pre12 they no longer read); `private_room_v1.json`
+//! (derived values, bindings, seals) is unchanged, and v2's generator checks
+//! it rather than writing it.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
 use std::collections::BTreeMap;
@@ -27,7 +37,7 @@ use ciris_verify_core::edition2::{
 use serde_json::Value as J;
 
 const VALUES: &str = include_str!("vectors/edition2/room/private_room_v1.json");
-const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v1.json");
+const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v2.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
 const PINS: [(&str, &str); 2] = [
     (
@@ -36,7 +46,7 @@ const PINS: [(&str, &str); 2] = [
     ),
     (
         ROWS,
-        "3fff0eef52a86a75a2e950e59e1297318fca5431a5643e4eeff7824459fc7cdc",
+        "f002bc04400d398f730fbc668d626d3930e0394a9e2f95816492c362e43f29a2",
     ),
 ];
 
@@ -322,6 +332,7 @@ fn invalid(i: &Invalid) -> String {
     match i {
         Invalid::Malformed { member } => format!("invalid:malformed:{member}"),
         Invalid::UnexpectedMember { within } => format!("invalid:unexpected_member:{within}"),
+        Invalid::PayloadInvalid { member } => format!("invalid:edition2_payload_invalid:{member}"),
         i => match i.token() {
             Some(t) => format!("invalid:{t}"),
             None => format!("invalid:{i:?}"),
@@ -332,7 +343,7 @@ fn invalid(i: &Invalid) -> String {
 #[test]
 fn row_statements() {
     let f = rows();
-    for c in list(&f, "row_statements", 44) {
+    for c in list(&f, "row_statements", 56) {
         let got = match verify_row_statement(&h(&c["statement_hex"]), &held(c)) {
             Verdict::Valid(_) => "valid".to_owned(),
             Verdict::Invalid(i) => invalid(&i),

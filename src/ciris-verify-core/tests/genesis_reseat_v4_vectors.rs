@@ -9,14 +9,23 @@
 //! `identity_key_id` and `occurrence_key_id` are the seat's identity
 //! reference, never the new key's (`reseat_binding_names_new_key`).
 //!
-//! `tests/vectors/edition2/genesis/genesis_reseat_v4.json` was written by
-//! `gen_genesis_reseat_v4.py` beside it, over `gen_genesis_bundles_v5.py`'s
+//! The seat's new record and binding are named first by the later bundle, so
+//! each states its placement, `federation` (CC 2.1, CC 3.1,
+//! CIRISConstitution v1.0-rc23-pre12 8bf8e0d): only the rows the lineage's first bundle named may state none
+//! (CC 2.6.1.11), and a re-seat naming a new row that states none concludes
+//! nothing (`reseat_seat_new_key_record_unplaced`,
+//! `reseat_seat_new_key_binding_unplaced`).
+//!
+//! `tests/vectors/edition2/genesis/genesis_reseat_v5.json` was written by
+//! `gen_genesis_reseat_v5.py` beside it, over `gen_genesis_bundles_v7.py`'s
 //! machinery (its own CBOR encoder, dilithium-py, pyca/cryptography and
-//! kyber-py; nothing shared with verify). Its first case repeats v4's
+//! kyber-py; nothing shared with verify). Its first case repeats v7's
 //! `first_valid`, the predecessor of the rest. The replay is
-//! `genesis_bundle_v5_vectors.rs`'s, trimmed to what these cases use.
-//! `genesis_reseat_v1.json` stays byte-identical and is no longer replayed:
-//! its bindings carry no `identity_key_id`, `occurrence_key_id` or
+//! `genesis_bundle_v6_vectors.rs`'s, trimmed to what these cases use.
+//! `genesis_reseat_v4.json` stays byte-identical and is no longer replayed:
+//! its new record and binding state no placement, so its
+//! `reseat_seat_new_key` concludes nothing under CC 2.1. Nor are v1 to v3:
+//! v1's bindings carry no `identity_key_id`, `occurrence_key_id` or
 //! `device_class`.
 #![cfg(all(feature = "std", feature = "pqc"))]
 
@@ -30,7 +39,7 @@ use ciris_verify_core::edition2::{thumbprint, Digest32};
 use ciris_verify_core::trust_anchor_store::{environments, single, Purpose, TrustAnchorStore};
 use serde_json::Value as J;
 
-const FILE: &str = include_str!("vectors/edition2/genesis/genesis_reseat_v4.json");
+const FILE: &str = include_str!("vectors/edition2/genesis/genesis_reseat_v5.json");
 
 fn hex32(s: &str) -> Digest32 {
     hex::decode(s).unwrap().try_into().unwrap()
@@ -187,7 +196,7 @@ fn every_reseat_case_gives_its_verdict() {
         .collect();
     let mut valid: BTreeMap<String, Vec<GenesisPlacement>> = BTreeMap::new();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 5, "the case list");
+    assert_eq!(cases.len(), 7, "the case list");
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let statements: Vec<Vec<u8>> = c["statements"]

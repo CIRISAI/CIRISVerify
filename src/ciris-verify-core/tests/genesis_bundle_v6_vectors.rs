@@ -1,20 +1,33 @@
 //! `ceg-genesis-bundle/2` known answers (CC 2.6.1.11, CC 4.2.6,
 //! CIRISConstitution v1.0-rc21 b016df4, also for the cross-check; seat
-//! `dial_hints` as proposed for rc22).
+//! `dial_hints` as proposed for rc22; every row's placement, CC 2.1,
+//! v1.0-rc23-pre12 8bf8e0d).
 //!
-//! `tests/vectors/edition2/genesis/genesis_bundles_v6.json` was written by
-//! `gen_genesis_bundles_v6.py` beside it: its own CBOR encoder, dilithium-py,
+//! `tests/vectors/edition2/genesis/genesis_bundles_v7.json` was written by
+//! `gen_genesis_bundles_v7.py` beside it: its own CBOR encoder, dilithium-py,
 //! pyca/cryptography and kyber-py, sharing no code with verify. Every case is
 //! replayed through [`read_genesis_bundles`]; the custody gate trusts the
 //! file's mock attestation root, supplied as the reader's trust store. The
-//! file also carries CC's own samples (`tools/build_cc_signed_object_v2.py`)
-//! and the reference reader's answer beside ours for each case it models.
-//! `genesis_bundles_v1.json` (rc20 ae09856, cited by CC) and
-//! `genesis_bundles_v2.json` (rc20 64c5918) stay byte-identical and are no
-//! longer replayed: rc20 64c5918 requires a seat's binding to name its record,
-//! which none of v1's bindings does, and v1.0-rc21-wire e6fd7c6 requires it to be the
-//! seat's own `identity:occurrence` (`identity_key_id` = `occurrence_key_id`
-//! = the seat, `device_class` `server`), which none of v2's bindings is.
+//! file also carries CC's own samples (`tools/build_cc_signed_object_v2.py`
+//! at v1.0-rc23-pre12) and the reference reader's answer beside ours for each
+//! case it models.
+//! v7 is v6 with every row only a later bundle names (an added holder's
+//! record, a recovery's two records) stating `cohort_scope` `federation`
+//! (CC 2.1; CC 3.1 places a key record at federation; one case states
+//! `self`, which the door reads the same): the rows a lineage's first bundle
+//! names may state none (CC 2.6.1.11), and a
+//! later bundle naming a new row that states none concludes nothing
+//! (`genesis_bundle_row_invalid`, `row_invalid`). `genesis_bundles_v6.json`
+//! and its pools stay byte-identical and are no longer replayed: every later
+//! bundle of v6 naming D's record, a recovery's records or a rotated key's
+//! record (`later_valid`, `recovery_valid`, `roster_bundle_rotates_holder_key`,
+//! the forks and the cases over them) reads `row_invalid` there, or waits on
+//! a predecessor that no longer reads Valid. v7 keeps each of v6's case ids
+//! and answers; it also records the refusal 23.9 reports for
+//! `recovery_key_record_not_named` (`statement_kid_not_iss`, #371 item 3) in
+//! the file. The earlier files `genesis_bundles_v1.json` (rc20 ae09856,
+//! cited by CC) through v5 stay byte-identical and are no longer replayed
+//! either.
 #![cfg(all(feature = "std", feature = "pqc"))]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,17 +51,17 @@ use ciris_verify_core::trust_anchor_store::{
 };
 use serde_json::Value as J;
 
-const FILE: &str = include_str!("vectors/edition2/genesis/genesis_bundles_v6.json");
+const FILE: &str = include_str!("vectors/edition2/genesis/genesis_bundles_v7.json");
 /// The statements, split so each file stays under the repository's size limit.
 const POOL: [&str; 8] = [
-    include_str!("vectors/edition2/genesis/pool_v6_0.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_1.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_2.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_3.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_4.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_5.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_6.json"),
-    include_str!("vectors/edition2/genesis/pool_v6_7.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_0.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_1.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_2.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_3.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_4.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_5.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_6.json"),
+    include_str!("vectors/edition2/genesis/pool_v7_7.json"),
 ];
 
 /// The case file, with the pool merged in under `pool`.
@@ -323,7 +336,7 @@ fn check_placement(id: &str, p: &GenesisPlacement, e: &J) {
 
 #[test]
 fn every_case_gives_its_verdict() {
-    replay(&file(), 131);
+    replay(&file(), 142);
 }
 
 /// One device per holder (CC 4.2.3, `holder_device_shared`):
@@ -351,32 +364,35 @@ fn recovery_commitment_cases() {
 }
 
 /// A later bundle that joins tips (CC 2.6.1.11, rc23 lane d103e60):
-/// `genesis_join_v1.json` and its four pool files, written by
-/// `gen_genesis_join_v1.py` over v6's generator. The count for each
-/// predecessor, the union a join inherits, what it waits on, and a recovery
-/// behind its holder's head.
+/// `genesis_join_v2.json` and its four pool files, written by
+/// `gen_genesis_join_v2.py` over v7's generator. The count for each
+/// predecessor, the union a join inherits, what it waits on, a recovery
+/// behind its holder's head, and a join naming a new row that states no
+/// placement (CC 2.1). `genesis_join_v1.json` and its pools stay
+/// byte-identical and are no longer replayed: their new rows (D's record, A's
+/// new and recovery-key records) state no placement.
 #[test]
 fn join_cases() {
     const FILES: [(&str, &str); 5] = [
         (
-            include_str!("vectors/edition2/genesis/genesis_join_v1.json"),
-            "a39d354da9c4efb5585b031a31c56ee9d8d04f731b91775cdb2ffd64ae8da37c",
+            include_str!("vectors/edition2/genesis/genesis_join_v2.json"),
+            "677bf0a50256332654f21a2d12f322224212bc33f58ce36499bb426207d55d49",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_join_v1_0.json"),
-            "97495b419f35e443d6c9b720ca1fc451300ef9c2c6c968cdd44bd4a4b59d6596",
+            include_str!("vectors/edition2/genesis/pool_join_v2_0.json"),
+            "90a644a65f31c218c3bbb217efc775fc5cf966959f334b485c9ab254fb0d6665",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_join_v1_1.json"),
-            "eb344367d1416cc4b4e878ef3df100e7bff87f988d308134ee8c915aa9671ab5",
+            include_str!("vectors/edition2/genesis/pool_join_v2_1.json"),
+            "b221483352a1c8182bf624ce8b631ebd0245110b14017f0c18d52857eb02719d",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_join_v1_2.json"),
-            "5413753c946b06c4b759f7837fcdeff88f310e4772013f343758737308ea1c11",
+            include_str!("vectors/edition2/genesis/pool_join_v2_2.json"),
+            "a890c6e6b257c267056df6fb9985a3afe9e88244e8d739bc1aad7be6d195a721",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_join_v1_3.json"),
-            "cbb0436406b2c10acb26a2e7fc3e08a2be6fd9d25fd38b02412391f17fa49473",
+            include_str!("vectors/edition2/genesis/pool_join_v2_3.json"),
+            "b1f67c5c25c4132e93bfd87b07dfe7f17baa6ad0992d0893fdf956ce7585b629",
         ),
     ];
     for (text, sha) in FILES {
@@ -391,35 +407,50 @@ fn join_cases() {
         pool.extend(m);
     }
     f["pool"] = J::Object(pool);
-    replay(&f, 46);
+    replay(&f, 47);
 }
 
 /// A charter naming the suites in force (CC 2.6.1.13, CIRISConstitution
-/// v1.0-rc23-pre9 45434457): `genesis_suites_v2.json` and its pool, written by
-/// `gen_genesis_suites_v2.py` over the join generator. `suites` is a map of
-/// exactly `signature`, `key_exchange` and `digest`, each a non-empty set;
-/// anything else is `genesis_bundle_schema`, a set out of order or repeating
-/// `federation_set_semantics_unsorted`; a suite this reader lacks refuses no
-/// bundle. v1 (any non-empty map, contents unread) stays byte-identical and is
-/// no longer replayed.
+/// v1.0-rc23-pre9 45434457): `genesis_suites_v3.json` and its two pools,
+/// written by `gen_genesis_suites_v3.py` over the join generator. `suites` is
+/// a map of exactly `signature`, `key_exchange` and `digest`, each a non-empty
+/// set; anything else is `genesis_bundle_schema`, a set out of order or
+/// repeating `federation_set_semantics_unsorted`; a suite this reader lacks
+/// refuses no bundle. v3 is v2 with the recovery's new records stating
+/// `federation` (CC 2.1, CC 3.1) and one case with A's new record stating
+/// none. v2 and
+/// v1 (any non-empty map, contents unread) stay byte-identical; v2 is no
+/// longer replayed (its `recovery_adds_suites` names new rows that state no
+/// placement).
 #[test]
 fn suites_cases() {
-    const FILES: [(&str, &str); 2] = [
+    const FILES: [(&str, &str); 3] = [
         (
-            include_str!("vectors/edition2/genesis/genesis_suites_v2.json"),
-            "9935afbc6b91b0f8f33bc503ee5af0ec408d06207d06741540b20c63aad8f886",
+            include_str!("vectors/edition2/genesis/genesis_suites_v3.json"),
+            "d2405a868acb0c25b84d98dacf018e470c8a0bd958895e0811d4c4e7850d9dd9",
         ),
         (
-            include_str!("vectors/edition2/genesis/pool_suites_v2.json"),
-            "b42711b5c167755cd758bb55d8b5d2256cbc97f8af85f7399f76e4a9cf2296fd",
+            include_str!("vectors/edition2/genesis/pool_suites_v3_0.json"),
+            "e57ebcdfe5aa7936a697263ad6e82a48302f88414b84bc74cc884ea24b283899",
+        ),
+        (
+            include_str!("vectors/edition2/genesis/pool_suites_v3_1.json"),
+            "a572938af5381ecb6d38777c43d6bc91c6e5bd9915dea1966ebc2caa024b8198",
         ),
     ];
     for (text, sha) in FILES {
         assert_eq!(sha_hex(text.as_bytes()), sha);
     }
     let mut f: J = serde_json::from_str(FILES[0].0).unwrap();
-    f["pool"] = serde_json::from_str(FILES[1].0).unwrap();
-    replay(&f, 30);
+    let mut pool = serde_json::Map::new();
+    for (part, _) in &FILES[1..] {
+        let J::Object(m) = serde_json::from_str::<J>(part).unwrap() else {
+            panic!("a pool file is a map")
+        };
+        pool.extend(m);
+    }
+    f["pool"] = J::Object(pool);
+    replay(&f, 31);
 }
 
 /// v1 of the suites file (published under the day-one reader, any non-empty
@@ -626,15 +657,6 @@ fn replay(f: &J, min_cases: usize) {
                     )
                 })
                 .collect();
-            // One answer moves in 23.9 (#371 item 3): a recovery statement whose
-            // recovery key's record is not named is reported refused, under a
-            // key no predecessor seats. The bundle's verdict is unchanged.
-            let want = if id == "recovery_key_record_not_named" {
-                assert!(want.is_empty(), "{id}: the published file refuses nothing");
-                vec![(0, "statement_kid_not_iss")]
-            } else {
-                want
-            };
             assert_eq!(refused, want, "{id}: refused statements");
             let got = verdict_name(&b.verdict);
             match (e["verdict"].as_str().unwrap(), &b.verdict) {
@@ -978,7 +1000,7 @@ fn cc_samples() {
     // the family's payload rule, each broken one is refused as malformed. A binding off this rule is
     // `row_invalid` alone (`check_seat_binding`) and inside a bundle.
     let occ = cc["occurrence_samples"].as_array().unwrap();
-    assert_eq!(occ.len(), 7, "CC's identity:occurrence samples");
+    assert_eq!(occ.len(), 9, "CC's identity:occurrence samples");
     for s in occ {
         let p = cde::decode(&hex::decode(s["payload_hex"].as_str().unwrap()).unwrap()).unwrap();
         let got = check_identity_occurrence(&p);
