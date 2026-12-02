@@ -241,3 +241,16 @@ longer replayed.
 
     python3 -I gen_genesis_bundles_v4.py --cc /path/to/build_cc_signed_object_v2.py --out .
     python3 -I gen_genesis_reseat_v3.py --out .
+
+## Suites in force (`genesis_suites_v2.json`, `pool_suites_v2.json`)
+
+`gen_genesis_suites_v2.py` (over `gen_genesis_join_v1.py`) writes 30 cases for the charter's `suites` member
+as CC 2.6.1.13 and CDDL `genesis-suites` state it (CIRISConstitution v1.0-rc23-pre9, 45434457): a map of exactly
+`signature` (COSE algorithm identifiers), `key_exchange` (`wrap_algorithm` wire strings) and `digest` (COSE hash
+algorithm identifiers), each a non-empty set. The empty map, a missing, empty or non-array member, a fourth
+member, an element of the wrong type and v1's free-form map are `genesis_bundle_schema`; a set out of order or
+holding a repeat is `federation_set_semantics_unsorted`; a signature suite this reader does not implement refuses
+no bundle (its caller reports the node behind); a recovery that names suites is `recovery_changes_other_seat`.
+
+`genesis_suites_v1.json` (any non-empty map, contents unread) stays byte-identical and is no longer replayed;
+`tests/genesis_bundle_v6_vectors.rs` records the six of its twelve answers the three-member rule moves.

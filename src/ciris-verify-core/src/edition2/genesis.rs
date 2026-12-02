@@ -201,6 +201,96 @@ pub struct GenesisCharter {
     pub receipt_quorum: Option<u32>,
     /// The transparency-service directory (empty: witnessed mode off).
     pub transparency_services: Vec<String>,
+    /// The charter's `suites`, where it names them: the signature,
+    /// key-exchange and digest suites in force (CC 2.6.1.13, CDDL
+    /// `genesis-suites`). Absent: the suites the text names. This reader
+    /// checks the shape only and refuses no bundle for a suite it does not
+    /// implement, so a bundle that adds one still reads and its caller can
+    /// say the node is behind. No signature suite but the composite
+    /// verifies here.
+    pub suites: Option<GenesisSuites>,
+}
+
+/// The suites in force a charter names (CC 2.6.1.13): a map of exactly
+/// three members, each a non-empty set. An empty map, a missing or empty
+/// member, any other member or an element of the wrong type is
+/// `genesis_bundle_schema`; a set out of order or holding a repeat is
+/// `federation_set_semantics_unsorted`. Each set is kept in its carried
+/// (sorted) order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenesisSuites {
+    /// COSE algorithm identifiers (the composite is -70100).
+    pub signature: Vec<i128>,
+    /// `wrap_algorithm` wire strings (CC 3.3.2).
+    pub key_exchange: Vec<String>,
+    /// COSE hash algorithm identifiers (SHA-256 is -16).
+    pub digest: Vec<i128>,
+}
+
+impl GenesisSuites {
+    /// The map as the charter carries it.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        let int = |n: &i128| {
+            if *n >= 0 {
+                Value::Uint(u64::try_from(*n).unwrap_or(u64::MAX))
+            } else {
+                Value::Nint(u64::try_from(-1 - *n).unwrap_or(u64::MAX))
+            }
+        };
+        let text = |k: &str| Value::Text(k.to_owned());
+        let mut m = vec![
+            (
+                text("digest"),
+                Value::Array(self.digest.iter().map(int).collect()),
+            ),
+            (
+                text("signature"),
+                Value::Array(self.signature.iter().map(int).collect()),
+            ),
+            (
+                text("key_exchange"),
+                Value::Array(self.key_exchange.iter().map(|k| text(k)).collect()),
+            ),
+        ];
+        m.sort_by_key(|(k, _)| cde::encode(k));
+        Value::Map(m)
+    }
+
+    fn read(v: &Value) -> Result<Self, Malformed> {
+        const M: &str = "suites";
+        closed_map(v, &["signature", "key_exchange", "digest"], &[], M)?;
+        let set = |k: &str| -> Result<&[Value], Malformed> {
+            let a = v
+                .get_text(k)
+                .and_then(Value::as_array)
+                .filter(|a| !a.is_empty())
+                .ok_or(schema(M))?;
+            Ok(a)
+        };
+        let ints = |a: &[Value]| -> Result<Vec<i128>, Malformed> {
+            a.iter()
+                .map(|x| match *x {
+                    Value::Uint(n) => Ok(i128::from(n)),
+                    Value::Nint(n) => Ok(-1 - i128::from(n)),
+                    _ => Err(schema(M)),
+                })
+                .collect()
+        };
+        let (sig, kex, dig) = (set("signature")?, set("key_exchange")?, set("digest")?);
+        let out = Self {
+            signature: ints(sig)?,
+            key_exchange: kex
+                .iter()
+                .map(|x| x.as_text().map(str::to_owned).ok_or(schema(M)))
+                .collect::<Result<_, _>>()?,
+            digest: ints(dig)?,
+        };
+        for a in [sig, kex, dig] {
+            check_set_order(a, M)?;
+        }
+        Ok(out)
+    }
 }
 
 impl GenesisCharter {
@@ -346,6 +436,9 @@ impl GenesisPlacement {
         }
         if !c.transparency_services.is_empty() {
             m.push((text("transparency_services"), set(&c.transparency_services)));
+        }
+        if let Some(v) = &c.suites {
+            m.push((text("suites"), v.to_value()));
         }
         // The deterministic order of a map: by each key's encoding.
         m.sort_by_key(|(k, _)| cde::encode(k));
@@ -844,16 +937,29 @@ pub enum Fork {
 }
 
 /// Every fork among `valid` (CC 2.6.1.11: reported as a fork, never resolved
-/// by a rank).
+/// by a rank). A bundle is a successor of every predecessor it names (`prev`
+/// and each of `further_prev`). Two or more successors of one bundle (or two
+/// or more first bundles) are a fork unless a held bundle joins them: one
+/// with every one of them in its lineage past or being it.
 #[must_use]
 pub fn find_forks(valid: &[&GenesisPlacement]) -> Vec<Fork> {
     let mut by_prev: BTreeMap<Option<Digest32>, BTreeSet<Digest32>> = BTreeMap::new();
     for p in valid {
-        by_prev.entry(p.prev).or_default().insert(p.object_id);
+        if p.prev.is_none() {
+            by_prev.entry(None).or_default().insert(p.object_id);
+        }
+        for pred in p.predecessors() {
+            by_prev.entry(Some(pred)).or_default().insert(p.object_id);
+        }
     }
+    let joined = |s: &BTreeSet<Digest32>| {
+        valid
+            .iter()
+            .any(|q| s.iter().all(|b| *b == q.object_id || q.past.contains(b)))
+    };
     by_prev
         .into_iter()
-        .filter(|(_, s)| s.len() > 1)
+        .filter(|(_, s)| s.len() > 1 && !joined(s))
         .map(|(prev, s)| {
             let bundles = s.into_iter().collect();
             match prev {
@@ -875,8 +981,10 @@ pub enum Head<'a> {
     Nothing,
 }
 
-/// Follow `prev` from the Valid first bundle to the head. Any fork among
-/// `valid` is reported as a fork.
+/// Follow the lineage from the Valid first bundle to the head: from each
+/// bundle to a successor naming it (`prev` or `further_prev`), the one of
+/// greatest `version` (a join is newer than what it joins), among equals the
+/// greatest object id. Any fork among `valid` not joined is reported.
 #[must_use]
 pub fn follow_to_head<'a>(valid: &[&'a GenesisPlacement]) -> Head<'a> {
     let forks = find_forks(valid);
@@ -889,7 +997,8 @@ pub fn follow_to_head<'a>(valid: &[&'a GenesisPlacement]) -> Head<'a> {
     while let Some(next) = valid
         .iter()
         .copied()
-        .find(|p| p.prev == Some(cur.object_id))
+        .filter(|p| p.predecessors().any(|n| n == cur.object_id))
+        .max_by_key(|p| (p.version, p.object_id))
     {
         cur = next;
     }
@@ -906,7 +1015,9 @@ pub struct ActOn {
     pub heads: Vec<Digest32>,
     /// The holders to act on, each at the key in force, by identity
     /// reference. One head: its own. Several of one regime: their fold.
-    /// Several whose regimes differ: those every head seats at one key.
+    /// Several whose regimes differ: those every head seats, by identity. At
+    /// unjoined heads a holder one head rotated is listed under both keys
+    /// (each the key a head seats it at; CIRISKernel#63), one holder.
     pub holders: Vec<PlacedHolder>,
     /// The seats to act on, likewise (a seat is the same seat only with the
     /// same key and the same two X-Wing keys).
@@ -982,6 +1093,31 @@ pub fn in_force(
                 .and_then(|pp| pp.holder(h))?;
             Some((old.kid, p.holder(h)?.kid))
         });
+        // The routine rotations (CIRISKernel WIRE_MAP G43): outside a
+        // recovery, each holder whose identity reference is unchanged and
+        // whose cited key record moves, from the one key the held
+        // predecessors seat it at, to its new key. The fold checks each
+        // pair's shape on its own.
+        let rotates: Vec<(Digest32, Digest32)> = if p.recovered.is_some() {
+            Vec::new()
+        } else {
+            let preds: Vec<&GenesisPlacement> = p
+                .predecessors()
+                .filter_map(|x| by.get(&x).copied())
+                .collect();
+            p.holders
+                .iter()
+                .filter_map(|h| {
+                    let olds: BTreeSet<Digest32> = preds
+                        .iter()
+                        .filter_map(|pp| pp.holder(&h.identity_ref))
+                        .map(|o| o.kid)
+                        .collect();
+                    let old = *olds.iter().next()?;
+                    (olds.len() == 1 && old != h.kid).then_some((old, h.kid))
+                })
+                .collect()
+        };
         bundles.push(RootBundle {
             id: p.object_id,
             prev: p.predecessors().collect(),
@@ -991,6 +1127,7 @@ pub fn in_force(
             regime: p.regime(),
             voices: p.voices.iter().map(|(_, kid)| *kid).collect(),
             recovers,
+            rotates,
             concluded: true,
         });
     }
@@ -1319,6 +1456,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
             "receipt_cadence_secs",
             "receipt_quorum",
             "transparency_services",
+            "suites",
         ],
         "genesis-charter",
     )?;
@@ -1357,6 +1495,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
         .get_text("transparency_services")
         .map(|w| identity_ref_set(w, "transparency_services"))
         .transpose()?;
+    let suites = ch.get_text("suites").map(GenesisSuites::read).transpose()?;
 
     // The prose checks.
     if prev.is_some() == (version == 1) {
@@ -1402,6 +1541,7 @@ fn parse_payload(p: &Value) -> Result<Bundle, Malformed> {
             receipt_cadence_secs,
             receipt_quorum,
             transparency_services: transparency_services.unwrap_or_default(),
+            suites,
         },
     })
 }
@@ -1487,8 +1627,10 @@ fn read_one(
         },
     }
 
-    // 4. The named rows: Waiting on any not held.
+    // 4. The named rows: Waiting on any not held. A predecessor not held
+    //    (step 3) waits before any named row is judged (#371 item 4).
     let mut held: Vec<(Digest32, &[u8], RowPeek)> = Vec::new();
+    let mut row_fault = None;
     for id in &b.cites {
         match input.rows.get(id) {
             None => waiting.rows.push(*id),
@@ -1496,17 +1638,22 @@ fn read_one(
                 // Filed under another id: the named row is not held.
                 Some(pk) if pk.row_id != *id => waiting.rows.push(*id),
                 Some(pk) => held.push((*id, bytes, pk)),
-                None => {
+                None if row_fault.is_none() => {
                     let fault = match verify_row_statement(bytes, &NoKeys) {
                         Verdict::Invalid(i) => RowFault::Row(i),
                         _ => RowFault::Row(Invalid::NotCoseSign1),
                     };
-                    return GenesisVerdict::Nothing(Inconclusive::RowInvalid { row: *id, fault });
+                    row_fault = Some(Inconclusive::RowInvalid { row: *id, fault });
                 },
+                None => {},
             },
         }
     }
-    if !waiting.rows.is_empty() || waiting.prev.is_some() || !waiting.further_prev.is_empty() {
+    let preds_waiting = waiting.prev.is_some() || !waiting.further_prev.is_empty();
+    if let (Some(fault), false) = (row_fault, preds_waiting) {
+        return GenesisVerdict::Nothing(fault);
+    }
+    if !waiting.rows.is_empty() || preds_waiting {
         waiting.rows.sort_unstable();
         waiting.further_prev.sort_unstable();
         return GenesisVerdict::Waiting(waiting);
@@ -1577,8 +1724,13 @@ fn read_one(
                 Some(r) => r.rec.key.clone(),
                 None => {
                     // The recovery key's record is not named: the statement
-                    // does not count.
+                    // does not count, and it is under a key no predecessor
+                    // seats (#371 item 3).
                     recovery = RecoveryVoice::Unresolved;
+                    refused.push(RefusedStatement {
+                        index: v.index,
+                        fault: StatementFault::KidNotIss,
+                    });
                     continue;
                 },
             }
@@ -1919,7 +2071,8 @@ fn read_one(
 /// (among equals, of least object id), and none is in another's past.
 fn check_predecessors(b: &Bundle, preds: &[&GenesisPlacement]) -> Result<(), Malformed> {
     let greatest = preds.iter().map(|p| p.version).max().unwrap_or(0);
-    if b.version != greatest.saturating_add(1) {
+    // A predecessor at u32::MAX has no successor (no wrap, no saturation).
+    if greatest.checked_add(1) != Some(b.version) {
         return Err(Malformed::VersionPrevMismatch);
     }
     if preds.iter().any(|p| p.family_key_id != b.family_key_id) {
@@ -2087,7 +2240,8 @@ fn recovery_rules(
         && c.attach_window_secs == pc.attach_window_secs
         && c.receipt_cadence_secs == pc.receipt_cadence_secs
         && c.receipt_quorum == pc.receipt_quorum
-        && c.transparency_services == pc.transparency_services;
+        && c.transparency_services == pc.transparency_services
+        && c.suites == pc.suites;
     let same_rows = same_roster
         && pp
             .holders
@@ -2245,10 +2399,20 @@ fn place_rows(
     let mut record_slots: BTreeMap<&str, (Digest32, &[u8], &RowPeek)> = BTreeMap::new();
     let mut binding_slots: BTreeMap<&str, (Digest32, &[u8])> = BTreeMap::new();
     let mut recovery_slot: Option<(Digest32, &[u8], &RowPeek)> = None;
+    // A recovery names two records of its holder: the new signing key's and
+    // the recovery key's. With one, that one is the holder's own record and
+    // no recovery key is named (#371 item 2: a bundle seating the holder at a
+    // retired key must read Invalid, not lose the holder's record).
+    let holder_records = |h: &str| {
+        held.iter()
+            .filter(|(_, _, pk)| pk.family == KEY_RECORD_FAMILY && pk.author.as_deref() == Some(h))
+            .count()
+    };
     for (id, bytes, pk) in held {
         let author = pk.author.as_deref();
         if let Some(a) = attempt {
             if recovery_slot.is_none()
+                && holder_records(&a.holder) > 1
                 && pk.family == KEY_RECORD_FAMILY
                 && author == Some(a.holder.as_str())
                 && pk.key.as_ref().is_some_and(|k| thumbprint(k) == a.kid)
@@ -2649,8 +2813,20 @@ mod tests {
     }
 
     #[test]
-    fn forks_are_reported() {
-        let p = |oid: u8, prev: Option<u8>| GenesisPlacement {
+    fn suites_are_part_of_the_regime() {
+        let a = placement(1, None);
+        let mut b = placement(2, None);
+        assert_eq!(a.regime(), b.regime());
+        b.charter.suites = Some(GenesisSuites {
+            signature: vec![-70100],
+            key_exchange: vec!["x25519_mlkem768_aes256_gcm_hkdf_sha256".into()],
+            digest: vec![-16],
+        });
+        assert_ne!(a.regime(), b.regime());
+    }
+
+    fn placement(oid: u8, prev: Option<u8>) -> GenesisPlacement {
+        GenesisPlacement {
             object_id: [oid; 32],
             version: 1,
             prev: prev.map(|x| [x; 32]),
@@ -2669,6 +2845,7 @@ mod tests {
                 receipt_cadence_secs: None,
                 receipt_quorum: None,
                 transparency_services: vec![],
+                suites: None,
             },
             counted: vec![],
             recovered: None,
@@ -2677,7 +2854,12 @@ mod tests {
             retired_holder_keys: BTreeMap::new(),
             recovery_retired_keys: BTreeMap::new(),
             voices: vec![],
-        };
+        }
+    }
+
+    #[test]
+    fn forks_are_reported() {
+        let p = placement;
         let (a, b, c, d) = (p(1, None), p(2, Some(1)), p(3, Some(2)), p(4, Some(2)));
         assert!(matches!(follow_to_head(&[&a, &b]), Head::Head(h) if h.object_id == [2; 32]));
         assert_eq!(
@@ -2712,5 +2894,53 @@ mod tests {
         let thumbs = Anchor::Thumbprints(BTreeSet::new());
         assert!(in_force(&[&a, &e], &thumbs, &[]).is_none());
         assert!(in_force(&[&a], &thumbs, &[]).is_some());
+
+        // A join of the two tips (CC 2.6.1.11): the fork is joined, and the
+        // head is the join (#371 item 5).
+        let mut j = p(6, Some(3));
+        j.further_prev = vec![[4; 32]];
+        j.version = 3;
+        j.past = [[1; 32], [2; 32], [3; 32], [4; 32]].into_iter().collect();
+        let joined = [&a, &b, &c, &d, &j];
+        assert_eq!(find_forks(&joined), vec![]);
+        assert!(matches!(follow_to_head(&joined), Head::Head(h) if h.object_id == [6; 32]));
+        // A third tip beside the join is still a fork at its predecessor.
+        let x = p(7, Some(2));
+        let three = [&a, &b, &c, &d, &j, &x];
+        assert_eq!(
+            find_forks(&three),
+            vec![Fork::Successors {
+                prev: [2; 32],
+                bundles: vec![[3; 32], [4; 32], [7; 32]]
+            }]
+        );
+    }
+
+    #[test]
+    fn no_successor_past_u32_max() {
+        // #371 item 6: a predecessor at the greatest version has no successor.
+        let mut top = placement(1, None);
+        top.version = u32::MAX;
+        let b = |version| Bundle {
+            prev: Some([1; 32]),
+            further_prev: vec![],
+            cites: vec![],
+            version,
+            asserted_at: 0,
+            family_key_id: String::new(),
+            holders: vec![],
+            serve_nodes: vec![],
+            charter: top.charter.clone(),
+        };
+        assert_eq!(
+            check_predecessors(&b(u32::MAX), &[&top]),
+            Err(Malformed::VersionPrevMismatch)
+        );
+        assert_eq!(
+            check_predecessors(&b(0), &[&top]),
+            Err(Malformed::VersionPrevMismatch)
+        );
+        top.version = 7;
+        assert_eq!(check_predecessors(&b(8), &[&top]), Ok(()));
     }
 }

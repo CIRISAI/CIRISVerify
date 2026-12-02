@@ -109,6 +109,8 @@ pub const LEAF_VOUCH_MAX_SECS: u64 = 30 * 86_400;
 pub const LEAF_VOUCH_LENGTHS: [usize; 3] = [1, 8, 32];
 /// The window rows' family id (registry prefix `window:{state}`).
 pub const WINDOW_FAMILY: &str = "window:.state";
+/// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
+pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
 fn bad(member: &'static str) -> Invalid {
     Invalid::Malformed { member }
@@ -543,6 +545,33 @@ pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Inva
     Ok(())
 }
 
+/// `key:revocation:v1` (CC 2.4.1.1): authored by the revoker; `sub` the
+/// revoked key's identity reference (its thumbprint, never a label);
+/// `revoked_after`, where present, an ms-time (absent: revoke-all). The
+/// family is unparameterized, so the payload carries no `dimension` (CC 3.1.3;
+/// one carried is not read). Who may revoke and what it ends are read
+/// after the door: only a revocation the key signs itself ends its liveness
+/// ([`super::keys::KeyRecordDirectory::insert_revocation`]).
+pub fn check_key_revocation(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    if !is_identity_ref(sub) {
+        return Err(bad("sub"));
+    }
+    if !payload
+        .get_text("author")
+        .and_then(Value::as_text)
+        .is_some_and(is_identity_ref)
+    {
+        return Err(bad("author"));
+    }
+    if payload
+        .get_text("revoked_after")
+        .is_some_and(|v| v.as_u64().is_none())
+    {
+        return Err(bad("revoked_after"));
+    }
+    Ok(())
+}
+
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
 /// its `dimension` binds. Other families have no rule here.
 pub(super) fn check_family_shape(
@@ -562,6 +591,7 @@ pub(super) fn check_family_shape(
             _ => Ok(()),
         },
         OWNERSHIP_FAMILY => check_owner_binding(payload),
+        KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),
         WINDOW_FAMILY => check_window_step(
             family::dimension_leaf(family_id, payload).as_deref(),

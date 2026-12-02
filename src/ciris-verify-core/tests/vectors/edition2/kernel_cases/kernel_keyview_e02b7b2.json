@@ -1,0 +1,10807 @@
+{
+ "form": "ciris-kernel-cases/1",
+ "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "cases": [
+  {
+   "id": "key.end.rotation_at_old_end",
+   "source": {
+    "check": "models/causal_kernel/check_key_end.py",
+    "case": "a rotation whose old-key instant is the old record's end"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "rotated",
+     "records": [
+      "qB"
+     ]
+    },
+    {
+     "name": "X",
+     "seed": 3,
+     "identity": "X",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pX"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "pX": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "X"
+     },
+     "authorship": "authored",
+     "author": "X",
+     "payload": {
+      "key": {
+       "$cose_key": "X"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "pA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 10000
+      }
+     }
+    },
+    "qB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 10000
+      },
+      "valid_until": {
+       "$ms": 18000
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "pA",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "pX",
+     "key": "X",
+     "as": "self"
+    },
+    {
+     "of": "pA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "qB",
+     "key": "B",
+     "as": "rotated"
+    },
+    {
+     "of": "qB",
+     "key": "A",
+     "as": "self",
+     "outside_record": true
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "key_end::conclude_rule",
+     "subject": {
+      "label": "qB",
+      "id": "row"
+     },
+     "expected": false
+    },
+    {
+     "fn": "key_end::successor",
+     "subject": {
+      "key": "A"
+     },
+     "expected": null
+    }
+   ]
+  },
+  {
+   "id": "key.end.rotation_before_old_end",
+   "source": {
+    "check": "models/causal_kernel/check_key_end.py",
+    "case": "a rotation one instant before the old record's end"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "rotated",
+     "records": [
+      "qB"
+     ]
+    },
+    {
+     "name": "X",
+     "seed": 3,
+     "identity": "X",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pX"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "pX": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "X"
+     },
+     "authorship": "authored",
+     "author": "X",
+     "payload": {
+      "key": {
+       "$cose_key": "X"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "pA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 10000
+      }
+     }
+    },
+    "qB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 9000
+      },
+      "valid_until": {
+       "$ms": 17000
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "pA",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "pX",
+     "key": "X",
+     "as": "self"
+    },
+    {
+     "of": "pA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "qB",
+     "key": "B",
+     "as": "rotated"
+    },
+    {
+     "of": "qB",
+     "key": "A",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "key_end::conclude_rule",
+     "subject": {
+      "label": "qB",
+      "id": "row"
+     },
+     "expected": true
+    },
+    {
+     "fn": "key_end::successor",
+     "subject": {
+      "key": "A"
+     },
+     "expected": "B"
+    }
+   ]
+  },
+  {
+   "id": "key.end.rotation_without_old_signature",
+   "source": {
+    "check": "models/causal_kernel/check_key_end.py",
+    "case": "P5b, an instance: the boundary world 'a rotation one instant before the old record's end' with the old key's statement left out"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "A",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "rotated",
+     "records": [
+      "qB"
+     ]
+    },
+    {
+     "name": "X",
+     "seed": 3,
+     "identity": "X",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "pX"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {}
+   },
+   "rows": {
+    "pX": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "X"
+     },
+     "authorship": "authored",
+     "author": "X",
+     "payload": {
+      "key": {
+       "$cose_key": "X"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "pA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 10000
+      }
+     }
+    },
+    "qB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "node"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 9000
+      },
+      "valid_until": {
+       "$ms": 17000
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "pA",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "pX",
+     "key": "X",
+     "as": "self"
+    },
+    {
+     "of": "pA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "qB",
+     "key": "B",
+     "as": "rotated"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "key_end::conclude_rule",
+     "subject": {
+      "label": "qB",
+      "id": "row"
+     },
+     "expected": false
+    },
+    {
+     "fn": "key_end::successor",
+     "subject": {
+      "key": "A"
+     },
+     "expected": null
+    }
+   ]
+  },
+  {
+   "id": "key.view.expired_in_time_vote",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "an expired key's in-time vote: E's record ends at 4, x signed at 3 under it (no end row): E counts"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "valid_until": {
+       "$ms": 4000
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "E",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::voices_with",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": [
+      "A",
+      "B",
+      "C",
+      "E"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "key.view.cosigner_revoked_after",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "a cosigned row: C, one cosigner, revoked itself after 2 (naming nothing); x signed at 3: C's voice drops, A B D E F stay (five of seven, more than the room's majority: x concludes)"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 2000
+      },
+      "asserted_at": {
+       "$ms": 2000
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "F",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::voices_with",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": [
+      "A",
+      "B",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "key.view.wipe_no_bound",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "the thief's wipe naming nothing (C's stolen key revokes itself, holding no row): for a reader with no line, x concludes nothing"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rF": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "rF",
+     "key": "F",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": false
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "key.view.reader_took_up",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "and for F, whose receipt took x up before it held the wipe: x concludes (settled on F's line)"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rF": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "rF",
+     "key": "F",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": "F"
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": "F"
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "key.view.reader_never_took_up",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "and for G, which never took x up: x concludes nothing"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rF": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "rF",
+     "key": "F",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": "G"
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": "G"
+     },
+     "expected": false
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "key.view.final_by_ack",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "and with x final by acknowledgement (four of seven receipts): x stands for everyone, a reader with no line too"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "C",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 8,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "vC": {
+     "row_type": "scores",
+     "family": "key:revocation",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "C",
+     "payload": {
+      "revoked_after": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 3000
+      },
+      "expires_at": {
+       "$ms": 2592003000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 3000
+      },
+      "effective_at": {
+       "$ms": 3000
+      },
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rF": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rG": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rA": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rE": {
+     "row_type": "scores",
+     "family": "act:ack",
+     "dimension": "act:ack:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "also": {
+       "ack": [
+        {
+         "label": "x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "vC",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "rF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "rG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "rA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "rE",
+     "key": "E",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": [
+      "x"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "key.view.rotation_unvoided",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "N2a: a person's device C (P's self roster: P1, P2, C), rotated by the thief to T naming only C's record: an end of C: x (C's vote at 0) is cut for a reader with no line"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "P1",
+     "seed": 8,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "SP"
+     ]
+    },
+    {
+     "name": "P2",
+     "seed": 9,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.P2"
+     ]
+    },
+    {
+     "name": "T",
+     "seed": 10,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "rotated",
+     "records": [
+      "kT"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 11,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kT": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "T"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "T"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "qT": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "T"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "T"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 1000
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "kC",
+       "id": "row"
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "SP": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "P1"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "P1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "aP2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "P2"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "P1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "P2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "SP",
+       "id": "row"
+      }
+     }
+    },
+    "rec.P2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "P2"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "P2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "aC": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "P1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "C"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aP2",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "kT",
+     "key": "T",
+     "as": "rotated"
+    },
+    {
+     "of": "qT",
+     "key": "T",
+     "as": "rotated"
+    },
+    {
+     "of": "qT",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "SP",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aP2",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aP2",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.P2",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "aC",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aC",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "aC",
+     "key": "C",
+     "as": "occurrence"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": false
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  },
+  {
+   "id": "key.view.eviction_voids_rotation",
+   "source": {
+    "check": "models/causal_kernel/check_key_view.py",
+    "case": "N2b: P's roster (P1 and P2) evicts T citing the thief's rotation: the rotation is VOIDED, no end, and x is restored for a reader with no line"
+   },
+   "keys": [
+    {
+     "name": "A",
+     "seed": 1,
+     "identity": "A",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kA"
+     ]
+    },
+    {
+     "name": "B",
+     "seed": 2,
+     "identity": "B",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kB"
+     ]
+    },
+    {
+     "name": "C",
+     "seed": 3,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "kC"
+     ]
+    },
+    {
+     "name": "D",
+     "seed": 4,
+     "identity": "D",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kD"
+     ]
+    },
+    {
+     "name": "E",
+     "seed": 5,
+     "identity": "E",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kE"
+     ]
+    },
+    {
+     "name": "F",
+     "seed": 6,
+     "identity": "F",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kF"
+     ]
+    },
+    {
+     "name": "G",
+     "seed": 7,
+     "identity": "G",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kG"
+     ]
+    },
+    {
+     "name": "P1",
+     "seed": 8,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": [
+      "SP"
+     ]
+    },
+    {
+     "name": "P2",
+     "seed": 9,
+     "identity": "P1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "occurrence",
+     "records": [
+      "rec.P2"
+     ]
+    },
+    {
+     "name": "T",
+     "seed": 10,
+     "identity": "P1",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "rotated",
+     "records": [
+      "kT"
+     ]
+    },
+    {
+     "name": "Z",
+     "seed": 11,
+     "identity": "Z",
+     "identity_type": [
+      "pseudonym"
+     ],
+     "kind": "genesis",
+     "records": [
+      "kZ"
+     ]
+    }
+   ],
+   "placement": {
+    "groups": {
+     "g": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "A",
+        "B",
+        "C"
+       ],
+       "founded_at": {
+        "$ms": 0
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "kA": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "A"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "key": {
+       "$cose_key": "A"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kB": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "B"
+     },
+     "authorship": "authored",
+     "author": "B",
+     "payload": {
+      "key": {
+       "$cose_key": "B"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kC": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "C"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kD": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "key": {
+       "$cose_key": "D"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kE": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "key": {
+       "$cose_key": "E"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kF": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "key": {
+       "$cose_key": "F"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kG": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "key": {
+       "$cose_key": "G"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kZ": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "key": {
+       "$cose_key": "Z"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "kT": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "T"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "T"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "qT": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "T"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "T"
+      },
+      "identity_type": {
+       "$set": [
+        "pseudonym"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 1000
+      }
+     },
+     "refs": {
+      "target": {
+       "label": "kC",
+       "id": "row"
+      }
+     }
+    },
+    "g": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "g"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "name": "g",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "A"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "B"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        },
+        {
+         "key": {
+          "$identity": "C"
+         },
+         "joined_at": {
+          "$ms": 0
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 0
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 0
+      },
+      "duty_holders": {
+       "moderate": {
+        "$set": [
+         {
+          "$identity": "A"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "prop.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "D"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "authored",
+     "author": "D",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aD",
+       "id": "row"
+      }
+     }
+    },
+    "aD": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "D"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "D"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "g",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aD",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "E"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "authored",
+     "author": "E",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aE",
+       "id": "row"
+      }
+     }
+    },
+    "aE": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "E"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "E"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aD",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aE",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "F"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "authored",
+     "author": "F",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aF",
+       "id": "row"
+      }
+     }
+    },
+    "aF": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "F"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "F"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aE",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aF",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "G"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      }
+     }
+    },
+    "acc.aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "authored",
+     "author": "G",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.aG",
+       "id": "row"
+      }
+     }
+    },
+    "aG": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "G"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "G"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aF",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.aG",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "prop.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:proposal:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "A",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "subject_key_ids": {
+       "$set": [
+        {
+         "$identity": "Z"
+        }
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      },
+      "expires_at": {
+       "$ms": 2592000000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      }
+     }
+    },
+    "acc.x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "authored",
+     "author": "Z",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "prop.x",
+       "id": "row"
+      }
+     }
+    },
+    "x": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:widening:v1",
+     "sub": {
+      "$identity": "Z"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "g"
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "g"
+      },
+      "member": {
+       "$identity": "Z"
+      },
+      "joined_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aG",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "acc.x",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "SP": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "P1"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "P1"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "aP2": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "P2"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "P1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "P2"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "SP",
+       "id": "row"
+      }
+     }
+    },
+    "rec.P2": {
+     "row_type": "scores",
+     "family": "key:record",
+     "sub": {
+      "$key_ref": "P2"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "key": {
+       "$cose_key": "P2"
+      },
+      "identity_type": {
+       "$set": [
+        "user"
+       ]
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     }
+    },
+    "aC": {
+     "row_type": "scores",
+     "family": "identity:occurrence",
+     "sub": {
+      "$key_ref": "C"
+     },
+     "authorship": "authored",
+     "author": "P1",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "P1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "C"
+      },
+      "device_class": "phone",
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aP2",
+       "id": "row"
+      }
+     }
+    },
+    "vT": {
+     "row_type": "scores",
+     "family": "identity:occurrence_revocation",
+     "sub": {
+      "$key_ref": "T"
+     },
+     "authorship": "counted",
+     "payload": {
+      "identity_key_id": {
+       "$identity": "P1"
+      },
+      "occurrence_key_id": {
+       "$key_ref": "T"
+      },
+      "revoked_at": {
+       "$ms": 0
+      },
+      "effective_at": {
+       "$ms": 0
+      },
+      "asserted_at": {
+       "$ms": 0
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "aC",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "SP",
+         "id": "row"
+        },
+        {
+         "label": "qT",
+         "id": "row"
+        },
+        {
+         "label": "rec.P2",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "kA",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "kB",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "kC",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "kD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "kE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "kF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "kG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "kZ",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "kT",
+     "key": "T",
+     "as": "rotated"
+    },
+    {
+     "of": "qT",
+     "key": "T",
+     "as": "rotated"
+    },
+    {
+     "of": "qT",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "g",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "g",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "prop.aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aD",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aD",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "prop.aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aE",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aE",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aE",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "prop.aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aF",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aF",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aF",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "prop.aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.aG",
+     "key": "G",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "aG",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "E",
+     "as": "self"
+    },
+    {
+     "of": "aG",
+     "key": "F",
+     "as": "self"
+    },
+    {
+     "of": "prop.x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "acc.x",
+     "key": "Z",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "A",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "B",
+     "as": "self"
+    },
+    {
+     "of": "x",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "x",
+     "key": "D",
+     "as": "self"
+    },
+    {
+     "of": "SP",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aP2",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aP2",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "rec.P2",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "aC",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "aC",
+     "key": "P2",
+     "as": "occurrence"
+    },
+    {
+     "of": "aC",
+     "key": "C",
+     "as": "occurrence"
+    },
+    {
+     "of": "vT",
+     "key": "P1",
+     "as": "self"
+    },
+    {
+     "of": "vT",
+     "key": "P2",
+     "as": "occurrence"
+    }
+   ],
+   "reader": {
+    "identity": null
+   },
+   "questions": [
+    {
+     "fn": "seat::conclude",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "reader": {
+      "identity": null
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::final_by_ack",
+     "subject": {
+      "label": "x",
+      "id": "row"
+     },
+     "expected": []
+    }
+   ]
+  }
+ ]
+}

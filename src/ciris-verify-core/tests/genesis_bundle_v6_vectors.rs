@@ -158,6 +158,16 @@ fn check_placement(id: &str, p: &GenesisPlacement, e: &J) {
         e["recovered"].as_str(),
         "{id}: recovered"
     );
+    // The charter's `suites`, as carried (files before the suites file carry
+    // none and read null).
+    assert_eq!(
+        p.charter
+            .suites
+            .as_ref()
+            .map(|v| hex::encode(cde::encode(&v.to_value()))),
+        e["suites"].as_str().map(str::to_owned),
+        "{id}: suites"
+    );
     let set = |k: &str| -> Vec<String> {
         e[k].as_array()
             .unwrap()
@@ -384,6 +394,142 @@ fn join_cases() {
     replay(&f, 46);
 }
 
+/// A charter naming the suites in force (CC 2.6.1.13, CIRISConstitution
+/// v1.0-rc23-pre9 45434457): `genesis_suites_v2.json` and its pool, written by
+/// `gen_genesis_suites_v2.py` over the join generator. `suites` is a map of
+/// exactly `signature`, `key_exchange` and `digest`, each a non-empty set;
+/// anything else is `genesis_bundle_schema`, a set out of order or repeating
+/// `federation_set_semantics_unsorted`; a suite this reader lacks refuses no
+/// bundle. v1 (any non-empty map, contents unread) stays byte-identical and is
+/// no longer replayed.
+#[test]
+fn suites_cases() {
+    const FILES: [(&str, &str); 2] = [
+        (
+            include_str!("vectors/edition2/genesis/genesis_suites_v2.json"),
+            "9935afbc6b91b0f8f33bc503ee5af0ec408d06207d06741540b20c63aad8f886",
+        ),
+        (
+            include_str!("vectors/edition2/genesis/pool_suites_v2.json"),
+            "b42711b5c167755cd758bb55d8b5d2256cbc97f8af85f7399f76e4a9cf2296fd",
+        ),
+    ];
+    for (text, sha) in FILES {
+        assert_eq!(sha_hex(text.as_bytes()), sha);
+    }
+    let mut f: J = serde_json::from_str(FILES[0].0).unwrap();
+    f["pool"] = serde_json::from_str(FILES[1].0).unwrap();
+    replay(&f, 30);
+}
+
+/// v1 of the suites file (published under the day-one reader, any non-empty
+/// map) read under rc23-pre9's three-member rule: what moves. v1's map
+/// `{sign, kex, digest, since}` is no longer a `genesis-suites`, so every
+/// bundle carrying it is `genesis_bundle_schema` (charter shape is read before
+/// the count and before the recovery rule), and a bundle on one of them
+/// concludes nothing (`prev_not_valid`). The other cases keep their answers.
+#[test]
+fn suites_v1_under_three_member_rule() {
+    let text = include_str!("vectors/edition2/genesis/genesis_suites_v1.json");
+    assert_eq!(
+        sha_hex(text.as_bytes()),
+        "508e62b6458de1a025aeadd4b6371f5a3d4747804f31b0432c6111b8178d62a4"
+    );
+    let mut f: J = serde_json::from_str(text).unwrap();
+    f["pool"] =
+        serde_json::from_str(include_str!("vectors/edition2/genesis/pool_suites_v1.json")).unwrap();
+    let roots = store(f["attestation_root_der"].as_str().unwrap());
+    SEAT_XWING.with(|m| {
+        for v in f["seat_xwing"].as_object().unwrap().values() {
+            m.borrow_mut().insert((
+                v["transit_xwing_pubkey"].as_str().unwrap().to_owned(),
+                v["onion_hop_xwing_pubkey"].as_str().unwrap().to_owned(),
+            ));
+        }
+    });
+    let short = |v: &GenesisVerdict| match v {
+        GenesisVerdict::Valid(_) => "valid".to_owned(),
+        GenesisVerdict::Invalid(m) => format!("invalid:{}", m.reason()),
+        GenesisVerdict::Waiting(_) => "waiting".to_owned(),
+        GenesisVerdict::Nothing(i) => format!("nothing:{}", i.token()),
+    };
+    let was = |e: &J| match e["verdict"].as_str().unwrap() {
+        "valid" => "valid".to_owned(),
+        "invalid" => format!("invalid:{}", e["detail"].as_str().unwrap()),
+        "waiting" => "waiting".to_owned(),
+        _ => format!("nothing:{}", e["token"].as_str().unwrap()),
+    };
+    // Each case's bundle, by case id: its placement where Valid, else its id.
+    let mut valid: BTreeMap<String, GenesisPlacement> = BTreeMap::new();
+    let mut not_valid: BTreeMap<String, Digest32> = BTreeMap::new();
+    let mut moved = vec![];
+    for c in f["cases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let statements: Vec<Vec<u8>> = c["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| pool(&f, k))
+            .collect();
+        let rows: BTreeMap<Digest32, Vec<u8>> = c["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (hex32(r["id"].as_str().unwrap()), pool(&f, &r["statement"])))
+            .collect();
+        let anchor = anchor(&c["anchor"]);
+        let named: Vec<&str> = c["predecessors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("case")?.as_str())
+            .collect();
+        let mut preds: Vec<Predecessor<'_>> = vec![];
+        for k in &named {
+            match (valid.get(*k), not_valid.get(*k)) {
+                (Some(p), _) => preds.push(Predecessor::Valid(p)),
+                (None, Some(o)) => preds.push(Predecessor::NotValid(*o)),
+                _ => {},
+            }
+        }
+        let reading = read_genesis_bundles(&GenesisInput {
+            statements: &statements,
+            rows: &rows,
+            anchor: anchor.as_ref(),
+            predecessors: &preds,
+            attestation_roots: &roots,
+        });
+        let expect = c["expect"].as_array().unwrap();
+        assert_eq!(reading.bundles.len(), expect.len(), "{id}");
+        for (b, e) in reading.bundles.iter().zip(expect) {
+            let (now, then) = (short(&b.verdict), was(e));
+            if now != then {
+                moved.push(format!("{id}: {then} -> {now}"));
+            }
+            match &b.verdict {
+                GenesisVerdict::Valid(p) => {
+                    valid.insert(id.to_owned(), (**p).clone());
+                },
+                _ => {
+                    not_valid.insert(id.to_owned(), b.object_id);
+                },
+            }
+        }
+    }
+    let schema = "invalid:genesis_bundle_schema";
+    assert_eq!(
+        moved,
+        [
+            format!("suites_named: valid -> {schema}"),
+            format!("suites_named_majority: valid -> {schema}"),
+            format!("suites_named_count_unmet: nothing:genesis_bundle_count_unmet -> {schema}"),
+            format!("recovery_adds_suites: invalid:recovery_changes_other_seat -> {schema}"),
+            format!("suites_kept: valid -> {schema}"),
+            "suites_dropped: valid -> nothing:genesis_bundle_prev_not_valid".to_owned(),
+        ]
+    );
+}
+
 /// Replays every case of a case file of v3's shape (`pool` merged in).
 fn replay(f: &J, min_cases: usize) {
     let f = f.clone();
@@ -480,6 +626,15 @@ fn replay(f: &J, min_cases: usize) {
                     )
                 })
                 .collect();
+            // One answer moves in 23.9 (#371 item 3): a recovery statement whose
+            // recovery key's record is not named is reported refused, under a
+            // key no predecessor seats. The bundle's verdict is unchanged.
+            let want = if id == "recovery_key_record_not_named" {
+                assert!(want.is_empty(), "{id}: the published file refuses nothing");
+                vec![(0, "statement_kid_not_iss")]
+            } else {
+                want
+            };
             assert_eq!(refused, want, "{id}: refused statements");
             let got = verdict_name(&b.verdict);
             match (e["verdict"].as_str().unwrap(), &b.verdict) {
@@ -592,11 +747,6 @@ fn replay(f: &J, min_cases: usize) {
                             .map(|x| x.as_str().unwrap().to_owned())
                             .collect()
                     };
-                    assert_eq!(
-                        t.heads.iter().map(h).collect::<Vec<_>>(),
-                        list("tips"),
-                        "{id}"
-                    );
                     let holders: BTreeSet<String> =
                         t.holders.iter().map(|x| x.identity_ref.clone()).collect();
                     let seats: BTreeSet<String> =
@@ -605,25 +755,30 @@ fn replay(f: &J, min_cases: usize) {
                         list("holders").into_iter().collect(),
                         list("seats").into_iter().collect(),
                     );
-                    assert!(ch.is_subset(&holders), "{id}: holders {holders:?}");
                     assert_eq!(seats, cs, "{id}: seats");
                     if id == "fork_roster_and_recovery" {
-                        // One regime: the fold seats A at its recovered key
-                        // (its own recovery), B, and D (added by A, B and D,
-                        // counted over the holders the fold seats). C, which
-                        // the roster bundle removed, is out.
-                        assert!(t.folded, "{id}");
+                        // Moves under CIRISKernel 0.5.0's rule 6 (checked
+                        // against its root.py at kernel-v0.5.0): the roster
+                        // bundle cuts C, which the recovery keeps, and A
+                        // signed both (its own key on one, its recovery key on
+                        // the other), so A has no say on either. The recovery
+                        // with a no-say voice does not count, nor does the
+                        // roster bundle (B and D are one of A, B and C): the
+                        // reader that acknowledged both is back at their
+                        // predecessor, with A, B and C.
                         let party = |n: &str| f["parties"][n]["iss"].as_str().unwrap().to_owned();
+                        assert_eq!(t.heads.len(), 1, "{id}");
+                        assert!(!list("tips").contains(&h(&t.heads[0])), "{id}");
                         let want: BTreeSet<String> =
-                            ["A", "B", "D"].iter().map(|n| party(n)).collect();
+                            ["A", "B", "C"].iter().map(|n| party(n)).collect();
                         assert_eq!(holders, want, "{id}");
-                        let a = t
-                            .holders
-                            .iter()
-                            .find(|x| x.identity_ref == party("A"))
-                            .unwrap();
-                        assert_eq!(h(&a.kid), f["parties"]["A_NEW"]["kid"], "{id}");
                     } else {
+                        assert_eq!(
+                            t.heads.iter().map(h).collect::<Vec<_>>(),
+                            list("tips"),
+                            "{id}"
+                        );
+                        assert!(ch.is_subset(&holders), "{id}: holders {holders:?}");
                         assert_eq!(holders, ch, "{id}: holders");
                     }
                 },
