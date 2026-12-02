@@ -126,7 +126,7 @@ fn without(p: &Value, k: &str) -> Value {
 
 const REFUSAL_TOKENS: &str = include_str!("vectors/cc/refusal_tokens.tsv");
 const REFUSAL_TOKENS_SHA256: &str =
-    "4b03579092b72928549f5f9efd91be57c650d324d896807bba6e63708e1f2f57";
+    "453974e5cd63a2c7d1fb1f708afd8f00ac730634e2e4ddd476595bd6d8b9d7a1";
 
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
@@ -137,27 +137,27 @@ fn the_vendored_manifests_are_pre11() {
     use ciris_verify_core::edition2::{blind, family};
     use ciris_verify_core::namespace_match;
     assert_eq!(sha(REFUSAL_TOKENS.as_bytes()), REFUSAL_TOKENS_SHA256);
-    // 368 rows under the header.
-    assert_eq!(REFUSAL_TOKENS.lines().count(), 369);
+    // 370 rows under the header.
+    assert_eq!(REFUSAL_TOKENS.lines().count(), 371);
     assert_eq!(
         namespace_match::NAMESPACE_REGISTRY_CC_COMMIT,
-        "c43bf0a203cc75d3e4fa558cabe4ef574180b153"
+        "8bf8e0d98156bb157e80cc65fa1bc1e3ecbc95a6"
     );
     assert_eq!(
         sha(namespace_match::NAMESPACE_REGISTRY_JSON.as_bytes()),
-        "b778b7e1afab10ccaab567efeef83860762c5aead72da1b4310c70cacc607ce5"
+        "c97776b4ed144f361188c39f2d7b4140694c025d9a2520f9187b8344df027285"
     );
     assert_eq!(
         sha(family::FAMILY_AUTHORSHIP_JSON.as_bytes()),
-        "ffae492d2de8d2c577ee73a959a5a4feb8a68cf734891200749c6917ca9c5e1a"
+        "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa"
     );
     assert_eq!(
         family::FAMILY_MODEL_SHA256,
-        "73ee34a1b73fdd85e9ee00ace930d1fb355b00c8bc80c1710204c0db3edb01f6"
+        "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f"
     );
     assert_eq!(
         sha(blind::FAMILY_BLIND_JSON.as_bytes()),
-        "e496713b9540778bec31f1b6632f5b016e66f586e4d4caa1f989eaa91b21128d"
+        "a8a7d2c3c754a02bed70ce5ebde2192951cf52e347ba9a054461e99542c9f05a"
     );
 }
 
@@ -248,6 +248,7 @@ fn a_member_its_family_blinds_is_never_carried_clear() {
     let base = m(vec![
         ("author", t(&iss(&a))),
         ("dimension", t("chat:message:v1")),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ]);
     // `chat:*` blinds body.note: absent and blind admit, clear refuses.
@@ -292,6 +293,7 @@ fn a_member_its_family_blinds_is_never_carried_clear() {
     let rev = m(vec![
         ("author", t(&iss(&a))),
         ("body", clear),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ]);
     assert_eq!(
@@ -737,6 +739,7 @@ fn roster(kind: &str, founders: &[&CompositeSigningKey], duty: Option<Value>) ->
         ("founded_at", Value::Uint(T0)),
         ("nonce", Value::Bytes(nonce.to_vec())),
         ("consensus_protocol", t("founder_only")),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ];
     if let Some(d) = duty {
@@ -835,6 +838,7 @@ fn record(k: &CompositeSigningKey) -> (Vec<u8>, Digest32) {
     let p = m(vec![
         ("key", cose_key(k.public_key())),
         ("identity_type", Value::Array(vec![t("user")])),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ]);
     let id = row_id("scores", KR, &iss(k), None, &cde::encode(&p));
@@ -856,6 +860,7 @@ fn occurrence(
         ("occurrence_key_id", t(&iss(d))),
         ("device_class", t("phone")),
         ("refs", m(vec![("head", rref(head))])),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(from)),
     ];
     if let Some(u) = until {
@@ -876,6 +881,7 @@ fn eviction(a: &CompositeSigningKey, d: &CompositeSigningKey, head: Digest32, at
         ("revoked_at", Value::Uint(at)),
         ("effective_at", Value::Uint(at)),
         ("refs", m(vec![("head", rref(head))])),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(at)),
     ]);
     signed(a, a, &iss(d), OREV, &p)
@@ -912,6 +918,7 @@ fn step8_held(
     let p = m(vec![
         ("author", t(&iss(&a))),
         ("dimension", t("chat:message:v1")),
+        ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(at)),
     ]);
     let st = signed(&d, &a, "subject-1", "chat:.", &p);

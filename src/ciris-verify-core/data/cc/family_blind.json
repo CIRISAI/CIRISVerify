@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "blind",
   "source": "manifests/family_model.json",
-  "source_sha256": "73ee34a1b73fdd85e9ee00ace930d1fb355b00c8bc80c1710204c0db3edb01f6"
+  "source_sha256": "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f"
  },
  "families": {
   "accord:*": [
@@ -64,7 +64,8 @@
    "body.note"
   ],
   "audio:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "audit_chain:hash_continuity": [
    "body.note"
@@ -91,7 +92,8 @@
    "body.note"
   ],
   "blog:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "bond_posted:{currency}": [
    "body.note"
@@ -139,13 +141,17 @@
    "body.note"
   ],
   "chat:*": [
-   "body.note"
+   "body.emoji",
+   "body.note",
+   "body.sealed",
+   "body.text"
   ],
   "coherence_standing:{cohort}": [
    "body.note"
   ],
   "collection:{kind}": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "commitment_fulfillment:{prior_contribution_id}": [
    "body.note"
@@ -268,7 +274,8 @@
    "body.note"
   ],
   "encyclopedia:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "event:attendance": [
    "body.note"
@@ -295,10 +302,13 @@
    "body.note"
   ],
   "file:{version}": [
-   "body.note"
+   "body.name",
+   "body.note",
+   "body.sealed"
   ],
   "film:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "goal:{scale}": [
    "body.note"
@@ -332,7 +342,8 @@
    "body.note"
   ],
   "image:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "integrity:{aspect}": [
    "body.note"
@@ -370,6 +381,7 @@
    "body.note"
   ],
   "location_proof:{version}": [
+   "attestation_evidence",
    "body.note"
   ],
   "manifold_conformity:{cohort}": [
@@ -384,11 +396,21 @@
   "method:{approach_id}:{substrate_rung}": [
    "body.note"
   ],
+  "mls:commit": [
+   "body.note"
+  ],
+  "mls:key_package": [
+   "body.note"
+  ],
   "mls:leaf_vouch": [
    "body.note"
   ],
-  "model_3d:*": [
+  "mls:welcome": [
    "body.note"
+  ],
+  "model_3d:*": [
+   "body.note",
+   "body.sealed"
   ],
   "moderation:{allegation_type}": [],
   "moderation_track_record:{community_key_id}": [],
@@ -399,7 +421,8 @@
    "body.note"
   ],
   "news:*": [
-   "body.note"
+   "body.note",
+   "body.sealed"
   ],
   "non_maleficence:{aspect}": [
    "body.note"
@@ -530,6 +553,10 @@
    "body.note"
   ],
   "video:*": [
+   "body.note",
+   "body.sealed"
+  ],
+  "view_consent:{class}": [
    "body.note"
   ],
   "vote:{contribution_id}": [
