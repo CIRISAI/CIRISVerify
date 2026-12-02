@@ -4,8 +4,8 @@ revendor_cc.py: re-vendor CIRISConstitution's manifests into ciris-verify-core a
 
     python3 -I scripts/revendor_cc.py <cc-commit-or-tag> [--cc ../CIRISConstitution]
 
-Writes data/cc/{family_authorship,namespace_registry}.json and tests/vectors/cc/{family_select_vectors,
-namespace_match_vectors,family_count_cells}.json from that commit, then rewrites every pinned digest and the
+Writes data/cc/{family_authorship,namespace_registry,family_blind}.json and tests/vectors/cc/{family_select_vectors,
+namespace_match_vectors,family_count_cells}.json and refusal_tokens.tsv from that commit, then rewrites every pinned digest and the
 commit constants (FAMILY_MODEL_CC_COMMIT, NAMESPACE_REGISTRY_CC_COMMIT) from their old values to the new ones.
 Counts asserted by the tests (vector totals, cell splits) are printed for a person to update; prose in
 data/cc/README.md is left for a person too.
@@ -23,9 +23,10 @@ FILES = {
     "data/cc/namespace_registry.json": "manifests/namespace_registry.json",
     "tests/vectors/cc/family_select_vectors.json": "manifests/family_select_vectors.json",
     "tests/vectors/cc/namespace_match_vectors.json": "manifests/namespace_match_vectors.json",
+    "tests/vectors/cc/refusal_tokens.tsv": "manifests/refusal_tokens.tsv",
 }
-PINNED = ["src/edition2/family.rs", "src/namespace_match.rs", "tests/family_select_vectors.rs",
-          "tests/namespace_match_vectors.rs"]
+PINNED = ["src/edition2/family.rs", "src/edition2/blind.rs", "src/namespace_match.rs",
+          "tests/family_select_vectors.rs", "tests/namespace_match_vectors.rs", "tests/cc_pre11_rules.rs"]
 
 
 def sha(b):
@@ -56,8 +57,19 @@ def main():
                           for r in m["rows"] if r["count"].get("arms")}}
     open(os.path.join(ROOT, "tests/vectors/cc/family_count_cells.json"), "w").write(json.dumps(cells, indent=1, sort_keys=True) + "\n")
     print(f"family_model.json source: {meta_old} -> {sha(raw)}")
+    # the blind cells (CC 2.6.1.10), embedded by src/edition2/blind.rs
+    bp = os.path.join(ROOT, "data/cc/family_blind.json")
+    b_old = sha(open(bp, "rb").read()) if os.path.exists(bp) else None
+    blind = {"_meta": {"source": "manifests/family_model.json", "source_sha256": sha(raw), "cells": "blind"},
+             "families": {r["family"]: r["blind"]["value"] for r in m["rows"]}}
+    b_new = (json.dumps(blind, indent=1, sort_keys=True) + "\n").encode()
+    open(bp, "wb").write(b_new)
+    swaps[b_old] = sha(b_new)
+    print(f"data/cc/family_blind.json: {b_old} -> {sha(b_new)}")
     for f in PINNED:
         p = os.path.join(ROOT, f)
+        if not os.path.exists(p):
+            continue
         s = open(p).read()
         for o, n in swaps.items():
             if o:

@@ -99,18 +99,18 @@ impl FamilyModel for BTreeMap<String, FamilyRule> {
 
 /// CC's canonical extract of the family model's `authorship` and
 /// `second_signers` cells (`manifests/family_authorship.json`,
-/// CIRISConstitution rc23 0e80f21), vendored at
+/// CIRISConstitution v1.0-rc23-pre12 8bf8e0d), vendored at
 /// `data/cc/family_authorship.json`.
 pub const FAMILY_AUTHORSHIP_JSON: &str = include_str!("../../data/cc/family_authorship.json");
 /// The CC commit the extract comes from.
-pub const FAMILY_MODEL_CC_COMMIT: &str = "0e80f21";
+pub const FAMILY_MODEL_CC_COMMIT: &str = "8bf8e0d";
 /// SHA-256 (lowercase hex) of the vendored extract, LF line endings.
 pub const FAMILY_AUTHORSHIP_SHA256: &str =
-    "dc31863464ac27b8b5272dbc8f102e85f22bd93d780a046fb3b842f3e3e12dd4";
+    "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa";
 /// SHA-256 of the family model the extract is cut from (its
 /// `_meta.source_sha256`).
 pub const FAMILY_MODEL_SHA256: &str =
-    "9d49c2a7d197cb95310165ca8052732c6c274b27e09e61da3d43dae6dce66bcc";
+    "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f";
 
 /// Second-signer members the vendored model cannot resolve from the row: a
 /// `gap` (the text names no member), `owner_of_sub` (the owner the
@@ -653,7 +653,30 @@ pub fn verify_group_row_in_family(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{identity_ref, sign_row_statement, thumbprint};
+
+    /// Signs as `sign_row_statement`, placing the row at `self` where the
+    /// test states no `cohort_scope` (CC 2.1: every row states one).
+    fn sign_placed(
+        key: &ciris_crypto::composite::CompositeSigningKey,
+        iss: &str,
+        sub: &str,
+        row_type: &str,
+        family: &str,
+        payload: &Value,
+        unprotected: Vec<(Value, Value)>,
+    ) -> Result<Vec<u8>, ciris_crypto::CryptoError> {
+        let mut p = payload.clone();
+        if let Value::Map(m) = &mut p {
+            if !m.iter().any(|(k, _)| k.as_text() == Some("cohort_scope")) {
+                m.push((
+                    Value::Text("cohort_scope".into()),
+                    Value::Text("self".into()),
+                ));
+            }
+        }
+        crate::edition2::sign_row_statement(key, iss, sub, row_type, family, &p, unprotected)
+    }
+    use super::super::{identity_ref, thumbprint};
     use super::*;
     use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 
@@ -697,8 +720,7 @@ mod tests {
         p: Value,
         held: &[&CompositeSigningKey],
     ) -> FamilyVerdict {
-        let st =
-            sign_row_statement(signer, &idr(signer), sub, "scores", family, &p, vec![]).unwrap();
+        let st = sign_placed(signer, &idr(signer), sub, "scores", family, &p, vec![]).unwrap();
         let d: BTreeMap<_, CompositePublicKey> = held
             .iter()
             .map(|k| (thumbprint(k.public_key()), k.public_key().clone()))
@@ -947,7 +969,7 @@ mod tests {
     }
 
     fn signed(signer: &CompositeSigningKey, sub: &str, family: &str, p: &Value) -> Vec<u8> {
-        sign_row_statement(signer, &idr(signer), sub, "scores", family, p, vec![]).unwrap()
+        sign_placed(signer, &idr(signer), sub, "scores", family, p, vec![]).unwrap()
     }
 
     fn held(keys: &[&CompositeSigningKey]) -> BTreeMap<Digest32, CompositePublicKey> {

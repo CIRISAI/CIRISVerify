@@ -24,6 +24,7 @@
 
 // The accord halt rows of edition 2 (CC 4.2.1.1, 4.2.1.3).
 pub mod accord_halt;
+pub mod blind;
 // The `ciris-binary-manifest/1` blob a build row cites (FSD-008 §6); not a
 // signed object.
 pub mod build_manifest;
@@ -55,6 +56,8 @@ use ciris_crypto::composite::{CompositePublicKey, COSE_ALG, SIGNATURE_LEN};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+/// The refusal token of a payload that breaks its family's rule (CC 2.6.1.4).
+pub const EDITION2_PAYLOAD_INVALID: &str = "edition2_payload_invalid";
 /// The constant `cty` of a row (CC 2.6.1.3).
 pub const ROW_CTY: &str = "application/vnd.ciris.row+cbor";
 /// The `typ` of a row.
@@ -248,6 +251,19 @@ pub enum Invalid {
     /// `room_binding_xwing_pubkey` equals that half of another KEM key on
     /// the row, or the transport X25519 key (CC 3.3.6.1).
     RoomBindingX25519Reuse,
+    /// `blind_member_sealed`: the row carries clear a member its family
+    /// blinds, by the family model's blind column ([`blind`]; CC 2.6.1.10).
+    BlindMemberSealed {
+        /// The member, as the model names it (`body.note`).
+        member: &'static str,
+    },
+    /// `edition2_payload_invalid`: the payload breaks its family's rule of
+    /// CC 2.6.1.4 (the payload tables and CC 3.1.3.4's small file in its
+    /// row), at step 3 of CC 2.6.1.8.
+    PayloadInvalid {
+        /// The member off its rule.
+        member: &'static str,
+    },
 }
 
 impl Invalid {
@@ -270,6 +286,8 @@ impl Invalid {
             Self::LeafVouchPresentationInvalid => Some("leaf_vouch_presentation_invalid"),
             Self::RoomBindingMlKem768Reuse => Some("room_binding_ml_kem_768_reuse"),
             Self::RoomBindingX25519Reuse => Some("room_binding_x25519_reuse"),
+            Self::BlindMemberSealed { .. } => Some(blind::BLIND_MEMBER_SEALED),
+            Self::PayloadInvalid { .. } => Some(EDITION2_PAYLOAD_INVALID),
             _ => None,
         }
     }
@@ -336,6 +354,12 @@ pub enum MissingKey {
     /// object id, when it is not held: a key it may seat for an issuer waits
     /// on it (CC 2.6.1.7 way (c)).
     Bundle(Digest32),
+    /// A key record or seat binding, by its row id, that states no
+    /// `cohort_scope`: it waits on a genesis bundle Valid under the reader's
+    /// anchor that names it, which places it at `federation` (CC 2.6.1.11).
+    /// Only the rows a lineage's first bundle names may be unplaced; nothing
+    /// ends the wait, and a waiting row is discarded as any other is.
+    Placement(Digest32),
     /// A row, by its row id, that a composer names in `refs.target` and whose
     /// leaf decides the composer's authorship, when the caller supplies no
     /// [`family::TargetRow`] for it.
@@ -460,6 +484,16 @@ pub trait KeyDirectory {
         let _ = at;
         self.key_of(kid, iss)
     }
+
+    /// Does a genesis bundle Valid under the reader's anchor name the row
+    /// `row_id`, placing it at `federation` though it states no
+    /// `cohort_scope` (CC 2.6.1.11)? Asked only of an unplaced key record or
+    /// seat binding. The default answers no: such a row waits
+    /// ([`MissingKey::Placement`]).
+    fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
+        let _ = row_id;
+        false
+    }
 }
 
 impl KeyDirectory for BTreeMap<Digest32, CompositePublicKey> {
@@ -470,6 +504,16 @@ impl KeyDirectory for BTreeMap<Digest32, CompositePublicKey> {
     }
     // `key_of`: the default. Raw keys carry no owner, so only the self case holds.
 }
+
+/// The family prefixes of an accord invocation (`accord:invoke:{kind}:...`,
+/// all three kinds) and an accord lifecycle row (`accord:lifecycle:...`):
+/// closed payloads that state no `cohort_scope` and are read at `federation`
+/// (CC 2.6.1.11 at pre12).
+pub const ACCORD_PREFIXES: [&str; 2] = ["accord:invoke:", "accord:lifecycle:"];
+
+/// The families whose rows may state no `cohort_scope` and wait on a genesis
+/// bundle that names them (CC 2.6.1.11): a key record and a seat binding.
+pub const UNPLACED_MAY_WAIT: [&str; 2] = [keys::KEY_RECORD_FAMILY, "identity:occurrence"];
 
 /// The AKP COSE_Key of a composite public key, `{1: 7, 3: -70100, -1: pub}`.
 #[must_use]
@@ -1085,7 +1129,42 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     // first version; `group`). A composer of the family is not a version.
     if family == group::GROUP_ROSTER_FAMILY && !is_composer(&row_type) {
         group::check_group_roster_founding(&payload)?;
+        group::check_group_roster_members(&payload)?;
     }
+
+    // A member its family blinds is never carried clear (CC 2.6.1.10): the
+    // family model's blind column, on every row of the family.
+    blind::check_blind(&family, &payload)?;
+
+    // Every row and every composer states its placement (CC 2.1: no wire
+    // default): `cohort_scope` one of the seven, with the group id it asks.
+    // An accord row states none (read at `federation`). A key record or seat binding a lineage's first bundle names may state
+    // none: a genesis bundle Valid under the reader's anchor that names it
+    // places it at `federation`, and until one is held it waits (CC
+    // 2.6.1.11). The wait is decided last, below, so every refusal outranks it.
+    let unplaced = if payload.get_text("cohort_scope").is_some() {
+        family_shapes::check_cohort_placement(&payload)?;
+        None
+    } else if ACCORD_PREFIXES.iter().any(|a| family.starts_with(a)) {
+        // An accord invocation and an accord lifecycle row state no
+        // `cohort_scope`, since their payloads are closed, and are read at
+        // `federation` (CC 2.6.1.11 at pre12). The halts the root carries
+        // pre-signed are of this form; their own reader (`accord_halt`) keeps
+        // the closed map.
+        None
+    } else if !is_composer(&row_type) && UNPLACED_MAY_WAIT.contains(&family.as_str()) {
+        Some(row_id(
+            &row_type,
+            &family,
+            &sub,
+            author.as_deref(),
+            payload_bytes,
+        ))
+    } else {
+        return Err(Invalid::PayloadInvalid {
+            member: "cohort_scope",
+        });
+    };
 
     // Every disclosure presented must open a digest the payload carries.
     // Checked on every statement, so a repeated digest is refused even when
@@ -1142,6 +1221,14 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
             KeyOf::No => return Err(Invalid::KidNotOfIss),
             KeyOf::RotationAfterRevocation => return Err(Invalid::RotationAfterRevocation),
             KeyOf::Waiting(missing) => return Ok(Verdict::Waiting { missing }),
+        }
+    }
+
+    if let Some(id) = unplaced {
+        if !keys.placed_by_genesis(&id) {
+            return Ok(Verdict::Waiting {
+                missing: vec![MissingKey::Placement(id)],
+            });
         }
     }
 
@@ -1715,6 +1802,29 @@ pub fn check_room_binding_key(p: &Value) -> Result<(), Invalid> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Signs as `sign_row_statement`, placing the row at `self` where the
+    /// test states no `cohort_scope` (CC 2.1: every row states one).
+    fn sign_placed(
+        key: &ciris_crypto::composite::CompositeSigningKey,
+        iss: &str,
+        sub: &str,
+        row_type: &str,
+        family: &str,
+        payload: &Value,
+        unprotected: Vec<(Value, Value)>,
+    ) -> Result<Vec<u8>, ciris_crypto::CryptoError> {
+        let mut p = payload.clone();
+        if let Value::Map(m) = &mut p {
+            if !m.iter().any(|(k, _)| k.as_text() == Some("cohort_scope")) {
+                m.push((
+                    Value::Text("cohort_scope".into()),
+                    Value::Text("self".into()),
+                ));
+            }
+        }
+        crate::edition2::sign_row_statement(key, iss, sub, row_type, family, &p, unprotected)
+    }
     use super::*;
     use ciris_crypto::composite::CompositeSigningKey;
 
@@ -1735,6 +1845,7 @@ mod tests {
     fn payload(author: &str) -> Value {
         Value::Map(vec![
             (t("author"), t(author)),
+            (t("cohort_scope"), t("self")),
             (t("asserted_at"), Value::Uint(1_763_200_000_123)),
             (t("score"), Value::int(750_000)),
             (t("dimension"), t("evidence:safety_battery:capture:a:b:v1")),
@@ -1743,7 +1854,7 @@ mod tests {
 
     fn signed(k: &CompositeSigningKey, p: &Value) -> (Vec<u8>, String) {
         let iss = identity_ref(&thumbprint(k.public_key()));
-        let b = sign_row_statement(
+        let b = sign_placed(
             k,
             &iss,
             "subject",
@@ -1829,7 +1940,7 @@ mod tests {
         // A structural fault is Invalid whatever keys are held, never Waiting.
         let iss = identity_ref(&thumbprint(k.public_key()));
         let p = Value::Map(vec![(t("asserted_at"), Value::Uint(5))]);
-        let odd = sign_row_statement(
+        let odd = sign_placed(
             &k,
             &iss,
             "s",
@@ -1843,7 +1954,7 @@ mod tests {
             verify_row_statement(&odd, &dir(&[])),
             Verdict::Invalid(Invalid::Malformed { member: "row-type" })
         );
-        let no_time = sign_row_statement(
+        let no_time = sign_placed(
             &k,
             &iss,
             "s",
@@ -1889,7 +2000,7 @@ mod tests {
             (t("asserted_at"), Value::Uint(10_999)),
             (t("valid_until"), Value::Uint(20_500)),
         ]);
-        let b = sign_row_statement(
+        let b = sign_placed(
             &k,
             &iss,
             "s",
@@ -1931,7 +2042,7 @@ mod tests {
         mut edit: impl FnMut(&mut Vec<(Value, Value)>),
     ) -> Vec<u8> {
         let iss = identity_ref(&thumbprint(k.public_key()));
-        let good = sign_row_statement(
+        let good = sign_placed(
             k,
             &iss,
             "s",
@@ -1976,7 +2087,7 @@ mod tests {
         let b = row_ref(&[2; 32]);
         let mk = |refs: Value| {
             let p = Value::Map(vec![(t("asserted_at"), Value::Uint(1)), (t("refs"), refs)]);
-            let s = sign_row_statement(
+            let s = sign_placed(
                 &k,
                 &iss,
                 "s",
@@ -2092,7 +2203,7 @@ mod tests {
         let iss = identity_ref(&thumbprint(k.public_key()));
         let mk = |extra: (Value, Value)| {
             let p = Value::Map(vec![(t("asserted_at"), Value::Uint(1)), extra]);
-            let s = sign_row_statement(
+            let s = sign_placed(
                 &k,
                 &iss,
                 "s",
@@ -2179,14 +2290,14 @@ mod tests {
         ]);
         let fam = "ownership:.relation:.target_kind:.version";
         for rt in ["withdraws", "recants"] {
-            let b = sign_row_statement(&k, &iss, &node, rt, fam, &p, vec![]).unwrap();
+            let b = sign_placed(&k, &iss, &node, rt, fam, &p, vec![]).unwrap();
             assert!(
                 matches!(verify_row_statement(&b, &dir(&[&k])), Verdict::Valid(_)),
                 "{rt}"
             );
         }
         // The binding itself still reads its rule.
-        let b = sign_row_statement(&k, &iss, &node, "delegates_to", fam, &p, vec![]).unwrap();
+        let b = sign_placed(&k, &iss, &node, "delegates_to", fam, &p, vec![]).unwrap();
         assert!(matches!(
             verify_row_statement(&b, &dir(&[&k])),
             Verdict::Invalid(_)
@@ -2208,7 +2319,7 @@ mod tests {
             if let Some(a) = after {
                 m.push((t("revoked_after"), a));
             }
-            let b = sign_row_statement(
+            let b = sign_placed(
                 &k,
                 &iss,
                 sub,

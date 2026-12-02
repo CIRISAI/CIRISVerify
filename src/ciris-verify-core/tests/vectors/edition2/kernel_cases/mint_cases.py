@@ -28,6 +28,9 @@
 #     An accord_holder's record carries MOCK custody (attestation_evidence: YubiKey_5_FIPS, removable_offline, a
 #     PIV 9c leaf and f9 under the mock attestation root of gen_genesis_bundles_v6.py, the root verify's tests
 #     supply; its DER is written to the output as `mock_attestation_root_der_hex`).
+#   - placement (CC 2.1, CC 3.1, kernel-v0.6.11): a minter-supplied record states the key entry's `scope` and its
+#     group id, exactly; with no `scope` (a record the case's first genesis bundle names) it states none. A
+#     serve-node binding states `federation` where its node's entry has a `scope`, else none.
 #   - a minter-supplied serve-node binding: the node's identity:occurrence (identity_key_id = occurrence_key_id =
 #     author = sub the node, device_class "server", refs.head its own record, refs.also.cites its record), with
 #     the transport members gen_genesis_bundles_v6.py gives a seat (VERIFY). A bundle's refs.also.cites gains
@@ -334,6 +337,13 @@ class Minter:
                 p["valid_until"] = k["supplied_until"]
             if "accord_holder" in t:
                 p["attestation_evidence"] = {"$custody": name}
+            # Placement (CC 2.1, CC 3.1; kernel-v0.6.11): exactly what the key entry states, `scope` with its
+            # group id where it has one. Absent only where the case's first genesis bundle names the record,
+            # which that bundle places (CC 2.6.1.11).
+            if "scope" in k:
+                p["cohort_scope"] = k["scope"]
+                for g in ("community_id", "family_id"):
+                    if g in k: p[g] = k[g]
             self.rows[label] = {"row_type": "scores", "family": "key:record", "sub": {"$key_ref": name},
                                 "authorship": "authored", "author": k["identity"], "payload": p, "_supplied": True}
             self.supplied.append((label, label, name))
@@ -354,6 +364,9 @@ class Minter:
                     if bl not in self.rows:
                         p = {"asserted_at": {"$ms": 0}, "identity_key_id": {"$identity": n},
                              "occurrence_key_id": {"$identity": n}, "$seat": n}
+                        # A serve node's binding is used at the commons: `federation` where its record states a
+                        # placement; unplaced beside a record the first bundle places (kernel-v0.6.11).
+                        if "scope" in self.kspec[n]: p["cohort_scope"] = "federation"
                         self.rows[bl] = {"row_type": "scores", "family": "identity:occurrence",
                                          "sub": {"$identity": n}, "authorship": "authored", "author": n,
                                          "payload": p, "_supplied": True,

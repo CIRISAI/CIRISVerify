@@ -1,7 +1,11 @@
-//! Replays `tests/vectors/edition2/group_id_v1.json` (`gen_group_id_v1.py`,
+//! Replays `tests/vectors/edition2/group_id_v2.json` (`gen_group_id_v2.py`,
 //! independent of verify): the derived group id and the founding rule of a
 //! `group:roster` version (CC rc22, ruled 2026-11-22). The file carries
-//! CIRISConstitution's own known answer.
+//! CIRISConstitution's own known answer. v2 places every roster row in its
+//! community (CC 2.1, CIRISConstitution v1.0-rc23-pre12: `cohort_scope` with
+//! its group id) and adds two placement refusals; its derivations are v1's.
+//! `group_id_v1.json` stays byte-identical and is no longer replayed: its
+//! rows state no placement.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -11,9 +15,9 @@ use ciris_verify_core::edition2::group::{derive_group_id, group_ref, is_group_re
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
 
-const FILE: &str = include_str!("vectors/edition2/group_id_v1.json");
+const FILE: &str = include_str!("vectors/edition2/group_id_v2.json");
 /// SHA-256 of the file, pinned so a regeneration is a visible change.
-const FILE_SHA256: &str = "c796353db656a32110fdb7e9c429c9f3e015f396d992751d13030723e49c1249";
+const FILE_SHA256: &str = "7c0987c934266a59cd3deaba414804452fdc5e8cc6a19dc5e9425a65a34034f8";
 
 fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
     c["held_key_seeds"]
@@ -98,7 +102,7 @@ fn group_ref_form() {
 fn founding_cases() {
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 22);
+    assert_eq!(cases.len(), 24);
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
@@ -106,6 +110,9 @@ fn founding_cases() {
             Verdict::Valid(_) => "valid".to_owned(),
             Verdict::Invalid(Invalid::Malformed { member }) => {
                 format!("invalid:malformed:{member}")
+            },
+            Verdict::Invalid(Invalid::PayloadInvalid { member }) => {
+                format!("invalid:edition2_payload_invalid:{member}")
             },
             Verdict::Invalid(i) => match i.token() {
                 Some(t) => format!("invalid:{t}"),

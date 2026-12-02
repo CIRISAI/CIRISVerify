@@ -1,9 +1,16 @@
-//! Replays `tests/vectors/edition2/reply_shapes_v1.json`
-//! (`gen_reply_shapes_v1.py`, independent of verify): `refs.further_prev`
+//! Replays `tests/vectors/edition2/reply_shapes_v2.json`
+//! (`gen_reply_shapes_v2.py`, independent of verify): `refs.further_prev`
 //! (a set, only beside `prev`), and the earlier form's `proposal_hash` /
 //! `objects_to_attestation_id` refused on the rows that may not carry them,
 //! the reply and objection `refs` rules, the 64 cap on `trusted_through`, and
-//! the `membership:keeps` payload rule (CC 3.1.3.2, CC rc22).
+//! the `membership:keeps` payload rule (CC 3.1.3.2, CC rc22). v2 places
+//! every row (CC 2.1, CIRISConstitution v1.0-rc23-pre12: `cohort_scope` with
+//! its group id; a reply and an objection in the room's community, a trust
+//! edge and a root's grant at `federation`) and adds the placement refusals.
+//! `reply_shapes_v1.json` stays byte-identical and is no longer replayed: its
+//! rows state no placement (its replay before this recorded the pre11 moves
+//! of `acceptance_answers`, `decline_answers` and `confers_is_not_an_edge`,
+//! each valid again in v2, placed).
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -14,9 +21,9 @@ use ciris_verify_core::edition2::family_shapes::{check_act_ack, check_membership
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
 
-const FILE: &str = include_str!("vectors/edition2/reply_shapes_v1.json");
+const FILE: &str = include_str!("vectors/edition2/reply_shapes_v2.json");
 /// SHA-256 of the file, pinned so a regeneration is a visible change.
-const FILE_SHA256: &str = "731a8bf380d1f454652978223442f9225f430db1d989de8d47e61d26467f1367";
+const FILE_SHA256: &str = "84eb106172105f788a53460810998e19493f2b84d6789c25a7c1e221d1b297a0";
 
 fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
     c["held_key_seeds"]
@@ -44,7 +51,8 @@ fn file_is_pinned() {
 fn reply_and_refs_shapes() {
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 78);
+    assert_eq!(cases.len(), 88);
+    let mut off = vec![];
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
@@ -60,6 +68,9 @@ fn reply_and_refs_shapes() {
             Verdict::Invalid(Invalid::DimensionRefused { token }) => {
                 format!("invalid:dimension_refused:{token}")
             },
+            Verdict::Invalid(Invalid::PayloadInvalid { member }) => {
+                format!("invalid:edition2_payload_invalid:{member}")
+            },
             Verdict::Invalid(i) => match i.token() {
                 Some(t) => format!("invalid:{t}"),
                 None => format!("invalid:{i:?}"),
@@ -67,8 +78,12 @@ fn reply_and_refs_shapes() {
             // None of prev / further_prev / trusted_through makes a statement wait.
             Verdict::Waiting { .. } => "waiting".to_owned(),
         };
-        assert_eq!(got, c["expect"].as_str().unwrap(), "{id}");
+        let want = c["expect"].as_str().unwrap();
+        if got != want {
+            off.push(format!("{id}: {want} -> {got}"));
+        }
     }
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
 }
 
 fn payload_verdict(r: Result<(), Invalid>) -> String {

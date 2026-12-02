@@ -1,9 +1,14 @@
-//! Replays `tests/vectors/edition2/build_standing/build_standing_v2.json` and its
-//! pool files (`gen_build_standing_v2.py`, independent of verify): whether a
-//! build pipeline's manifest row stands (FSD-008 Phase 1b). v2 carries every
-//! v1 case and adds one owner's several live bindings and a key with no
-//! owner; v1's case file stays byte-identical and is no longer replayed, and
-//! its two pool files are read here beside v2's.
+//! Replays `tests/vectors/edition2/build_standing/build_standing_v4.json` and
+//! its pool files (`gen_build_standing_v4.py`, independent of verify): whether
+//! a build pipeline's manifest row stands (FSD-008 Phase 1b). v4 carries every
+//! v3 case with every row stating its placement (CC 2.1, CC 2.6.1.11,
+//! CIRISConstitution v1.0-rc23-pre12): key records (CC 3.1), the build row,
+//! its composers, the grant, its withdrawals and the answers at `federation`;
+//! and adds the `placement_*` cases (no `cohort_scope`, a community placement
+//! with no `community_id`, an acceptance at `self`: `acceptance_other_scope`).
+//! The case files of v1, v2 and v3 stay byte-identical and are no longer
+//! replayed (under pre12 their unplaced key records, build rows and
+//! withdrawals no longer read); their pool files are read here beside v4's.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -18,15 +23,19 @@ use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
 use serde_json::Value as J;
 
-const CASES: &str = include_str!("vectors/edition2/build_standing/build_standing_v2.json");
+/// v4 (`gen_build_standing_v4.py`).
+const CASES: &str = include_str!("vectors/edition2/build_standing/build_standing_v4.json");
 const POOL_0: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v1_0.json");
 const POOL_1: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v1_1.json");
 const POOL_2: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v2_0.json");
+const POOL_3: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_0.json");
+const POOL_4: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_1.json");
+const POOL_5: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v4_0.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 4] = [
+const PINS: [(&str, &str); 7] = [
     (
         CASES,
-        "3d8010a78d147b46f95084912d9738f755e02f2bf0ee317e64a0e1303f35b632",
+        "a7a91b58e0fbb3ec04d1f0e0df8c36f1254177fd2c42179354191dd76bd2603a",
     ),
     (
         POOL_0,
@@ -40,6 +49,18 @@ const PINS: [(&str, &str); 4] = [
         POOL_2,
         "3c20d98433361ba6063cd1ea887db53b06e079e5b52afd974693a0e0db402ff5",
     ),
+    (
+        POOL_3,
+        "f92f4a65a37c6a499902b1da2815e0cc06e9e6683035538ceff850a4d54033ab",
+    ),
+    (
+        POOL_4,
+        "5eeec9a50ccadc7bad53dd1c9b5287a54946c2f4ef7816f84839760e4ab3f68d",
+    ),
+    (
+        POOL_5,
+        "de809d271d3c60b86c14819effb67e88a5cc357b7283a2702f987cb20f687991",
+    ),
 ];
 
 fn key(n: u8) -> CompositeSigningKey {
@@ -48,7 +69,7 @@ fn key(n: u8) -> CompositeSigningKey {
 
 fn pool() -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
-    for p in [POOL_0, POOL_1, POOL_2] {
+    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5] {
         let j: J = serde_json::from_str(p).unwrap();
         for (k, v) in j["statements"].as_object().unwrap() {
             out.insert(k.clone(), hex::decode(v.as_str().unwrap()).unwrap());
@@ -136,8 +157,16 @@ fn scope_match() {
 
 #[test]
 fn build_standing_cases() {
-    let f: J = serde_json::from_str(CASES).unwrap();
+    let off = replay(CASES);
+    assert!(off.is_empty(), "v4 answers off the file: {off:#?}");
+}
+
+/// Replays one case file; returns each case whose verdict differs from the
+/// file's, as `id: then -> now` (every other expectation is asserted).
+fn replay(cases_json: &str) -> Vec<String> {
+    let f: J = serde_json::from_str(cases_json).unwrap();
     let pool = pool();
+    let mut moved: Vec<String> = vec![];
     let st = |id: &J| -> &[u8] { pool[id.as_str().unwrap()].as_slice() };
 
     let mut keys = KeyRecordDirectory::new();
@@ -174,7 +203,7 @@ fn build_standing_cases() {
         })
         .collect();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 120);
+    assert_eq!(cases.len(), 130);
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let list = |k: &str| -> Vec<&[u8]> { c[k].as_array().unwrap().iter().map(st).collect() };
@@ -226,7 +255,14 @@ fn build_standing_cases() {
         };
         let got = evaluate_build_standing(&input);
         let e = &c["expect"];
-        assert_eq!(got.token(), e["verdict"].as_str().unwrap(), "{id}: {got:?}");
+        if got.token() != e["verdict"].as_str().unwrap() {
+            moved.push(format!(
+                "{id}: {} -> {}",
+                e["verdict"].as_str().unwrap(),
+                got.token()
+            ));
+            continue;
+        }
         assert_eq!(got.stands, e["verdict"] == "stands", "{id}");
         if let Some(w) = e["withdrawal_state"].as_str() {
             assert_eq!(got.withdrawal_state.as_str(), w, "{id}");
@@ -260,4 +296,5 @@ fn build_standing_cases() {
             assert_eq!(got.owner, owner.binding().map(|b| b.owner.clone()), "{id}");
         }
     }
+    moved
 }

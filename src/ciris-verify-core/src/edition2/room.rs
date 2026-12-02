@@ -64,6 +64,19 @@ pub const BINDING_KEY_LABEL: &str = "CEG-binding-key/2";
 pub const INVITATION_INFO: &str = "CEG-invitation/2";
 /// The HPKE `info` of a wrap to a room key and of a sealed envelope, as text.
 pub const ROOM_WRAP_INFO: &str = "CEG-room-wrap/2";
+/// The first element of a private room's chat body AAD (CC 3.1.3.2).
+pub const CHAT_BODY_LABEL: &str = "CEG-chat-body/1";
+/// The first element of an MLS Welcome's HPKE `info` (CC 5.4.4).
+pub const MLS_WELCOME_INFO_LABEL: &str = "CEG-mls-welcome/2";
+/// The token of a Welcome that does not open at its joiner (CC 5.4.4): it
+/// concludes nothing there, and the row stays Valid for every holder.
+pub const MLS_WELCOME_UNOPENED: &str = "mls_welcome_unopened";
+/// The first element of a chat content key's HKDF `info` (CC 3.1.3.2).
+pub const CHAT_KEY_LABEL: &str = "CEG-chat-key/1";
+/// The nonce of a chat body seal: 12 bytes, drawn at random for each seal.
+pub const CHAT_BODY_NONCE_LEN: usize = 12;
+/// The AES-256-GCM tag closing a chat body seal.
+pub const CHAT_BODY_TAG_LEN: usize = 16;
 /// The domain label of a room's chat MLS group id.
 pub const MLS_GROUP_LABEL: &str = "CEG-mls-group/2";
 /// The domain label of a room's call MLS group id.
@@ -100,6 +113,10 @@ pub enum RoomError {
     SeatCommitment,
     /// The seal failed (the RNG health latch, or an AEAD fault).
     Seal,
+    /// A chat body does not open under the key and AAD given: a wrong room
+    /// key, a body lifted onto another row, a tampered or short `sealed`.
+    /// Opaque by design.
+    BodyOpen,
 }
 
 impl RoomError {
@@ -116,6 +133,7 @@ impl RoomError {
             Self::OtherPerson => "binding_other_person",
             Self::SeatCommitment => "binding_seat_commitment_mismatch",
             Self::Seal => "seal_failed",
+            Self::BodyOpen => "chat_body_open_failed",
         }
     }
 }
@@ -976,6 +994,65 @@ mod door_tests {
     }
 }
 
+/// The AAD of a private room's chat body (CC 3.1.3.2): the deterministic
+/// encoding of `["CEG-chat-body/1", room, author, minter, epoch, family]`.
+/// Every element is text but `epoch`; `family` is the row's family id
+/// resolved from its dimension, never the dimension string. The strings are
+/// taken as given (the caller has read the row).
+#[must_use]
+pub fn chat_body_aad(room: &str, author: &str, minter: &str, epoch: u64, family: &str) -> Vec<u8> {
+    cde::encode(&Value::Array(vec![
+        Value::Text(CHAT_BODY_LABEL.into()),
+        Value::Text(room.into()),
+        Value::Text(author.into()),
+        Value::Text(minter.into()),
+        Value::Uint(epoch),
+        Value::Text(family.into()),
+    ]))
+}
+
+/// The HKDF `info` of a chat content key (CC 3.1.3.2): the deterministic
+/// encoding of `["CEG-chat-key/1", room, author, kid]`, `kid` the writer's
+/// key id as bytes.
+#[must_use]
+pub fn chat_key_info(room: &str, author: &str, kid: &Digest32) -> Vec<u8> {
+    cde::encode(&Value::Array(vec![
+        Value::Text(CHAT_KEY_LABEL.into()),
+        Value::Text(room.into()),
+        Value::Text(author.into()),
+        Value::Bytes(kid.to_vec()),
+    ]))
+}
+
+/// The HPKE `info` of an MLS Welcome (CC 5.4.4): the deterministic encoding
+/// of `["CEG-mls-welcome/2", group_id, joiner]`, `group_id` the 32-byte group
+/// id of the chat or call group, `joiner` the identity reference the Welcome
+/// row's `sub` states.
+#[must_use]
+pub fn mls_welcome_info(group_id: &[u8; 32], joiner: &str) -> Vec<u8> {
+    cde::encode(&Value::Array(vec![
+        Value::Text(MLS_WELCOME_INFO_LABEL.into()),
+        Value::Bytes(group_id.to_vec()),
+        Value::Text(joiner.into()),
+    ]))
+}
+
+/// The `message` of an `mls:welcome:v1` row read as CC 5.4.4 shapes it: the
+/// deterministic encoding of `[enc, ct]`, `enc` a byte string of exactly 1120
+/// bytes and `ct` a byte string. `None` for any other shape.
+#[must_use]
+pub fn mls_welcome_parts(message: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    match cde::decode(message).ok()? {
+        Value::Array(a) => match a.as_slice() {
+            [Value::Bytes(enc), Value::Bytes(ct)] if enc.len() == XWING_ENCAPSULATION_LEN => {
+                Some((enc.clone(), ct.clone()))
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(feature = "std")]
 pub use sealed::*;
 
@@ -1336,5 +1413,171 @@ mod sealed {
             nonce,
             super::seat_commitment(room, room_key, person, &nonce)?,
         ))
+    }
+
+    /// The chat content key (CC 3.1.3.2): HKDF-SHA256 over the room key of
+    /// the body's `epoch` and `minter` (32 bytes), empty salt,
+    /// [`super::chat_key_info`], 32 bytes out.
+    ///
+    /// # Errors
+    /// [`RoomError::Seal`] if HKDF fails.
+    pub fn chat_content_key(
+        room_key: &[u8; 32],
+        room: &str,
+        author: &str,
+        kid: &Digest32,
+    ) -> Result<Zeroizing<[u8; 32]>, RoomError> {
+        let v = Zeroizing::new(
+            ciris_crypto::kdf::hkdf_sha256(
+                room_key,
+                b"",
+                &super::chat_key_info(room, author, kid),
+                32,
+            )
+            .map_err(|_| RoomError::Seal)?,
+        );
+        let mut k = Zeroizing::new([0u8; 32]);
+        k.copy_from_slice(&v);
+        Ok(k)
+    }
+
+    /// Seal a chat body under a nonce the caller gives. For known answers;
+    /// a writer uses [`seal_chat_body`], which draws the nonce. Returns
+    /// `sealed` = nonce ‖ ciphertext ‖ tag.
+    ///
+    /// # Errors
+    /// [`RoomError::Seal`].
+    pub fn seal_chat_body_with_nonce(
+        room_key: &[u8; 32],
+        room: &str,
+        author: &str,
+        kid: &Digest32,
+        aad: &[u8],
+        nonce: &[u8; super::CHAT_BODY_NONCE_LEN],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, RoomError> {
+        let k = chat_content_key(room_key, room, author, kid)?;
+        let ct = ciris_crypto::aes_gcm::encrypt_aad(&k, nonce, aad, plaintext)
+            .map_err(|_| RoomError::Seal)?;
+        let mut out = Vec::with_capacity(nonce.len() + ct.len());
+        out.extend_from_slice(nonce);
+        out.extend(ct);
+        Ok(out)
+    }
+
+    /// Seal a chat body (CC 3.1.3.2): AES-256-GCM under
+    /// [`chat_content_key`], a 12-byte nonce drawn at random through the RNG
+    /// health latch, `aad` from [`super::chat_body_aad`].
+    ///
+    /// # Errors
+    /// [`RoomError::Seal`] if the RNG latch has failed or the AEAD faults.
+    pub fn seal_chat_body(
+        room_key: &[u8; 32],
+        room: &str,
+        author: &str,
+        kid: &Digest32,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, RoomError> {
+        let mut nonce = [0u8; super::CHAT_BODY_NONCE_LEN];
+        ciris_crypto::random::fill(&mut nonce).map_err(|_| RoomError::Seal)?;
+        seal_chat_body_with_nonce(room_key, room, author, kid, aad, &nonce, plaintext)
+    }
+
+    /// Open a chat body's `sealed`. A reader holding several room keys under
+    /// one `(room, minter, epoch)` tries each; the tag decides.
+    ///
+    /// # Errors
+    /// [`RoomError::BodyOpen`], opaque, for anything that does not open.
+    pub fn open_chat_body(
+        room_key: &[u8; 32],
+        room: &str,
+        author: &str,
+        kid: &Digest32,
+        aad: &[u8],
+        sealed: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, RoomError> {
+        if sealed.len() < super::CHAT_BODY_NONCE_LEN + super::CHAT_BODY_TAG_LEN {
+            return Err(RoomError::BodyOpen);
+        }
+        let (nonce, ct) = sealed.split_at(super::CHAT_BODY_NONCE_LEN);
+        let nonce: [u8; super::CHAT_BODY_NONCE_LEN] =
+            nonce.try_into().map_err(|_| RoomError::BodyOpen)?;
+        let k = chat_content_key(room_key, room, author, kid).map_err(|_| RoomError::BodyOpen)?;
+        ciris_crypto::aes_gcm::decrypt_aad(&k, &nonce, aad, ct)
+            .map(Zeroizing::new)
+            .map_err(|_| RoomError::BodyOpen)
+    }
+
+    /// Seal an MLS Welcome to the joiner's static X-Wing key (CC 5.4.4): HPKE
+    /// `mode_base` over X-Wing, `info` [`super::mls_welcome_info`], `aad` the
+    /// row id of the Commit the Welcome row cites (its 32 bytes). Returns the
+    /// row's `message`, the deterministic encoding of `[enc, ct]`.
+    ///
+    /// # Errors
+    /// [`RoomError::Key`] where `joiner_key` is no X-Wing key;
+    /// [`RoomError::Seal`].
+    pub fn seal_mls_welcome_with_rng(
+        joiner_key: &[u8],
+        group_id: &[u8; 32],
+        joiner: &str,
+        commit_row_id: &Digest32,
+        welcome: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Vec<u8>, RoomError> {
+        let s = hpke::seal_base_with_rng(
+            &pk(joiner_key)?,
+            &super::mls_welcome_info(group_id, joiner),
+            commit_row_id,
+            welcome,
+            rng,
+        )
+        .map_err(|_| RoomError::Seal)?;
+        Ok(super::cde::encode(&super::Value::Array(vec![
+            super::Value::Bytes(s.encapsulation),
+            super::Value::Bytes(s.ciphertext),
+        ])))
+    }
+
+    /// Open an MLS Welcome at its joiner (CC 5.4.4), under the `info` and
+    /// `aad` its own row gives. A Welcome that does not open concludes
+    /// nothing at the joiner ([`super::MLS_WELCOME_UNOPENED`]); the row stays
+    /// Valid for every holder, so this is never a row refusal.
+    ///
+    /// # Errors
+    /// [`MlsWelcomeUnopened`], opaque.
+    pub fn open_mls_welcome(
+        joiner_secret: &XWingSecretKey,
+        group_id: &[u8; 32],
+        joiner: &str,
+        commit_row_id: &Digest32,
+        message: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, MlsWelcomeUnopened> {
+        let (encapsulation, ciphertext) =
+            super::mls_welcome_parts(message).ok_or(MlsWelcomeUnopened)?;
+        hpke::open_base(
+            joiner_secret,
+            &HpkeSealed {
+                encapsulation,
+                ciphertext,
+            },
+            &super::mls_welcome_info(group_id, joiner),
+            commit_row_id,
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| MlsWelcomeUnopened)
+    }
+
+    /// A Welcome that does not open at its joiner: `mls_welcome_unopened`, kind
+    /// concludes_nothing (CC 5.4.4).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct MlsWelcomeUnopened;
+
+    impl MlsWelcomeUnopened {
+        /// The token, `mls_welcome_unopened`.
+        #[must_use]
+        pub const fn token(self) -> &'static str {
+            super::MLS_WELCOME_UNOPENED
+        }
     }
 }

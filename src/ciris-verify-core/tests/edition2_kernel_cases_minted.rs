@@ -36,7 +36,14 @@ fn load(main: &str, pools: &[&str]) -> Minted {
 
 /// The refusal token, else the variant, as this reader names it.
 fn tok(i: &ciris_verify_core::edition2::Invalid) -> String {
-    i.token().map_or_else(|| format!("{i:?}"), str::to_owned)
+    use ciris_verify_core::edition2::Invalid;
+    match i {
+        // The member a pre11 payload rule names (CC 2.6.1.4, CC 2.6.1.10).
+        Invalid::PayloadInvalid { member } | Invalid::BlindMemberSealed { member } => {
+            format!("{}:{member}", i.token().unwrap_or_default())
+        },
+        _ => i.token().map_or_else(|| format!("{i:?}"), str::to_owned),
+    }
 }
 
 fn h32(v: &J) -> [u8; 32] {
@@ -88,6 +95,39 @@ fn read_case(m: &Minted, case: &J) -> Vec<(String, String)> {
         .unwrap();
         raw.insert(h32(&k["kid_hex"]), pk);
     }
+    // The rows a lineage's first genesis bundle names are placed by it (CC
+    // 2.6.1.11, pre12): a reader holding that bundle reads them at
+    // `federation`. Every unfaulted first bundle of the case is taken as Valid
+    // under the reader's anchor here (the door replay; the genesis reader's own
+    // vectors test the anchor), and a first bundle is one naming no `prev`.
+    let mut placed = vec![];
+    for e in stmts.iter().filter(|e| e.get("fault").is_none()) {
+        if e.get("object_id_hex").is_none() {
+            continue;
+        }
+        if let ObjectVerdict::Valid(v) = verify_object_statement(&bytes(e), &raw) {
+            let refs = v.payload.get_text("refs");
+            if v.typ != "ceg-genesis-bundle/2" || refs.and_then(|r| r.get_text("prev")).is_some() {
+                continue;
+            }
+            let cites = refs
+                .and_then(|r| r.get_text("also"))
+                .and_then(|a| a.get_text("cites"))
+                .and_then(|c| c.as_array())
+                .unwrap_or(&[]);
+            for c in cites {
+                // A row-ref is [2, [-16, digest]].
+                if let Some([_, inner]) = c.as_array() {
+                    if let Some([_, d]) = inner.as_array() {
+                        if let Some(d) = d.as_bytes().and_then(|b| <[u8; 32]>::try_from(b).ok()) {
+                            placed.push(d);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    dir.hold_genesis_placed_rows(placed);
     // Hold every unfaulted statement: the directory files the key records and
     // admits the occurrences among them, and ignores the rest.
     for e in stmts.iter().filter(|e| e.get("fault").is_none()) {
@@ -196,9 +236,10 @@ fn selftest_minted_reads_back() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's seat cases (CIRISKernel `vectors-keyview` d81c670, `tests/vectors/seats.json`, sixteen cases: a
-/// candidate until it merges after the 0.5.0 tag), minted here. None carries a fault, so every statement is
-/// Valid at the door, the private room's and the genesis bundle's included.
+/// Kernel's seat cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `crates/ciris-kernel/tests/vectors/seats.json`,
+/// sixteen cases), minted here. None carries a fault, so every statement is Valid at the door, the private room's and
+/// the genesis bundle's included. Every row states its placement (CC 2.1, pre12) but the twelve key records a case's
+/// first genesis bundle names, which that bundle places (CC 2.6.1.11); `read_case` holds them as placed.
 #[test]
 fn kernel_seats_read_back_valid() {
     let m = load(
@@ -219,7 +260,7 @@ fn kernel_seats_read_back_valid() {
     assert_eq!(n, 279);
 }
 
-/// Kernel's key-view cases (CIRISKernel kernel-v0.6.0 e02b7b2, `tests/vectors/keyview.json`, eleven cases;
+/// Kernel's key-view cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `tests/vectors/keyview.json`, twelve cases;
 /// case 31's old-key statement marked `outside_record`), minted here. Every statement's
 /// verdict at verify's door, the case's own records, occurrences and nothing else held: no revocation is put in
 /// the directory (CC 2.4.1.1: the after-revocation reading is read-time only, never a door refusal).
@@ -244,7 +285,7 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel kernel-v0.6.2 6f7222d, `tests/vectors/persons.json`, eighteen cases),
+/// Kernel's persons cases (CIRISKernel kernel-v0.6.11 0b1ba7f, `tests/vectors/persons.json`, eighteen cases),
 /// minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_persons_door_verdicts() {
@@ -266,7 +307,7 @@ fn kernel_persons_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's voices cases, room keys at scope `key` (CIRISKernel `k052-roomkey-map` 9f53537,
+/// Kernel's voices cases, room keys at scope `key` (CIRISKernel kernel-v0.6.11 0b1ba7f,
 /// `tests/vectors/voices.json`), minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_voices_door_verdicts() {

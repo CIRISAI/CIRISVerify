@@ -372,6 +372,10 @@ pub struct KeyRecordDirectory {
     pending_bundle: Option<Digest32>,
     /// `key:revocation` statements, by the key their `sub` names.
     revocations: BTreeMap<Digest32, Vec<Vec<u8>>>,
+    /// The rows a genesis bundle Valid under the reader's anchor names, which
+    /// it places at `federation` though they state no `cohort_scope` (CC
+    /// 2.6.1.11).
+    genesis_placed: BTreeSet<Digest32>,
 }
 
 impl KeyRecordDirectory {
@@ -500,6 +504,17 @@ impl KeyRecordDirectory {
         self.pending_bundle = None;
     }
 
+    /// The rows that genesis bundles Valid under the reader's anchor name
+    /// (CC 2.6.1.11): each is read at `federation` though it states no
+    /// `cohort_scope`. A key record or seat binding that states none and is
+    /// not among them waits ([`MissingKey::Placement`]). Only a lineage's
+    /// first bundle may name an unplaced row, so the caller passes the rows
+    /// of each Valid first bundle (`genesis::GenesisPlacement::placing_rows`).
+    /// A bundle merely held places nothing: pass only Valid placements.
+    pub fn hold_genesis_placed_rows(&mut self, rows: impl IntoIterator<Item = Digest32>) {
+        self.genesis_placed.extend(rows);
+    }
+
     /// The caller knows the bundle in force `bundle` and does not hold it:
     /// a key no other way proves waits on it ([`MissingKey::Bundle`]).
     pub fn await_bundle_in_force(&mut self, bundle: Digest32) {
@@ -531,26 +546,35 @@ impl KeyRecordDirectory {
     /// held record of `kid` is of another identity; or a held rotation of
     /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
     /// fails on what is held; or a held occurrence of `kid` for `iss` is
-    /// evicted by an eviction that has concluded, effective by the instant
-    /// (CIRISConstitution 2026-12-01). An occurrence of another identity
+    /// evicted by an eviction that has concluded, effective by the instant,
+    /// and no occurrence of `iss` for `kid` later than that eviction is held
+    /// (CIRISConstitution v1.0-rc23-pre11). An occurrence of another identity
     /// disproves nothing (it is not a row of `iss`), nor does one of `iss`
     /// whose span begins after the instant (way (d) waits on it). A first
     /// record of `kid` under `iss` names no predecessor and so is no attempt
     /// at a chain: it disproves nothing, and the statement waits for the
     /// occurrence or rotation that proves it.
     fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
-        let of_iss = self.occurrences.get(kid).is_some_and(|o| {
-            o.iter().any(|s| {
-                payload_of(s).is_some_and(|p| {
+        // The start of the latest occurrence of `iss` held for `kid`. An
+        // eviction disproves only where no later occurrence is held (CC
+        // 2.6.1.7 step 8, CIRISConstitution v1.0-rc23-pre11): one effective
+        // at or after that start, and by the instant, leaves none later.
+        let latest = self.occurrences.get(kid).and_then(|o| {
+            o.iter()
+                .filter_map(|s| payload_of(s))
+                .filter(|p| {
                     p.get_text("identity_key_id")
                         .and_then(Value::as_text)
                         .and_then(identity_ref_thumbprint)
                         .is_some_and(|i| ct_eq(&i, iss))
                 })
-            })
+                .filter_map(|p| p.get_text("asserted_at").and_then(Value::as_u64))
+                .max()
         });
-        if of_iss && matches!(self.evicted(kid, iss, at, depth), KeyOf::Yes) {
-            return true;
+        if let Some(since) = latest {
+            if matches!(self.evicted(kid, iss, at, since, depth), KeyOf::Yes) {
+                return true;
+            }
         }
         let Some(all) = self.statements.get(kid) else {
             return false;
@@ -708,7 +732,9 @@ impl KeyRecordDirectory {
         // 2.7), so the occurrence stands; a caller sees it through
         // [`KeyRecordDirectory::pending_evictions`]. Waiting here would let a
         // stranger stall any device key with an eviction that never resolves.
-        if matches!(self.evicted(kid, iss, at, depth), KeyOf::Yes) {
+        // An eviction effective before this occurrence's start evicted an
+        // earlier occurrence of the pair, not this one.
+        if matches!(self.evicted(kid, iss, at, from, depth), KeyOf::Yes) {
             return KeyOf::No;
         }
         // The bound key's own voice (possession), signed as itself: its
@@ -781,16 +807,17 @@ impl KeyRecordDirectory {
     /// or when one has concluded.
     #[must_use]
     pub fn pending_evictions(&self, kid: &Digest32, iss: &Digest32, at: u64) -> Vec<MissingKey> {
-        match self.evicted(kid, iss, at, 0) {
+        match self.evicted(kid, iss, at, 0, 0) {
             KeyOf::Waiting(m) => m,
             _ => Vec::new(),
         }
     }
 
-    /// An `identity:occurrence_revocation` of (`iss`, `kid`), effective by
-    /// `at`: [`KeyOf::Yes`] when one is signed by a key of `iss`,
-    /// [`KeyOf::Waiting`] when one waits on its signer, else [`KeyOf::No`].
-    fn evicted(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> KeyOf {
+    /// An `identity:occurrence_revocation` of (`iss`, `kid`), effective from
+    /// `since` and by `at`: [`KeyOf::Yes`] when one is signed by a key of
+    /// `iss`, [`KeyOf::Waiting`] when one waits on its signer, else
+    /// [`KeyOf::No`].
+    fn evicted(&self, kid: &Digest32, iss: &Digest32, at: u64, since: u64, depth: usize) -> KeyOf {
         let deeper = Deeper {
             dir: self,
             depth: depth + 1,
@@ -807,7 +834,7 @@ impl KeyRecordDirectory {
                 && thumb("occurrence_key_id").is_some_and(|k| ct_eq(&k, kid))
                 && p.get_text("effective_at")
                     .and_then(Value::as_u64)
-                    .is_some_and(|t| t <= at);
+                    .is_some_and(|t| since <= t && t <= at);
             if !names {
                 continue;
             }
@@ -1148,6 +1175,10 @@ impl KeyDirectory for KeyRecordDirectory {
         self.resolve(kid, asserted_at, 0)
     }
 
+    fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
+        self.genesis_placed.contains(row_id)
+    }
+
     fn key_of(&self, kid: &Digest32, iss: &Digest32) -> KeyOf {
         self.key_of_full(kid, iss, u64::MAX, 0)
     }
@@ -1166,6 +1197,10 @@ struct Deeper<'a> {
 impl KeyDirectory for Deeper<'_> {
     fn lookup(&self, kid: &Digest32, asserted_at: u64) -> KeyLookup {
         self.dir.resolve(kid, asserted_at, self.depth)
+    }
+
+    fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
+        self.dir.placed_by_genesis(row_id)
     }
 
     fn key_of(&self, kid: &Digest32, iss: &Digest32) -> KeyOf {
@@ -1196,6 +1231,10 @@ impl KeyDirectory for Scoped<'_> {
                 .map_or(KeyLookup::Invalid, |k| KeyLookup::Held(Box::new(k)));
         }
         self.dir.resolve(kid, asserted_at, self.depth)
+    }
+
+    fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
+        self.dir.placed_by_genesis(row_id)
     }
 
     /// A record's own statement names the issuer it claims. Here that claim
@@ -1360,7 +1399,30 @@ fn family_and_sub(statement: &[u8]) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{cose_key, identity_ref, sign_row_statement};
+
+    /// Signs as `sign_row_statement`, placing the row at `self` where the
+    /// test states no `cohort_scope` (CC 2.1: every row states one).
+    fn sign_placed(
+        key: &ciris_crypto::composite::CompositeSigningKey,
+        iss: &str,
+        sub: &str,
+        row_type: &str,
+        family: &str,
+        payload: &Value,
+        unprotected: Vec<(Value, Value)>,
+    ) -> Result<Vec<u8>, ciris_crypto::CryptoError> {
+        let mut p = payload.clone();
+        if let Value::Map(m) = &mut p {
+            if !m.iter().any(|(k, _)| k.as_text() == Some("cohort_scope")) {
+                m.push((
+                    Value::Text("cohort_scope".into()),
+                    Value::Text("self".into()),
+                ));
+            }
+        }
+        crate::edition2::sign_row_statement(key, iss, sub, row_type, family, &p, unprotected)
+    }
+    use super::super::{cose_key, identity_ref};
     use super::*;
     use ciris_crypto::composite::CompositeSigningKey;
 
@@ -1394,7 +1456,7 @@ mod tests {
     ) -> Vec<u8> {
         let iss = identity_ref(&thumbprint(signer.public_key()));
         let sub = identity_ref(&thumbprint(subject.public_key()));
-        sign_row_statement(signer, &iss, &sub, "scores", KEY_RECORD_FAMILY, p, vec![]).unwrap()
+        sign_placed(signer, &iss, &sub, "scores", KEY_RECORD_FAMILY, p, vec![]).unwrap()
     }
 
     #[test]
@@ -1567,7 +1629,7 @@ mod tests {
         // A statement under the orphan waits on the orphan's own voice.
         let p = Value::Map(vec![(t("asserted_at"), Value::Uint(T0))]);
         let iss = identity_ref(&thumbprint(orphan.public_key()));
-        let st = sign_row_statement(
+        let st = sign_placed(
             &orphan,
             &iss,
             "s",
@@ -1589,7 +1651,7 @@ mod tests {
             .unwrap();
         assert!(matches!(d.lookup(&b, T0), KeyLookup::Invalid));
         let iss = identity_ref(&b);
-        let st = sign_row_statement(
+        let st = sign_placed(
             &bad,
             &iss,
             "s",
@@ -1628,7 +1690,7 @@ mod tests {
         );
         let p = Value::Map(vec![(t("asserted_at"), Value::Uint(T0))]);
         let iss = identity_ref(&thumbprint(k.public_key()));
-        let st = sign_row_statement(
+        let st = sign_placed(
             &k,
             &iss,
             "s",
@@ -1659,7 +1721,7 @@ mod tests {
         let iref = |k: &CompositeSigningKey| identity_ref(&thumbprint(k.public_key()));
         let stmt = |k: &CompositeSigningKey, iss: &str, at: u64| {
             let p = Value::Map(vec![(t("asserted_at"), Value::Uint(at))]);
-            sign_row_statement(k, iss, "s", "scores", fam, &p, vec![]).unwrap()
+            sign_placed(k, iss, "s", "scores", fam, &p, vec![]).unwrap()
         };
         let revocation =
             |signer: &CompositeSigningKey, of: &CompositeSigningKey, after: Option<u64>| {
@@ -1671,7 +1733,7 @@ mod tests {
                 if let Some(a) = after {
                     m.push((t("revoked_after"), Value::Uint(a)));
                 }
-                sign_row_statement(
+                sign_placed(
                     signer,
                     &iref(signer),
                     &iref(of),
@@ -1751,13 +1813,11 @@ mod tests {
             )]),
         ));
         let p = Value::Map(m);
-        let by_b =
-            sign_row_statement(&b, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
-        let by_a =
-            sign_row_statement(&a, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
+        let by_b = sign_placed(&b, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
+        let by_a = sign_placed(&a, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap();
         let st = {
             let q = Value::Map(vec![(t("asserted_at"), Value::Uint(T0 + 400))]);
-            sign_row_statement(&b, &ia, "s", "scores", fam, &q, vec![]).unwrap()
+            sign_placed(&b, &ia, "s", "scores", fam, &q, vec![]).unwrap()
         };
         let revoke = |after: u64| {
             let m = Value::Map(vec![
@@ -1766,7 +1826,7 @@ mod tests {
                 (t("asserted_at"), Value::Uint(T0 + 500)),
                 (t("revoked_after"), Value::Uint(after)),
             ]);
-            sign_row_statement(&a, &ia, &ia, "scores", KEY_REVOCATION_FAMILY, &m, vec![]).unwrap()
+            sign_placed(&a, &ia, &ia, "scores", KEY_REVOCATION_FAMILY, &m, vec![]).unwrap()
         };
         let dir = |after: u64| {
             let mut d = KeyRecordDirectory::new();
@@ -1805,7 +1865,7 @@ mod tests {
         ));
         let iss = identity_ref(&thumbprint(node.public_key()));
         let p = Value::Map(vec![(t("asserted_at"), Value::Uint(T0 + 5000))]);
-        let good = sign_row_statement(
+        let good = sign_placed(
             &node,
             &iss,
             "s",
