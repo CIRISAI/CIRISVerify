@@ -2814,7 +2814,7 @@
    "id": "seat.root.r8_grant_seats_grantee",
    "source": {
     "check": "models/causal_kernel/check_delegation.py",
-    "case": "replaces 8 (a holder seat concluded by fiat, no wire form): the counted grant seats its grantee; as check_delegation.py's ROOT_CASES \"a root grant in force seats its grantee, and the charter's sub_delegation lets it pass the duty on\""
+    "case": "replaces 8 (a holder seat concluded by fiat, no wire form): the counted grant to a node seats it on its owner's acceptance; as check_delegation.py's ROOT_CASES \"a root grant in force seats its grantee, and the charter's sub_delegation lets it pass the duty on\""
    },
    "keys": [
     {
@@ -2867,6 +2867,503 @@
      ],
      "kind": "genesis",
      "records": "minter_supplies"
+    },
+    {
+     "name": "nA",
+     "seed": 6,
+     "identity": "nA",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "p1",
+     "seed": 7,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "p2",
+     "seed": 8,
+     "identity": "p2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h1",
+     "seed": 9,
+     "identity": "r:h1",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h2",
+     "seed": 10,
+     "identity": "r:h2",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h3",
+     "seed": 11,
+     "identity": "r:h3",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "uA",
+     "seed": 12,
+     "identity": "uA",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "p1",
+        "p2"
+       ],
+       "founded_at": {
+        "$ms": 1000
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "objects": {
+    "b0": {
+     "typ": "ceg-genesis-bundle/2",
+     "author": null,
+     "iat": 0,
+     "payload": {
+      "version": 1,
+      "asserted_at": {
+       "$ms": 0
+      },
+      "family_key_id": "fam",
+      "holders": {
+       "$set": [
+        {
+         "$identity": "h1"
+        },
+        {
+         "$identity": "h2"
+        },
+        {
+         "$identity": "h3"
+        }
+       ]
+      },
+      "serve_nodes": {
+       "$set": [
+        {
+         "$identity": "n1"
+        }
+       ]
+      },
+      "charter": {
+       "recovery_commitments": {
+        "{identity:h1}": {
+         "$commitment": [
+          "r:h1"
+         ]
+        },
+        "{identity:h2}": {
+         "$commitment": [
+          "r:h2"
+         ]
+        },
+        "{identity:h3}": {
+         "$commitment": [
+          "r:h3"
+         ]
+        }
+       },
+       "scope": {
+        "$set": [
+         "infra",
+         "infra:attest",
+         "infra:serve",
+         "sub_delegation"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "p1"
+         },
+         "joined_at": {
+          "$ms": 1000
+         }
+        },
+        {
+         "key": {
+          "$identity": "p2"
+         },
+         "joined_at": {
+          "$ms": 1000
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 1000
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 1000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      }
+     }
+    },
+    "gA": {
+     "row_type": "delegates_to",
+     "family": "trust:.job:.version",
+     "dimension": "trust:confers:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "counted",
+     "payload": {
+      "scope": {
+       "$set": [
+        "infra",
+        "{group:room}"
+       ]
+      },
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 2000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "b0",
+       "id": "object"
+      }
+     }
+    },
+    "ob": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "authored",
+     "author": "uA",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 3000
+      }
+     }
+    },
+    "rs": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "authored",
+     "author": "uA",
+     "payload": {
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 4000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "gA",
+       "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "ob",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    },
+    "rd1": {
+     "row_type": "delegates_to",
+     "family": "self:delegates_to",
+     "sub": {
+      "$identity": "B"
+     },
+     "authorship": "authored",
+     "author": "nA",
+     "payload": {
+      "scope": {
+       "$set": [
+        "infra:detect"
+       ]
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      },
+      "asserted_at": {
+       "$ms": 5000
+      }
+     },
+     "refs": {
+      "also": {
+       "under": [
+        {
+         "label": "rs",
+         "id": "row"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "b0",
+     "key": "h1",
+     "as": "self"
+    },
+    {
+     "of": "b0",
+     "key": "h2",
+     "as": "self"
+    },
+    {
+     "of": "b0",
+     "key": "h3",
+     "as": "self"
+    },
+    {
+     "of": "room",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "room",
+     "key": "p2",
+     "as": "self"
+    },
+    {
+     "of": "gA",
+     "key": "h1",
+     "as": "self"
+    },
+    {
+     "of": "gA",
+     "key": "h2",
+     "as": "self"
+    },
+    {
+     "of": "ob",
+     "key": "uA",
+     "as": "self"
+    },
+    {
+     "of": "ob",
+     "key": "nA",
+     "as": "self"
+    },
+    {
+     "of": "rs",
+     "key": "uA",
+     "as": "self"
+    },
+    {
+     "of": "rd1",
+     "key": "nA",
+     "as": "self"
+    },
+    {
+     "of": "rd1",
+     "key": "B",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null,
+    "anchor": {
+     "bundle": {
+      "label": "b0",
+      "id": "object"
+     }
+    }
+   },
+   "questions": [
+    {
+     "fn": "seat::Seats::stands",
+     "subject": {
+      "key": "nA",
+      "scope": "infra",
+      "obj": {
+       "label": "room",
+       "id": "row"
+      }
+     },
+     "reader": {
+      "identity": null,
+      "anchor": {
+       "bundle": {
+        "label": "b0",
+        "id": "object"
+       }
+      }
+     },
+     "expected": true
+    },
+    {
+     "fn": "seat::Seats::stands",
+     "subject": {
+      "key": "B",
+      "scope": "infra:detect",
+      "obj": {
+       "label": "room",
+       "id": "row"
+      }
+     },
+     "reader": {
+      "identity": null,
+      "anchor": {
+       "bundle": {
+        "label": "b0",
+        "id": "object"
+       }
+      }
+     },
+     "expected": true
+    }
+   ]
+  },
+  {
+   "id": "seat.root.r8_acceptance_by_grantee_not_seated",
+   "source": {
+    "check": "models/causal_kernel/check_delegation.py",
+    "case": "beside 8: the same grant, the acceptance authored by the grantee nA itself (acceptance_by_grantee): nA is not seated; check_delegation.py's ROOT_CASES \"the acceptance is signed by the grantee's own key: acceptance_by_grantee, and it seats nothing\""
+   },
+   "keys": [
+    {
+     "name": "h1",
+     "seed": 1,
+     "identity": "h1",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "h2",
+     "seed": 2,
+     "identity": "h2",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "h3",
+     "seed": 3,
+     "identity": "h3",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "n1",
+     "seed": 4,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "nA",
+     "seed": 5,
+     "identity": "nA",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
     },
     {
      "name": "p1",
@@ -3077,7 +3574,7 @@
      "family": "trust:.job:.version",
      "dimension": "trust:confers:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "counted",
      "payload": {
@@ -3099,55 +3596,47 @@
       }
      }
     },
+    "ob": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "authored",
+     "author": "uA",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 3000
+      }
+     }
+    },
     "rs": {
      "row_type": "scores",
      "family": "membership:.stage",
      "dimension": "membership:acceptance:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "authored",
-     "author": "uA",
+     "author": "nA",
      "payload": {
-      "asserted_at": {
-       "$ms": 3000
-      },
-      "cohort_scope": "federation"
-     },
-     "refs": {
-      "answers": {
-       "label": "gA",
-       "id": "row"
-      }
-     }
-    },
-    "rd1": {
-     "row_type": "delegates_to",
-     "family": "self:delegates_to",
-     "sub": {
-      "$identity": "B"
-     },
-     "authorship": "authored",
-     "author": "uA",
-     "payload": {
-      "scope": {
-       "$set": [
-        "infra:detect"
-       ]
-      },
-      "cohort_scope": "community",
-      "community_id": {
-       "$group": "room"
-      },
+      "cohort_scope": "federation",
       "asserted_at": {
        "$ms": 4000
       }
      },
      "refs": {
+      "answers": {
+       "label": "gA",
+       "id": "row"
+      },
       "also": {
-       "under": [
+       "cites": [
         {
-         "label": "rs",
+         "label": "ob",
          "id": "row"
         }
        ]
@@ -3192,18 +3681,18 @@
      "as": "self"
     },
     {
+     "of": "ob",
+     "key": "uA",
+     "as": "self"
+    },
+    {
+     "of": "ob",
+     "key": "nA",
+     "as": "self"
+    },
+    {
      "of": "rs",
-     "key": "uA",
-     "as": "self"
-    },
-    {
-     "of": "rd1",
-     "key": "uA",
-     "as": "self"
-    },
-    {
-     "of": "rd1",
-     "key": "B",
+     "key": "nA",
      "as": "self"
     }
    ],
@@ -3220,7 +3709,7 @@
     {
      "fn": "seat::Seats::stands",
      "subject": {
-      "key": "uA",
+      "key": "nA",
       "scope": "infra",
       "obj": {
        "label": "room",
@@ -3236,13 +3725,368 @@
        }
       }
      },
-     "expected": true
+     "expected": false
+    }
+   ]
+  },
+  {
+   "id": "seat.root.r8_person_grantee_not_seated",
+   "source": {
+    "check": "models/causal_kernel/check_delegation.py",
+    "case": "beside 8: a grant naming a bare person key, accepted by that key (grantee_has_no_owner): it is not seated; check_delegation.py's ROOT_CASES \"a grant naming a bare person's key, accepted by that key (no owner-binding at all): grantee_has_no_owner, and it seats nothing\""
+   },
+   "keys": [
+    {
+     "name": "h1",
+     "seed": 1,
+     "identity": "h1",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
     },
+    {
+     "name": "h2",
+     "seed": 2,
+     "identity": "h2",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "h3",
+     "seed": 3,
+     "identity": "h3",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "n1",
+     "seed": 4,
+     "identity": "n1",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies"
+    },
+    {
+     "name": "p1",
+     "seed": 5,
+     "identity": "p1",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "p2",
+     "seed": 6,
+     "identity": "p2",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h1",
+     "seed": 7,
+     "identity": "r:h1",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h2",
+     "seed": 8,
+     "identity": "r:h2",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "r:h3",
+     "seed": 9,
+     "identity": "r:h3",
+     "identity_type": [
+      "accord_holder"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "uP",
+     "seed": 10,
+     "identity": "uP",
+     "identity_type": [
+      "user"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    }
+   ],
+   "placement": {
+    "groups": {
+     "room": {
+      "founding": {
+       "group_kind": "community",
+       "first_members": [
+        "p1",
+        "p2"
+       ],
+       "founded_at": {
+        "$ms": 1000
+       },
+       "nonce": {
+        "$fill": {
+         "byte": 7,
+         "len": 32
+        }
+       }
+      }
+     }
+    }
+   },
+   "objects": {
+    "b0": {
+     "typ": "ceg-genesis-bundle/2",
+     "author": null,
+     "iat": 0,
+     "payload": {
+      "version": 1,
+      "asserted_at": {
+       "$ms": 0
+      },
+      "family_key_id": "fam",
+      "holders": {
+       "$set": [
+        {
+         "$identity": "h1"
+        },
+        {
+         "$identity": "h2"
+        },
+        {
+         "$identity": "h3"
+        }
+       ]
+      },
+      "serve_nodes": {
+       "$set": [
+        {
+         "$identity": "n1"
+        }
+       ]
+      },
+      "charter": {
+       "recovery_commitments": {
+        "{identity:h1}": {
+         "$commitment": [
+          "r:h1"
+         ]
+        },
+        "{identity:h2}": {
+         "$commitment": [
+          "r:h2"
+         ]
+        },
+        "{identity:h3}": {
+         "$commitment": [
+          "r:h3"
+         ]
+        }
+       },
+       "scope": {
+        "$set": [
+         "infra",
+         "infra:attest",
+         "infra:serve",
+         "sub_delegation"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "room": {
+     "row_type": "scores",
+     "family": "group:roster",
+     "sub": {
+      "$group": "room"
+     },
+     "authorship": "counted",
+     "payload": {
+      "group_kind": "community",
+      "group": {
+       "$group": "room"
+      },
+      "name": "room",
+      "version": 1,
+      "members": {
+       "$set": [
+        {
+         "key": {
+          "$identity": "p1"
+         },
+         "joined_at": {
+          "$ms": 1000
+         }
+        },
+        {
+         "key": {
+          "$identity": "p2"
+         },
+         "joined_at": {
+          "$ms": 1000
+         }
+        }
+       ]
+      },
+      "founded_at": {
+       "$ms": 1000
+      },
+      "nonce": {
+       "$fill": {
+        "byte": 7,
+        "len": 32
+       }
+      },
+      "consensus_protocol": "majority",
+      "asserted_at": {
+       "$ms": 1000
+      },
+      "cohort_scope": "community",
+      "community_id": {
+       "$group": "room"
+      }
+     }
+    },
+    "gP": {
+     "row_type": "delegates_to",
+     "family": "trust:.job:.version",
+     "dimension": "trust:confers:v1",
+     "sub": {
+      "$identity": "uP"
+     },
+     "authorship": "counted",
+     "payload": {
+      "scope": {
+       "$set": [
+        "infra",
+        "{group:room}"
+       ]
+      },
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 2000
+      }
+     },
+     "refs": {
+      "head": {
+       "label": "b0",
+       "id": "object"
+      }
+     }
+    },
+    "rs": {
+     "row_type": "scores",
+     "family": "membership:.stage",
+     "dimension": "membership:acceptance:v1",
+     "sub": {
+      "$identity": "uP"
+     },
+     "authorship": "authored",
+     "author": "uP",
+     "payload": {
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 3000
+      }
+     },
+     "refs": {
+      "answers": {
+       "label": "gP",
+       "id": "row"
+      }
+     }
+    }
+   },
+   "statements": [
+    {
+     "of": "b0",
+     "key": "h1",
+     "as": "self"
+    },
+    {
+     "of": "b0",
+     "key": "h2",
+     "as": "self"
+    },
+    {
+     "of": "b0",
+     "key": "h3",
+     "as": "self"
+    },
+    {
+     "of": "room",
+     "key": "p1",
+     "as": "self"
+    },
+    {
+     "of": "room",
+     "key": "p2",
+     "as": "self"
+    },
+    {
+     "of": "gP",
+     "key": "h1",
+     "as": "self"
+    },
+    {
+     "of": "gP",
+     "key": "h2",
+     "as": "self"
+    },
+    {
+     "of": "rs",
+     "key": "uP",
+     "as": "self"
+    }
+   ],
+   "reader": {
+    "identity": null,
+    "anchor": {
+     "bundle": {
+      "label": "b0",
+      "id": "object"
+     }
+    }
+   },
+   "questions": [
     {
      "fn": "seat::Seats::stands",
      "subject": {
-      "key": "B",
-      "scope": "infra:detect",
+      "key": "uP",
+      "scope": "infra",
       "obj": {
        "label": "room",
        "id": "row"
@@ -3257,7 +4101,7 @@
        }
       }
      },
-     "expected": true
+     "expected": false
     }
    ]
   },
@@ -3320,8 +4164,19 @@
      "records": "minter_supplies"
     },
     {
-     "name": "p1",
+     "name": "nA",
      "seed": 6,
+     "identity": "nA",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "p1",
+     "seed": 7,
      "identity": "p1",
      "identity_type": [
       "user"
@@ -3332,7 +4187,7 @@
     },
     {
      "name": "p2",
-     "seed": 7,
+     "seed": 8,
      "identity": "p2",
      "identity_type": [
       "user"
@@ -3343,7 +4198,7 @@
     },
     {
      "name": "r:h1",
-     "seed": 8,
+     "seed": 9,
      "identity": "r:h1",
      "identity_type": [
       "accord_holder"
@@ -3354,7 +4209,7 @@
     },
     {
      "name": "r:h2",
-     "seed": 9,
+     "seed": 10,
      "identity": "r:h2",
      "identity_type": [
       "accord_holder"
@@ -3365,7 +4220,7 @@
     },
     {
      "name": "r:h3",
-     "seed": 10,
+     "seed": 11,
      "identity": "r:h3",
      "identity_type": [
       "accord_holder"
@@ -3376,7 +4231,7 @@
     },
     {
      "name": "uA",
-     "seed": 11,
+     "seed": 12,
      "identity": "uA",
      "identity_type": [
       "user"
@@ -3528,7 +4383,7 @@
      "family": "trust:.job:.version",
      "dimension": "trust:confers:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "counted",
      "payload": {
@@ -3550,25 +4405,50 @@
       }
      }
     },
+    "ob": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "authored",
+     "author": "uA",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 3000
+      }
+     }
+    },
     "rs": {
      "row_type": "scores",
      "family": "membership:.stage",
      "dimension": "membership:acceptance:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "authored",
      "author": "uA",
      "payload": {
+      "cohort_scope": "federation",
       "asserted_at": {
-       "$ms": 3000
-      },
-      "cohort_scope": "federation"
+       "$ms": 4000
+      }
      },
      "refs": {
       "answers": {
        "label": "gA",
        "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "ob",
+         "id": "row"
+        }
+       ]
       }
      }
     },
@@ -3579,7 +4459,7 @@
       "$identity": "B"
      },
      "authorship": "authored",
-     "author": "uA",
+     "author": "nA",
      "payload": {
       "scope": {
        "$set": [
@@ -3591,7 +4471,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 4000
+       "$ms": 5000
       }
      },
      "refs": {
@@ -3643,13 +4523,23 @@
      "as": "self"
     },
     {
+     "of": "ob",
+     "key": "uA",
+     "as": "self"
+    },
+    {
+     "of": "ob",
+     "key": "nA",
+     "as": "self"
+    },
+    {
      "of": "rs",
      "key": "uA",
      "as": "self"
     },
     {
      "of": "rd1",
-     "key": "uA",
+     "key": "nA",
      "as": "self"
     }
    ],
@@ -3666,7 +4556,7 @@
     {
      "fn": "seat::Seats::stands",
      "subject": {
-      "key": "uA",
+      "key": "nA",
       "scope": "infra",
       "obj": {
        "label": "room",
@@ -3821,8 +4711,19 @@
      "records": "minter_supplies"
     },
     {
-     "name": "p1",
+     "name": "nA",
      "seed": 11,
+     "identity": "nA",
+     "identity_type": [
+      "node"
+     ],
+     "kind": "genesis",
+     "records": "minter_supplies",
+     "scope": "federation"
+    },
+    {
+     "name": "p1",
+     "seed": 12,
      "identity": "p1",
      "identity_type": [
       "user"
@@ -3833,7 +4734,7 @@
     },
     {
      "name": "p2",
-     "seed": 12,
+     "seed": 13,
      "identity": "p2",
      "identity_type": [
       "user"
@@ -3844,7 +4745,7 @@
     },
     {
      "name": "r:h1",
-     "seed": 13,
+     "seed": 14,
      "identity": "r:h1",
      "identity_type": [
       "accord_holder"
@@ -3855,7 +4756,7 @@
     },
     {
      "name": "r:h2",
-     "seed": 14,
+     "seed": 15,
      "identity": "r:h2",
      "identity_type": [
       "accord_holder"
@@ -3866,7 +4767,7 @@
     },
     {
      "name": "r:h3",
-     "seed": 15,
+     "seed": 16,
      "identity": "r:h3",
      "identity_type": [
       "accord_holder"
@@ -3877,7 +4778,7 @@
     },
     {
      "name": "uA",
-     "seed": 16,
+     "seed": 17,
      "identity": "uA",
      "identity_type": [
       "user"
@@ -4029,7 +4930,7 @@
      "family": "trust:.job:.version",
      "dimension": "trust:confers:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "counted",
      "payload": {
@@ -4051,25 +4952,50 @@
       }
      }
     },
+    "ob": {
+     "row_type": "delegates_to",
+     "family": "ownership:.relation:.target_kind:.version",
+     "dimension": "ownership:responsible_party:node:v1",
+     "sub": {
+      "$identity": "nA"
+     },
+     "authorship": "authored",
+     "author": "uA",
+     "payload": {
+      "delegation_purpose": "owner_binding",
+      "cohort_scope": "federation",
+      "asserted_at": {
+       "$ms": 3000
+      }
+     }
+    },
     "rs": {
      "row_type": "scores",
      "family": "membership:.stage",
      "dimension": "membership:acceptance:v1",
      "sub": {
-      "$identity": "uA"
+      "$identity": "nA"
      },
      "authorship": "authored",
      "author": "uA",
      "payload": {
+      "cohort_scope": "federation",
       "asserted_at": {
-       "$ms": 3000
-      },
-      "cohort_scope": "federation"
+       "$ms": 4000
+      }
      },
      "refs": {
       "answers": {
        "label": "gA",
        "id": "row"
+      },
+      "also": {
+       "cites": [
+        {
+         "label": "ob",
+         "id": "row"
+        }
+       ]
       }
      }
     },
@@ -4080,7 +5006,7 @@
       "$identity": "k1"
      },
      "authorship": "authored",
-     "author": "uA",
+     "author": "nA",
      "payload": {
       "scope": {
        "$set": [
@@ -4093,7 +5019,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 4000
+       "$ms": 5000
       }
      },
      "refs": {
@@ -4127,7 +5053,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 5000
+       "$ms": 6000
       }
      },
      "refs": {
@@ -4161,7 +5087,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 6000
+       "$ms": 7000
       }
      },
      "refs": {
@@ -4195,7 +5121,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 7000
+       "$ms": 8000
       }
      },
      "refs": {
@@ -4229,7 +5155,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 8000
+       "$ms": 9000
       }
      },
      "refs": {
@@ -4263,7 +5189,7 @@
        "$group": "room"
       },
       "asserted_at": {
-       "$ms": 9000
+       "$ms": 10000
       }
      },
      "refs": {
@@ -4315,13 +5241,23 @@
      "as": "self"
     },
     {
+     "of": "ob",
+     "key": "uA",
+     "as": "self"
+    },
+    {
+     "of": "ob",
+     "key": "nA",
+     "as": "self"
+    },
+    {
      "of": "rs",
      "key": "uA",
      "as": "self"
     },
     {
      "of": "c1",
-     "key": "uA",
+     "key": "nA",
      "as": "self"
     },
     {

@@ -1,19 +1,21 @@
 //! Replays `tests/vectors/edition2/room/private_room_v1.json` and
-//! `private_room_rows_v2.json` (`gen_private_room_v1.py` and
-//! `gen_private_room_v2.py`, independent of verify): the seat commitment, the binding of a voice to its person, the
+//! `private_room_rows_v3.json` (`gen_private_room_v1.py` and
+//! `gen_private_room_v3.py`, independent of verify): the seat commitment, the binding of a voice to its person, the
 //! sealed plaintexts of a room, a room's MLS group ids, `refs.also.voice`,
 //! the leaf vouch and its door, the window rows, the room-key members of a
 //! key record and an occurrence's binding key (CC 2.6.1.11, CC 3.3.6.1,
 //! CC 3.3.6.4, CC 5.1; CIRISConstitution v1.0-rc22).
 //!
-//! The rows file is v2: every row states its placement (CC 2.1, CC 3.1.3.2,
+//! The rows file is v3: every row states its placement (CC 2.1, CC 3.1.3.2,
 //! CIRISConstitution v1.0-rc23-pre12), a room's rows at `community` with the
-//! room's id (a room key's record too), a person's leaf vouch at `self`,
+//! room's id (a room key's record too), a leaf vouch whose entries name one
+//! room in that room and one for several rooms at `self` (CC 5.1; v2 placed a
+//! person's one-room vouch at `self`, and no verdict moves),
 //! other key records and the person's occurrences at `federation` (CC 3.1),
-//! with the `placement_*` cases added. `private_room_rows_v1.json` stays
-//! byte-identical and is no longer replayed (its rows state no
+//! with the `placement_*` cases added. `private_room_rows_v1.json` and
+//! `_v2.json` stay byte-identical and are no longer replayed (v1's rows state no
 //! placement, so under pre12 they no longer read); `private_room_v1.json`
-//! (derived values, bindings, seals) is unchanged, and v2's generator checks
+//! (derived values, bindings, seals) is unchanged, and v3's generator checks
 //! it rather than writing it.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
@@ -37,7 +39,7 @@ use ciris_verify_core::edition2::{
 use serde_json::Value as J;
 
 const VALUES: &str = include_str!("vectors/edition2/room/private_room_v1.json");
-const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v2.json");
+const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v3.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
 const PINS: [(&str, &str); 2] = [
     (
@@ -46,7 +48,7 @@ const PINS: [(&str, &str); 2] = [
     ),
     (
         ROWS,
-        "f002bc04400d398f730fbc668d626d3930e0394a9e2f95816492c362e43f29a2",
+        "b0cc8742c39e66808ebb9ee056b01eaaa7b8a242e09aaaeb487f1cd38ed6d587",
     ),
 ];
 
@@ -343,7 +345,7 @@ fn invalid(i: &Invalid) -> String {
 #[test]
 fn row_statements() {
     let f = rows();
-    for c in list(&f, "row_statements", 56) {
+    for c in list(&f, "row_statements", 57) {
         let got = match verify_row_statement(&h(&c["statement_hex"]), &held(c)) {
             Verdict::Valid(_) => "valid".to_owned(),
             Verdict::Invalid(i) => invalid(&i),
