@@ -653,7 +653,30 @@ pub fn verify_group_row_in_family(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{identity_ref, sign_row_statement, thumbprint};
+
+    /// Signs as `sign_row_statement`, placing the row at `self` where the
+    /// test states no `cohort_scope` (CC 2.1: every row states one).
+    fn sign_placed(
+        key: &ciris_crypto::composite::CompositeSigningKey,
+        iss: &str,
+        sub: &str,
+        row_type: &str,
+        family: &str,
+        payload: &Value,
+        unprotected: Vec<(Value, Value)>,
+    ) -> Result<Vec<u8>, ciris_crypto::CryptoError> {
+        let mut p = payload.clone();
+        if let Value::Map(m) = &mut p {
+            if !m.iter().any(|(k, _)| k.as_text() == Some("cohort_scope")) {
+                m.push((
+                    Value::Text("cohort_scope".into()),
+                    Value::Text("self".into()),
+                ));
+            }
+        }
+        crate::edition2::sign_row_statement(key, iss, sub, row_type, family, &p, unprotected)
+    }
+    use super::super::{identity_ref, thumbprint};
     use super::*;
     use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 
@@ -697,8 +720,7 @@ mod tests {
         p: Value,
         held: &[&CompositeSigningKey],
     ) -> FamilyVerdict {
-        let st =
-            sign_row_statement(signer, &idr(signer), sub, "scores", family, &p, vec![]).unwrap();
+        let st = sign_placed(signer, &idr(signer), sub, "scores", family, &p, vec![]).unwrap();
         let d: BTreeMap<_, CompositePublicKey> = held
             .iter()
             .map(|k| (thumbprint(k.public_key()), k.public_key().clone()))
@@ -947,7 +969,7 @@ mod tests {
     }
 
     fn signed(signer: &CompositeSigningKey, sub: &str, family: &str, p: &Value) -> Vec<u8> {
-        sign_row_statement(signer, &idr(signer), sub, "scores", family, p, vec![]).unwrap()
+        sign_placed(signer, &idr(signer), sub, "scores", family, p, vec![]).unwrap()
     }
 
     fn held(keys: &[&CompositeSigningKey]) -> BTreeMap<Digest32, CompositePublicKey> {

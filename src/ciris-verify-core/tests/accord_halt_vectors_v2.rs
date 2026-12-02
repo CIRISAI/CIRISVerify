@@ -124,10 +124,24 @@ fn member_bstr(case: &J, m: &str) -> Vec<u8> {
     bytes(&case["members"][m]["bstr"])
 }
 
+/// The answers CIRISConstitution v1.0-rc23-pre12 moves, the file kept byte
+/// for byte (CC 2.1: every row states `cohort_scope`). An accord invocation
+/// or lifecycle row states none and is read at `federation`, so no halt,
+/// confirmation or resumption moves; a row under the parent family `accord:.`
+/// is neither, and its missing placement is refused before its authorship.
+fn moved(id: &str) -> Option<&'static str> {
+    match id {
+        "halt_under_parent_family" => {
+            Some("refused:statement_invalid:edition2_payload_invalid:cohort_scope")
+        },
+        _ => None,
+    }
+}
+
 /// A non-valid answer against the case's `expect`, `waiting` and `count`.
 fn assert_not_valid<T>(case: &J, got: &HaltReading<T>) {
     let id = case["id"].as_str().unwrap();
-    let expect = case["expect"].as_str().unwrap();
+    let expect = moved(id).unwrap_or_else(|| case["expect"].as_str().unwrap());
     assert_eq!(got.token(), expect, "{id}");
     match got {
         HaltReading::Waiting(w) => {

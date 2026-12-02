@@ -87,8 +87,8 @@ use super::keys::{check_key_record, KeyRecord, KeyRecordError, PqCustody, KEY_RE
 use super::recovery::recovery_commitment;
 use super::{
     cde, is_identity_ref, object_id, row_id, thumbprint, verify_object_statement,
-    verify_row_statement, Digest32, Invalid, KeyDirectory, KeyLookup, KeyOf, ObjectVerdict, Value,
-    Verdict, VerifiedRow,
+    verify_row_statement, Digest32, Invalid, KeyDirectory, KeyLookup, KeyOf, MissingKey,
+    ObjectVerdict, Value, Verdict, VerifiedRow,
 };
 use crate::accord_custody_attestation::{verify_yubikey_piv_attestation, CustodyError};
 use crate::prelude::*;
@@ -412,9 +412,30 @@ pub struct GenesisPlacement {
     /// sorted: on a join a holder may have one under each of its keys, and a
     /// recovery's one statement is under the recovery key.
     pub voices: Vec<(String, Digest32)>,
+    /// The rows the bundle names (`refs.also.cites`), by row id, sorted.
+    pub named_rows: Vec<Digest32>,
+    /// The rows the lineage's first bundle named, sorted: the only rows any
+    /// bundle of the lineage may name with no `cohort_scope` (CC 2.6.1.11).
+    pub lineage_first_rows: Vec<Digest32>,
 }
 
 impl GenesisPlacement {
+    /// The rows this bundle places at `federation` though they state no
+    /// `cohort_scope` (CC 2.6.1.11): the rows it names that its lineage's
+    /// first bundle named (a later bundle may name them again; its newly
+    /// named rows state their own).
+    /// Pass only a placement Valid under the reader's anchor (a bundle merely
+    /// held places nothing); give the result to
+    /// [`super::keys::KeyRecordDirectory::hold_genesis_placed_rows`].
+    #[must_use]
+    pub fn placing_rows(&self) -> Vec<Digest32> {
+        self.named_rows
+            .iter()
+            .filter(|r| self.lineage_first_rows.binary_search(r).is_ok())
+            .copied()
+            .collect()
+    }
+
     /// The bundle's regime (CC 3.2 T6): its charter without
     /// `recovery_commitments`, in the deterministic encoding, compared as one
     /// value. Tips of one regime fold; tips whose regimes differ do not.
@@ -1205,15 +1226,35 @@ impl KeyDirectory for OneKey<'_> {
     // `key_of`: the default (`No`); the key signs only as itself.
 }
 
+/// The rows the lineage's first bundle named: the bundle's own cites for a
+/// first bundle, else the union of its predecessors'.
+fn lineage_first_rows(b: &Bundle, preds: &[&GenesisPlacement]) -> Vec<Digest32> {
+    let set: BTreeSet<Digest32> = if b.prev.is_none() && b.further_prev.is_empty() {
+        b.cites.iter().copied().collect()
+    } else {
+        preds
+            .iter()
+            .flat_map(|p| p.lineage_first_rows.iter().copied())
+            .collect()
+    };
+    set.into_iter().collect()
+}
+
 /// One key a bundle places: a named key record verified under the key it
 /// records. Whose key it is is the bundle's to place (CC 2.6.1.11: a
 /// holder's key changes only by a bundle), judged by this reader after the
 /// row verifies (`holder_not_genesis_key`, the seat in force, a recovery's
 /// commitment), so `key_of` answers for that one key.
-struct PlacedKey<'a>(Digest32, &'a CompositePublicKey);
+///
+/// The third member is the set of named rows this bundle places at
+/// `federation` though they state no `cohort_scope` (CC 2.6.1.11).
+struct PlacedKey<'a>(Digest32, &'a CompositePublicKey, &'a BTreeSet<Digest32>);
 impl KeyDirectory for PlacedKey<'_> {
     fn lookup(&self, kid: &Digest32, at: u64) -> KeyLookup {
         OneKey(self.0, self.1).lookup(kid, at)
+    }
+    fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
+        self.2.contains(row_id)
     }
     fn key_of(&self, kid: &Digest32, _: &Digest32) -> KeyOf {
         if *kid == self.0 {
@@ -2062,6 +2103,12 @@ fn read_one(
         retired_holder_keys: retired,
         recovery_retired_keys: recovery_retired,
         voices,
+        named_rows: {
+            let mut r = b.cites.clone();
+            r.sort_unstable();
+            r
+        },
+        lineage_first_rows: lineage_first_rows(&b, &preds),
     }))
 }
 
@@ -2372,6 +2419,20 @@ fn verify_under(
             Ok(*r)
         },
         Verdict::Invalid(i) => Err(row_invalid(id, RowFault::Row(i))),
+        // A named row the lineage's first bundle did not name states its own
+        // placement (CC 2.6.1.11): unplaced here, it is no row of the bundle.
+        Verdict::Waiting { missing }
+            if missing
+                .iter()
+                .any(|m| matches!(m, MissingKey::Placement(_))) =>
+        {
+            Err(row_invalid(
+                id,
+                RowFault::Row(Invalid::PayloadInvalid {
+                    member: "cohort_scope",
+                }),
+            ))
+        },
         Verdict::Waiting { .. } => Err(row_invalid(id, RowFault::Signer)),
     }
 }
@@ -2382,6 +2443,14 @@ fn place_rows(
     held: &[(Digest32, &[u8], RowPeek)],
     attempt: Option<&Attempt>,
 ) -> Result<Rows, Inconclusive> {
+    let first = lineage_first_rows(b, preds);
+    let placed: BTreeSet<Digest32> = b
+        .cites
+        .iter()
+        .filter(|r| first.binary_search(r).is_ok())
+        .copied()
+        .collect();
+    let placed = &placed;
     let place_of = |p: &str| {
         if b.holders.iter().any(|h| h == p) {
             Some(Place::Holder)
@@ -2456,7 +2525,7 @@ fn place_rows(
     let mut records = BTreeMap::new();
     let mut rotated = Vec::new();
     for (party, (id, bytes, pk)) in &record_slots {
-        let rec = verify_record(*id, bytes, pk)?;
+        let rec = verify_record(*id, bytes, pk, placed)?;
         match place_of(party).expect("slotted") {
             Place::Holder => {
                 if !rec.identity_type.iter().any(|r| r == "accord_holder") {
@@ -2495,7 +2564,7 @@ fn place_rows(
         None => None,
         Some((id, bytes, pk)) => Some(PlacedRecord {
             id,
-            rec: verify_record(id, bytes, pk)?,
+            rec: verify_record(id, bytes, pk, placed)?,
         }),
     };
 
@@ -2506,7 +2575,7 @@ fn place_rows(
     let mut bindings = BTreeMap::new();
     for (seat, (id, bytes)) in &binding_slots {
         let r = &records[*seat];
-        let row = verify_under(*id, bytes, &PlacedKey(r.rec.kid, &r.rec.key))?;
+        let row = verify_under(*id, bytes, &PlacedKey(r.rec.kid, &r.rec.key, placed))?;
         let (transit, onion) = seat_binding(&row.payload, &r.rec.key, &r.id, Some(&row.sub))
             .map_err(|f| row_invalid(*id, f))?;
         // `seat_binding` has read them already: present and well-formed.
@@ -2536,7 +2605,12 @@ fn place_rows(
 }
 
 /// A named key record, verified under the key it records.
-fn verify_record(id: Digest32, bytes: &[u8], pk: &RowPeek) -> Result<KeyRecord, Inconclusive> {
+fn verify_record(
+    id: Digest32,
+    bytes: &[u8],
+    pk: &RowPeek,
+    placed: &BTreeSet<Digest32>,
+) -> Result<KeyRecord, Inconclusive> {
     let Some(key) = &pk.key else {
         let fault = match verify_row_statement(bytes, &NoKeys) {
             Verdict::Invalid(i) => RowFault::Row(i),
@@ -2544,7 +2618,7 @@ fn verify_record(id: Digest32, bytes: &[u8], pk: &RowPeek) -> Result<KeyRecord, 
         };
         return Err(row_invalid(id, fault));
     };
-    let row = verify_under(id, bytes, &PlacedKey(thumbprint(key), key))?;
+    let row = verify_under(id, bytes, &PlacedKey(thumbprint(key), key, placed))?;
     check_key_record(&row.payload).map_err(|e| row_invalid(id, RowFault::Record(e)))
 }
 
@@ -2854,6 +2928,8 @@ mod tests {
             retired_holder_keys: BTreeMap::new(),
             recovery_retired_keys: BTreeMap::new(),
             voices: vec![],
+            named_rows: vec![],
+            lineage_first_rows: vec![],
         }
     }
 
