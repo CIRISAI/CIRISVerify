@@ -7,6 +7,10 @@
 //!   over the holders the caller names. The caller has already decided which
 //!   statements are voices: verified, over one row, each at a key the named
 //!   bundle seats for its holder.
+//!   A trust root's count ([`root_majority`]) also asks
+//!   [`super::root_floor`] distinct voices (`min(2, seats)`, the seats
+//!   listed whether live or not): a later genesis bundle and a grant; never
+//!   a halt, nor a holder's own recovery.
 //! - [`conferral_in_force`]: is a counted conferral in force? It is two
 //!   consents (CC 3.2 T3, CC 2.4.1.1), so either side ends it: a counted end
 //!   of the conferral row, or the grantee side's decline or its own
@@ -71,6 +75,37 @@ pub fn strict_majority<T: Ord>(
         Count::Counted { yes, n }
     } else {
         let need = super::strict_majority(n);
+        Count::Unmet {
+            yes,
+            need,
+            could_be_made_up: yes + pending >= need,
+        }
+    }
+}
+
+/// A trust root's count: [`strict_majority`] of `live` (the holders with a
+/// say, a repeat one holder) and at least [`super::root_floor`] distinct
+/// voices, `seats` the number of distinct holders listed (live or not). The
+/// Constitution's ruling of 2026-12-02: one voice never decides who is in a
+/// room. `Unmet::need` is the greater of the two.
+#[must_use]
+pub fn root_majority<T: Ord>(
+    voices: impl IntoIterator<Item = T>,
+    live: impl IntoIterator<Item = T>,
+    seats: usize,
+    pending: usize,
+) -> Count {
+    let live: BTreeSet<T> = live.into_iter().collect();
+    let yes = voices
+        .into_iter()
+        .filter(|v| live.contains(v))
+        .collect::<BTreeSet<T>>()
+        .len();
+    let n = live.len();
+    if super::meets_root_count(yes, n, seats) {
+        Count::Counted { yes, n }
+    } else {
+        let need = core::cmp::max(super::strict_majority(n), super::root_floor(seats));
         Count::Unmet {
             yes,
             need,
@@ -162,6 +197,26 @@ mod tests {
         assert!(strict_majority(["a"], ["a"], 0).is_counted());
         assert!(!strict_majority(["a", "b"], ["a", "b", "c", "d"], 0).is_counted());
         assert!(!strict_majority::<&str>([], [], 0).is_counted());
+    }
+
+    #[test]
+    fn root_floor() {
+        // One live holder of three listed: one voice is a majority of the
+        // base and short of the floor.
+        assert_eq!(
+            root_majority(["a"], ["a"], 3, 0),
+            Count::Unmet {
+                yes: 1,
+                need: 2,
+                could_be_made_up: false
+            }
+        );
+        // A roster listing one holder passes on that voice.
+        assert!(root_majority(["a"], ["a"], 1, 0).is_counted());
+        // Two of three live: the majority and the floor.
+        assert!(root_majority(["a", "b"], ["a", "b", "c"], 3, 0).is_counted());
+        // Nothing listed counts nothing.
+        assert!(!root_majority::<&str>([], [], 0, 0).is_counted());
     }
 
     #[test]

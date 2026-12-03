@@ -1012,16 +1012,26 @@ fn count_row(
             None => Reading::Waiting(vec![StandingWait::Grant]),
         };
     };
-    // The one count (`super::count::strict_majority`): the voices' signers
-    // over the named bundle's holders, waiting on every holder not heard.
+    // The one count of a trust root (`super::count::root_majority`): the
+    // voices' signers over the named bundle's holders, with the floor of
+    // min(2, seats) (the Constitution's ruling of 2026-12-02), waiting on
+    // every holder not heard. This walk reads no holder's revocation, so
+    // the holders with a say are the holders listed and the floor asks
+    // nothing a strict majority does not.
     let unheard: Vec<Digest32> = holders
         .iter()
         .filter(|(r, _)| !names.contains(r))
         .map(|(_, k)| *k)
         .collect();
-    match super::count::strict_majority(
+    let seats = holders
+        .iter()
+        .map(|(r, _)| r.as_str())
+        .collect::<BTreeSet<_>>()
+        .len();
+    match super::count::root_majority(
         names.iter().map(String::as_str),
         holders.iter().map(|(r, _)| r.as_str()),
+        seats,
         unheard.len(),
     ) {
         super::count::Count::Counted { n, .. } => Reading::Valid(CountedRow {

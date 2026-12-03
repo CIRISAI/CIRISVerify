@@ -128,6 +128,30 @@ pub const fn is_strict_majority(yes: usize, n: usize) -> bool {
     yes > n / 2
 }
 
+/// The floor beside a trust root's strict majority: `min(2, seats)` distinct
+/// voices, `seats` the distinct holders the counted bundle (or fold) lists,
+/// live or not. One voice never decides who is in a room, whatever the size
+/// (the Constitution's ruling of 2026-12-02); a roster listing one holder
+/// passes on that one voice.
+#[must_use]
+pub const fn root_floor(seats: usize) -> usize {
+    if seats < 2 {
+        seats
+    } else {
+        2
+    }
+}
+
+/// Whether `yes` distinct voices meet a trust root's count over a live base
+/// of `n` holders out of `seats` listed: a strict majority of the base and at
+/// least [`root_floor`]`(seats)` voices. The count of a later genesis bundle
+/// (each named predecessor), of a grant, and of the fold's reads; not of a
+/// halt, nor of a holder's own recovery.
+#[must_use]
+pub const fn meets_root_count(yes: usize, n: usize, seats: usize) -> bool {
+    is_strict_majority(yes, n) && yes >= root_floor(seats)
+}
+
 /// Why a statement is Invalid. Structural reasons are named so a producer can
 /// find its fault; a failed signature is one reason and does not say which
 /// half failed.
