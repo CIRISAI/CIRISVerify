@@ -1968,9 +1968,19 @@ fn read_one(
                 })
             });
             // A strict majority of EACH named predecessor's live holders,
-            // each voice under the key that predecessor seats it at. A
-            // predecessor with no live holder counts nothing.
+            // each voice under the key that predecessor seats it at, and at
+            // least min(2, seats) voices, `seats` the holders that
+            // predecessor lists, live or not (the Constitution's ruling of
+            // 2026-12-02: one voice never decides who is in a room). A
+            // predecessor with no live holder counts nothing; one listing a
+            // single holder passes on that voice.
             preds.iter().all(|pp| {
+                let seats = pp
+                    .holders
+                    .iter()
+                    .map(|h| h.identity_ref.as_str())
+                    .collect::<BTreeSet<_>>()
+                    .len();
                 let live = || {
                     pp.holders.iter().filter(|h| {
                         !gone
@@ -1978,11 +1988,12 @@ fn read_one(
                             .is_some_and(|g| g.contains(&h.kid))
                     })
                 };
-                super::count::strict_majority(
+                super::count::root_majority(
                     live()
                         .filter(|h| verified.contains(&(h.identity_ref.clone(), h.kid)))
                         .map(|h| h.identity_ref.as_str()),
                     live().map(|h| h.identity_ref.as_str()),
+                    seats,
                     0,
                 )
                 .is_counted()

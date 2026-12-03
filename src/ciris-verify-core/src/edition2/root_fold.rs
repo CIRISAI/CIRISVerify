@@ -29,6 +29,15 @@
 //!   bundles in force are the newest it acknowledged, in the order it
 //!   acknowledged them. With none acknowledged, the anchor's bundle.
 //!
+//! - Every count here is a strict majority of each named predecessor's live
+//!   holders and at least min(2, seats) voices, `seats` the holders that
+//!   predecessor lists, live or not ([`super::meets_root_count`]; the
+//!   Constitution's ruling of 2026-12-02, CIRISKernel 0.6.13): a lineage
+//!   worn down to one live holder concludes no later bundle, and a
+//!   predecessor listing one holder passes on that voice. A key leaves the
+//!   live holders, and its bound voids its statements, only through its own
+//!   revocation ([`KeyRevocation::by`]).
+//!
 //! - A signed routine rotation of a holder's key ([`RootBundle::rotates`])
 //!   is no removal of that holder (CIRISKernel#63): beside an open sibling
 //!   keeping the old key the siblings fold, and the holder is in force under
@@ -97,14 +106,36 @@ pub struct RootBundle {
 /// a caller does not present it as `bound`. A bound never unmakes the
 /// lineage's first bundle (CC 2.6.1.11, "The first bundle's count stands";
 /// CIRISKernel 0.6).
+///
+/// A key counts as revoked only through its own revocation row (`by ==
+/// key`; the Constitution's ruling of 2026-12-02, CIRISKernel 0.6.13): a
+/// revocation of a key that another key signed takes it out of no base and
+/// its bound voids nothing, as in the key lane (a key ends only by its own
+/// rows, CC 2.4.1.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyRevocation {
     /// The key.
     pub key: Id,
+    /// The key that signed the revocation row, as the caller read it; only
+    /// `by == key` counts. The caller presents the signer: it is never
+    /// guessed.
+    pub by: Id,
     /// The last bundle its statements are good on, the caller's reading of
     /// `revoked_after` (a bundle whose `iat` is not after it); `None`: no
     /// bound, and the key leaves the live holders.
     pub bound: Option<Id>,
+}
+
+impl KeyRevocation {
+    /// A key's own revocation: `by` is `key`.
+    #[must_use]
+    pub fn own(key: Id, bound: Option<Id>) -> Self {
+        Self {
+            key,
+            by: key,
+            bound,
+        }
+    }
 }
 
 /// A reader's anchor, resolved against the lineage.
@@ -223,13 +254,17 @@ impl<'a> Lineage<'a> {
 
     // ---- the count
 
+    /// The revocations that count: each key's own (`by == key`).
+    fn own_revokes(&self) -> impl Iterator<Item = &KeyRevocation> {
+        self.revokes.iter().filter(|r| r.by == r.key)
+    }
+
     fn live(&self, holders: &Set) -> Set {
         holders
             .iter()
             .filter(|k| {
                 !self
-                    .revokes
-                    .iter()
+                    .own_revokes()
                     .any(|r| r.key == **k && r.bound.is_none())
             })
             .copied()
@@ -248,8 +283,7 @@ impl<'a> Lineage<'a> {
                 // before every bound; the first bundle's count stands.
                 b.prev.is_empty()
                     || self
-                        .revokes
-                        .iter()
+                        .own_revokes()
                         .filter(|r| r.key == **k)
                         .filter_map(|r| r.bound)
                         .all(|x| self.by.contains_key(&x) && self.in_line(&b.id, &x))
@@ -342,8 +376,11 @@ impl<'a> Lineage<'a> {
 
     /// `b`'s count on `voices`: a strict majority of each named
     /// predecessor's live holders, less (on a join) the keys a recovery
-    /// replaced across its branches; `within` restricts the base to the
-    /// holders a fold already seats.
+    /// replaced across its branches, and at least min(2, seats) voices in
+    /// that base, `seats` the holders the predecessor lists, live or not (the
+    /// Constitution's ruling of 2026-12-02; a predecessor listing one holder
+    /// passes on that voice); `within` restricts the base to the holders a
+    /// fold already seats.
     #[must_use]
     pub fn meets(&self, b: &RootBundle, voices: &Set, within: Option<&Set>) -> bool {
         if b.prev.is_empty() {
@@ -364,7 +401,11 @@ impl<'a> Lineage<'a> {
                 .filter(|k| !gone.contains(k))
                 .filter(|k| within.is_none_or(|w| w.contains(k)))
                 .collect();
-            2 * voices.intersection(&base).count() > base.len()
+            super::meets_root_count(
+                voices.intersection(&base).count(),
+                base.len(),
+                pb.holders.len(),
+            )
         })
     }
 
