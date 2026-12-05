@@ -63,10 +63,10 @@
      "row_id_hex": "7122c8c0067f01102d1fb788de947fcfbaced19d512bfc9c22571aaab6aea873"
     },
     "g": {
-     "row_id_hex": "9f6a895717917e0374cea8241a99c499acfe5b170768189d23351d239e83e257"
+     "row_id_hex": "dab0eb19fb0618cc7b6c325876dd89b5bb4e2dee62550493dca5dae35da70e3c"
     },
     "md": {
-     "row_id_hex": "2af74402f9c3ef2d1fed201d6a99a06836b1d8305d3ac4e04c18491f1a1baad3"
+     "row_id_hex": "e590545452bb7915722cd0f8decb74491c913da5b74f8461e35783a78d467a2b"
     },
     "occ.A.phone": {
      "row_id_hex": "739b96ce6b071115a76d624a56ac129abb31832ec2ca94fbb1bb81362cfd295a"
@@ -90,7 +90,7 @@
      "row_id_hex": "1f521786675378ba8bcf1cb2c1a99f3f36a8348327f2d072e1db9ad53bc3ed8c"
     },
     "wd": {
-     "row_id_hex": "e913485ffbc56b60eed348264ce915349d070f0ddebecd42b36a32f63a3181e0"
+     "row_id_hex": "4b2b7b4dbc790f922f0d4f72d5249c9efa24b71a227115f5945036615699301a"
     }
    },
    "questions": [
@@ -168,9 +168,9 @@
      "key": "A",
      "label": "g/A",
      "of": "g",
-     "row_id_hex": "9f6a895717917e0374cea8241a99c499acfe5b170768189d23351d239e83e257",
-     "statement": "e1964730b4196988",
-     "statement_id_hex": "b6746dbadcc937fbdfd4a808ff13c171e640b313ecae5bbeaa5e529333ef2dca"
+     "row_id_hex": "dab0eb19fb0618cc7b6c325876dd89b5bb4e2dee62550493dca5dae35da70e3c",
+     "statement": "b8758e50f8632266",
+     "statement_id_hex": "912f337ce28c74691463eb0a87c80fb7d19a556789edfa6ba832c20b8400d3ef"
     },
     {
      "key": "A.phone",
@@ -241,9 +241,9 @@
      "key": "A",
      "label": "md/A",
      "of": "md",
-     "row_id_hex": "2af74402f9c3ef2d1fed201d6a99a06836b1d8305d3ac4e04c18491f1a1baad3",
-     "statement": "db6d436150ffb6eb",
-     "statement_id_hex": "670c0fa123ccb0e5286d5c3725760647088ae848c6d2a384fad68b834016f793"
+     "row_id_hex": "e590545452bb7915722cd0f8decb74491c913da5b74f8461e35783a78d467a2b",
+     "statement": "4d8dd2cf0b65a446",
+     "statement_id_hex": "290c2b5888714126a9e8f2d58db3ec33f68b4b48638739286d9e13f91c542228"
     },
     {
      "fault": {
@@ -253,9 +253,9 @@
      "key": "B",
      "label": "md/B",
      "of": "md",
-     "row_id_hex": "2af74402f9c3ef2d1fed201d6a99a06836b1d8305d3ac4e04c18491f1a1baad3",
-     "statement": "c8b5f09e8b0eaaa5",
-     "statement_id_hex": "098a73c8092bd27fc7ff6b0c25baecbfea4f5774bf269dd6299ba5033804523d"
+     "row_id_hex": "e590545452bb7915722cd0f8decb74491c913da5b74f8461e35783a78d467a2b",
+     "statement": "1226a3e828e27aba",
+     "statement_id_hex": "25aa85e5149c5605e35c7b4e6c405df8fe7bad8035f5ab85a48710d1ca4bd631"
     },
     {
      "fault": {
@@ -265,17 +265,17 @@
      "key": "C",
      "label": "md/C",
      "of": "md",
-     "row_id_hex": "2af74402f9c3ef2d1fed201d6a99a06836b1d8305d3ac4e04c18491f1a1baad3",
-     "statement": "1b9c60780da6046b",
-     "statement_id_hex": "07076e1a9d2d97119de0c69db4d7cc1475663fb5f164d67f2a154a59bd2a97ec"
+     "row_id_hex": "e590545452bb7915722cd0f8decb74491c913da5b74f8461e35783a78d467a2b",
+     "statement": "9c9fe325e5a6d34b",
+     "statement_id_hex": "e9ad2dc423da8e1b81d5e1a9e466b1bcfc04a36c94de02e5ba08f024b3d0fd0a"
     },
     {
      "key": "A.phone",
      "label": "md/A.phone",
      "of": "md",
-     "row_id_hex": "2af74402f9c3ef2d1fed201d6a99a06836b1d8305d3ac4e04c18491f1a1baad3",
-     "statement": "3ba9f43edd0260ea",
-     "statement_id_hex": "9fe986a4e90adb6b7ae2d55b83046f88711192d5a09bf1be3dd0f75f34f4d43d"
+     "row_id_hex": "e590545452bb7915722cd0f8decb74491c913da5b74f8461e35783a78d467a2b",
+     "statement": "032d25e66c63a21b",
+     "statement_id_hex": "8482c277e43bb553ac56cae514995840b5582528e40182bf9db312cf4e1cfe59"
     },
     {
      "key": "A",
@@ -352,17 +352,17 @@
      "key": "A",
      "label": "wd/A",
      "of": "wd",
-     "row_id_hex": "e913485ffbc56b60eed348264ce915349d070f0ddebecd42b36a32f63a3181e0",
-     "statement": "720bcc9b6d9ae141",
-     "statement_id_hex": "9219b461892c6c8a3ba35ade441ff0e1c4fd831b7297719a75c2361f66cb51ba"
+     "row_id_hex": "4b2b7b4dbc790f922f0d4f72d5249c9efa24b71a227115f5945036615699301a",
+     "statement": "b4990f5b0e3afd40",
+     "statement_id_hex": "15c6deb4f54d7735093083300852db0df34833f940e471bb2c4873708ccb4041"
     },
     {
      "key": "B",
      "label": "wd/B",
      "of": "wd",
-     "row_id_hex": "e913485ffbc56b60eed348264ce915349d070f0ddebecd42b36a32f63a3181e0",
-     "statement": "5e86c28c2d396b00",
-     "statement_id_hex": "6a740a10d09ead8952f507c67b5e64740d0b278188a086c960f2d7e36b7988b6"
+     "row_id_hex": "4b2b7b4dbc790f922f0d4f72d5249c9efa24b71a227115f5945036615699301a",
+     "statement": "7f88f06bead61d73",
+     "statement_id_hex": "1301edbd1a544bc1741004c5b04239e5b39ef143b168ca5b4b1b47033175a75c"
     },
     {
      "key": "C",
@@ -377,8 +377,8 @@
  ],
  "form": "ciris-verify-minted-cases/1",
  "minted_from": {
-  "constitution": "CIRISConstitution v1.0-rc23-pre12 8bf8e0d",
-  "file_sha256": "fdf3ee0a7c9c177e2cb4421494c118165d2d2b2660fa35d7f7c673e525502cbd",
+  "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
+  "file_sha256": "70f72f26617eae41ce32c9d23ddf5b3e444cc1709bbeb80f70679aa60b052642",
   "form": "ciris-kernel-cases/1"
  },
  "minter": "CIRISVerify tests/vectors/edition2/kernel_cases/mint_cases.py",

@@ -1,6 +1,6 @@
 {
   "form": "ciris-kernel-cases/1",
-  "constitution": "CIRISConstitution v1.0-rc23-pre12 8bf8e0d",
+  "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
   "_note": "Verify's own self-test of mint_cases.py: every typed value, every refs role, every fault kind, supplied records and bindings. Not a Kernel case: its questions are placeholders and no answer of the kernel is claimed. tests/edition2_kernel_cases_minted.rs reads the minted bytes back through verify.",
   "cases": [
     {
@@ -129,6 +129,10 @@
               "$ms": 1000
             },
             "consensus_protocol": "majority",
+            "mls": {
+              "gen": 0,
+              "suite": 77
+            },
             "members": {
               "$set": [
                 {

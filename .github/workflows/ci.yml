@@ -240,7 +240,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CIRISAI/CIRISConstitution
-          ref: 8bf8e0d98156bb157e80cc65fa1bc1e3ecbc95a6 # v1.0-rc23-pre12 8bf8e0d (the commit 23.11.0 vendors)
+          ref: 4007c95d5ec9d81f7bc6dd34b170758a720ada93 # v1.0-rc23-pre14 4007c95 (the commit 23.14.0 vendors)
           path: .cc
       - name: CC registry tokens — every emitted family (matcher replay)
         env:
@@ -251,9 +251,11 @@ jobs:
       # open vocabulary is a defect). Sees literals only — the replay above
       # covers dimensions built by the `dim` constructors.
       # --allow: ciris:file-stream:v1 is the file stream id's SHA-256 domain
-      # label (CC 5.3.3.8, stream_seal::FILE_STREAM_ID_LABEL), not a dimension.
+      # label (CC 5.3.3.8, stream_seal::FILE_STREAM_ID_LABEL), not a dimension;
+      # trace_manifest:v1 is the oversize trace's manifest `schema` literal (CC
+      # 3.1.5, family_shapes::check_trace_complete), not a dimension.
       - name: CC audit — no unregistered emitted dimension
-        run: python3 .cc/tools/audit_emitted_dimensions.py --allow ciris:file-stream:v1 "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE/bindings"
+        run: python3 .cc/tools/audit_emitted_dimensions.py --allow ciris:file-stream:v1 --allow trace_manifest:v1 "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE/bindings"
       # Six review rounds each found one more way past that guard. This is the
       # matrix, so a future narrowing fails here rather than silently
       # un-catching a case someone already paid to find (#268).
