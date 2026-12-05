@@ -267,6 +267,20 @@ pub enum Invalid {
     /// at a room's door with no entry or more than one disclosed
     /// ([`family_shapes`], [`leaf_vouch`]; CC 5.1).
     LeafVouchPresentationInvalid,
+    /// `trace_field_shape_violation`: a `trace:complete` row off the shape
+    /// of CC 3.1.5 (exactly one of a `trace` map and a `trace_manifest:v1`
+    /// `manifest`, `run_kind` one of the six, `refs` naming `head`), naming
+    /// the member ([`family_shapes::check_trace_complete`]). Refused, never
+    /// truncated.
+    TraceFieldShape {
+        /// The member, as the CDDL names it.
+        member: &'static str,
+    },
+    /// `trace_signer_not_agent`: a `trace:complete` row whose signing key's
+    /// own key record covering the row's instant does not name `agent`
+    /// (CC 3.1.5: a trace is the agent's own). Read only where the directory
+    /// knows the key's roles ([`KeyDirectory::identity_types_at`]).
+    TraceSignerNotAgent,
     /// `room_binding_ml_kem_768_reuse`: the ML-KEM-768 half of an
     /// occurrence's `room_binding_xwing_pubkey` equals that half of another
     /// KEM key on the row (CC 3.3.6.1).
@@ -308,6 +322,8 @@ impl Invalid {
             Self::TrustAcceptsClassesMalformed => Some("trust_accepts_classes_malformed"),
             Self::TrustAcceptsDepthOutOfRange => Some("trust_accepts_depth_out_of_range"),
             Self::LeafVouchPresentationInvalid => Some("leaf_vouch_presentation_invalid"),
+            Self::TraceFieldShape { .. } => Some("trace_field_shape_violation"),
+            Self::TraceSignerNotAgent => Some("trace_signer_not_agent"),
             Self::RoomBindingMlKem768Reuse => Some("room_binding_ml_kem_768_reuse"),
             Self::RoomBindingX25519Reuse => Some("room_binding_x25519_reuse"),
             Self::BlindMemberSealed { .. } => Some(blind::BLIND_MEMBER_SEALED),
@@ -517,6 +533,17 @@ pub trait KeyDirectory {
     fn placed_by_genesis(&self, row_id: &Digest32) -> bool {
         let _ = row_id;
         false
+    }
+
+    /// The roles (`identity_type`) of the key `kid` at `at` (POSIX ms), from
+    /// its own key records covering that instant (`[asserted_at,
+    /// valid_until)`), or `None` where the directory knows none. Asked of a
+    /// `trace:complete` row's signer (`trace_signer_not_agent`, CC 3.1.5).
+    /// The default knows none: a directory of raw keys refuses no trace on
+    /// its signer's roles.
+    fn identity_types_at(&self, kid: &Digest32, at: u64) -> Option<Vec<String>> {
+        let _ = (kid, at);
+        None
     }
 }
 
@@ -1246,6 +1273,17 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
             KeyOf::RotationAfterRevocation => return Err(Invalid::RotationAfterRevocation),
             KeyOf::Waiting(missing) => return Ok(Verdict::Waiting { missing }),
         }
+    }
+
+    // A trace is the agent's own (CC 3.1.5): its signer's own record
+    // covering the instant names `agent`, where the directory knows it.
+    if family == family_shapes::TRACE_FAMILY
+        && family::dimension_leaf(&family, &payload).as_deref() == Some("complete")
+        && keys
+            .identity_types_at(&kid, asserted_at)
+            .is_some_and(|types| !types.iter().any(|t| t == "agent"))
+    {
+        return Err(Invalid::TraceSignerNotAgent);
     }
 
     if let Some(id) = unplaced {

@@ -135,6 +135,20 @@ pub const MLS_COMMIT_FAMILY: &str = "mls:commit";
 pub const MLS_WELCOME_FAMILY: &str = "mls:welcome";
 /// `view_consent:{class}` (CC 4.5.13, CC 3.1.9.2).
 pub const VIEW_CONSENT_FAMILY: &str = "view_consent:.class";
+/// `trace:{form}:{version}` (CC 3.1.5); its `complete` leaf is the agent's
+/// own trace.
+pub const TRACE_FAMILY: &str = "trace:.form:.version";
+/// The run kinds a trace may state (CC 3.1.5, closed). A `mock` trace reads
+/// here; it is refused at federation-tier admission (`trace_run_kind_mock`),
+/// which is the store's.
+pub const TRACE_RUN_KINDS: [&str; 6] = [
+    "production",
+    "prod-personal",
+    "prod-managed",
+    "qa",
+    "battery",
+    "mock",
+];
 /// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
 pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
@@ -1099,6 +1113,60 @@ pub fn check_view_consent(payload: &Value) -> Result<(), Invalid> {
     }
 }
 
+/// A `trace:complete` row (CC 3.1.5, CDDL `trace-complete`): exactly one of
+/// `trace` (the post-scrub trace inline, a map keyed by text) and `manifest`
+/// (the oversize form, `trace-manifest`: `schema` `"trace_manifest:v1"`,
+/// `content_hash` `"sha256:"` and 64 lowercase hex, `byte_len` an integer of
+/// at least 1, `component_count` an integer of at least 0); `run_kind` one
+/// of [`TRACE_RUN_KINDS`]; and `refs`, where carried (the agent has an
+/// owner), naming the owner-binding under `head`. A row off the shape is
+/// refused, never truncated.
+///
+/// # Errors
+/// [`Invalid::TraceFieldShape`] naming `trace`, `manifest`, `run_kind` or
+/// `refs`.
+pub fn check_trace_complete(payload: &Value) -> Result<(), Invalid> {
+    let shape = |member| Invalid::TraceFieldShape { member };
+    match (payload.get_text("trace"), payload.get_text("manifest")) {
+        (Some(trace), None) => {
+            let fields = trace.as_map().ok_or(shape("trace"))?;
+            if fields.iter().any(|(k, _)| k.as_text().is_none()) {
+                return Err(shape("trace"));
+            }
+        },
+        (None, Some(manifest)) => check_trace_manifest(manifest).ok_or(shape("manifest"))?,
+        (Some(_), Some(_)) => return Err(shape("manifest")),
+        (None, None) => return Err(shape("trace")),
+    }
+    if !payload
+        .get_text("run_kind")
+        .and_then(Value::as_text)
+        .is_some_and(|k| TRACE_RUN_KINDS.contains(&k))
+    {
+        return Err(shape("run_kind"));
+    }
+    if let Some(refs) = payload.get_text("refs") {
+        if refs.get_text("head").is_none() {
+            return Err(shape("refs"));
+        }
+    }
+    Ok(())
+}
+
+/// `trace-manifest`'s four members (CC 3.1.5); others are open.
+fn check_trace_manifest(m: &Value) -> Option<()> {
+    m.as_map()?;
+    (m.get_text("schema")?.as_text()? == "trace_manifest:v1").then_some(())?;
+    let hash = m
+        .get_text("content_hash")?
+        .as_text()?
+        .strip_prefix("sha256:")?;
+    (hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(())?;
+    matches!(m.get_text("byte_len")?, Value::Uint(n) if *n >= 1).then_some(())?;
+    matches!(m.get_text("component_count")?, Value::Uint(_)).then_some(())
+}
+
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
 /// its `dimension` binds. Other families have no rule here.
 pub(super) fn check_family_shape(
@@ -1137,6 +1205,10 @@ pub(super) fn check_family_shape(
         MLS_COMMIT_FAMILY => check_mls_commit(payload),
         MLS_WELCOME_FAMILY => check_mls_welcome(payload),
         VIEW_CONSENT_FAMILY => check_view_consent(payload),
+        TRACE_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
+            Some("complete") => check_trace_complete(payload),
+            _ => Ok(()),
+        },
         WINDOW_FAMILY => check_window_step(
             family::dimension_leaf(family_id, payload).as_deref(),
             payload,
@@ -1215,6 +1287,10 @@ mod tests {
     fn without(mut p: Vec<(&'static str, Value)>, k: &str) -> Vec<(&'static str, Value)> {
         p.retain(|(n, _)| *n != k);
         p
+    }
+
+    fn map(p: Vec<(&'static str, Value)>) -> Value {
+        Value::Map(p.into_iter().map(|(k, v)| (t(k), v)).collect())
     }
 
     fn check(p: Vec<(&'static str, Value)>) -> Result<(), Invalid> {
@@ -1350,6 +1426,103 @@ mod tests {
                 ])
             )),
             bad("refs")
+        );
+    }
+
+    /// `trace-complete` (CC 3.1.5), CC's refusal cases at pre14 among them.
+    #[test]
+    fn trace_complete_shape() {
+        let manifest = |hash: &str, len: Value, count: Value| {
+            Value::Map(vec![
+                (t("schema"), t("trace_manifest:v1")),
+                (t("content_hash"), t(hash)),
+                (t("byte_len"), len),
+                (t("component_count"), count),
+            ])
+        };
+        let good_hash = format!("sha256:{}", "ab".repeat(32));
+        let inline = || {
+            vec![
+                ("dimension", t("trace:complete:v1")),
+                (
+                    "trace",
+                    Value::Map(vec![
+                        (t("trace_level"), t("generic")),
+                        (t("components"), Value::Array(vec![])),
+                    ]),
+                ),
+                ("run_kind", t("production")),
+                ("refs", Value::Map(vec![(t("head"), row_ref())])),
+            ]
+        };
+        let oversize = |m: Value| with(without(without(inline(), "trace"), "refs"), "manifest", m);
+        let shape = |p: Vec<(&'static str, Value)>| {
+            check_trace_complete(&map(p)).map_err(|e| match e {
+                Invalid::TraceFieldShape { member } => member,
+                e => panic!("{e:?}"),
+            })
+        };
+        let m_ok = manifest(&good_hash, Value::Uint(70_000), Value::Uint(12));
+        assert_eq!(shape(inline()), Ok(()));
+        assert_eq!(shape(oversize(m_ok.clone())), Ok(()));
+        assert_eq!(
+            shape(with(oversize(m_ok.clone()), "run_kind", t("mock"))),
+            Ok(())
+        );
+        assert_eq!(shape(without(inline(), "refs")), Ok(()));
+        // Refused, by member.
+        assert_eq!(shape(without(inline(), "run_kind")), Err("run_kind"));
+        assert_eq!(
+            shape(with(inline(), "run_kind", t("test"))),
+            Err("run_kind")
+        );
+        assert_eq!(
+            shape(with(inline(), "trace", t("a trace as text"))),
+            Err("trace")
+        );
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(t("also"), Value::Map(vec![]))])
+            )),
+            Err("refs")
+        );
+        assert_eq!(shape(without(inline(), "trace")), Err("trace"));
+        assert_eq!(shape(with(inline(), "manifest", m_ok)), Err("manifest"));
+        let bad = |m| assert_eq!(shape(oversize(m)), Err("manifest"));
+        bad(Value::Map(vec![
+            (t("schema"), t("trace_manifest:v2")),
+            (t("content_hash"), t(&good_hash)),
+            (t("byte_len"), Value::Uint(1)),
+            (t("component_count"), Value::Uint(0)),
+        ]));
+        bad(manifest(&"ab".repeat(32), Value::Uint(1), Value::Uint(0)));
+        bad(manifest(
+            &format!("sha256:{}", "AB".repeat(32)),
+            Value::Uint(1),
+            Value::Uint(0),
+        ));
+        bad(manifest(&good_hash, Value::Uint(0), Value::Uint(0)));
+        bad(manifest(&good_hash, Value::Uint(1), Value::int(-1)));
+        bad(Value::Map(vec![
+            (t("schema"), t("trace_manifest:v1")),
+            (t("content_hash"), t(&good_hash)),
+            (t("component_count"), Value::Uint(0)),
+        ]));
+        // The family's call reads the leaf: `trace:complete` only.
+        assert!(
+            check_family_shape(TRACE_FAMILY, "s", &map(without(inline(), "run_kind"))).is_err()
+        );
+        let other = with(
+            without(inline(), "run_kind"),
+            "dimension",
+            t("trace:summary:v1"),
+        );
+        assert_eq!(check_family_shape(TRACE_FAMILY, "s", &map(other)), Ok(()));
+        assert_eq!(
+            Invalid::TraceFieldShape { member: "trace" }.token(),
+            Some("trace_field_shape_violation")
         );
     }
 }

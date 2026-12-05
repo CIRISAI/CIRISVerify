@@ -152,8 +152,8 @@ fn extract_shape() {
             assert_eq!(parse_cell(text).unwrap(), v.authorship.arms, "{prefix}");
         }
     }
-    // CC's split at v1.0-rc23-pre12 (8bf8e0d): 165 generic cells, 28 cc-table cells as arms, no gap.
-    assert_eq!((plain, arms, gap), (165, 28, 0));
+    // CC's split at v1.0-rc23-pre14 (4007c95): 166 generic cells, 28 cc-table cells as arms, no gap.
+    assert_eq!((plain, arms, gap), (166, 28, 0));
     for (prefix, c) in count_cells() {
         assert_eq!(
             parse_cell(c.value.as_deref().unwrap()).unwrap(),
