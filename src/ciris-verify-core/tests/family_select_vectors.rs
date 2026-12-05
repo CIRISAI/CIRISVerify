@@ -27,8 +27,8 @@ const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
 /// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc20 d4bd2a6).
-const VECTORS_SHA256: &str = "ac3b9cf6a2845c4a64c169bca88043dae7875b5da846c9b3d5e4a11697cea2e5";
-/// CC ships 279 vectors at v1.0-rc23-pre14 (4007c95).
+const VECTORS_SHA256: &str = "cf043525f48445e82d5dff0c922d6db04ad1bfa0b77025ef3a2548ad124bfbdd";
+/// CC ships 279 vectors at v1.0-rc23-pre15 (ee06cae).
 const VECTOR_COUNT: usize = 279;
 
 fn lf(s: &str) -> String {
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "4007c95");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "ee06cae");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "8f4bf68f699e5b92341d20a1a241203626566da2a28cd267d1dbb52326ea579f"
+        "7ac6469d136e340be83fbcc8ebd0643858f844f1941ebb17ce7850bc4d75167c"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.
@@ -152,7 +152,7 @@ fn extract_shape() {
             assert_eq!(parse_cell(text).unwrap(), v.authorship.arms, "{prefix}");
         }
     }
-    // CC's split at v1.0-rc23-pre14 (4007c95): 166 generic cells, 28 cc-table cells as arms, no gap.
+    // CC's split at v1.0-rc23-pre15 (ee06cae): 166 generic cells, 28 cc-table cells as arms, no gap.
     assert_eq!((plain, arms, gap), (166, 28, 0));
     for (prefix, c) in count_cells() {
         assert_eq!(
