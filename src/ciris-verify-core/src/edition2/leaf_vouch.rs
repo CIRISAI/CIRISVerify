@@ -172,15 +172,25 @@ pub struct LeafDoor<'a> {
     /// The member whose leaf it is: a person, an agent, or in a private room
     /// a voice, as an identity reference.
     pub member: &'a str,
-    /// The door's instant, POSIX milliseconds.
+    /// The instant the term is read at, POSIX milliseconds: in force where
+    /// `valid_from <= now_ms < valid_until`. Where the door applies a
+    /// Commit, this is the Commit's instant, its `asserted_at`, never the
+    /// wall clock (CC 5.1: a vouch has ended for a Commit where its term is
+    /// over at the Commit's instant), so every node reads it alike. The
+    /// classical stop does not read it.
     pub now_ms: u64,
     /// The signer's withdrawal of this vouch (a `withdraws` row at the
-    /// room's scope) is in the causal past of the Commit being applied: the
-    /// vouch is read as held there (CC ruling M11″). Its lapse is not this
-    /// input; it is `now_ms` against `valid_until`.
+    /// room's scope) is anywhere in the causal past of the Commit being
+    /// applied; it reads `leaf_vouch_ended` (CC 5.1; CC ruling M11″). A
+    /// withdrawal outside that causal past ends nothing. A later vouch never
+    /// sets it: no row names an `mls:leaf_vouch` row in its `refs` except a
+    /// withdrawal of it, so a renewal ends no earlier vouch, which runs to
+    /// the end of its term. Its lapse is not this input; it is `now_ms`
+    /// against `valid_until`.
     pub withdrawn: bool,
     /// The classical suite's stop, POSIX milliseconds: a 0x004D vouch whose
-    /// `valid_until` is later is refused. `None`: no stop.
+    /// `valid_until` is later is refused (`leaf_vouch_suite_retired`), at any
+    /// `now_ms`. `None`: no stop.
     pub classical_stop_ms: Option<u64>,
 }
 
