@@ -162,6 +162,31 @@ pub fn check_group_roster_founding(payload: &Value) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// A room roster version's `mls` member (CIRISConstitution's rulings M4
+/// and M6, 2026-12-04): the closed map `{gen: uint, suite: 77 / 61517}`,
+/// the generation and suite of the room's MLS group. A Commit stands only
+/// where its group and suite are the head's; that and a leaf's suite are
+/// the door's ([`super::leaf_vouch`]).
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `mls`.
+pub fn check_roster_mls(mls: &Value) -> Result<(), Invalid> {
+    let ok = mls.as_map().is_some_and(|m| {
+        m.len() == 2
+            && mls.get_text("gen").and_then(Value::as_u64).is_some()
+            && mls
+                .get_text("suite")
+                .and_then(Value::as_u64)
+                .is_some_and(|s| super::family_shapes::LEAF_SUITES.contains(&s))
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(Invalid::PayloadInvalid { member: "mls" })
+    }
+}
+
 /// The members of a `group:roster` version and its duty map (CC 3.3.4,
 /// CC 4.5.4; `group-roster` and `roster-member` in CC 2.6.1.4):
 ///
@@ -169,6 +194,7 @@ pub fn check_group_roster_founding(payload: &Value) -> Result<(), Invalid> {
 ///   reference), `joined_at` (ms-time) and, where the record gives the
 ///   member one, `role` (text). A founder is a member whose `role` is
 ///   `founder`; the roster names its founders nowhere else.
+/// - `mls` is required on every version and is [`check_roster_mls`]'s.
 /// - `duty_holders` stands only on a community's founding record (its first
 ///   version, `group_kind` `community`): a family record carries none, and
 ///   neither does a later version. Where carried it maps each duty name to a
@@ -176,7 +202,7 @@ pub fn check_group_roster_founding(payload: &Value) -> Result<(), Invalid> {
 ///
 /// # Errors
 ///
-/// [`Invalid::PayloadInvalid`] naming `members` or `duty_holders`;
+/// [`Invalid::PayloadInvalid`] naming `members`, `mls` or `duty_holders`;
 /// [`Invalid::SetOrder`] for a holder set out of order or holding a repeat.
 pub fn check_group_roster_members(payload: &Value) -> Result<(), Invalid> {
     let invalid = |member: &'static str| Invalid::PayloadInvalid { member };
@@ -201,6 +227,9 @@ pub fn check_group_roster_members(payload: &Value) -> Result<(), Invalid> {
             _ => return Err(invalid("members")),
         }
     }
+    // Every version, the first and each later one, states its MLS group
+    // (CC 5.1; CIRISConstitution rc23 977c8c46, `group-roster`).
+    check_roster_mls(payload.get_text("mls").ok_or(invalid("mls"))?)?;
     let Some(duties) = payload.get_text("duty_holders") else {
         return Ok(());
     };

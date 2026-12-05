@@ -1,4 +1,6 @@
-//! Replays `tests/vectors/edition2/group_id_v2.json` (`gen_group_id_v2.py`,
+//! Replays `tests/vectors/edition2/group_id_v3.json` (`gen_group_id_v3.py`: v2,
+//! byte-identical and no longer replayed, with `mls` on every roster version
+//! per CIRISConstitution rc23 977c8c46, and four `mls` refusals;
 //! independent of verify): the derived group id and the founding rule of a
 //! `group:roster` version (CC rc22, ruled 2026-11-22). The file carries
 //! CIRISConstitution's own known answer. v2 places every roster row in its
@@ -15,9 +17,9 @@ use ciris_verify_core::edition2::group::{derive_group_id, group_ref, is_group_re
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
 
-const FILE: &str = include_str!("vectors/edition2/group_id_v2.json");
+const FILE: &str = include_str!("vectors/edition2/group_id_v3.json");
 /// SHA-256 of the file, pinned so a regeneration is a visible change.
-const FILE_SHA256: &str = "7c0987c934266a59cd3deaba414804452fdc5e8cc6a19dc5e9425a65a34034f8";
+const FILE_SHA256: &str = "b5bd413735ef34993dee5369df208806f6bd7bc4c3fae59e5361309bc95ef5cb";
 
 fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
     c["held_key_seeds"]
@@ -102,7 +104,7 @@ fn group_ref_form() {
 fn founding_cases() {
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 24);
+    assert_eq!(cases.len(), 28);
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();

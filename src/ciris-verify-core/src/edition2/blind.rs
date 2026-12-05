@@ -20,7 +20,7 @@ use super::{Invalid, Value};
 pub const FAMILY_BLIND_JSON: &str = include_str!("../../data/cc/family_blind.json");
 /// SHA-256 (lowercase hex) of the vendored blind cells, LF line endings.
 pub const FAMILY_BLIND_SHA256: &str =
-    "a8a7d2c3c754a02bed70ce5ebde2192951cf52e347ba9a054461e99542c9f05a";
+    "75908c0cc89851f2ca2b5c791722e83ae6581c413bbe6da79fdb55b1977b005c";
 /// The refusal token of a row that carries clear a member its family blinds.
 pub const BLIND_MEMBER_SEALED: &str = "blind_member_sealed";
 
@@ -61,7 +61,10 @@ pub fn blinded_members(family_id: &str) -> Option<&'static [String]> {
 }
 
 /// Whether `payload` carries the member at the dotted `path` clear: present
-/// in its map, not blinded into `redacted_claim_keys`.
+/// in its map, not blinded into `redacted_claim_keys`. A member whose value
+/// is a sequence of blinded elements (each a redacted-element, CC 2.6.1.10;
+/// `mls:leaf_vouch`'s `leaves`) is blind element by element and is not
+/// clear; a sequence holding any clear element is.
 fn carries_clear(payload: &Value, path: &str) -> bool {
     let mut at = payload;
     for seg in path.split('.') {
@@ -70,7 +73,12 @@ fn carries_clear(payload: &Value, path: &str) -> bool {
             None => return false,
         }
     }
-    true
+    let blinded = |e: &Value| {
+        matches!(e, Value::Tag(super::TAG_REDACTED_ELEMENT, d)
+            if d.as_bytes().is_some_and(|b| b.len() == 32))
+    };
+    !at.as_array()
+        .is_some_and(|a| !a.is_empty() && a.iter().all(blinded))
 }
 
 /// The door's blind check (CC 2.6.1.10): a row of `family_id` that carries
@@ -108,7 +116,7 @@ mod tests {
             super::super::family::FAMILY_MODEL_SHA256
         );
         // Every family of the model has its cell, and the registry's ids match.
-        assert_eq!(cells().len(), 193);
+        assert_eq!(cells().len(), 194);
         for id in cells().keys() {
             assert!(crate::namespace_match::is_registered_family_id(id), "{id}");
         }

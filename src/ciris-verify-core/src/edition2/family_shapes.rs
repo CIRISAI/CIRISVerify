@@ -49,7 +49,7 @@
 //!
 //! - **the leaf vouch** ([`check_leaf_vouch`]): an `mls:leaf_vouch` row is a
 //!   member's vouch for the MLS leaf key of one of its devices (CC 5.1). Its
-//!   author is its subject, `suite` is 0x004D, `leaves` is 1, 8 or 32 blinded
+//!   author is its subject, `suite` is 0x004D or 0xF04D, `leaves` is 1, 8 or 32 blinded
 //!   elements, and its term is at most 30 days. It names no row, but under a
 //!   room key the head of its voice roster. What an entry discloses is the
 //!   door's ([`super::leaf_vouch`]).
@@ -101,8 +101,26 @@ pub const COHORT_SCOPES: [&str; 7] = [
 pub const KEEPS_CITES_NO_END: &str = "keeps_cites_no_end";
 /// The leaf vouch's family id (registry prefix `mls:leaf_vouch`).
 pub const LEAF_VOUCH_FAMILY: &str = "mls:leaf_vouch";
-/// The MLS ciphersuite a vouched leaf signs under: 0x004D (CC 5.1).
-pub const LEAF_VOUCH_SUITE: u64 = 0x004D;
+/// The classical MLS ciphersuite a vouched leaf may sign under: 0x004D (77),
+/// an Ed25519 leaf signature and a 32-byte leaf key (CC 5.1).
+pub const LEAF_SUITE_CLASSICAL: u64 = 0x004D;
+/// The composite MLS ciphersuite: 0xF04D (61517), 0x004D with the leaf
+/// signature the CC 2.6.1.7 composite (signature scheme 0xFE4D), a 1984-byte
+/// leaf key (CIRISConstitution's ruling M6, 2026-12-04).
+pub const LEAF_SUITE_COMPOSITE: u64 = 0xF04D;
+/// The two suites a leaf vouch's and a room roster's `suite` may name.
+pub const LEAF_SUITES: [u64; 2] = [LEAF_SUITE_CLASSICAL, LEAF_SUITE_COMPOSITE];
+
+/// The length of a leaf key under `suite`: 32 under 0x004D, 1984 under
+/// 0xF04D, `None` for any other suite.
+#[must_use]
+pub const fn leaf_key_len(suite: u64) -> Option<usize> {
+    match suite {
+        LEAF_SUITE_CLASSICAL => Some(32),
+        LEAF_SUITE_COMPOSITE => Some(ciris_crypto::composite::PUBLIC_KEY_LEN),
+        _ => None,
+    }
+}
 /// `leaf_vouch_max_secs`: the longest term of a leaf vouch, 30 days (CC 5.1).
 pub const LEAF_VOUCH_MAX_SECS: u64 = 30 * 86_400;
 /// The lengths a leaf vouch's `leaves` array may have (CC 5.1).
@@ -449,9 +467,10 @@ pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
 ///
 /// [`Invalid::LeafVouchPresentationInvalid`] where `leaves` is not an array
 /// of length exactly 1, 8 or 32; [`Invalid::Malformed`] naming `author` (not
-/// an identity reference, or not the `sub`), `suite` (not 77), `leaves` (an
+/// an identity reference, or not the `sub`), `suite` (neither 77 nor
+/// 61517), `leaves` (an
 /// element that is not a blinded element, or more than one under a room
-/// key), `valid_from`, `valid_until` (absent, not later than `valid_from`,
+/// element that is not a blinded element), `valid_from`, `valid_until` (absent, not later than `valid_from`,
 /// or more than [`LEAF_VOUCH_MAX_SECS`] after it) or `refs` (anything but
 /// the one role `also.voice`).
 pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
@@ -459,7 +478,11 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
     if !author.is_some_and(|a| is_identity_ref(a) && a == sub) {
         return Err(bad("author"));
     }
-    if payload.get_text("suite").and_then(Value::as_u64) != Some(LEAF_VOUCH_SUITE) {
+    if !payload
+        .get_text("suite")
+        .and_then(Value::as_u64)
+        .is_some_and(|s| LEAF_SUITES.contains(&s))
+    {
         return Err(bad("suite"));
     }
     let leaves = payload
@@ -485,8 +508,10 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
     if until <= from || until > from.saturating_add(LEAF_VOUCH_MAX_SECS * 1000) {
         return Err(bad("valid_until"));
     }
-    // It names no row, but for a room key the head of its voice roster; a
-    // room key signs a row of one entry.
+    // It names no row, but the head of the signer's voice roster: a room
+    // key's, or a self's key roster in which the signing key is seated (CC
+    // ruling M10). Which of the two signs is not a shape fact, so a room
+    // key's one entry is not read here.
     if let Some(refs) = payload.get_text("refs") {
         let only_voice = refs.as_map().is_some_and(|m| {
             matches!(m, [(k, also)] if k.as_text() == Some("also")
@@ -495,9 +520,6 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
         });
         if !only_voice {
             return Err(bad("refs"));
-        }
-        if leaves.len() != 1 {
-            return Err(bad("leaves"));
         }
     }
     Ok(())
@@ -955,14 +977,35 @@ fn message_bytes(payload: &Value) -> Result<&[u8], Invalid> {
         .ok_or(invalid("message"))
 }
 
+/// The `suite` of an MLS row: 0x004D or 0xF04D (CC ruling M9, 2026-12-04).
+fn mls_suite(payload: &Value) -> Result<u64, Invalid> {
+    payload
+        .get_text("suite")
+        .and_then(Value::as_u64)
+        .filter(|s| LEAF_SUITES.contains(s))
+        .ok_or(invalid("suite"))
+}
+
 /// An `mls:key_package:v1` row (CC 5.1, CC 3.1.4): `message` a byte string
-/// (the serialized KeyPackage), and `refs`, where present, only the head of
-/// the signer's voice roster under the `also` role `voice`.
+/// (the serialized KeyPackage), `suite` 0x004D or 0xF04D and always carried
+/// (CC ruling M9), `last_resort` the literal `true` where carried (M12), and
+/// `refs`, where present, only the head of the signer's
+/// voice roster under the `also` role `voice`.
 ///
 /// # Errors
-/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+/// [`Invalid::PayloadInvalid`] naming `message`, `suite`, `last_resort` or
+/// `refs`.
 pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
     message_bytes(payload)?;
+    mls_suite(payload)?;
+    // `last_resort` is the literal `true` where present (CC ruling M12); that
+    // it agrees with the KeyPackage inside `message` is the door's.
+    if payload
+        .get_text("last_resort")
+        .is_some_and(|v| !matches!(v, Value::Bool(true)))
+    {
+        return Err(invalid("last_resort"));
+    }
     match also_roles(payload) {
         None => Ok(()),
         Some((roles, false)) if roles.iter().all(|(r, _)| *r == "voice") && !roles.is_empty() => {
@@ -973,26 +1016,52 @@ pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
 }
 
 /// An `mls:commit:v1` row (CC 5.1, CC 3.1.4): `message` a byte string (the
-/// serialized Commit) and `refs` naming the roster head it realises under
-/// `head`; the KeyPackages it spends ride under the `also` role `cites`.
+/// serialized Commit); `mls = { gen, suite }` always carried (CC ruling M9;
+/// [`super::group::check_roster_mls`]'s shape); `call` a 32-byte string,
+/// only on a call group's Commit; `evidence_refs` (the tree blob) only under
+/// 0xF04D and then exactly one digest (that a Commit adding a member names
+/// one is the door's: the shape reader cannot see adds); no `group`; and `refs` naming the roster head it realises under
+/// `head`, the KeyPackages it spends under the `also` role `cites`, and
+/// where its signer is a roster key the head of that voice roster under
+/// `voice` (CC ruling M10; [`super::check_refs`] holds it to one). Whether
+/// `mls` is the roster's is the door's.
 ///
 /// # Errors
-/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+/// [`Invalid::PayloadInvalid`] naming `message`, `mls`, `call`,
+/// `evidence_refs`, `group` or `refs`.
 pub fn check_mls_commit(payload: &Value) -> Result<(), Invalid> {
     message_bytes(payload)?;
+    let mls = payload.get_text("mls").ok_or(invalid("mls"))?;
+    super::group::check_roster_mls(mls)?;
+    if payload
+        .get_text("call")
+        .is_some_and(|c| c.as_bytes().is_none_or(|b| b.len() != 32))
+    {
+        return Err(invalid("call"));
+    }
+    if let Some(e) = payload.get_text("evidence_refs") {
+        let composite = mls.get_text("suite").and_then(Value::as_u64) == Some(LEAF_SUITE_COMPOSITE);
+        if !composite || e.as_array().is_none_or(|a| a.len() != 1) {
+            return Err(invalid("evidence_refs"));
+        }
+    }
+    if payload.get_text("group").is_some() {
+        return Err(invalid("group"));
+    }
     if refs_member(payload, "head").is_none() {
         return Err(invalid("refs"));
     }
     match also_roles(payload) {
-        Some((roles, _)) if roles.iter().all(|(r, _)| *r == "cites") => Ok(()),
+        Some((roles, _)) if roles.iter().all(|(r, _)| matches!(*r, "cites" | "voice")) => Ok(()),
         _ => Err(invalid("refs")),
     }
 }
 
 /// An `mls:welcome:v1` row (CC 5.1, CC 5.4.4): placed at `self`; `message`
 /// the deterministic encoding of `[enc, ct]` with `enc` exactly 1120 bytes;
-/// `refs` naming exactly one Commit under the `also` role `cites`, and no
-/// head. Whether it opens is the joiner's alone (`mls_welcome_unopened`,
+/// `refs` naming exactly one Commit under the `also` role `cites`, the
+/// signer's voice roster head under `voice` where it names one (CC ruling
+/// M10), and no head. Whether it opens is the joiner's alone (`mls_welcome_unopened`,
 /// [`super::room::open_mls_welcome`]), never the door's.
 ///
 /// # Errors
@@ -1005,7 +1074,14 @@ pub fn check_mls_welcome(payload: &Value) -> Result<(), Invalid> {
         return Err(invalid("message"));
     }
     match also_roles(payload) {
-        Some((roles, false)) if roles.as_slice() == [("cites", 1)] => Ok(()),
+        Some((roles, false))
+            if roles.iter().filter(|(r, _)| *r == "cites").count() == 1
+                && roles
+                    .iter()
+                    .all(|r| matches!(r, ("cites", 1) | ("voice", _))) =>
+        {
+            Ok(())
+        },
         _ => Err(invalid("refs")),
     }
 }

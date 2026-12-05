@@ -27,9 +27,9 @@ const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
 /// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc20 d4bd2a6).
-const VECTORS_SHA256: &str = "549f036a79b0ba8953ef99a63c5a65f348316ac9841c1eea032f04e5319db8cf";
-/// CC ships 278 vectors at v1.0-rc23-pre12 (8bf8e0d).
-const VECTOR_COUNT: usize = 278;
+const VECTORS_SHA256: &str = "ac3b9cf6a2845c4a64c169bca88043dae7875b5da846c9b3d5e4a11697cea2e5";
+/// CC ships 279 vectors at v1.0-rc23-pre14 (4007c95).
+const VECTOR_COUNT: usize = 279;
 
 fn lf(s: &str) -> String {
     s.replace("\r\n", "\n")
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "8bf8e0d");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "4007c95");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa"
+        "8f4bf68f699e5b92341d20a1a241203626566da2a28cd267d1dbb52326ea579f"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.
@@ -135,8 +135,8 @@ fn vendored_files_are_the_pinned_ones() {
 fn extract_shape() {
     let extract: Value = serde_json::from_str(FAMILY_AUTHORSHIP_JSON).unwrap();
     let fams = extract["families"].as_object().unwrap();
-    assert_eq!(fams.len(), 193);
-    assert_eq!(vendored_family_ids().count(), 193);
+    assert_eq!(fams.len(), 194);
+    assert_eq!(vendored_family_ids().count(), 194);
     let (mut plain, mut arms, mut gap) = (0, 0, 0);
     for (prefix, f) in fams {
         let v = vendored_family(&family_id(prefix)).unwrap();

@@ -1086,16 +1086,16 @@
      "row_id_hex": "798c3ce048eea82a9b8314144f9fc72fc88d1093c6e864bd4a6c43c6d7f8fae0"
     },
     "acc.az": {
-     "row_id_hex": "44bba4171672e4de0199a7a5f05c6cf92e7b776f49fb69d4217b40e78fc9caec"
+     "row_id_hex": "e4c1c8ab7e43526f6a3b2c54943c7391fd2cbe588b6add27374573cab2d31810"
     },
     "az": {
-     "row_id_hex": "5d6dc7a1344f2039c299568178710e3ad96840f646435ac4803dc228ade39297"
+     "row_id_hex": "40b84edaa9f4fb1475d21e1c031fc2faa8c29548720f07eda1f44c7776d1b6b3"
     },
     "gc": {
-     "row_id_hex": "cde8a5495b75abd04b3e6c69f89568efcea91ce02555633195b5b0bc0ae2d041"
+     "row_id_hex": "1382e7bc610ba58085a4a44e3cf0aeedbffe9a6cf14ee03f27c7430fb1fba6c9"
     },
     "prop.az": {
-     "row_id_hex": "402d126e2e1bb5369c6f80da3e6d66e680bd5c79e2b7184afcdd78c6a21d77c9"
+     "row_id_hex": "f642bec447b6838319a2008f1bba94718c9708c5c9f55db93b00fd483aeca9d7"
     },
     "rec.p1b": {
      "row_id_hex": "6affb899f1e78292802bf90a76dd67b608d467875ef2d096fb56ac85f380a11c"
@@ -1219,33 +1219,33 @@
      "key": "p1",
      "label": "gc/p1",
      "of": "gc",
-     "row_id_hex": "cde8a5495b75abd04b3e6c69f89568efcea91ce02555633195b5b0bc0ae2d041",
-     "statement": "0093c003c01956d6",
-     "statement_id_hex": "fe6d6496b17a5175eb9c2ca5456041031c03f970ce6ac7f8a3ade605d6ebd736"
+     "row_id_hex": "1382e7bc610ba58085a4a44e3cf0aeedbffe9a6cf14ee03f27c7430fb1fba6c9",
+     "statement": "f9aeaae1753cc1c6",
+     "statement_id_hex": "5b481d07a3b6ccdb9d7c7b338220048323002ff7020290992228a149c48232ff"
     },
     {
      "key": "p2",
      "label": "gc/p2",
      "of": "gc",
-     "row_id_hex": "cde8a5495b75abd04b3e6c69f89568efcea91ce02555633195b5b0bc0ae2d041",
-     "statement": "18c501b5a5ef37af",
-     "statement_id_hex": "526a68ea0b8fd905230c258799c9c5006c0f36931a5b5e035f6dbdf70e189208"
+     "row_id_hex": "1382e7bc610ba58085a4a44e3cf0aeedbffe9a6cf14ee03f27c7430fb1fba6c9",
+     "statement": "e007d6f3e831848f",
+     "statement_id_hex": "9034ae55ea69b2fc32aa84f8707844fd8989c35735cef86ab6a5e6e74bab0760"
     },
     {
      "key": "p3",
      "label": "gc/p3",
      "of": "gc",
-     "row_id_hex": "cde8a5495b75abd04b3e6c69f89568efcea91ce02555633195b5b0bc0ae2d041",
-     "statement": "79e47c5bc94b868a",
-     "statement_id_hex": "bee430898c633789fe6c385d33b4be47303394e23fd70561132ddaa23b027e6a"
+     "row_id_hex": "1382e7bc610ba58085a4a44e3cf0aeedbffe9a6cf14ee03f27c7430fb1fba6c9",
+     "statement": "7bb5caa93a9740c5",
+     "statement_id_hex": "28cc466bd113e6920286d46d12a7985fe0ab72374502170a0504e844c4d3bca3"
     },
     {
      "key": "p4",
      "label": "gc/p4",
      "of": "gc",
-     "row_id_hex": "cde8a5495b75abd04b3e6c69f89568efcea91ce02555633195b5b0bc0ae2d041",
-     "statement": "6c0e4e9b864376e2",
-     "statement_id_hex": "061805bfa89fe4fbdb63ec2fa399df40649785c55da7eede30f0557f57500091"
+     "row_id_hex": "1382e7bc610ba58085a4a44e3cf0aeedbffe9a6cf14ee03f27c7430fb1fba6c9",
+     "statement": "d057bcb424747cf3",
+     "statement_id_hex": "019f53510ae24b6ed2b3e723b368f28eee8fa77392951e0f73d8f44a92d85faf"
     },
     {
      "key": "z",
@@ -1259,41 +1259,41 @@
      "key": "p1b",
      "label": "prop.az/p1b",
      "of": "prop.az",
-     "row_id_hex": "402d126e2e1bb5369c6f80da3e6d66e680bd5c79e2b7184afcdd78c6a21d77c9",
-     "statement": "9e1fa8a17c5f54a7",
-     "statement_id_hex": "ac3b7fd28ec065ef959ceeccb2dc6eae84ef37c74ccad0ede19e0eab3604fd72"
+     "row_id_hex": "f642bec447b6838319a2008f1bba94718c9708c5c9f55db93b00fd483aeca9d7",
+     "statement": "d8d1af9a209ce6d2",
+     "statement_id_hex": "360ca2c3c440e91a1a59b379f1875036b766e33d2fe75b8a2d2b2bcd69a1554d"
     },
     {
      "key": "z",
      "label": "acc.az/z",
      "of": "acc.az",
-     "row_id_hex": "44bba4171672e4de0199a7a5f05c6cf92e7b776f49fb69d4217b40e78fc9caec",
-     "statement": "aae7308301770efe",
-     "statement_id_hex": "7c4e5e40ddfd9cf18d5087356ac82aa8656163e96384f58b9723c27e083686f7"
+     "row_id_hex": "e4c1c8ab7e43526f6a3b2c54943c7391fd2cbe588b6add27374573cab2d31810",
+     "statement": "8697986b9adcef0d",
+     "statement_id_hex": "16a69fe106f7e9611e1a4fbf1e2b2fd6150237d6c5f459d120bc93010fdaab9d"
     },
     {
      "key": "p1b",
      "label": "az/p1b",
      "of": "az",
-     "row_id_hex": "5d6dc7a1344f2039c299568178710e3ad96840f646435ac4803dc228ade39297",
-     "statement": "48a23f5cefd2bd09",
-     "statement_id_hex": "85ae5e9ea43931a7341fcdcc4f63daadee71a38f9cebce3677b1825441935281"
+     "row_id_hex": "40b84edaa9f4fb1475d21e1c031fc2faa8c29548720f07eda1f44c7776d1b6b3",
+     "statement": "4d8bc200b3afaa48",
+     "statement_id_hex": "3f0d87b3ba3b29ccad8bc893f588bed25b9546c8f5d4b3f2a9d8994c5cb62106"
     },
     {
      "key": "p2",
      "label": "az/p2",
      "of": "az",
-     "row_id_hex": "5d6dc7a1344f2039c299568178710e3ad96840f646435ac4803dc228ade39297",
-     "statement": "abd937fe564c7950",
-     "statement_id_hex": "ed00d0a904ef8a5a9844b5d2f0e68b2ad5378264b5a5f6cd785e4c956f5f643f"
+     "row_id_hex": "40b84edaa9f4fb1475d21e1c031fc2faa8c29548720f07eda1f44c7776d1b6b3",
+     "statement": "f092d0f2b23020a7",
+     "statement_id_hex": "2c7d63b79480b765a9d5a2a04539f9cecb0bb20611ad56ea3a33a4ec3bcc3984"
     },
     {
      "key": "p3",
      "label": "az/p3",
      "of": "az",
-     "row_id_hex": "5d6dc7a1344f2039c299568178710e3ad96840f646435ac4803dc228ade39297",
-     "statement": "25313d957d42a2d4",
-     "statement_id_hex": "36f4c779f66c6c2317bedaeaacd1b125b15bd540f210b4bc319a691a61e1f5cc"
+     "row_id_hex": "40b84edaa9f4fb1475d21e1c031fc2faa8c29548720f07eda1f44c7776d1b6b3",
+     "statement": "80ba0438b0ec83d6",
+     "statement_id_hex": "ccc49babcb86b736cae0fdaa7a37f5e3d2416a4788409c2e04c41d25645ba746"
     }
    ]
   },
@@ -3216,8 +3216,8 @@
  ],
  "form": "ciris-verify-minted-cases/1",
  "minted_from": {
-  "constitution": "CIRISConstitution rc23-next d5d42bf",
-  "file_sha256": "dc28b91f848947cd3df77ac51a5fdba485df7713d54d5d939f2cba64dee43960",
+  "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
+  "file_sha256": "1513ecefcedac79c1bb6c4158668a7f8d0b6cec21258959453fd72bbbf937057",
   "form": "ciris-kernel-cases/1"
  },
  "minter": "CIRISVerify tests/vectors/edition2/kernel_cases/mint_cases.py",

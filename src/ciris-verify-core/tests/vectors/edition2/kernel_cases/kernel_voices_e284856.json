@@ -1,6 +1,6 @@
 {
  "form": "ciris-kernel-cases/1",
- "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
  "cases": [
   {
    "id": "voices.room_key_is_voice",
@@ -247,6 +247,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {
@@ -658,6 +662,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {
@@ -1096,6 +1104,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {
@@ -1598,6 +1610,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {
@@ -2180,6 +2196,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {
@@ -2843,6 +2863,10 @@
       "asserted_at": {
        "$ms": 0
       },
+      "mls": {
+       "gen": 0,
+       "suite": 77
+      },
       "cohort_scope": "community",
       "community_id": {
        "$group": "room"
@@ -3321,6 +3345,10 @@
       "membership": "private",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "cohort_scope": "community",
       "community_id": {

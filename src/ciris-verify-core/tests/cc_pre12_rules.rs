@@ -44,6 +44,15 @@ fn rref(d: Digest32) -> Value {
         Value::Array(vec![Value::int(-16), Value::Bytes(d.to_vec())]),
     ])
 }
+fn digest(d: Digest32) -> Value {
+    Value::Array(vec![Value::int(-16), Value::Bytes(d.to_vec())])
+}
+fn mls(gen: u64, suite: u64) -> Value {
+    m(vec![
+        ("gen", Value::Uint(gen)),
+        ("suite", Value::Uint(suite)),
+    ])
+}
 fn with(p: &Value, k: &str, v: Value) -> Value {
     let mut out: Vec<(Value, Value)> = p
         .as_map()
@@ -127,11 +136,31 @@ fn a_key_package_carries_its_message_and_names_no_row_but_a_voice_head() {
         ("author", t(&iss(&a))),
         ("dimension", t("mls:key_package:v1")),
         ("message", Value::Bytes(vec![1, 2, 3])),
+        ("suite", Value::Uint(77)),
         ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ]);
     let r = |p: &Value| read(&a, &iss(&a), "mls:key_package", p);
     assert_eq!(r(&p), "valid");
+    // CC ruling M9: `suite` 77 or 61517, always carried.
+    assert_eq!(r(&with(&p, "suite", Value::Uint(61517))), "valid");
+    for bad in [
+        Value::Uint(76),
+        Value::Uint(0xFE4D),
+        t("77"),
+        Value::int(-1),
+    ] {
+        assert_eq!(r(&with(&p, "suite", bad)), "edition2_payload_invalid:suite");
+    }
+    assert_eq!(r(&without(&p, "suite")), "edition2_payload_invalid:suite");
+    // CC ruling M12: `last_resort` is the literal true where carried.
+    assert_eq!(r(&with(&p, "last_resort", Value::Bool(true))), "valid");
+    for bad in [Value::Bool(false), Value::Uint(1), t("true")] {
+        assert_eq!(
+            r(&with(&p, "last_resort", bad)),
+            "edition2_payload_invalid:last_resort"
+        );
+    }
     assert_eq!(r(&with(&p, "refs", also("voice", &[[7; 32]]))), "valid");
     assert_eq!(
         r(&with(&p, "refs", also("cites", &[[7; 32]]))),
@@ -164,12 +193,113 @@ fn a_commit_names_its_head_and_cites_what_it_spends() {
         ("author", t(&iss(&a))),
         ("dimension", t("mls:commit:v1")),
         ("message", Value::Bytes(vec![9; 40])),
+        ("mls", mls(0, 77)),
         ("cohort_scope", t("self")),
         ("refs", refs),
         ("asserted_at", Value::Uint(T0)),
     ]);
     let r = |p: &Value| read(&a, "group-room", "mls:commit", p);
     assert_eq!(r(&p), "valid");
+    // CC ruling M9: `mls = { gen, suite }` always; `call` 32 bytes, on a call
+    // group's Commit; `evidence_refs` (the tree blob) only under 61517, then
+    // exactly one digest, and not required; no `group`.
+    let composite = with(&p, "mls", mls(1, 61517));
+    let tree = Value::Array(vec![digest([8; 32])]);
+    for (case, ok) in [
+        ("composite", composite.clone()),
+        (
+            "composite_tree",
+            with(&composite, "evidence_refs", tree.clone()),
+        ),
+        ("call", with(&p, "call", Value::Bytes(vec![3; 32]))),
+        // CC ruling M10: a roster key names its voice roster's head.
+        (
+            "voice",
+            with(
+                &p,
+                "refs",
+                m(vec![
+                    ("head", rref([1; 32])),
+                    (
+                        "also",
+                        m(vec![
+                            ("cites", Value::Array(vec![rref([2; 32])])),
+                            ("voice", Value::Array(vec![rref([5; 32])])),
+                        ]),
+                    ),
+                ]),
+            ),
+        ),
+    ] {
+        assert_eq!(r(&ok), "valid", "{case}");
+    }
+    for (case, bad, want) in [
+        ("no_mls", without(&p, "mls"), "mls"),
+        ("mls_suite_76", with(&p, "mls", mls(0, 76)), "mls"),
+        ("mls_scheme", with(&p, "mls", mls(0, 0xFE4D)), "mls"),
+        (
+            "mls_open",
+            with(
+                &p,
+                "mls",
+                m(vec![
+                    ("gen", Value::Uint(0)),
+                    ("suite", Value::Uint(77)),
+                    ("epoch", Value::Uint(0)),
+                ]),
+            ),
+            "mls",
+        ),
+        (
+            "call_short",
+            with(&p, "call", Value::Bytes(vec![3; 31])),
+            "call",
+        ),
+        ("call_text", with(&p, "call", t("call")), "call"),
+        (
+            "classical_tree",
+            with(&p, "evidence_refs", tree.clone()),
+            "evidence_refs",
+        ),
+        (
+            "two_trees",
+            with(
+                &composite,
+                "evidence_refs",
+                Value::Array(vec![digest([8; 32]), digest([9; 32])]),
+            ),
+            "evidence_refs",
+        ),
+        ("group", with(&p, "group", t("group-room")), "group"),
+        (
+            "voice_two",
+            with(
+                &p,
+                "refs",
+                m(vec![
+                    ("head", rref([1; 32])),
+                    (
+                        "also",
+                        m(vec![(
+                            "voice",
+                            Value::Array(vec![rref([5; 32]), rref([6; 32])]),
+                        )]),
+                    ),
+                ]),
+            ),
+            "malformed:voice",
+        ),
+    ] {
+        assert_eq!(
+            r(&bad),
+            if want.contains(':') {
+                want.to_owned()
+            } else {
+                format!("edition2_payload_invalid:{want}")
+            },
+            "{case}"
+        );
+    }
     assert_eq!(
         r(&with(&p, "refs", also("cites", &[[2; 32]]))),
         "edition2_payload_invalid:refs"
@@ -198,6 +328,23 @@ fn a_welcome_is_placed_at_self_and_cites_one_commit() {
     ]);
     let r = |p: &Value| read(&a, &joiner, "mls:welcome", p);
     assert_eq!(r(&p), "valid");
+    // CC ruling M10: beside its one Commit, the signer's voice roster head.
+    let voiced = with(
+        &p,
+        "refs",
+        m(vec![(
+            "also",
+            m(vec![
+                ("cites", Value::Array(vec![rref([4; 32])])),
+                ("voice", Value::Array(vec![rref([5; 32])])),
+            ]),
+        )]),
+    );
+    assert_eq!(r(&voiced), "valid");
+    assert_eq!(
+        r(&with(&p, "refs", also("voice", &[[5; 32]]))),
+        "edition2_payload_invalid:refs"
+    );
     for (case, bad, want) in [
         (
             "enc_short",
