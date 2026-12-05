@@ -3216,8 +3216,8 @@
  ],
  "form": "ciris-verify-minted-cases/1",
  "minted_from": {
-  "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
-  "file_sha256": "1513ecefcedac79c1bb6c4158668a7f8d0b6cec21258959453fd72bbbf937057",
+  "constitution": "CIRISConstitution v1.0-rc23-pre15 ee06cae",
+  "file_sha256": "9a4c3498108ec99ddfc3dc87b890eb068cf29399b08a3060b1044ce84be3c8d2",
   "form": "ciris-kernel-cases/1"
  },
  "minter": "CIRISVerify tests/vectors/edition2/kernel_cases/mint_cases.py",

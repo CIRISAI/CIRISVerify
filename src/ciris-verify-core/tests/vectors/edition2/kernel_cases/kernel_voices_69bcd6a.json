@@ -1,6 +1,6 @@
 {
  "form": "ciris-kernel-cases/1",
- "constitution": "CIRISConstitution v1.0-rc23-pre14 4007c95",
+ "constitution": "CIRISConstitution v1.0-rc23-pre15 ee06cae",
  "cases": [
   {
    "id": "voices.room_key_is_voice",
