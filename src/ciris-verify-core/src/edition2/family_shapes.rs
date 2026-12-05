@@ -1003,8 +1003,11 @@ fn mls_suite(payload: &Value) -> Result<u64, Invalid> {
 /// An `mls:key_package:v1` row (CC 5.1, CC 3.1.4): `message` a byte string
 /// (the serialized KeyPackage), `suite` 0x004D or 0xF04D and always carried
 /// (CC ruling M9), `last_resort` the literal `true` where carried (M12), and
-/// `refs`, where present, only the head of the signer's
-/// voice roster under the `also` role `voice`.
+/// `refs`, where present, only `also` roles: the head of the signer's voice
+/// roster under `voice`, and the one `mls:commit` row its signer joined at
+/// under `cites` (exactly one; CC v1.0-rc23-pre15). No reader checks the
+/// cited row's family: a cite of another row is admitted and closes nothing
+/// in Kernel's reading.
 ///
 /// # Errors
 /// [`Invalid::PayloadInvalid`] naming `message`, `suite`, `last_resort` or
@@ -1022,7 +1025,12 @@ pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
     }
     match also_roles(payload) {
         None => Ok(()),
-        Some((roles, false)) if roles.iter().all(|(r, _)| *r == "voice") && !roles.is_empty() => {
+        Some((roles, false))
+            if !roles.is_empty()
+                && roles
+                    .iter()
+                    .all(|(r, n)| *r == "voice" || (*r == "cites" && *n == 1)) =>
+        {
             Ok(())
         },
         Some(_) => Err(invalid("refs")),

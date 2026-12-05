@@ -130,7 +130,7 @@ impl rand_core::CryptoRng for Counter {}
 // ---- CC 5.1, CC 3.1.4: the MLS rows -----------------------------------------------------------
 
 #[test]
-fn a_key_package_carries_its_message_and_names_no_row_but_a_voice_head() {
+fn a_key_package_carries_its_message_and_names_a_voice_head_and_its_join() {
     let a = key(1);
     let p = m(vec![
         ("author", t(&iss(&a))),
@@ -162,8 +162,23 @@ fn a_key_package_carries_its_message_and_names_no_row_but_a_voice_head() {
         );
     }
     assert_eq!(r(&with(&p, "refs", also("voice", &[[7; 32]]))), "valid");
+    // CC pre15: the one Commit its signer joined at, under `cites`, alone or
+    // beside `voice`; two, or any other role, refused.
+    assert_eq!(r(&with(&p, "refs", also("cites", &[[7; 32]]))), "valid");
+    let both = m(vec![(
+        "also",
+        m(vec![
+            ("voice", Value::Array(vec![rref([6; 32])])),
+            ("cites", Value::Array(vec![rref([7; 32])])),
+        ]),
+    )]);
+    assert_eq!(r(&with(&p, "refs", both)), "valid");
     assert_eq!(
-        r(&with(&p, "refs", also("cites", &[[7; 32]]))),
+        r(&with(&p, "refs", also("cites", &[[7; 32], [8; 32]]))),
+        "edition2_payload_invalid:refs"
+    );
+    assert_eq!(
+        r(&with(&p, "refs", also("under", &[[7; 32]]))),
         "edition2_payload_invalid:refs"
     );
     assert_eq!(
