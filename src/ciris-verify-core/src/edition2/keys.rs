@@ -618,6 +618,24 @@ impl KeyRecordDirectory {
             .collect()
     }
 
+    /// The roles of `kid` at `at`: the union of its own verified records
+    /// covering the instant (`[asserted_at, valid_until)`); `None` when none
+    /// covers it.
+    fn types_at(&self, kid: &Digest32, at: u64, depth: usize) -> Option<Vec<String>> {
+        let covering: Vec<KeyRecord> = self
+            .own_records(kid, depth)
+            .into_iter()
+            .filter(|r| r.asserted_at <= at && r.valid_until.is_none_or(|v| at < v))
+            .collect();
+        (!covering.is_empty()).then(|| {
+            let mut types: Vec<String> =
+                covering.into_iter().flat_map(|r| r.identity_type).collect();
+            types.sort();
+            types.dedup();
+            types
+        })
+    }
+
     /// Whether the identity whose genesis key is `iss` is a person (`user`
     /// or `accord_holder`) by its genesis key's own verified record; `None`
     /// when none is held. Any such record naming a person role makes it one.
@@ -1186,6 +1204,10 @@ impl KeyDirectory for KeyRecordDirectory {
     fn key_of_at(&self, kid: &Digest32, iss: &Digest32, at: u64) -> KeyOf {
         self.key_of_full(kid, iss, at, 0)
     }
+
+    fn identity_types_at(&self, kid: &Digest32, at: u64) -> Option<Vec<String>> {
+        self.types_at(kid, at, 0)
+    }
 }
 
 /// The directory one level deeper, for a voice of a row a lookup is reading.
@@ -1209,6 +1231,10 @@ impl KeyDirectory for Deeper<'_> {
 
     fn key_of_at(&self, kid: &Digest32, iss: &Digest32, at: u64) -> KeyOf {
         self.dir.key_of_full(kid, iss, at, self.depth)
+    }
+
+    fn identity_types_at(&self, kid: &Digest32, at: u64) -> Option<Vec<String>> {
+        self.dir.types_at(kid, at, self.depth)
     }
 }
 
@@ -1886,5 +1912,53 @@ mod tests {
             verify_row_statement(&bad, &d),
             Verdict::Invalid(super::super::Invalid::BadSignature)
         );
+    }
+
+    /// A trace is the agent's own (CC 3.1.5): signed under a key whose own
+    /// record covering the instant names `agent` it reads; under a node's
+    /// key it is `trace_signer_not_agent`; under raw keys no role is known
+    /// and nothing is refused on it.
+    #[test]
+    fn trace_signer_must_be_agent() {
+        use std::collections::BTreeMap;
+        let agent = key(11);
+        let node = key(12);
+        let mut d = KeyRecordDirectory::new();
+        for (k, role) in [(&agent, "agent"), (&node, "node")] {
+            d.insert(signed_record(k, k, &rec(k, &[role], Some(T0 + 10_000))))
+                .unwrap();
+        }
+        let trace = |k: &CompositeSigningKey| {
+            let iss = identity_ref(&thumbprint(k.public_key()));
+            let p = Value::Map(vec![
+                (t("dimension"), t("trace:complete:v1")),
+                (
+                    t("trace"),
+                    Value::Map(vec![(t("trace_level"), t("generic"))]),
+                ),
+                (t("run_kind"), t("production")),
+                (t("asserted_at"), Value::Uint(T0 + 10)),
+            ]);
+            sign_placed(k, &iss, &iss, "scores", "trace:.form:.version", &p, vec![]).unwrap()
+        };
+        assert!(matches!(
+            verify_row_statement(&trace(&agent), &d),
+            Verdict::Valid(_)
+        ));
+        let by_node = trace(&node);
+        let refused = verify_row_statement(&by_node, &d);
+        assert_eq!(
+            refused,
+            Verdict::Invalid(super::super::Invalid::TraceSignerNotAgent)
+        );
+        if let Verdict::Invalid(i) = refused {
+            assert_eq!(i.token(), Some("trace_signer_not_agent"));
+        }
+        let raw: BTreeMap<Digest32, CompositePublicKey> =
+            [(thumbprint(node.public_key()), node.public_key().clone())].into();
+        assert!(matches!(
+            verify_row_statement(&by_node, &raw),
+            Verdict::Valid(_)
+        ));
     }
 }

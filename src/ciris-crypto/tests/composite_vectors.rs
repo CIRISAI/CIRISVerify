@@ -9,7 +9,8 @@
 #![cfg(feature = "composite")]
 
 use ciris_crypto::composite::{
-    message_representative, CompositePublicKey, CompositeSigningKey, MLDSA65_SIG_LEN,
+    message_representative, message_representative_with_context, CompositePublicKey,
+    CompositeSigningKey, SplitCompositeSigner, MLDSA65_SIG_LEN, MLS_SIGN_CONTEXT,
 };
 use serde_json::Value;
 
@@ -30,9 +31,85 @@ fn lamps_19_keygen_and_signature() {
     let pk = CompositePublicKey::from_bytes(&h(l, "pk_hex")).unwrap();
     pk.verify(&h(l, "m_hex"), &h(l, "s_hex")).unwrap();
     // The application context is always empty in COSE: a signature made over
-    // a non-empty one never verifies here.
+    // a non-empty one never verifies on the statement path.
     assert!(pk
         .verify(&h(l, "m_hex"), &h(l, "s_with_context_hex"))
+        .is_err());
+    // RFC 10073 Appendix E's sWithContext verifies under the vector's own
+    // context, and under no other (the empty one included).
+    let ctx = h(l, "ctx_hex");
+    pk.verify_with_context(&ctx, &h(l, "m_hex"), &h(l, "s_with_context_hex"))
+        .unwrap();
+    pk.verify_with_context(&[], &h(l, "m_hex"), &h(l, "s_hex"))
+        .unwrap();
+    assert!(pk
+        .verify_with_context(&ctx, &h(l, "m_hex"), &h(l, "s_hex"))
+        .is_err());
+    assert!(pk
+        .verify_with_context(
+            MLS_SIGN_CONTEXT,
+            &h(l, "m_hex"),
+            &h(l, "s_with_context_hex")
+        )
+        .is_err());
+}
+
+const CONTEXT_VECTORS: &str = include_str!("vectors/composite/composite_context_v1.json");
+
+#[test]
+fn context_known_answers() {
+    let f: Value = serde_json::from_str(CONTEXT_VECTORS).unwrap();
+    assert_eq!(f["_meta"]["mls_sign_context"], "CEG-mls-sign/1");
+    assert_eq!(MLS_SIGN_CONTEXT, b"CEG-mls-sign/1");
+    let cases = f["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 3);
+    for c in cases {
+        let id = &c["id"];
+        let ml: [u8; 32] = h(c, "mldsa_seed_hex").try_into().unwrap();
+        let ed: [u8; 32] = h(c, "ed25519_seed_hex").try_into().unwrap();
+        let (ctx, m, s) = (h(c, "ctx_hex"), h(c, "m_hex"), h(c, "s_hex"));
+        let sk = CompositeSigningKey::from_seeds(&ml, &ed);
+        let pk = sk.public_key();
+        assert_eq!(pk.as_bytes().as_slice(), h(c, "pk_hex"), "{id}");
+        assert_eq!(
+            message_representative_with_context(&ctx, &m).unwrap(),
+            h(c, "m_prime_hex"),
+            "{id}"
+        );
+        // Deterministic: the bytes, from the whole key and from the split signer.
+        assert_eq!(sk.sign_with_context(&ctx, &m).unwrap(), s, "{id}");
+        let edk = ed25519_dalek::SigningKey::from_bytes(&ed);
+        let split = SplitCompositeSigner::new(&ml, &edk.verifying_key().to_bytes()).unwrap();
+        let got = split
+            .sign_with_context(&ctx, &m, |mp| {
+                use ed25519_dalek::Signer as _;
+                Ok(edk.sign(mp).to_bytes())
+            })
+            .unwrap();
+        assert_eq!(got, s, "{id}");
+        pk.verify_with_context(&ctx, &m, &s).unwrap();
+        let other: &[u8] = if ctx.is_empty() {
+            MLS_SIGN_CONTEXT
+        } else {
+            &[]
+        };
+        assert!(pk.verify_with_context(other, &m, &s).is_err(), "{id}");
+        // The statement path: only the empty context verifies.
+        assert_eq!(pk.verify(&m, &s).is_ok(), ctx.is_empty(), "{id}");
+        if ctx.is_empty() {
+            assert_eq!(sk.sign(&m).unwrap(), s, "{id}");
+        }
+    }
+    // A context over 255 bytes is refused, signing and verifying.
+    let sk = CompositeSigningKey::from_seeds(&[1; 32], &[2; 32]);
+    assert!(sk.sign_with_context(&[0; 256], b"m").is_err());
+    let s = sk.sign_with_context(&[0; 255], b"m").unwrap();
+    sk.public_key()
+        .verify_with_context(&[0; 255], b"m", &s)
+        .unwrap();
+    assert!(sk
+        .public_key()
+        .verify_with_context(&[0; 256], b"m", &s)
         .is_err());
 }
 

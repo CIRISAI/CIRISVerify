@@ -27,8 +27,20 @@ never under the empty one:
     python3 check.py mldsa65_ed25519_draft_kats.json
 
 `tests/composite_vectors.rs` runs the same checks against `ciris_crypto::composite`.
-In COSE the application context is always empty (JOSE -06 §2), so the LAMPS
-`sWithContext` signature is expected to be refused.
+`lamps_19` is byte-identical to RFC 10073 Appendix E (same tcId); its ML-DSA half
+is hedged, so it is verified, never re-signed. In COSE the application context is
+always empty (JOSE -06 §2), so `sWithContext` is refused by `verify` and verifies
+by `verify_with_context` under the vector's own `ctx`.
+
+## Application context (MLS leaf signature)
+
+`composite_context_v1.json` comes from `gen_composite_context_v1.py` (dilithium-py
+deterministic, pyca/cryptography; written from RFC 10073 §3, no verify code): two
+signatures under `CEG-mls-sign/1`, the context of the composite leaf signature
+inside MLS (scheme 0xFE4D, CIRISConstitution ruling M8′), and one under the empty
+context with the same key. Each carries `M'`; the test re-signs each with
+`CompositeSigningKey::sign_with_context` and `SplitCompositeSigner::sign_with_context`
+and checks it verifies under its own context only.
 
 ## StreamKeyBinding v2
 

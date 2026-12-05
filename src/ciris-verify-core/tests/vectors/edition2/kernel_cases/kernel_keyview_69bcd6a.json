@@ -1,6 +1,6 @@
 {
  "form": "ciris-kernel-cases/1",
- "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "constitution": "CIRISConstitution v1.0-rc23-pre15 ee06cae",
  "cases": [
   {
    "id": "key.end.rotation_at_old_end",
@@ -903,6 +903,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -2124,6 +2128,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -3361,6 +3369,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -4617,6 +4629,10 @@
       "asserted_at": {
        "$ms": 0
       },
+      "mls": {
+       "gen": 0,
+       "suite": 77
+      },
       "duty_holders": {
        "moderate": {
         "$set": [
@@ -5872,6 +5888,10 @@
       "asserted_at": {
        "$ms": 0
       },
+      "mls": {
+       "gen": 0,
+       "suite": 77
+      },
       "duty_holders": {
        "moderate": {
         "$set": [
@@ -7126,6 +7146,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -8486,6 +8510,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -9913,6 +9941,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {
@@ -11357,6 +11389,10 @@
       "consensus_protocol": "majority",
       "asserted_at": {
        "$ms": 0
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       },
       "duty_holders": {
        "moderate": {

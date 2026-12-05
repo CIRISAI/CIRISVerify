@@ -9,8 +9,8 @@
 //! binding info      = CDE( ["CEG-binding/2", room, room_key, addressee_key,
 //!                           [-16, seat_commitment], binding key name] )
 //! binding opening   = CDE( [person, nonce] )
-//! chat group id     = SHA-256( CDE( ["CEG-mls-group/2", room] ) )
-//! call group id     = SHA-256( CDE( ["CEG-mls-call-group/2", room, call] ) )
+//! chat group id     = SHA-256( CDE( ["CEG-mls-group/3", room, gen] ) )
+//! call group id     = SHA-256( CDE( ["CEG-mls-call-group/3", room, call, gen] ) )
 //! ```
 //!
 //! `room` is the room's derived id (a group reference, text); `room_key` and
@@ -78,9 +78,9 @@ pub const CHAT_BODY_NONCE_LEN: usize = 12;
 /// The AES-256-GCM tag closing a chat body seal.
 pub const CHAT_BODY_TAG_LEN: usize = 16;
 /// The domain label of a room's chat MLS group id.
-pub const MLS_GROUP_LABEL: &str = "CEG-mls-group/2";
+pub const MLS_GROUP_LABEL: &str = "CEG-mls-group/3";
 /// The domain label of a room's call MLS group id.
-pub const MLS_CALL_GROUP_LABEL: &str = "CEG-mls-call-group/2";
+pub const MLS_CALL_GROUP_LABEL: &str = "CEG-mls-call-group/3";
 /// The `wrap_algorithm` of a `key_grant` row that wraps to a room key.
 pub const ROOM_WRAP_ALGORITHM: &str = "xwing_hpke_aes256_gcm_hkdf_sha256";
 /// The length of a seat commitment's nonce.
@@ -308,29 +308,33 @@ impl BindingOpening {
     }
 }
 
-/// The id of a room's chat MLS group (CC 5.1):
-/// `SHA-256(CDE(["CEG-mls-group/2", room]))`.
+/// The id of a room's chat MLS group at generation `gen` (CC 5.1;
+/// CIRISConstitution's ruling M4, 2026-12-04):
+/// `SHA-256(CDE(["CEG-mls-group/3", room, gen]))`. Each generation is a fresh
+/// group (no ReInit, no resumption link); the roll's groups are generation 0,
+/// and the room's roster head states its generation and suite (`mls`).
 ///
 /// # Errors
 /// [`RoomError::Room`].
-pub fn mls_group_id(room: &str) -> Result<Digest32, RoomError> {
+pub fn mls_group_id(room: &str, gen: u64) -> Result<Digest32, RoomError> {
     if !is_group_ref(room) {
         return Err(RoomError::Room);
     }
     Ok(Sha256::digest(cde::encode(&Value::Array(vec![
         t(MLS_GROUP_LABEL),
         t(room),
+        Value::Uint(gen),
     ])))
     .into())
 }
 
-/// The id of a room's call MLS group (CC 5.1):
-/// `SHA-256(CDE(["CEG-mls-call-group/2", room, call]))`, `call` the call's
-/// id as bytes.
+/// The id of a room's call MLS group at generation `gen` (CC 5.1; ruling
+/// M4): `SHA-256(CDE(["CEG-mls-call-group/3", room, call, gen]))`, `call` the
+/// call's id as bytes.
 ///
 /// # Errors
 /// [`RoomError::Room`].
-pub fn mls_call_group_id(room: &str, call: &[u8]) -> Result<Digest32, RoomError> {
+pub fn mls_call_group_id(room: &str, call: &[u8], gen: u64) -> Result<Digest32, RoomError> {
     if !is_group_ref(room) {
         return Err(RoomError::Room);
     }
@@ -338,6 +342,7 @@ pub fn mls_call_group_id(room: &str, call: &[u8]) -> Result<Digest32, RoomError>
         t(MLS_CALL_GROUP_LABEL),
         t(room),
         b(call),
+        Value::Uint(gen),
     ])))
     .into())
 }

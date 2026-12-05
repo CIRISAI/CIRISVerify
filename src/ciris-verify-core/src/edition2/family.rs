@@ -103,14 +103,14 @@ impl FamilyModel for BTreeMap<String, FamilyRule> {
 /// `data/cc/family_authorship.json`.
 pub const FAMILY_AUTHORSHIP_JSON: &str = include_str!("../../data/cc/family_authorship.json");
 /// The CC commit the extract comes from.
-pub const FAMILY_MODEL_CC_COMMIT: &str = "8bf8e0d";
+pub const FAMILY_MODEL_CC_COMMIT: &str = "ee06cae";
 /// SHA-256 (lowercase hex) of the vendored extract, LF line endings.
 pub const FAMILY_AUTHORSHIP_SHA256: &str =
-    "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa";
+    "7ac6469d136e340be83fbcc8ebd0643858f844f1941ebb17ce7850bc4d75167c";
 /// SHA-256 of the family model the extract is cut from (its
 /// `_meta.source_sha256`).
 pub const FAMILY_MODEL_SHA256: &str =
-    "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f";
+    "69f1dbf0191c76aa8e2ab60388643c32132316446b72f19379826dcc1b6d4289";
 
 /// Second-signer members the vendored model cannot resolve from the row: a
 /// `gap` (the text names no member), `owner_of_sub` (the owner the

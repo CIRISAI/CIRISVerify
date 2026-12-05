@@ -49,7 +49,7 @@
 //!
 //! - **the leaf vouch** ([`check_leaf_vouch`]): an `mls:leaf_vouch` row is a
 //!   member's vouch for the MLS leaf key of one of its devices (CC 5.1). Its
-//!   author is its subject, `suite` is 0x004D, `leaves` is 1, 8 or 32 blinded
+//!   author is its subject, `suite` is 0x004D or 0xF04D, `leaves` is 1, 8 or 32 blinded
 //!   elements, and its term is at most 30 days. It names no row, but under a
 //!   room key the head of its voice roster. What an entry discloses is the
 //!   door's ([`super::leaf_vouch`]).
@@ -101,8 +101,26 @@ pub const COHORT_SCOPES: [&str; 7] = [
 pub const KEEPS_CITES_NO_END: &str = "keeps_cites_no_end";
 /// The leaf vouch's family id (registry prefix `mls:leaf_vouch`).
 pub const LEAF_VOUCH_FAMILY: &str = "mls:leaf_vouch";
-/// The MLS ciphersuite a vouched leaf signs under: 0x004D (CC 5.1).
-pub const LEAF_VOUCH_SUITE: u64 = 0x004D;
+/// The classical MLS ciphersuite a vouched leaf may sign under: 0x004D (77),
+/// an Ed25519 leaf signature and a 32-byte leaf key (CC 5.1).
+pub const LEAF_SUITE_CLASSICAL: u64 = 0x004D;
+/// The composite MLS ciphersuite: 0xF04D (61517), 0x004D with the leaf
+/// signature the CC 2.6.1.7 composite (signature scheme 0xFE4D), a 1984-byte
+/// leaf key (CIRISConstitution's ruling M6, 2026-12-04).
+pub const LEAF_SUITE_COMPOSITE: u64 = 0xF04D;
+/// The two suites a leaf vouch's and a room roster's `suite` may name.
+pub const LEAF_SUITES: [u64; 2] = [LEAF_SUITE_CLASSICAL, LEAF_SUITE_COMPOSITE];
+
+/// The length of a leaf key under `suite`: 32 under 0x004D, 1984 under
+/// 0xF04D, `None` for any other suite.
+#[must_use]
+pub const fn leaf_key_len(suite: u64) -> Option<usize> {
+    match suite {
+        LEAF_SUITE_CLASSICAL => Some(32),
+        LEAF_SUITE_COMPOSITE => Some(ciris_crypto::composite::PUBLIC_KEY_LEN),
+        _ => None,
+    }
+}
 /// `leaf_vouch_max_secs`: the longest term of a leaf vouch, 30 days (CC 5.1).
 pub const LEAF_VOUCH_MAX_SECS: u64 = 30 * 86_400;
 /// The lengths a leaf vouch's `leaves` array may have (CC 5.1).
@@ -117,6 +135,20 @@ pub const MLS_COMMIT_FAMILY: &str = "mls:commit";
 pub const MLS_WELCOME_FAMILY: &str = "mls:welcome";
 /// `view_consent:{class}` (CC 4.5.13, CC 3.1.9.2).
 pub const VIEW_CONSENT_FAMILY: &str = "view_consent:.class";
+/// `trace:{form}:{version}` (CC 3.1.5); its `complete` leaf is the agent's
+/// own trace.
+pub const TRACE_FAMILY: &str = "trace:.form:.version";
+/// The run kinds a trace may state (CC 3.1.5, closed). A `mock` trace reads
+/// here; it is refused at federation-tier admission (`trace_run_kind_mock`),
+/// which is the store's.
+pub const TRACE_RUN_KINDS: [&str; 6] = [
+    "production",
+    "prod-personal",
+    "prod-managed",
+    "qa",
+    "battery",
+    "mock",
+];
 /// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
 pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
@@ -449,9 +481,10 @@ pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
 ///
 /// [`Invalid::LeafVouchPresentationInvalid`] where `leaves` is not an array
 /// of length exactly 1, 8 or 32; [`Invalid::Malformed`] naming `author` (not
-/// an identity reference, or not the `sub`), `suite` (not 77), `leaves` (an
+/// an identity reference, or not the `sub`), `suite` (neither 77 nor
+/// 61517), `leaves` (an
 /// element that is not a blinded element, or more than one under a room
-/// key), `valid_from`, `valid_until` (absent, not later than `valid_from`,
+/// element that is not a blinded element), `valid_from`, `valid_until` (absent, not later than `valid_from`,
 /// or more than [`LEAF_VOUCH_MAX_SECS`] after it) or `refs` (anything but
 /// the one role `also.voice`).
 pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
@@ -459,7 +492,11 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
     if !author.is_some_and(|a| is_identity_ref(a) && a == sub) {
         return Err(bad("author"));
     }
-    if payload.get_text("suite").and_then(Value::as_u64) != Some(LEAF_VOUCH_SUITE) {
+    if !payload
+        .get_text("suite")
+        .and_then(Value::as_u64)
+        .is_some_and(|s| LEAF_SUITES.contains(&s))
+    {
         return Err(bad("suite"));
     }
     let leaves = payload
@@ -485,8 +522,10 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
     if until <= from || until > from.saturating_add(LEAF_VOUCH_MAX_SECS * 1000) {
         return Err(bad("valid_until"));
     }
-    // It names no row, but for a room key the head of its voice roster; a
-    // room key signs a row of one entry.
+    // It names no row, but the head of the signer's voice roster: a room
+    // key's, or a self's key roster in which the signing key is seated (CC
+    // ruling M10). Which of the two signs is not a shape fact, so a room
+    // key's one entry is not read here.
     if let Some(refs) = payload.get_text("refs") {
         let only_voice = refs.as_map().is_some_and(|m| {
             matches!(m, [(k, also)] if k.as_text() == Some("also")
@@ -495,9 +534,6 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
         });
         if !only_voice {
             return Err(bad("refs"));
-        }
-        if leaves.len() != 1 {
-            return Err(bad("leaves"));
         }
     }
     Ok(())
@@ -955,17 +991,46 @@ fn message_bytes(payload: &Value) -> Result<&[u8], Invalid> {
         .ok_or(invalid("message"))
 }
 
+/// The `suite` of an MLS row: 0x004D or 0xF04D (CC ruling M9, 2026-12-04).
+fn mls_suite(payload: &Value) -> Result<u64, Invalid> {
+    payload
+        .get_text("suite")
+        .and_then(Value::as_u64)
+        .filter(|s| LEAF_SUITES.contains(s))
+        .ok_or(invalid("suite"))
+}
+
 /// An `mls:key_package:v1` row (CC 5.1, CC 3.1.4): `message` a byte string
-/// (the serialized KeyPackage), and `refs`, where present, only the head of
-/// the signer's voice roster under the `also` role `voice`.
+/// (the serialized KeyPackage), `suite` 0x004D or 0xF04D and always carried
+/// (CC ruling M9), `last_resort` the literal `true` where carried (M12), and
+/// `refs`, where present, only `also` roles: the head of the signer's voice
+/// roster under `voice`, and the one `mls:commit` row its signer joined at
+/// under `cites` (exactly one; CC v1.0-rc23-pre15). No reader checks the
+/// cited row's family: a cite of another row is admitted and closes nothing
+/// in Kernel's reading.
 ///
 /// # Errors
-/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+/// [`Invalid::PayloadInvalid`] naming `message`, `suite`, `last_resort` or
+/// `refs`.
 pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
     message_bytes(payload)?;
+    mls_suite(payload)?;
+    // `last_resort` is the literal `true` where present (CC ruling M12); that
+    // it agrees with the KeyPackage inside `message` is the door's.
+    if payload
+        .get_text("last_resort")
+        .is_some_and(|v| !matches!(v, Value::Bool(true)))
+    {
+        return Err(invalid("last_resort"));
+    }
     match also_roles(payload) {
         None => Ok(()),
-        Some((roles, false)) if roles.iter().all(|(r, _)| *r == "voice") && !roles.is_empty() => {
+        Some((roles, false))
+            if !roles.is_empty()
+                && roles
+                    .iter()
+                    .all(|(r, n)| *r == "voice" || (*r == "cites" && *n == 1)) =>
+        {
             Ok(())
         },
         Some(_) => Err(invalid("refs")),
@@ -973,26 +1038,52 @@ pub fn check_mls_key_package(payload: &Value) -> Result<(), Invalid> {
 }
 
 /// An `mls:commit:v1` row (CC 5.1, CC 3.1.4): `message` a byte string (the
-/// serialized Commit) and `refs` naming the roster head it realises under
-/// `head`; the KeyPackages it spends ride under the `also` role `cites`.
+/// serialized Commit); `mls = { gen, suite }` always carried (CC ruling M9;
+/// [`super::group::check_roster_mls`]'s shape); `call` a 32-byte string,
+/// only on a call group's Commit; `evidence_refs` (the tree blob) only under
+/// 0xF04D and then exactly one digest (that a Commit adding a member names
+/// one is the door's: the shape reader cannot see adds); no `group`; and `refs` naming the roster head it realises under
+/// `head`, the KeyPackages it spends under the `also` role `cites`, and
+/// where its signer is a roster key the head of that voice roster under
+/// `voice` (CC ruling M10; [`super::check_refs`] holds it to one). Whether
+/// `mls` is the roster's is the door's.
 ///
 /// # Errors
-/// [`Invalid::PayloadInvalid`] naming `message` or `refs`.
+/// [`Invalid::PayloadInvalid`] naming `message`, `mls`, `call`,
+/// `evidence_refs`, `group` or `refs`.
 pub fn check_mls_commit(payload: &Value) -> Result<(), Invalid> {
     message_bytes(payload)?;
+    let mls = payload.get_text("mls").ok_or(invalid("mls"))?;
+    super::group::check_roster_mls(mls)?;
+    if payload
+        .get_text("call")
+        .is_some_and(|c| c.as_bytes().is_none_or(|b| b.len() != 32))
+    {
+        return Err(invalid("call"));
+    }
+    if let Some(e) = payload.get_text("evidence_refs") {
+        let composite = mls.get_text("suite").and_then(Value::as_u64) == Some(LEAF_SUITE_COMPOSITE);
+        if !composite || e.as_array().is_none_or(|a| a.len() != 1) {
+            return Err(invalid("evidence_refs"));
+        }
+    }
+    if payload.get_text("group").is_some() {
+        return Err(invalid("group"));
+    }
     if refs_member(payload, "head").is_none() {
         return Err(invalid("refs"));
     }
     match also_roles(payload) {
-        Some((roles, _)) if roles.iter().all(|(r, _)| *r == "cites") => Ok(()),
+        Some((roles, _)) if roles.iter().all(|(r, _)| matches!(*r, "cites" | "voice")) => Ok(()),
         _ => Err(invalid("refs")),
     }
 }
 
 /// An `mls:welcome:v1` row (CC 5.1, CC 5.4.4): placed at `self`; `message`
 /// the deterministic encoding of `[enc, ct]` with `enc` exactly 1120 bytes;
-/// `refs` naming exactly one Commit under the `also` role `cites`, and no
-/// head. Whether it opens is the joiner's alone (`mls_welcome_unopened`,
+/// `refs` naming exactly one Commit under the `also` role `cites`, the
+/// signer's voice roster head under `voice` where it names one (CC ruling
+/// M10), and no head. Whether it opens is the joiner's alone (`mls_welcome_unopened`,
 /// [`super::room::open_mls_welcome`]), never the door's.
 ///
 /// # Errors
@@ -1005,7 +1096,14 @@ pub fn check_mls_welcome(payload: &Value) -> Result<(), Invalid> {
         return Err(invalid("message"));
     }
     match also_roles(payload) {
-        Some((roles, false)) if roles.as_slice() == [("cites", 1)] => Ok(()),
+        Some((roles, false))
+            if roles.iter().filter(|(r, _)| *r == "cites").count() == 1
+                && roles
+                    .iter()
+                    .all(|r| matches!(r, ("cites", 1) | ("voice", _))) =>
+        {
+            Ok(())
+        },
         _ => Err(invalid("refs")),
     }
 }
@@ -1021,6 +1119,60 @@ pub fn check_view_consent(payload: &Value) -> Result<(), Invalid> {
         Some((roles, false)) if roles.as_slice() == [("cites", 1)] => Ok(()),
         _ => Err(invalid("refs")),
     }
+}
+
+/// A `trace:complete` row (CC 3.1.5, CDDL `trace-complete`): exactly one of
+/// `trace` (the post-scrub trace inline, a map keyed by text) and `manifest`
+/// (the oversize form, `trace-manifest`: `schema` `"trace_manifest:v1"`,
+/// `content_hash` `"sha256:"` and 64 lowercase hex, `byte_len` an integer of
+/// at least 1, `component_count` an integer of at least 0); `run_kind` one
+/// of [`TRACE_RUN_KINDS`]; and `refs`, where carried (the agent has an
+/// owner), naming the owner-binding under `head`. A row off the shape is
+/// refused, never truncated.
+///
+/// # Errors
+/// [`Invalid::TraceFieldShape`] naming `trace`, `manifest`, `run_kind` or
+/// `refs`.
+pub fn check_trace_complete(payload: &Value) -> Result<(), Invalid> {
+    let shape = |member| Invalid::TraceFieldShape { member };
+    match (payload.get_text("trace"), payload.get_text("manifest")) {
+        (Some(trace), None) => {
+            let fields = trace.as_map().ok_or(shape("trace"))?;
+            if fields.iter().any(|(k, _)| k.as_text().is_none()) {
+                return Err(shape("trace"));
+            }
+        },
+        (None, Some(manifest)) => check_trace_manifest(manifest).ok_or(shape("manifest"))?,
+        (Some(_), Some(_)) => return Err(shape("manifest")),
+        (None, None) => return Err(shape("trace")),
+    }
+    if !payload
+        .get_text("run_kind")
+        .and_then(Value::as_text)
+        .is_some_and(|k| TRACE_RUN_KINDS.contains(&k))
+    {
+        return Err(shape("run_kind"));
+    }
+    if let Some(refs) = payload.get_text("refs") {
+        if refs.get_text("head").is_none() {
+            return Err(shape("refs"));
+        }
+    }
+    Ok(())
+}
+
+/// `trace-manifest`'s four members (CC 3.1.5); others are open.
+fn check_trace_manifest(m: &Value) -> Option<()> {
+    m.as_map()?;
+    (m.get_text("schema")?.as_text()? == "trace_manifest:v1").then_some(())?;
+    let hash = m
+        .get_text("content_hash")?
+        .as_text()?
+        .strip_prefix("sha256:")?;
+    (hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(())?;
+    matches!(m.get_text("byte_len")?, Value::Uint(n) if *n >= 1).then_some(())?;
+    matches!(m.get_text("component_count")?, Value::Uint(_)).then_some(())
 }
 
 /// The reader's call: apply the rule of `family` to `payload`, by the leaf
@@ -1061,6 +1213,10 @@ pub(super) fn check_family_shape(
         MLS_COMMIT_FAMILY => check_mls_commit(payload),
         MLS_WELCOME_FAMILY => check_mls_welcome(payload),
         VIEW_CONSENT_FAMILY => check_view_consent(payload),
+        TRACE_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
+            Some("complete") => check_trace_complete(payload),
+            _ => Ok(()),
+        },
         WINDOW_FAMILY => check_window_step(
             family::dimension_leaf(family_id, payload).as_deref(),
             payload,
@@ -1139,6 +1295,10 @@ mod tests {
     fn without(mut p: Vec<(&'static str, Value)>, k: &str) -> Vec<(&'static str, Value)> {
         p.retain(|(n, _)| *n != k);
         p
+    }
+
+    fn map(p: Vec<(&'static str, Value)>) -> Value {
+        Value::Map(p.into_iter().map(|(k, v)| (t(k), v)).collect())
     }
 
     fn check(p: Vec<(&'static str, Value)>) -> Result<(), Invalid> {
@@ -1274,6 +1434,103 @@ mod tests {
                 ])
             )),
             bad("refs")
+        );
+    }
+
+    /// `trace-complete` (CC 3.1.5), CC's refusal cases at pre14 among them.
+    #[test]
+    fn trace_complete_shape() {
+        let manifest = |hash: &str, len: Value, count: Value| {
+            Value::Map(vec![
+                (t("schema"), t("trace_manifest:v1")),
+                (t("content_hash"), t(hash)),
+                (t("byte_len"), len),
+                (t("component_count"), count),
+            ])
+        };
+        let good_hash = format!("sha256:{}", "ab".repeat(32));
+        let inline = || {
+            vec![
+                ("dimension", t("trace:complete:v1")),
+                (
+                    "trace",
+                    Value::Map(vec![
+                        (t("trace_level"), t("generic")),
+                        (t("components"), Value::Array(vec![])),
+                    ]),
+                ),
+                ("run_kind", t("production")),
+                ("refs", Value::Map(vec![(t("head"), row_ref())])),
+            ]
+        };
+        let oversize = |m: Value| with(without(without(inline(), "trace"), "refs"), "manifest", m);
+        let shape = |p: Vec<(&'static str, Value)>| {
+            check_trace_complete(&map(p)).map_err(|e| match e {
+                Invalid::TraceFieldShape { member } => member,
+                e => panic!("{e:?}"),
+            })
+        };
+        let m_ok = manifest(&good_hash, Value::Uint(70_000), Value::Uint(12));
+        assert_eq!(shape(inline()), Ok(()));
+        assert_eq!(shape(oversize(m_ok.clone())), Ok(()));
+        assert_eq!(
+            shape(with(oversize(m_ok.clone()), "run_kind", t("mock"))),
+            Ok(())
+        );
+        assert_eq!(shape(without(inline(), "refs")), Ok(()));
+        // Refused, by member.
+        assert_eq!(shape(without(inline(), "run_kind")), Err("run_kind"));
+        assert_eq!(
+            shape(with(inline(), "run_kind", t("test"))),
+            Err("run_kind")
+        );
+        assert_eq!(
+            shape(with(inline(), "trace", t("a trace as text"))),
+            Err("trace")
+        );
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(t("also"), Value::Map(vec![]))])
+            )),
+            Err("refs")
+        );
+        assert_eq!(shape(without(inline(), "trace")), Err("trace"));
+        assert_eq!(shape(with(inline(), "manifest", m_ok)), Err("manifest"));
+        let bad = |m| assert_eq!(shape(oversize(m)), Err("manifest"));
+        bad(Value::Map(vec![
+            (t("schema"), t("trace_manifest:v2")),
+            (t("content_hash"), t(&good_hash)),
+            (t("byte_len"), Value::Uint(1)),
+            (t("component_count"), Value::Uint(0)),
+        ]));
+        bad(manifest(&"ab".repeat(32), Value::Uint(1), Value::Uint(0)));
+        bad(manifest(
+            &format!("sha256:{}", "AB".repeat(32)),
+            Value::Uint(1),
+            Value::Uint(0),
+        ));
+        bad(manifest(&good_hash, Value::Uint(0), Value::Uint(0)));
+        bad(manifest(&good_hash, Value::Uint(1), Value::int(-1)));
+        bad(Value::Map(vec![
+            (t("schema"), t("trace_manifest:v1")),
+            (t("content_hash"), t(&good_hash)),
+            (t("component_count"), Value::Uint(0)),
+        ]));
+        // The family's call reads the leaf: `trace:complete` only.
+        assert!(
+            check_family_shape(TRACE_FAMILY, "s", &map(without(inline(), "run_kind"))).is_err()
+        );
+        let other = with(
+            without(inline(), "run_kind"),
+            "dimension",
+            t("trace:summary:v1"),
+        );
+        assert_eq!(check_family_shape(TRACE_FAMILY, "s", &map(other)), Ok(()));
+        assert_eq!(
+            Invalid::TraceFieldShape { member: "trace" }.token(),
+            Some("trace_field_shape_violation")
         );
     }
 }

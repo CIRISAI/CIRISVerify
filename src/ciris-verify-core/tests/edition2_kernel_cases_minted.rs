@@ -236,7 +236,7 @@ fn selftest_minted_reads_back() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's seat cases (CIRISKernel kernel-v0.6.12 f5d2c58, `crates/ciris-kernel/tests/vectors/seats.json`,
+/// Kernel's seat cases (CIRISKernel kernel-v0.6.22 69bcd6a (CC v1.0-rc23-pre15), `crates/ciris-kernel/tests/vectors/seats.json`,
 /// eighteen cases: r8 to r10 re-cut, the grant naming a node whose owner accepts it, and the two negatives
 /// `r8_acceptance_by_grantee_not_seated` and `r8_person_grantee_not_seated`, whose answers are the kernel's), minted
 /// here. None carries a fault, so every statement is Valid at the door, the private room's and
@@ -263,7 +263,7 @@ fn kernel_seats_read_back_valid() {
     assert_eq!(n, 329);
 }
 
-/// Kernel's key-view cases (CIRISKernel kernel-v0.6.12 f5d2c58, `tests/vectors/keyview.json`, twelve cases;
+/// Kernel's key-view cases (CIRISKernel kernel-v0.6.22 69bcd6a (CC v1.0-rc23-pre15), `tests/vectors/keyview.json`, twelve cases;
 /// case 31's old-key statement marked `outside_record`), minted here. Every statement's
 /// verdict at verify's door, the case's own records, occurrences and nothing else held: no revocation is put in
 /// the directory (CC 2.4.1.1: the after-revocation reading is read-time only, never a door refusal).
@@ -288,7 +288,7 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel kernel-v0.6.12 f5d2c58, `tests/vectors/persons.json`, eighteen cases),
+/// Kernel's persons cases (CIRISKernel kernel-v0.6.22 69bcd6a (CC v1.0-rc23-pre15), `tests/vectors/persons.json`, eighteen cases),
 /// minted here: every statement's verdict at the door, row level then family check. An occurrence carries its
 /// author's and the new key's statements; another roster key approves by an `objection:assent:v1` row (`cohort`
 /// self, `cohort_key_id` the identity, `cohort_scope` self, `refs.answers` the occurrence), labelled `as.*`.
@@ -312,7 +312,7 @@ fn kernel_persons_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's voices cases, room keys at scope `key` (CIRISKernel kernel-v0.6.12 f5d2c58,
+/// Kernel's voices cases, room keys at scope `key` (CIRISKernel kernel-v0.6.22 69bcd6a (CC v1.0-rc23-pre15),
 /// `tests/vectors/voices.json`), minted here: every statement's verdict at the door, row level then family check.
 #[test]
 fn kernel_voices_door_verdicts() {

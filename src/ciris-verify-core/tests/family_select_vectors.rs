@@ -27,9 +27,9 @@ const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
 /// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc20 d4bd2a6).
-const VECTORS_SHA256: &str = "549f036a79b0ba8953ef99a63c5a65f348316ac9841c1eea032f04e5319db8cf";
-/// CC ships 278 vectors at v1.0-rc23-pre12 (8bf8e0d).
-const VECTOR_COUNT: usize = 278;
+const VECTORS_SHA256: &str = "cf043525f48445e82d5dff0c922d6db04ad1bfa0b77025ef3a2548ad124bfbdd";
+/// CC ships 279 vectors at v1.0-rc23-pre15 (ee06cae).
+const VECTOR_COUNT: usize = 279;
 
 fn lf(s: &str) -> String {
     s.replace("\r\n", "\n")
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "8bf8e0d");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "ee06cae");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa"
+        "7ac6469d136e340be83fbcc8ebd0643858f844f1941ebb17ce7850bc4d75167c"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.
@@ -135,8 +135,8 @@ fn vendored_files_are_the_pinned_ones() {
 fn extract_shape() {
     let extract: Value = serde_json::from_str(FAMILY_AUTHORSHIP_JSON).unwrap();
     let fams = extract["families"].as_object().unwrap();
-    assert_eq!(fams.len(), 193);
-    assert_eq!(vendored_family_ids().count(), 193);
+    assert_eq!(fams.len(), 194);
+    assert_eq!(vendored_family_ids().count(), 194);
     let (mut plain, mut arms, mut gap) = (0, 0, 0);
     for (prefix, f) in fams {
         let v = vendored_family(&family_id(prefix)).unwrap();
@@ -152,8 +152,8 @@ fn extract_shape() {
             assert_eq!(parse_cell(text).unwrap(), v.authorship.arms, "{prefix}");
         }
     }
-    // CC's split at v1.0-rc23-pre12 (8bf8e0d): 165 generic cells, 28 cc-table cells as arms, no gap.
-    assert_eq!((plain, arms, gap), (165, 28, 0));
+    // CC's split at v1.0-rc23-pre15 (ee06cae): 166 generic cells, 28 cc-table cells as arms, no gap.
+    assert_eq!((plain, arms, gap), (166, 28, 0));
     for (prefix, c) in count_cells() {
         assert_eq!(
             parse_cell(c.value.as_deref().unwrap()).unwrap(),

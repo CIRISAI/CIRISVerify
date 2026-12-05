@@ -17,6 +17,12 @@
 //! placement, so under pre12 they no longer read); `private_room_v1.json`
 //! (derived values, bindings, seals) is unchanged, and v3's generator checks
 //! it rather than writing it.
+//!
+//! Its MLS group ids are `CEG-mls-group/2` and `CEG-mls-call-group/2`, which
+//! 23.14.0 replaced with `/3` and a generation (CIRISConstitution's ruling
+//! M4); those cases stay in the file and are no longer replayed
+//! (`leaf_vouch_suites_v1.json` holds the `/3` ids). Its door cases are all
+//! under 0x004D, read at a group whose head states 0x004D with no stop.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
 use std::collections::BTreeMap;
@@ -24,14 +30,14 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_crypto::xwing::XWingSecretKey;
 use ciris_verify_core::cde;
+use ciris_verify_core::edition2::family_shapes::LEAF_SUITE_CLASSICAL;
 use ciris_verify_core::edition2::keys::check_key_record;
 use ciris_verify_core::edition2::leaf_vouch::{check_leaf_at_door, LeafDoor};
 use ciris_verify_core::edition2::room::{
     binding_challenge_secret, binding_challenge_with_rng, binding_confirm_with_rng,
-    binding_key_name, binding_open, mls_call_group_id, mls_group_id, open_invitation,
-    open_room_wrap, seal_invitation_with_rng, seal_room_wrap_with_rng, seat_commitment,
-    seat_commitment_input, seat_commitment_opens, BindingClaim, BindingConfirmation,
-    BindingContext, BindingOpening, ConfirmInput, RoomSealed,
+    binding_key_name, binding_open, open_invitation, open_room_wrap, seal_invitation_with_rng,
+    seal_room_wrap_with_rng, seat_commitment, seat_commitment_input, seat_commitment_opens,
+    BindingClaim, BindingConfirmation, BindingContext, BindingOpening, ConfirmInput, RoomSealed,
 };
 use ciris_verify_core::edition2::{
     check_identity_occurrence, thumbprint, verify_row_statement, Digest32, Invalid, Verdict,
@@ -150,20 +156,9 @@ fn derived_values() {
             h(&c["name_hex"])
         );
     }
-    for c in list(&f, "mls_group_id", 2) {
-        assert_eq!(
-            mls_group_id(s(&c["room"])).unwrap().to_vec(),
-            h(&c["id_hex"])
-        );
-    }
-    for c in list(&f, "mls_call_group_id", 3) {
-        assert_eq!(
-            mls_call_group_id(s(&c["room"]), &h(&c["call_hex"]))
-                .unwrap()
-                .to_vec(),
-            h(&c["id_hex"])
-        );
-    }
+    // The `/2` MLS group ids (two chat, three call) are no longer replayed.
+    list(&f, "mls_group_id", 2);
+    list(&f, "mls_call_group_id", 3);
 }
 
 #[test]
@@ -345,13 +340,19 @@ fn invalid(i: &Invalid) -> String {
 #[test]
 fn row_statements() {
     let f = rows();
+    // CC ruling M10 (2026-12-04): `voice` on a leaf vouch no longer says a
+    // room key signs it, so a room key's one entry is the leaf door's
+    // (`LeafDoor::signer_is_room_key`), not the shape's. This file stays
+    // byte-identical; the one answer that moves is recorded here.
+    let moved = |id: &str| (id == "vouch_room_key_8").then_some("valid");
     for c in list(&f, "row_statements", 57) {
         let got = match verify_row_statement(&h(&c["statement_hex"]), &held(c)) {
             Verdict::Valid(_) => "valid".to_owned(),
             Verdict::Invalid(i) => invalid(&i),
             Verdict::Waiting { .. } => "waiting".to_owned(),
         };
-        assert_eq!(got, s(&c["expect"]), "{}", c["id"]);
+        let id = c["id"].as_str().unwrap();
+        assert_eq!(got, moved(id).unwrap_or(s(&c["expect"])), "{id}");
     }
 }
 
@@ -367,16 +368,36 @@ fn leaf_door() {
             }
         });
         let leaf_key = d32(&c["leaf_key_hex"]);
+        // The key the row verified under; with no row, any held key (the
+        // door refuses before it reads the signer).
+        let keys = held(c);
+        let signer = row
+            .as_ref()
+            .and_then(|r| keys.get(&r.kid))
+            .or_else(|| keys.values().next())
+            .cloned()
+            .unwrap_or_else(|| {
+                CompositeSigningKey::from_seeds(&[0; 32], &[0; 32])
+                    .public_key()
+                    .clone()
+            });
         let door = LeafDoor {
+            signer: &signer,
+            signer_is_room_key: false,
             room: s(&c["room"]),
             leaf_key: &leaf_key,
+            suite: LEAF_SUITE_CLASSICAL,
             member: s(&c["member"]),
             now_ms: c["now_ms"].as_u64().unwrap(),
             withdrawn: c["withdrawn"].as_bool().unwrap(),
+            classical_stop_ms: None,
         };
         let got = match check_leaf_at_door(row.as_ref(), &door) {
             Ok(entry) => {
-                assert_eq!((entry.room.as_str(), entry.leaf_key), (door.room, leaf_key));
+                assert_eq!(
+                    (entry.room.as_str(), entry.leaf_key.as_slice(), entry.suite),
+                    (door.room, &leaf_key[..], LEAF_SUITE_CLASSICAL)
+                );
                 "ok"
             },
             Err(r) => r.token(),
