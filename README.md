@@ -134,7 +134,33 @@ ciris-verify identity create --module libykcs11.so --label eric-moore --provisio
 | [`FSD/FSD-001`](FSD/FSD-001_CIRISVERIFY_PROTOCOL.md) | Full protocol specification (authoritative) |
 | [`protocol/ciris_verify.proto`](protocol/ciris_verify.proto) | Public gRPC/protobuf API contract |
 
-## License & contact
+## License and ethical use
 
-AGPL-3.0-or-later — the binary is fully open source; hardware key material
-never is. Engineering: `engineering@ciris.ai`.
+CIRISVerify is licensed under the **GNU AGPL-3.0** (see `LICENSE`). This project is intended
+for **ethical use cases only**, as understood by the
+[CIRIS Constitution](https://github.com/CIRISAI/CIRISConstitution). We state precisely how
+that intention binds, because pretending a copyright license can carry it would be false:
+
+- **The code license is pure AGPL-3.0, with no added restrictions.** The AGPL grants its
+  freedoms without discrimination by field of use, and its terms (§7, §10) do not permit
+  bolting an ethics clause onto it; a license modified to do so would no longer be the AGPL
+  and would be incompatible with the ecosystem this project belongs to. The AGPL's network
+  copyleft is itself the structural safeguard we rely on most: anyone operating a modified
+  CIRISVerify as a service must offer its source to that service's users.
+- **The name is where the ethics gate is enforceable.** "CIRISVerify" and the CIRIS marks
+  (CIRIS is a trademark of CIRIS L3C) may be used only by deployments consistent with the
+  CIRIS Constitution. Forks are welcome under the AGPL; calling an unethical deployment by
+  this project's name is not.
+- **The community is governed by the Constitution.** Contribution, maintainer support,
+  partnership, and any commercial licensing beyond the AGPL are extended only to
+  Constitution-aligned uses, at the maintainers' discretion.
+
+If your use case needs a grant the AGPL does not give, the ethical-use review IS the
+licensing conversation: contact the maintainers.
+
+The license identifier is `AGPL-3.0-or-later`. The binary is fully open source; hardware key
+material never is.
+
+## Contact
+
+Engineering: `engineering@ciris.ai`.
