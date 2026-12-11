@@ -1,0 +1,29 @@
+{
+  "_meta": {
+    "what": "The provisional wire of ciris_build_tool::edition2::routes (CIRISVerify#384): every path and body the tool sends. A change of route is a change in routes.rs and here.",
+    "provisional": true,
+    "as_of": "the server's branch on 2026-12-11: POST /v1/builds, GET /v1/builds/{version}, GET /v1/builds/hash/{manifest_hash}, GET /v1/builds/manifest/{manifest_hash}; no draft route, no PUT",
+    "recorded": "written by hand from the route list; nothing here was recorded from a live server"
+  },
+  "inputs": {
+    "version": "2.9.0+local",
+    "manifest_hash": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "statement_hex": "d2840102",
+    "blob_hex": "a0"
+  },
+  "register": {
+    "method": "POST",
+    "path": "/v1/builds",
+    "body": { "statement": "d2840102", "manifest": "a0" }
+  },
+  "by_version": { "method": "GET", "path": "/v1/builds/2.9.0%2Blocal" },
+  "by_hash": {
+    "method": "GET",
+    "path": "/v1/builds/hash/00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+  },
+  "manifest_by_hash": {
+    "method": "GET",
+    "path": "/v1/builds/manifest/00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+  },
+  "flow": ["POST register", "GET by_hash", "GET manifest_by_hash"]
+}

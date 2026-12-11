@@ -300,16 +300,17 @@ enum Cmd {
         output: PathBuf,
     },
 
-    /// Register a build as an edition-2 manifest row with a server 0.7.0
-    /// canonical (CIRISVerify#384): draft from the server, sign the
-    /// draft's Sig_structure with the pipeline's composite key (after
-    /// checking the drafted row through Verify's own reader), post the
-    /// COSE statement, upload the blob, and fail unless the read-back
-    /// says the row stands and its blob is held. With --tree the row is a
-    /// `provenance:file_manifest:{target}` row over the tree's
+    /// Sign a build as an edition-2 manifest row and register it with a
+    /// canonical (CIRISVerify#384). The tool writes the row payload itself,
+    /// signs it with the pipeline's composite key, and reads it back
+    /// through Verify's own reader before anything leaves. Then it posts
+    /// the statement with its blob and fails unless the read-back says the
+    /// row stands and the server serves the same blob. The routes are
+    /// provisional (`ciris_build_tool::edition2::routes`). With --tree the
+    /// row is a `provenance:file_manifest:{target}` row over the tree's
     /// `ciris-file-manifest/1` blob; with --manifest it is a
     /// `provenance:build_manifest:{target}` row over that
-    /// `ciris-binary-manifest/1` blob.
+    /// `ciris-binary-manifest/1` blob. With --dry-run nothing is sent.
     RegisterEdition2 {
         /// The server's base URL. Falls back to `$REGISTRY_URL`.
         #[arg(long)]
@@ -359,6 +360,32 @@ enum Cmd {
         /// The pipeline's ML-DSA-65 seed (32 bytes, raw).
         #[arg(long)]
         mldsa_secret: PathBuf,
+
+        /// `refs.head`: the row id of the bundle in force (64 hex digits).
+        #[arg(long)]
+        head: String,
+
+        /// `refs.also.stands_on`: the row id of the owner's acceptance of the
+        /// pipeline's grant (64 hex digits).
+        #[arg(long)]
+        stands_on: String,
+
+        /// `refs.also.cites`: the row id of a manifest row this build
+        /// bundles (64 hex digits); repeat for each.
+        #[arg(long, num_args = 0..)]
+        cites: Vec<String>,
+
+        /// `asserted_at` in POSIX milliseconds. Default: now.
+        #[arg(long)]
+        asserted_at: Option<u64>,
+
+        /// Write the signed statement here.
+        #[arg(long)]
+        statement_output: Option<PathBuf>,
+
+        /// Sign and check the statement, send nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -641,6 +668,9 @@ fn main() -> Result<()> {
             let (m, bytes) = ciris_build_tool::edition2::emit_file_manifest(
                 &tree, &rules, &project, &version, &target,
             )?;
+            if let Some(w) = ciris_build_tool::edition2::blob_bound(bytes.len())? {
+                eprintln!("{w}");
+            }
             fs::write(&output, &bytes).with_context(|| format!("write {}", output.display()))?;
             eprintln!(
                 "File manifest: {} files under {}, written to {}",
@@ -669,15 +699,26 @@ fn main() -> Result<()> {
             tree_output,
             ed25519_seed,
             mldsa_secret,
+            head,
+            stands_on,
+            cites,
+            asserted_at,
+            statement_output,
+            dry_run,
         } => {
+            use ciris_build_tool::edition2::routes::{register, HttpTransport};
             use ciris_build_tool::edition2::{
-                emit_file_manifest, load_key, register, Edition2Request, HttpTransport,
+                blob_bound, emit_file_manifest, load_key, mint_statement, parse_row_id, RowRequest,
             };
             use ciris_verify_core::edition2::build_standing::ManifestKind;
 
-            let server = match server.or_else(|| std::env::var("REGISTRY_URL").ok()) {
-                Some(s) => s,
-                None => anyhow::bail!("pass --server or set REGISTRY_URL"),
+            let server = if dry_run {
+                None
+            } else {
+                match server.or_else(|| std::env::var("REGISTRY_URL").ok()) {
+                    Some(s) => Some(s),
+                    None => anyhow::bail!("pass --server, set REGISTRY_URL, or pass --dry-run"),
+                }
             };
             let (kind, blob) = match (tree, manifest) {
                 (Some(root), _) => {
@@ -703,25 +744,53 @@ fn main() -> Result<()> {
                 },
                 (None, None) => anyhow::bail!("pass --tree or --manifest"),
             };
+            if let Some(w) = blob_bound(blob.len())? {
+                eprintln!("{w}");
+            }
+            let cites = cites
+                .iter()
+                .map(|c| parse_row_id(c))
+                .collect::<Result<Vec<_>>>()?;
+            let asserted_at = match asserted_at {
+                Some(t) => t,
+                None => u64::try_from(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .context("clock before 1970")?
+                        .as_millis(),
+                )
+                .context("clock out of range")?,
+            };
             let key = load_key(&mldsa_secret, &ed25519_seed)?;
-            let bearer = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
-            let transport = HttpTransport::new(&server, bearer)?;
-            let req = Edition2Request {
+            let req = RowRequest {
                 kind,
                 project: &project,
                 version: &version,
                 target: &target,
                 blob: &blob,
-                key: &key,
+                head: parse_row_id(&head)?,
+                stands_on: parse_row_id(&stands_on)?,
+                cites: &cites,
+                asserted_at,
             };
-            let done = register(&transport, &req).context("register-edition2")?;
+            let (statement, row_id) = mint_statement(&key, &req)?;
             eprintln!(
-                "OK: {} {} {} stands (row {}), blob held",
-                project,
-                version,
-                target,
-                hex::encode(done.row_id)
+                "Signed and checked: {} row {} ({project} {version} {target})",
+                kind.family(),
+                hex::encode(row_id)
             );
+            if let Some(out) = &statement_output {
+                fs::write(out, &statement).with_context(|| format!("write {}", out.display()))?;
+            }
+            if let Some(server) = server {
+                let bearer = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
+                let transport = HttpTransport::new(&server, bearer)?;
+                register(&transport, &statement, &blob).context("register-edition2")?;
+                eprintln!(
+                    "OK: {project} {version} {target} stands (row {}), blob held",
+                    hex::encode(row_id)
+                );
+            }
         },
     }
 

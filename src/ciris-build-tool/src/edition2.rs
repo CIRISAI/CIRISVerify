@@ -1,50 +1,48 @@
-//! `ciris-build-sign register-edition2`: register a build as an edition-2
-//! manifest row with a canonical that reads them (CIRISVerify#384, server
-//! 0.7.0), and `ciris-build-sign file-manifest`: emit the
+//! Edition-2 manifest rows for `ciris-build-sign` (CIRISVerify#384): the
 //! `ciris-file-manifest/1` blob of a directory tree (CC 3.1.2.1, "The
-//! file-tree manifest").
+//! file-tree manifest"), the row payload, the signed `COSE_Sign1` statement,
+//! and the check that the statement reads as this build's row before it
+//! leaves. None of this depends on a server.
 //!
-//! ## The flow (two calls; the tool never needs persist)
+//! The registration with a canonical over HTTP is [`routes`], whose paths
+//! and bodies are provisional.
 //!
-//! 1. `POST /v1/builds/draft` with `{project, version, target,
-//!    manifest_hash, manifest_size, pipeline_key_id}` (and `family` for a
-//!    file tree; see below). The server fills `refs.head` and
-//!    `refs.also.stands_on` and answers the draft as `{protected, payload,
-//!    sig_structure}`, each hex.
-//! 2. The tool recomputes `sig_structure` from `protected` and `payload` and
-//!    refuses a draft whose `sig_structure` differs; it never signs bytes it
-//!    did not build. It signs with the pipeline's composite key (Ed25519 +
-//!    ML-DSA-65, [`ciris_crypto::composite::CompositeSigningKey`], the signature the edition-2 row
-//!    reader checks), assembles the tag-18 `COSE_Sign1`, and reads it back
-//!    through Verify's own row reader
-//!    ([`ciris_verify_core::edition2::build_standing::read_manifest_row`])
-//!    under the pipeline's key. It refuses the draft unless the row reads
-//!    Valid and names this pipeline, project, version, target, manifest
-//!    digest and size. Only then `POST /v1/builds` with `{statement: hex}`.
-//! 3. `PUT /v1/builds/{row}/manifest` with the blob's bytes (`{row}` the row
-//!    id, lowercase hex).
-//! 4. `GET /v1/builds/{project}/{version}?target={target}`: fails unless the
-//!    answer says `stands: true` and `blob_held: true`.
+//! ## The row
 //!
-//! The server answers 403 with the refusal when the key holds no counted,
-//! owner-accepted grant for the project, and 202 `waiting` with `lacks` while
-//! the grant is still counted: the tool reports either and exits non-zero (on
-//! 202 it still uploads the blob, so the row stands once the count lands).
+//! [`row_payload`] writes the payload CC 3.1.2.1 states, as the vendored
+//! standing reader reads it:
+//! - `author`: the pipeline's identity reference (also the CWT `iss` and
+//!   `sub`);
+//! - `dimension`: `{family stem}:{target}:v1`;
+//! - the descriptor: `build` (build manifest) or `tree` (file tree), each
+//!   `{project, version, manifest_hash, manifest_size}`, none on an approval;
+//! - `evidence_refs`: the blob's digest;
+//! - `cohort_scope`: `federation`;
+//! - `refs`: `head` (the bundle in force), `also.stands_on` (the owner's
+//!   acceptance of the pipeline's grant), and `also.cites` (the manifest rows
+//!   the row composes, CC 3.1.2.1 "Builds that compose", required on an
+//!   approval);
+//! - `asserted_at`: milliseconds, the caller's.
 //!
-//! ## What is not settled
+//! The tool cannot learn `head` or the acceptance on its own: the operator
+//! passes both, as row ids.
 //!
-//! No server 0.7.0 exists yet. The paths and the members above are the
-//! issue's (CIRISVerify#384, 2026-12-08). These were chosen here and are not
-//! settled with the server:
-//! - `manifest_hash` is sent as 64 lowercase hex digits;
-//! - a file-tree draft adds `"family": "provenance:file_manifest"`, and a
-//!   build draft keeps the issue's six members exactly;
-//! - the `{row}` of the PUT is the row id as 64 lowercase hex digits;
-//! - the read-back's members are `stands` and `blob_held`;
-//! - a 403 body's `refusal` and a 202 body's `lacks` are reported as given.
+//! [`mint_statement`] signs the whole statement with the pipeline's composite
+//! key. [`sign_given`] signs a `Sig_structure` handed in (for a canonical
+//! that drafts the header and payload) after rebuilding it from the
+//! protected header and payload, and [`assemble_statement`] writes the
+//! tag-18 `COSE_Sign1`. Either way [`check_statement`] reads the statement
+//! back through Verify's row reader under the pipeline's own key, and
+//! refuses it unless it names this pipeline, project, version, target and
+//! blob.
 //!
-//! The tests run the flow against a scripted transport. Nothing here has run
-//! against a live server.
+//! ## Size
+//!
+//! [`blob_bound`] refuses a blob over [`file_manifest::MAX_BLOB_LEN`] (8 MiB,
+//! CC `file_manifest_max_bytes`) and warns over [`REPLICATION_LIMIT`]
+//! (1 MiB, the replication limit, CIRISEdge#1070).
+
+pub mod routes;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -54,13 +52,23 @@ use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde::{self, Value};
 use ciris_verify_core::edition2::build_standing::{read_manifest_row, ManifestKind, Reading};
 use ciris_verify_core::edition2::file_manifest::{self, FileEntry, FileManifest};
-use ciris_verify_core::edition2::{identity_ref, sig_structure, thumbprint, Digest32};
+use ciris_verify_core::edition2::{
+    hash_digest_value, identity_ref, row_ref, sig_structure, sign_row_statement, thumbprint,
+    Digest32,
+};
 use ciris_verify_core::security::build_manifest::{walk_file_tree, ExemptRules};
 use sha2::{Digest as _, Sha256};
 
 /// The tool named in a blob's `tool` member: the generator and its version,
 /// and nothing about the run.
 pub const TOOL: &str = concat!("ciris-build-sign/", env!("CARGO_PKG_VERSION"));
+
+/// Above this many bytes a blob is warned about: it exceeds the replication
+/// limit (1 MiB, CIRISEdge#1070), so peers may not carry it.
+pub const REPLICATION_LIMIT: usize = 1 << 20;
+
+/// The `COSE_Sign1` tag.
+const TAG_COSE_SIGN1: u64 = 18;
 
 // =============================================================================
 // The file-tree manifest blob
@@ -71,7 +79,8 @@ pub const TOOL: &str = concat!("ciris-build-sign/", env!("CARGO_PKG_VERSION"));
 /// relative to `root` with `/` separators, its length and its SHA-256. The
 /// entries are sorted by the bytes of their paths. Returns the decoded
 /// manifest and its deterministic encoding, which [`file_manifest::decode`]
-/// reads back to the same value.
+/// reads back to the same value. The size bound is the caller's
+/// ([`blob_bound`]).
 ///
 /// # Errors
 ///
@@ -107,353 +116,262 @@ pub fn emit_file_manifest(
     Ok((m, bytes))
 }
 
-// =============================================================================
-// Transport
-// =============================================================================
-
-/// One HTTP answer: its status and its body as JSON (`Null` when the body is
-/// empty, a JSON string when it is not JSON).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Reply {
-    /// The HTTP status.
-    pub status: u16,
-    /// The body.
-    pub body: serde_json::Value,
-}
-
-/// The three requests the flow makes, so the flow runs against a live server
-/// ([`HttpTransport`]) or a scripted one (tests).
-pub trait Transport {
-    /// `POST {path}` with a JSON body.
-    ///
-    /// # Errors
-    /// A transport failure (not an HTTP status).
-    fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<Reply>;
-    /// `PUT {path}` with `application/octet-stream` bytes.
-    ///
-    /// # Errors
-    /// A transport failure.
-    fn put_bytes(&self, path: &str, body: &[u8]) -> Result<Reply>;
-    /// `GET {path}`.
-    ///
-    /// # Errors
-    /// A transport failure.
-    fn get(&self, path: &str) -> Result<Reply>;
-}
-
-/// The live transport: blocking `reqwest` against a base URL, with an
-/// optional bearer token.
-pub struct HttpTransport {
-    base: String,
-    bearer: Option<String>,
-    client: reqwest::blocking::Client,
-}
-
-impl HttpTransport {
-    /// A transport to `base` (a trailing `/` is dropped).
-    ///
-    /// # Errors
-    /// The client cannot be built.
-    pub fn new(base: &str, bearer: Option<String>) -> Result<Self> {
-        Ok(Self {
-            base: base.trim_end_matches('/').to_owned(),
-            bearer,
-            client: reqwest::blocking::Client::builder()
-                .build()
-                .context("build reqwest client")?,
-        })
+/// The size bound on a blob of `len` bytes: refused over
+/// [`file_manifest::MAX_BLOB_LEN`] (8 MiB); over [`REPLICATION_LIMIT`]
+/// (1 MiB) the warning to print; otherwise `None`.
+///
+/// # Errors
+///
+/// A blob over 8 MiB.
+pub fn blob_bound(len: usize) -> Result<Option<String>> {
+    if len > file_manifest::MAX_BLOB_LEN {
+        bail!(
+            "the blob is {len} bytes, over the 8 MiB bound ({} bytes); refused",
+            file_manifest::MAX_BLOB_LEN
+        );
     }
-
-    fn send(&self, rb: reqwest::blocking::RequestBuilder, what: &str) -> Result<Reply> {
-        let rb = match &self.bearer {
-            Some(t) => rb.bearer_auth(t),
-            None => rb,
-        };
-        let resp = rb.send().with_context(|| what.to_owned())?;
-        let status = resp.status().as_u16();
-        let text = resp.text().unwrap_or_default();
-        let body = if text.trim().is_empty() {
-            serde_json::Value::Null
-        } else {
-            serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text))
-        };
-        Ok(Reply { status, body })
-    }
-}
-
-impl Transport for HttpTransport {
-    fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<Reply> {
-        let url = format!("{}{path}", self.base);
-        self.send(self.client.post(&url).json(body), &format!("POST {url}"))
-    }
-
-    fn put_bytes(&self, path: &str, body: &[u8]) -> Result<Reply> {
-        let url = format!("{}{path}", self.base);
-        self.send(
-            self.client
-                .put(&url)
-                .header("content-type", "application/octet-stream")
-                .body(body.to_vec()),
-            &format!("PUT {url}"),
+    Ok((len > REPLICATION_LIMIT).then(|| {
+        format!(
+            "warning: the blob is {len} bytes, over the 1 MiB replication limit \
+             ({REPLICATION_LIMIT} bytes, CIRISEdge#1070); peers may not replicate it"
         )
-    }
-
-    fn get(&self, path: &str) -> Result<Reply> {
-        let url = format!("{}{path}", self.base);
-        self.send(self.client.get(&url), &format!("GET {url}"))
-    }
-}
-
-/// Percent-encode a path segment or query value: every byte outside RFC
-/// 3986's unreserved set.
-#[must_use]
-pub fn pct(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    }))
 }
 
 // =============================================================================
-// The flow
+// The row
 // =============================================================================
 
-/// What one registration is about.
-pub struct Edition2Request<'a> {
-    /// The family the row is drafted under.
+/// What one row is about.
+pub struct RowRequest<'a> {
+    /// The family the row is signed under.
     pub kind: ManifestKind,
-    /// The project, as the blob and the grant name it.
+    /// The project, as the blob and the grant name it (an approval's comes
+    /// from its blob).
     pub project: &'a str,
     /// The version, as the blob names it.
     pub version: &'a str,
     /// The target: the family's `{target}`, as the blob names it.
     pub target: &'a str,
-    /// The blob's bytes (`ciris-binary-manifest/1` or `ciris-file-manifest/1`).
+    /// The blob's bytes (`ciris-binary-manifest/1`, or `ciris-file-manifest/1`
+    /// for a file tree and an approval).
     pub blob: &'a [u8],
-    /// The pipeline's composite key.
-    pub key: &'a CompositeSigningKey,
+    /// `refs.head`: the bundle in force, a row id.
+    pub head: Digest32,
+    /// `refs.also.stands_on`: the owner's acceptance of the pipeline's grant.
+    pub stands_on: Digest32,
+    /// `refs.also.cites`: the manifest rows this row composes (required on
+    /// an approval: the build the agent runs on).
+    pub cites: &'a [Digest32],
+    /// `asserted_at`, POSIX milliseconds.
+    pub asserted_at: u64,
 }
 
-impl Edition2Request<'_> {
-    /// The pipeline's identity reference (its key's thumbprint), sent as
-    /// `pipeline_key_id` and required as the row's signer.
-    #[must_use]
-    pub fn pipeline(&self) -> String {
-        identity_ref(&thumbprint(self.key.public_key()))
-    }
-
+impl RowRequest<'_> {
     /// The blob's SHA-256.
     #[must_use]
     pub fn manifest_hash(&self) -> Digest32 {
         Sha256::digest(self.blob).into()
     }
-
-    /// The body of `POST /v1/builds/draft`.
-    #[must_use]
-    pub fn draft_body(&self) -> serde_json::Value {
-        let mut b = serde_json::json!({
-            "project": self.project,
-            "version": self.version,
-            "target": self.target,
-            "manifest_hash": hex::encode(self.manifest_hash()),
-            "manifest_size": self.blob.len(),
-            "pipeline_key_id": self.pipeline(),
-        });
-        if self.kind == ManifestKind::FileTree {
-            b["family"] = serde_json::Value::String(self.kind.attest_family().to_owned());
-        }
-        b
-    }
 }
 
-/// A draft as the server answers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Draft {
-    /// The protected header's bytes.
-    pub protected: Vec<u8>,
-    /// The payload's bytes.
-    pub payload: Vec<u8>,
-    /// The server's `Sig_structure`, compared with the one rebuilt here.
-    pub sig_structure: Vec<u8>,
+/// The pipeline's identity reference (its key's thumbprint): the row's
+/// `author`, `iss` and `sub`.
+#[must_use]
+pub fn pipeline_of(key: &CompositeSigningKey) -> String {
+    identity_ref(&thumbprint(key.public_key()))
 }
 
-impl Draft {
-    /// Read `{protected, payload, sig_structure}`, each hex.
-    ///
-    /// # Errors
-    /// A member absent or not hex.
-    pub fn from_json(v: &serde_json::Value) -> Result<Self> {
-        let h = |k: &str| -> Result<Vec<u8>> {
-            let s = v
-                .get(k)
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| anyhow!("draft has no {k}"))?;
-            hex::decode(s).with_context(|| format!("draft {k} is not hex"))
-        };
-        Ok(Self {
-            protected: h("protected")?,
-            payload: h("payload")?,
-            sig_structure: h("sig_structure")?,
-        })
-    }
+fn t(s: &str) -> Value {
+    Value::Text(s.to_owned())
 }
 
-/// Sign a draft and check the statement before it leaves: the server's
-/// `sig_structure` must be the one rebuilt from `protected` and `payload`;
-/// the signed statement must read Valid through Verify's manifest-row reader
-/// under the pipeline's own key, as a row of `req.kind`, signed by the
-/// pipeline, naming `req`'s project, version and target and the blob's digest
-/// and length. Returns the statement's bytes and its row id.
+/// The row's payload (module docs) for `pipeline`.
 ///
 /// # Errors
-/// Any check above.
-pub fn sign_draft(req: &Edition2Request<'_>, draft: &Draft) -> Result<(Vec<u8>, Digest32)> {
-    let ss = sig_structure(&draft.protected, &draft.payload);
-    if ss != draft.sig_structure {
-        bail!("the draft's sig_structure is not the Sig_structure of its protected header and payload; not signed");
+///
+/// An approval that cites no row.
+pub fn row_payload(req: &RowRequest<'_>, pipeline: &str) -> Result<Value> {
+    let digest = req.manifest_hash();
+    let mut also = vec![(t("stands_on"), Value::Array(vec![row_ref(&req.stands_on)]))];
+    if !req.cites.is_empty() {
+        // A set: each element's deterministic encoding strictly increasing.
+        let mut cites: Vec<Value> = req.cites.iter().map(row_ref).collect();
+        cites.sort_by_key(cde::encode);
+        cites.dedup();
+        also.push((t("cites"), Value::Array(cites)));
+    } else if req.kind == ManifestKind::Approval {
+        bail!("an approval names the manifest row of the build the agent runs on (--cites)");
     }
-    let sig = req
-        .key
-        .sign(&ss)
-        .map_err(|e| anyhow!("composite sign: {e}"))?;
-    let statement = cde::encode(&Value::Tag(
-        18,
+    let stem = match req.kind {
+        ManifestKind::Approval => "agent_files:build",
+        k => k.attest_family(),
+    };
+    let mut p = vec![
+        (t("author"), t(pipeline)),
+        (t("dimension"), t(&format!("{stem}:{}:v1", req.target))),
+        (
+            t("evidence_refs"),
+            Value::Array(vec![hash_digest_value(&digest)]),
+        ),
+        (t("cohort_scope"), t("federation")),
+        (
+            t("refs"),
+            Value::Map(vec![
+                (t("head"), row_ref(&req.head)),
+                (t("also"), Value::Map(also)),
+            ]),
+        ),
+        (t("asserted_at"), Value::Uint(req.asserted_at)),
+    ];
+    if req.kind != ManifestKind::Approval {
+        p.push((
+            t(req.kind.descriptor_member()),
+            Value::Map(vec![
+                (t("project"), t(req.project)),
+                (t("version"), t(req.version)),
+                (t("manifest_hash"), hash_digest_value(&digest)),
+                (t("manifest_size"), Value::Uint(req.blob.len() as u64)),
+            ]),
+        ));
+    }
+    Ok(Value::Map(p))
+}
+
+/// Sign the row (a `scores` row of `req.kind`'s family, `iss` = `sub` = the
+/// pipeline) and check it ([`check_statement`]). Returns the statement and
+/// its row id.
+///
+/// # Errors
+///
+/// A payload that cannot be written, a signing failure, or a statement that
+/// does not check.
+pub fn mint_statement(
+    key: &CompositeSigningKey,
+    req: &RowRequest<'_>,
+) -> Result<(Vec<u8>, Digest32)> {
+    let pipeline = pipeline_of(key);
+    let payload = row_payload(req, &pipeline)?;
+    let statement = sign_row_statement(
+        key,
+        &pipeline,
+        &pipeline,
+        "scores",
+        req.kind.family(),
+        &payload,
+        Vec::new(),
+    )
+    .map_err(|e| anyhow!("composite sign: {e}"))?;
+    let row_id = check_statement(key, req, &statement)?;
+    Ok((statement, row_id))
+}
+
+/// Sign a `Sig_structure` handed in: it must be the one rebuilt from
+/// `protected` and `payload`, or nothing is signed. Returns the tag-18
+/// statement ([`assemble_statement`]); check it with [`check_statement`]
+/// before it leaves.
+///
+/// # Errors
+///
+/// A `Sig_structure` that is not the one rebuilt, or a signing failure.
+pub fn sign_given(
+    key: &CompositeSigningKey,
+    protected: &[u8],
+    payload: &[u8],
+    given: &[u8],
+) -> Result<Vec<u8>> {
+    let ss = sig_structure(protected, payload);
+    if ss != given {
+        bail!(
+            "the Sig_structure handed in is not the Sig_structure of its protected header \
+             and payload; not signed"
+        );
+    }
+    let sig = key.sign(&ss).map_err(|e| anyhow!("composite sign: {e}"))?;
+    Ok(assemble_statement(protected, payload, &sig))
+}
+
+/// The tag-18 `COSE_Sign1` of a protected header, an empty unprotected map,
+/// a payload and a signature.
+#[must_use]
+pub fn assemble_statement(protected: &[u8], payload: &[u8], signature: &[u8]) -> Vec<u8> {
+    cde::encode(&Value::Tag(
+        TAG_COSE_SIGN1,
         Box::new(Value::Array(vec![
-            Value::Bytes(draft.protected.clone()),
+            Value::Bytes(protected.to_vec()),
             Value::Map(Vec::new()),
-            Value::Bytes(draft.payload.clone()),
-            Value::Bytes(sig),
+            Value::Bytes(payload.to_vec()),
+            Value::Bytes(signature.to_vec()),
         ])),
-    ));
-    let pk: &CompositePublicKey = req.key.public_key();
+    ))
+}
+
+/// Read `statement` back through Verify's manifest-row reader under the
+/// pipeline's own key, as a row of `req.kind`. It must read Valid, be signed
+/// by the pipeline, and name `req`'s target and the blob's digest (in
+/// `evidence_refs`); a build or tree row must also name `req`'s project and
+/// version and the blob's digest and length in its descriptor, and an
+/// approval must cite `req.cites`. Returns the row id.
+///
+/// # Errors
+///
+/// Any check above.
+pub fn check_statement(
+    key: &CompositeSigningKey,
+    req: &RowRequest<'_>,
+    statement: &[u8],
+) -> Result<Digest32> {
+    let pk: &CompositePublicKey = key.public_key();
     let keys: BTreeMap<Digest32, CompositePublicKey> =
         core::iter::once((thumbprint(pk), pk.clone())).collect();
-    let row = match read_manifest_row(req.kind, &statement, &keys) {
+    let row = match read_manifest_row(req.kind, statement, &keys) {
         Reading::Valid(r) => r,
         other => bail!(
-            "the drafted row does not read as a {} row: {}; not posted",
-            req.kind.attest_family(),
+            "the statement does not read as a {} row: {}; not sent",
+            req.kind.family(),
             other.token()
         ),
     };
-    let checks: [(&str, bool); 6] = [
-        ("signer", row.pipeline() == req.pipeline()),
-        ("project", row.project == req.project),
-        ("version", row.version == req.version),
+    let digest = req.manifest_hash();
+    let mut checks: Vec<(&str, bool)> = vec![
+        ("signer", row.pipeline() == pipeline_of(key)),
         ("target", row.target == req.target),
-        ("manifest_hash", row.manifest_hash == req.manifest_hash()),
-        (
-            "manifest_size",
-            u64::try_from(req.blob.len()).ok() == Some(row.manifest_size),
-        ),
+        ("evidence_refs", row.evidence_refs.contains(&digest)),
     ];
-    if let Some((what, _)) = checks.iter().find(|(_, ok)| !ok) {
-        bail!("the drafted row's {what} is not this build's; not posted");
+    if req.kind == ManifestKind::Approval {
+        checks.push((
+            "refs.also.cites",
+            req.cites.iter().all(|c| row.cites.contains(c)),
+        ));
+    } else {
+        checks.extend([
+            ("project", row.project == req.project),
+            ("version", row.version == req.version),
+            ("manifest_hash", row.manifest_hash == digest),
+            (
+                "manifest_size",
+                u64::try_from(req.blob.len()).ok() == Some(row.manifest_size),
+            ),
+        ]);
     }
-    Ok((statement, *row.row_id()))
+    if let Some((what, _)) = checks.iter().find(|(_, ok)| !ok) {
+        bail!("the statement's {what} is not this build's; not sent");
+    }
+    Ok(*row.row_id())
 }
 
-/// What a registration that reached the server ended with.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Registered {
-    /// The row id.
-    pub row_id: Digest32,
-    /// The read-back's body.
-    pub read_back: serde_json::Value,
-}
-
-fn ok_status(s: u16) -> bool {
-    (200..300).contains(&s)
-}
-
-/// Run the flow (module docs) over `t`. Each step is logged to stderr as
-/// `[k/4]`.
+/// Read a row id given as 64 hex digits (an optional `sha256:` prefix is
+/// dropped).
 ///
 /// # Errors
-/// A refused or failed step, a draft that does not check, a 202 (the grant is
-/// still counted), or a read-back that does not say the row stands and the
-/// blob is held.
-pub fn register(t: &dyn Transport, req: &Edition2Request<'_>) -> Result<Registered> {
-    // 1. The draft.
-    eprintln!(
-        "[1/4] POST /v1/builds/draft  ({} {} {} {}, {} bytes)",
-        req.kind.attest_family(),
-        req.project,
-        req.version,
-        req.target,
-        req.blob.len()
-    );
-    let r = t.post_json("/v1/builds/draft", &req.draft_body())?;
-    if !ok_status(r.status) {
-        bail!("POST /v1/builds/draft answered {}: {}", r.status, r.body);
-    }
-    let draft = Draft::from_json(&r.body)?;
-
-    // 2. Sign, check, post.
-    let (statement, row_id) = sign_draft(req, &draft)?;
-    let row_hex = hex::encode(row_id);
-    eprintln!("[2/4] POST /v1/builds  (row {row_hex})");
-    let r = t.post_json(
-        "/v1/builds",
-        &serde_json::json!({ "statement": hex::encode(&statement) }),
-    )?;
-    let waiting = match r.status {
-        403 => bail!(
-            "POST /v1/builds refused: {}",
-            r.body.get("refusal").unwrap_or(&r.body)
-        ),
-        202 => Some(
-            r.body
-                .get("lacks")
-                .cloned()
-                .unwrap_or_else(|| r.body.clone()),
-        ),
-        s if ok_status(s) => None,
-        s => bail!("POST /v1/builds answered {s}: {}", r.body),
-    };
-
-    // 3. The blob.
-    let path = format!("/v1/builds/{row_hex}/manifest");
-    eprintln!("[3/4] PUT {path}  ({} bytes)", req.blob.len());
-    let r = t.put_bytes(&path, req.blob)?;
-    if !ok_status(r.status) {
-        bail!("PUT {path} answered {}: {}", r.status, r.body);
-    }
-    if let Some(lacks) = waiting {
-        bail!(
-            "POST /v1/builds answered 202 waiting; lacks {lacks}. The blob is uploaded; \
-             the row stands once its grant is counted and accepted"
-        );
-    }
-
-    // 4. Read back.
-    let path = format!(
-        "/v1/builds/{}/{}?target={}",
-        pct(req.project),
-        pct(req.version),
-        pct(req.target)
-    );
-    eprintln!("[4/4] GET {path}");
-    let r = t.get(&path)?;
-    if !ok_status(r.status) {
-        bail!("GET {path} answered {}: {}", r.status, r.body);
-    }
-    let flag = |k: &str| r.body.get(k).and_then(serde_json::Value::as_bool) == Some(true);
-    if !flag("stands") || !flag("blob_held") {
-        bail!(
-            "the read-back does not say the row stands and its blob is held: {}",
-            r.body
-        );
-    }
-    Ok(Registered {
-        row_id,
-        read_back: r.body,
-    })
+///
+/// Not 64 hex digits.
+pub fn parse_row_id(s: &str) -> Result<Digest32> {
+    let h = s.strip_prefix("sha256:").unwrap_or(s);
+    hex::decode(h)
+        .ok()
+        .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+        .ok_or_else(|| anyhow!("{s} is not a row id (64 hex digits)"))
 }
 
 /// Load the pipeline's composite key from the two 32-byte seed files `sign`

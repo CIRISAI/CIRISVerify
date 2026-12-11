@@ -1,265 +1,47 @@
-//! `register-edition2` against a scripted server (CIRISVerify#384).
-//!
-//! No server 0.7.0 exists yet. The server here is scripted from the issue's
-//! description of the flow. It drafts the row as the edition-2 payload table
-//! states it (CC 2.6.1.4, the build manifest's and the file-tree manifest's
-//! rows), reads each posted statement through Verify's row reader, and
-//! answers as the issue says the server answers. The fixtures are built by
-//! this test; none was recorded from a live server.
+//! `ciris-build-sign`'s edition-2 rows (CIRISVerify#384): the tree blob, the
+//! row payload, the signed statement and its check, which need no server;
+//! and the provisional registration over HTTP against
+//! `tests/fixtures/edition2_routes.json` and a scripted server. The fixture
+//! was written by hand from the server branch's route list; nothing here
+//! was recorded from a live server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 
+use ciris_build_tool::edition2::routes::{self, register, Reply, Transport};
 use ciris_build_tool::edition2::{
-    emit_file_manifest, register, Draft, Edition2Request, Reply, Transport, TOOL,
+    assemble_statement, blob_bound, check_statement, emit_file_manifest, mint_statement,
+    pipeline_of, row_payload, sign_given, RowRequest, REPLICATION_LIMIT, TOOL,
 };
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde::{self, Value};
 use ciris_verify_core::edition2::build_manifest::{self, BinaryManifest, FunctionLeaf};
-use ciris_verify_core::edition2::build_standing::{read_manifest_row, ManifestKind, Reading};
-use ciris_verify_core::edition2::file_manifest;
-use ciris_verify_core::edition2::{
-    hash_digest_value, identity_ref, row_ref, sig_structure, sign_row_statement, thumbprint,
-    Digest32,
+use ciris_verify_core::edition2::build_standing::{
+    read_approval_row, read_manifest_row, ManifestKind, Reading,
 };
+use ciris_verify_core::edition2::file_manifest;
+use ciris_verify_core::edition2::{sig_structure, thumbprint, Digest32};
 use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
 
-const HEAD: [u8; 32] = [0x11; 32];
-const ACCEPTANCE: [u8; 32] = [0x22; 32];
+const HEAD: Digest32 = [0x11; 32];
+const ACCEPTANCE: Digest32 = [0x22; 32];
+const BUILD_ROW: Digest32 = [0x33; 32];
 const AT: u64 = 1_765_400_000_000;
+const FIXTURE: &str = include_str!("fixtures/edition2_routes.json");
 
 fn pipeline_key() -> CompositeSigningKey {
     CompositeSigningKey::from_seeds(&[5; 32], &[105; 32])
 }
 
-fn t(s: &str) -> Value {
-    Value::Text(s.to_owned())
+fn keys_of(k: &CompositeSigningKey) -> BTreeMap<Digest32, CompositePublicKey> {
+    let pk = k.public_key();
+    core::iter::once((thumbprint(pk), pk.clone())).collect()
 }
 
-/// What the scripted server does wrong, if anything.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Script {
-    Honest,
-    /// Drafts a descriptor whose manifest_hash is another blob's.
-    OtherDigest,
-    /// Drafts another project.
-    OtherProject,
-    /// Drafts another signer (`author` and `sub`): a key the tool does not
-    /// hold.
-    OtherSigner,
-    /// Drafts the row under the other manifest family.
-    OtherFamily,
-    /// Answers a sig_structure over another payload.
-    OtherSigStructure,
-    /// Answers 403 to the statement.
-    Refuse,
-    /// Answers 202 waiting to the statement.
-    Waiting,
-    /// Reads back a row that stands with its blob not held.
-    BlobNotHeld,
-}
-
-struct Server {
-    script: Script,
-    key: CompositeSigningKey,
-    log: RefCell<Vec<(String, String, Vec<u8>)>>,
-    posted_row: RefCell<Option<Digest32>>,
-}
-
-impl Server {
-    fn new(script: Script) -> Self {
-        Self {
-            script,
-            key: pipeline_key(),
-            log: RefCell::new(Vec::new()),
-            posted_row: RefCell::new(None),
-        }
-    }
-
-    fn calls(&self) -> Vec<String> {
-        self.log
-            .borrow()
-            .iter()
-            .map(|(m, p, _)| format!("{m} {p}"))
-            .collect()
-    }
-
-    /// The draft as a canonical would build it, from the request.
-    fn draft(&self, body: &serde_json::Value) -> serde_json::Value {
-        let s = |k: &str| body[k].as_str().unwrap().to_owned();
-        let tree = body.get("family").and_then(|f| f.as_str()) == Some("provenance:file_manifest");
-        let tree = if self.script == Script::OtherFamily {
-            !tree
-        } else {
-            tree
-        };
-        let (family, stem, member) = if tree {
-            (
-                "provenance:file_manifest:.target",
-                "provenance:file_manifest",
-                "tree",
-            )
-        } else {
-            (
-                "provenance:build_manifest:.target",
-                "provenance:build_manifest",
-                "build",
-            )
-        };
-        let mut digest: [u8; 32] = hex::decode(s("manifest_hash")).unwrap().try_into().unwrap();
-        if self.script == Script::OtherDigest {
-            digest = Sha256::digest(b"another blob").into();
-        }
-        let project = if self.script == Script::OtherProject {
-            "ciris-lens".to_owned()
-        } else {
-            s("project")
-        };
-        let signer = if self.script == Script::OtherSigner {
-            CompositeSigningKey::from_seeds(&[9; 32], &[109; 32])
-        } else {
-            CompositeSigningKey::from_seeds(&[5; 32], &[105; 32])
-        };
-        let iss = identity_ref(&thumbprint(signer.public_key()));
-        if self.script != Script::OtherSigner {
-            assert_eq!(s("pipeline_key_id"), iss, "the tool names its own key");
-        }
-        let payload = Value::Map(vec![
-            (t("author"), t(&iss)),
-            (t("dimension"), t(&format!("{stem}:{}:v1", s("target")))),
-            (
-                t(member),
-                Value::Map(vec![
-                    (t("project"), t(&project)),
-                    (t("version"), t(&s("version"))),
-                    (t("manifest_hash"), hash_digest_value(&digest)),
-                    (
-                        t("manifest_size"),
-                        Value::Uint(body["manifest_size"].as_u64().unwrap()),
-                    ),
-                ]),
-            ),
-            (
-                t("evidence_refs"),
-                Value::Array(vec![hash_digest_value(&digest)]),
-            ),
-            (t("cohort_scope"), t("federation")),
-            (
-                t("refs"),
-                Value::Map(vec![
-                    (t("head"), row_ref(&HEAD)),
-                    (
-                        t("also"),
-                        Value::Map(vec![(
-                            t("stands_on"),
-                            Value::Array(vec![row_ref(&ACCEPTANCE)]),
-                        )]),
-                    ),
-                ]),
-            ),
-            (t("asserted_at"), Value::Uint(AT)),
-        ]);
-        // The protected header and payload as the statement signer writes
-        // them; the server holds no private key, and this signature is
-        // discarded.
-        let st =
-            sign_row_statement(&signer, &iss, &iss, "scores", family, &payload, vec![]).unwrap();
-        let Value::Tag(18, inner) = cde::decode(&st).unwrap() else {
-            panic!("not a COSE_Sign1")
-        };
-        let a = inner.as_array().unwrap();
-        let protected = a[0].as_bytes().unwrap().to_vec();
-        let payload = a[2].as_bytes().unwrap().to_vec();
-        let ss = if self.script == Script::OtherSigStructure {
-            sig_structure(&protected, b"another payload")
-        } else {
-            sig_structure(&protected, &payload)
-        };
-        serde_json::json!({
-            "protected": hex::encode(protected),
-            "payload": hex::encode(payload),
-            "sig_structure": hex::encode(ss),
-        })
-    }
-
-    fn keys(&self) -> BTreeMap<Digest32, CompositePublicKey> {
-        let pk = self.key.public_key();
-        core::iter::once((thumbprint(pk), pk.clone())).collect()
-    }
-}
-
-impl Transport for Server {
-    fn post_json(&self, path: &str, body: &serde_json::Value) -> anyhow::Result<Reply> {
-        self.log.borrow_mut().push((
-            "POST".into(),
-            path.into(),
-            serde_json::to_vec(body).unwrap(),
-        ));
-        match path {
-            "/v1/builds/draft" => Ok(Reply {
-                status: 200,
-                body: self.draft(body),
-            }),
-            "/v1/builds" => {
-                let st = hex::decode(body["statement"].as_str().unwrap()).unwrap();
-                // The statement must read Valid as one family or the other.
-                let row = [ManifestKind::FileTree, ManifestKind::Build]
-                    .into_iter()
-                    .find_map(|k| match read_manifest_row(k, &st, &self.keys()) {
-                        Reading::Valid(r) => Some(r),
-                        _ => None,
-                    })
-                    .expect("the posted statement reads Valid");
-                *self.posted_row.borrow_mut() = Some(*row.row_id());
-                match self.script {
-                    Script::Refuse => Ok(Reply {
-                        status: 403,
-                        body: serde_json::json!({"refusal": "build_manifest_scope_not_granted"}),
-                    }),
-                    Script::Waiting => Ok(Reply {
-                        status: 202,
-                        body: serde_json::json!({"state": "waiting", "lacks": ["voice"]}),
-                    }),
-                    _ => Ok(Reply {
-                        status: 201,
-                        body: serde_json::json!({"row_id": hex::encode(row.row_id())}),
-                    }),
-                }
-            },
-            _ => panic!("POST {path}"),
-        }
-    }
-
-    fn put_bytes(&self, path: &str, body: &[u8]) -> anyhow::Result<Reply> {
-        self.log
-            .borrow_mut()
-            .push(("PUT".into(), path.into(), body.to_vec()));
-        let row = self.posted_row.borrow().expect("PUT after POST");
-        assert_eq!(path, format!("/v1/builds/{}/manifest", hex::encode(row)));
-        Ok(Reply {
-            status: 200,
-            body: serde_json::Value::Null,
-        })
-    }
-
-    fn get(&self, path: &str) -> anyhow::Result<Reply> {
-        self.log
-            .borrow_mut()
-            .push(("GET".into(), path.into(), Vec::new()));
-        Ok(Reply {
-            status: 200,
-            body: serde_json::json!({
-                "stands": true,
-                "blob_held": self.script != Script::BlobNotHeld,
-            }),
-        })
-    }
-}
-
-/// A tree of four files (one under an exempt directory, one with an exempt
+/// A tree of five files (one under an exempt directory, one with an exempt
 /// extension) and its blob.
 fn tree() -> (tempfile::TempDir, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
@@ -300,16 +82,41 @@ fn binary_blob() -> Vec<u8> {
     build_manifest::encode(&m).unwrap()
 }
 
-fn tree_request<'a>(blob: &'a [u8], key: &'a CompositeSigningKey) -> Edition2Request<'a> {
-    Edition2Request {
-        kind: ManifestKind::FileTree,
-        project: "ciris-agent",
-        version: "2.9.0",
-        target: "python-source-tree",
+fn request<'a>(kind: ManifestKind, blob: &'a [u8], cites: &'a [Digest32]) -> RowRequest<'a> {
+    let (project, version, target) = match kind {
+        ManifestKind::Build => ("ciris-verify", "23.16.0", "x86_64-unknown-linux-gnu"),
+        _ => ("ciris-agent", "2.9.0", "python-source-tree"),
+    };
+    RowRequest {
+        kind,
+        project,
+        version,
+        target,
         blob,
-        key,
+        head: HEAD,
+        stands_on: ACCEPTANCE,
+        cites,
+        asserted_at: AT,
     }
 }
+
+/// The protected header and payload bytes of a statement.
+fn parts(statement: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let Value::Tag(18, inner) = cde::decode(statement).unwrap() else {
+        panic!("not COSE_Sign1")
+    };
+    let Value::Array(a) = *inner else {
+        panic!("not an array")
+    };
+    match (&a[0], &a[2]) {
+        (Value::Bytes(p), Value::Bytes(q)) => (p.clone(), q.clone()),
+        _ => panic!("not bytes"),
+    }
+}
+
+// =============================================================================
+// Without a server
+// =============================================================================
 
 #[test]
 fn the_tree_blob_lists_the_installed_files_sorted() {
@@ -335,153 +142,387 @@ fn the_tree_blob_lists_the_installed_files_sorted() {
     assert_eq!(tree().1, bytes);
 }
 
+/// A build row and a tree row, minted and read back by Verify's reader as
+/// the standing reads them.
 #[test]
-fn a_tree_registers_end_to_end() {
-    let (_d, blob) = tree();
+fn build_and_tree_rows_mint_and_read_back() {
     let key = pipeline_key();
-    let server = Server::new(Script::Honest);
-    let req = tree_request(&blob, &key);
-    let done = register(&server, &req).unwrap();
-    assert_eq!(
-        server.calls(),
-        [
-            "POST /v1/builds/draft",
-            "POST /v1/builds",
-            &format!("PUT /v1/builds/{}/manifest", hex::encode(done.row_id)),
-            "GET /v1/builds/ciris-agent/2.9.0?target=python-source-tree",
-        ]
-    );
-    let log = server.log.borrow();
-    let draft: serde_json::Value = serde_json::from_slice(&log[0].2).unwrap();
-    assert_eq!(
-        draft,
-        serde_json::json!({
-            "project": "ciris-agent",
-            "version": "2.9.0",
-            "target": "python-source-tree",
-            "manifest_hash": hex::encode(Sha256::digest(&blob)),
-            "manifest_size": blob.len(),
-            "pipeline_key_id": identity_ref(&thumbprint(key.public_key())),
-            "family": "provenance:file_manifest",
-        })
-    );
-    // The bytes uploaded are the blob.
-    assert_eq!(log[2].2, blob);
-    // The posted statement is a file-tree row, signed by the pipeline, over
-    // the server's protected header and payload.
-    let posted: serde_json::Value = serde_json::from_slice(&log[1].2).unwrap();
-    let st = hex::decode(posted["statement"].as_str().unwrap()).unwrap();
-    let Reading::Valid(row) = read_manifest_row(ManifestKind::FileTree, &st, &server.keys()) else {
-        panic!("posted statement")
+    let (_d, tree_blob) = tree();
+    let bin = binary_blob();
+    for (kind, blob) in [
+        (ManifestKind::Build, bin.as_slice()),
+        (ManifestKind::FileTree, tree_blob.as_slice()),
+    ] {
+        let cites = [BUILD_ROW];
+        let req = request(kind, blob, &cites);
+        let (statement, row_id) = mint_statement(&key, &req).unwrap();
+        let Reading::Valid(row) = read_manifest_row(kind, &statement, &keys_of(&key)) else {
+            panic!("{kind:?} does not read")
+        };
+        assert_eq!(*row.row_id(), row_id);
+        assert_eq!(row.pipeline(), pipeline_of(&key));
+        assert_eq!(
+            (
+                row.project.as_str(),
+                row.version.as_str(),
+                row.target.as_str()
+            ),
+            (req.project, req.version, req.target)
+        );
+        let digest: Digest32 = Sha256::digest(blob).into();
+        assert_eq!(row.manifest_hash, digest);
+        assert_eq!(row.manifest_size, blob.len() as u64);
+        assert_eq!(row.evidence_refs, vec![digest]);
+        assert_eq!(row.head, HEAD);
+        assert_eq!(row.stands_on, Some(ACCEPTANCE));
+        assert_eq!(row.cites, vec![BUILD_ROW]);
+        let p = row_payload(&req, &pipeline_of(&key)).unwrap();
+        assert_eq!(
+            p.get_text("cohort_scope").and_then(Value::as_text),
+            Some("federation")
+        );
+        // The other family's reader refuses it.
+        let other = if kind == ManifestKind::Build {
+            ManifestKind::FileTree
+        } else {
+            ManifestKind::Build
+        };
+        assert!(!matches!(
+            read_manifest_row(other, &statement, &keys_of(&key)),
+            Reading::Valid(_)
+        ));
+    }
+}
+
+#[test]
+fn an_approval_mints_and_cites_its_build() {
+    let key = pipeline_key();
+    let (_d, blob) = tree();
+    let cites = [BUILD_ROW];
+    let req = request(ManifestKind::Approval, &blob, &cites);
+    let (statement, row_id) = mint_statement(&key, &req).unwrap();
+    let Reading::Valid(row) = read_approval_row(&statement, &keys_of(&key)) else {
+        panic!("the approval does not read")
     };
-    assert_eq!(*row.row_id(), done.row_id);
+    assert_eq!(*row.row_id(), row_id);
     assert_eq!(row.target, "python-source-tree");
-    let d = Draft::from_json(&server.draft(&draft)).unwrap();
-    let Value::Tag(18, inner) = cde::decode(&st).unwrap() else {
-        panic!()
-    };
-    let a = inner.as_array().unwrap();
-    assert_eq!(a[0].as_bytes().unwrap(), d.protected.as_slice());
-    assert_eq!(a[1], Value::Map(vec![]));
-    assert_eq!(a[2].as_bytes().unwrap(), d.payload.as_slice());
-}
-
-#[test]
-fn a_build_manifest_registers_end_to_end() {
-    let blob = binary_blob();
-    let key = pipeline_key();
-    let server = Server::new(Script::Honest);
-    let req = Edition2Request {
-        kind: ManifestKind::Build,
-        project: "ciris-verify",
-        version: "23.16.0",
-        target: "x86_64-unknown-linux-gnu",
-        blob: &blob,
-        key: &key,
-    };
-    register(&server, &req).unwrap();
-    let log = server.log.borrow();
-    let draft: serde_json::Value = serde_json::from_slice(&log[0].2).unwrap();
-    // A build draft keeps the issue's six members.
-    assert_eq!(draft.as_object().unwrap().len(), 6);
-    assert!(draft.get("family").is_none());
-    let posted: serde_json::Value = serde_json::from_slice(&log[1].2).unwrap();
-    let st = hex::decode(posted["statement"].as_str().unwrap()).unwrap();
-    assert!(matches!(
-        read_manifest_row(ManifestKind::Build, &st, &server.keys()),
-        Reading::Valid(_)
-    ));
-}
-
-/// A draft the tool must not sign: it stops after the draft, and posts
-/// nothing.
-fn refused_draft(script: Script, needle: &str) {
-    let (_d, blob) = tree();
-    let key = pipeline_key();
-    let server = Server::new(script);
-    let err = register(&server, &tree_request(&blob, &key)).unwrap_err();
-    assert!(
-        format!("{err:#}").contains(needle),
-        "{script:?}: {err:#} lacks {needle:?}"
+    assert_eq!(row.cites, vec![BUILD_ROW]);
+    assert_eq!(
+        row.evidence_refs,
+        vec![<[u8; 32]>::from(Sha256::digest(&blob))]
     );
-    assert_eq!(server.calls(), ["POST /v1/builds/draft"], "{script:?}");
+    let p = row_payload(&req, &pipeline_of(&key)).unwrap();
+    for absent in ["build", "tree", "score", "subject_key_ids"] {
+        assert!(p.get_text(absent).is_none(), "{absent}");
+    }
+    // An approval citing no row is not minted.
+    let e = mint_statement(&key, &request(ManifestKind::Approval, &blob, &[]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("--cites"), "{e}");
 }
 
 #[test]
-fn a_draft_over_another_blob_is_not_signed() {
-    refused_draft(Script::OtherDigest, "manifest_hash");
-}
-
-#[test]
-fn a_draft_for_another_project_is_not_signed() {
-    refused_draft(Script::OtherProject, "project");
-}
-
-#[test]
-fn a_draft_for_another_signer_is_not_signed() {
-    // The tool's key does not verify a statement whose kid is another key's.
-    refused_draft(Script::OtherSigner, "does not read");
-}
-
-#[test]
-fn a_draft_under_the_other_family_is_not_signed() {
-    refused_draft(Script::OtherFamily, "build_row_wrong_row");
-}
-
-#[test]
-fn a_draft_whose_sig_structure_is_not_its_own_is_not_signed() {
-    refused_draft(Script::OtherSigStructure, "sig_structure");
-}
-
-#[test]
-fn a_refusal_stops_before_the_upload() {
-    let (_d, blob) = tree();
+fn a_given_sig_structure_is_signed_only_when_it_is_its_own() {
     let key = pipeline_key();
-    let server = Server::new(Script::Refuse);
-    let err = register(&server, &tree_request(&blob, &key)).unwrap_err();
-    assert!(format!("{err:#}").contains("build_manifest_scope_not_granted"));
-    assert_eq!(server.calls().len(), 2);
+    let (_d, blob) = tree();
+    let req = request(ManifestKind::FileTree, &blob, &[]);
+    let (minted, row_id) = mint_statement(&key, &req).unwrap();
+    let (protected, payload) = parts(&minted);
+    // Its own: signed, assembled, and it checks as the same row.
+    let signed = sign_given(
+        &key,
+        &protected,
+        &payload,
+        &sig_structure(&protected, &payload),
+    )
+    .unwrap();
+    assert_eq!(check_statement(&key, &req, &signed).unwrap(), row_id);
+    // Over another payload: not signed.
+    let mut other = payload.clone();
+    other.push(0);
+    let e = sign_given(
+        &key,
+        &protected,
+        &payload,
+        &sig_structure(&protected, &other),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("not signed"), "{e}");
+    // A signature by another key over the same bytes does not check.
+    let stranger = CompositeSigningKey::from_seeds(&[9; 32], &[109; 32]);
+    let sig = stranger.sign(&sig_structure(&protected, &payload)).unwrap();
+    assert!(check_statement(&key, &req, &assemble_statement(&protected, &payload, &sig)).is_err());
 }
 
 #[test]
-fn waiting_uploads_the_blob_and_fails() {
-    let (_d, blob) = tree();
+fn a_statement_for_another_build_does_not_check() {
     let key = pipeline_key();
-    let server = Server::new(Script::Waiting);
-    let err = register(&server, &tree_request(&blob, &key)).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("202") && msg.contains("voice"), "{msg}");
-    let calls = server.calls();
-    assert_eq!(calls.len(), 3);
-    assert!(calls[2].starts_with("PUT "));
+    let (_d, blob) = tree();
+    let req = request(ManifestKind::FileTree, &blob, &[]);
+    let (statement, _) = mint_statement(&key, &req).unwrap();
+    let mut longer = blob.clone();
+    longer.push(0);
+    for (what, other) in [
+        (
+            "evidence_refs",
+            request(ManifestKind::FileTree, &longer, &[]),
+        ),
+        (
+            "project",
+            RowRequest {
+                project: "ciris-lens",
+                ..request(ManifestKind::FileTree, &blob, &[])
+            },
+        ),
+        (
+            "version",
+            RowRequest {
+                version: "2.9.1",
+                ..request(ManifestKind::FileTree, &blob, &[])
+            },
+        ),
+        (
+            "target",
+            RowRequest {
+                target: "py3-none-any",
+                ..request(ManifestKind::FileTree, &blob, &[])
+            },
+        ),
+    ] {
+        let e = check_statement(&key, &other, &statement)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains(what), "{what}: {e}");
+    }
+    // Signed by a key the request does not name.
+    let stranger = CompositeSigningKey::from_seeds(&[9; 32], &[109; 32]);
+    assert!(check_statement(&stranger, &req, &statement).is_err());
 }
 
 #[test]
-fn a_row_whose_blob_is_not_held_fails() {
-    let (_d, blob) = tree();
+fn the_blob_bound_warns_at_one_mib_and_refuses_over_eight() {
+    assert_eq!(blob_bound(REPLICATION_LIMIT).unwrap(), None);
+    let w = blob_bound(REPLICATION_LIMIT + 1).unwrap().unwrap();
+    assert!(w.contains("CIRISEdge#1070"), "{w}");
+    assert!(blob_bound(file_manifest::MAX_BLOB_LEN).unwrap().is_some());
+    let e = blob_bound(file_manifest::MAX_BLOB_LEN + 1)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("8 MiB"), "{e}");
+    assert_eq!(REPLICATION_LIMIT, 1 << 20);
+    assert_eq!(file_manifest::MAX_BLOB_LEN, 8 << 20);
+}
+
+// =============================================================================
+// The provisional routes
+// =============================================================================
+
+fn fixture() -> serde_json::Value {
+    serde_json::from_str(FIXTURE).unwrap()
+}
+
+#[test]
+fn the_routes_are_the_fixtures() {
+    let f = fixture();
+    let i = &f["inputs"];
+    let hash: Digest32 = hex::decode(i["manifest_hash"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let statement = hex::decode(i["statement_hex"].as_str().unwrap()).unwrap();
+    let blob = hex::decode(i["blob_hex"].as_str().unwrap()).unwrap();
+    assert_eq!(f["register"]["method"], "POST");
+    assert_eq!(routes::REGISTER, f["register"]["path"]);
+    assert_eq!(
+        routes::register_body(&statement, &blob),
+        f["register"]["body"]
+    );
+    assert_eq!(
+        routes::by_version(i["version"].as_str().unwrap()),
+        f["by_version"]["path"]
+    );
+    assert_eq!(routes::by_hash(&hash), f["by_hash"]["path"]);
+    assert_eq!(
+        routes::manifest_by_hash(&hash),
+        f["manifest_by_hash"]["path"]
+    );
+}
+
+/// What the scripted server does wrong, if anything.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Script {
+    Honest,
+    /// Answers 403 to the registration.
+    Refuse,
+    /// Answers 202 waiting to the registration.
+    Waiting,
+    /// Reads back a row that does not stand.
+    NotStanding,
+    /// Does not hold the blob.
+    BlobMissing,
+    /// Serves other bytes for the blob.
+    BlobOther,
+}
+
+/// A server scripted on the fixture's routes: it reads each posted statement
+/// through Verify's reader and keeps the blob it was given.
+struct Server {
+    script: Script,
+    key: CompositeSigningKey,
+    log: RefCell<Vec<String>>,
+    held: RefCell<Option<(Digest32, Vec<u8>)>>,
+}
+
+impl Server {
+    fn new(script: Script) -> Self {
+        Self {
+            script,
+            key: pipeline_key(),
+            log: RefCell::new(Vec::new()),
+            held: RefCell::new(None),
+        }
+    }
+
+    fn reply(status: u16, body: &serde_json::Value) -> Reply {
+        Reply {
+            status,
+            body: serde_json::to_vec(body).unwrap(),
+        }
+    }
+
+    /// The flow's calls, named as the fixture's `flow`.
+    fn flow(&self) -> Vec<String> {
+        self.log.borrow().clone()
+    }
+}
+
+impl Transport for Server {
+    fn post_json(&self, path: &str, body: &serde_json::Value) -> anyhow::Result<Reply> {
+        assert_eq!(path, routes::REGISTER);
+        self.log.borrow_mut().push("POST register".into());
+        let mut members: Vec<&str> = body
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        members.sort_unstable();
+        assert_eq!(members, ["manifest", "statement"]);
+        let statement = hex::decode(body["statement"].as_str().unwrap()).unwrap();
+        let blob = hex::decode(body["manifest"].as_str().unwrap()).unwrap();
+        let Reading::Valid(row) =
+            read_manifest_row(ManifestKind::FileTree, &statement, &keys_of(&self.key))
+        else {
+            return Ok(Self::reply(
+                400,
+                &serde_json::json!({"refusal": "statement_invalid"}),
+            ));
+        };
+        let digest: Digest32 = Sha256::digest(&blob).into();
+        assert_eq!(row.manifest_hash, digest, "the blob is the row's");
+        match self.script {
+            Script::Refuse => {
+                return Ok(Self::reply(
+                    403,
+                    &serde_json::json!({"refusal": "build_manifest_scope_not_granted"}),
+                ))
+            },
+            Script::Waiting => {
+                return Ok(Self::reply(202, &serde_json::json!({"lacks": ["voice"]})))
+            },
+            _ => {},
+        }
+        *self.held.borrow_mut() = Some((digest, blob));
+        Ok(Self::reply(
+            201,
+            &serde_json::json!({"row_id": hex::encode(row.row_id())}),
+        ))
+    }
+
+    fn get(&self, path: &str) -> anyhow::Result<Reply> {
+        let held = self.held.borrow().clone().unwrap();
+        if path == routes::by_hash(&held.0) {
+            self.log.borrow_mut().push("GET by_hash".into());
+            let stands = self.script != Script::NotStanding;
+            return Ok(Self::reply(200, &serde_json::json!({"stands": stands})));
+        }
+        if path == routes::manifest_by_hash(&held.0) {
+            self.log.borrow_mut().push("GET manifest_by_hash".into());
+            return Ok(match self.script {
+                Script::BlobMissing => Self::reply(404, &serde_json::Value::Null),
+                Script::BlobOther => Reply {
+                    status: 200,
+                    body: b"other bytes".to_vec(),
+                },
+                _ => Reply {
+                    status: 200,
+                    body: held.1,
+                },
+            });
+        }
+        panic!("unexpected GET {path}");
+    }
+}
+
+fn run(script: Script) -> (Server, anyhow::Result<routes::Registered>) {
     let key = pipeline_key();
-    let server = Server::new(Script::BlobNotHeld);
-    let err = register(&server, &tree_request(&blob, &key)).unwrap_err();
-    assert!(format!("{err:#}").contains("blob is held"));
-    assert_eq!(server.calls().len(), 4);
+    let (_d, blob) = tree();
+    let req = request(ManifestKind::FileTree, &blob, &[]);
+    let (statement, _) = mint_statement(&key, &req).unwrap();
+    let server = Server::new(script);
+    let r = register(&server, &statement, &blob);
+    (server, r)
+}
+
+#[test]
+fn a_tree_registers_on_the_fixture_routes() {
+    let (server, r) = run(Script::Honest);
+    let done = r.unwrap();
+    assert_eq!(done.read_back["stands"], true);
+    let flow: Vec<String> = fixture()["flow"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(server.flow(), flow);
+}
+
+fn fails(script: Script, needle: &str, calls: usize) {
+    let (server, r) = run(script);
+    let e = format!("{:#}", r.unwrap_err());
+    assert!(e.contains(needle), "{script:?}: {e}");
+    assert_eq!(
+        server.flow().len(),
+        calls,
+        "{script:?}: {:?}",
+        server.flow()
+    );
+}
+
+#[test]
+fn a_refusal_stops_the_run() {
+    fails(Script::Refuse, "build_manifest_scope_not_granted", 1);
+}
+
+#[test]
+fn waiting_fails_the_run() {
+    fails(Script::Waiting, "202 waiting", 1);
+}
+
+#[test]
+fn a_row_that_does_not_stand_fails() {
+    fails(Script::NotStanding, "does not say the row stands", 2);
+}
+
+#[test]
+fn a_blob_not_held_fails() {
+    fails(Script::BlobMissing, "the blob is not held", 3);
+}
+
+#[test]
+fn a_blob_served_as_other_bytes_fails() {
+    fails(Script::BlobOther, "other bytes", 3);
 }
