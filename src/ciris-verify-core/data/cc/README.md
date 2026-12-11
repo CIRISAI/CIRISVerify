@@ -2,27 +2,29 @@
 
 | File | CC source | CC commit | SHA-256 (LF) |
 |------|-----------|-----------|--------------|
-| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `ee06cae` (v1.0-rc23-pre15) | `7ac6469d136e340be83fbcc8ebd0643858f844f1941ebb17ce7850bc4d75167c`; source model `69f1dbf0191c76aa8e2ab60388643c32132316446b72f19379826dcc1b6d4289` |
-| `namespace_registry.json` | `manifests/namespace_registry.json` | `ee06cae` (v1.0-rc23-pre15) | `0a17f6fa9d890d61c176fb22942c0aa84bf9622ef6776208c9bb66bd3d77acdc` |
-| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `ee06cae` (v1.0-rc23-pre15) | `8212b065efbe5fed62fa3e474ac3ef1120e81e652e10fba7de4f6066581714fc`; source model `69f1dbf0191c76aa8e2ab60388643c32132316446b72f19379826dcc1b6d4289` |
+| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `5ca89be` (rc24, a branch commit, not a tag) | `fd8d16e992e8f2ce3202057097747ac784ae922363c8b93e9e51c85b11f0724a`; source model `7c93e5c49e9bbcbd549d645adcd2e32f9b1177b7bee956af6073ea6b5e8a7a8e` |
+| `namespace_registry.json` | `manifests/namespace_registry.json` | `5ca89be` (rc24) | `183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1` |
+| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `5ca89be` (rc24) | `9a337e3029df8afe49848daadfdd657a105a6330da154cd6c788e3bedd916f6f`; source model `7c93e5c49e9bbcbd549d645adcd2e32f9b1177b7bee956af6073ea6b5e8a7a8e` |
 
-The tag `v1.0-rc23-pre15` is the tag object `f54902798337826559bc1a4737edf36bbfb20410` over commit
-`ee06cae20819c987c6572300b9513c62e1f0941c`; its RFC 3161 tokens are CC's
-`formal/vendor/holon/timestamps/pre15/` (committed after the tag, on rc23 4309588f). The manifests this crate reads or
-pins, by SHA-256 at that commit (`tests/cc_pre11_rules.rs` pins the vendored ones):
+Since 23.16.0 the vendored files are cut from CC branch `rc24` at commit
+`5ca89be505c37a6058be578620ad22633dda668f`. **That is a branch commit, not a tag**: CC had not tagged rc24 when
+23.16.0 was cut (CIRISVerify#384 needed the `provenance:file_manifest:{target}` family it adds). Re-vendor from the tag
+once it exists. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
+over commit `ee06cae20819c987c6572300b9513c62e1f0941c`). The manifests this crate reads or pins, by SHA-256 at
+5ca89be (`tests/cc_pre11_rules.rs` pins the vendored ones):
 
 | CC file | SHA-256 |
 |---|---|
-| `manifests/family_model.json` | `69f1dbf0191c76aa8e2ab60388643c32132316446b72f19379826dcc1b6d4289` |
-| `manifests/namespace_registry.json` | `0a17f6fa9d890d61c176fb22942c0aa84bf9622ef6776208c9bb66bd3d77acdc` |
-| `manifests/family_authorship.json` | `7ac6469d136e340be83fbcc8ebd0643858f844f1941ebb17ce7850bc4d75167c` |
-| `manifests/family_payloads_v2.cddl` | `1442641d0697afd72c9fea63bed34c2efaafb031ebf8bb595649f39c4ee39823` |
-| `manifests/refusal_tokens.tsv` (378 rows) | `ca2cfa50648cc946c56eb90ddb833e1c98900a8b3e95e6488f044c753e23beaa` |
-| `manifests/namespace_match_vectors.json` | `dc4fb414be5383cf7aaaeafc3da0ec31e4fc83aa30aad07b0fd6c278085e572f` |
-| `manifests/family_select_vectors.json` | `cf043525f48445e82d5dff0c922d6db04ad1bfa0b77025ef3a2548ad124bfbdd` |
-| `constitution/constants.tsv` | `809b1983c93faf09acde40b59e4becbf81e520b28830386fa478f3e4e6325de9` |
+| `manifests/family_model.json` | `7c93e5c49e9bbcbd549d645adcd2e32f9b1177b7bee956af6073ea6b5e8a7a8e` |
+| `manifests/namespace_registry.json` | `183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1` |
+| `manifests/family_authorship.json` | `fd8d16e992e8f2ce3202057097747ac784ae922363c8b93e9e51c85b11f0724a` |
+| `manifests/family_payloads_v2.cddl` | `958d014e5041c71be85e7aad683891cac9360066ed5857c692a75dd87eeb23e6` |
+| `manifests/refusal_tokens.tsv` (393 rows) | `3456df7ad4504e607d570ea95326e566b9f3a80362edd80b19854f527cb4d093` |
+| `manifests/namespace_match_vectors.json` | `a93904e1ab3006e5c95a9176e38bdf3415e5e7a5cac3ffc90024bc69dfe7c111` |
+| `manifests/family_select_vectors.json` | `573e8740011fbe86c21f79a6f2a2f74c8e2ef5ee2f7a4452bdb85d952280f623` |
+| `constitution/constants.tsv` | `4335a82f9ae8b67d35d32fc921c501079ec0a1d5cb76b86b3a7d594bb49211bc` |
 | `manifests/signed_object_v2.cddl` | `3295198dd6731afa1d4da6a47867d127e51b32a0b27e426c467e1b11763ead2b` |
-| `manifests/family_placement.tsv` | `8ee2d24151753f5f0b37d1fef83105e23a81539b26fe6179760f882d952097fa` |
+| `manifests/family_placement.tsv` | `043ca4bd271bac582e15f89d575fdd37650e90bd9f3f6e4b0cf2e415b0bcf9bf` |
 | `manifests/governance_policy.json` | `0f3e48e41e1e77ffb3c930214dca8ee03097288daa1798c855f0f3828a6356f0` |
 
 `refusal_tokens.tsv` is vendored as a test vector (`tests/vectors/cc/refusal_tokens.tsv`): the tests
@@ -33,9 +35,10 @@ check each token this reader names against its kind there. `further_prev_not_new
 `namespace_registry.json` is embedded by `src/namespace_match.rs` (`include_str!`), the
 port of CC's reference matcher `tools/cc_namespace_match.py`. Its replay vectors are
 vendored from the same commit at `tests/vectors/cc/namespace_match_vectors.json`
-(SHA-256 `dc4fb414be5383cf7aaaeafc3da0ec31e4fc83aa30aad07b0fd6c278085e572f`, 1,385
+(SHA-256 `a93904e1ab3006e5c95a9176e38bdf3415e5e7a5cac3ffc90024bc69dfe7c111`, 1,391
 vectors) and run by `tests/namespace_match_vectors.rs`, which also checks the registry
-digest above. The registry at v1.0-rc23-pre15 (ee06cae) holds 194 families (pre14 added
+digest above. The registry at rc24 (5ca89be) holds 195 families (rc24 adds
+`provenance:file_manifest:{target}`); at v1.0-rc23-pre15 (ee06cae) it held 194 (pre14 added
 `holon:stake`); rc23 (0e80f21) held 189, and over v1.0-rc22 (187) rc23 adds
 `regard:{subject_kind}` and `ballot:moderation_action` (CC's `manifests/shape_delta_rc22.tsv` lists every change). v1.0-rc22 added
 `mls:leaf_vouch` and `window:{state}` over v1.0-rc22-pre4 (185). (pre4 added `act:ack`, `delivery_ack:{stream_id}` and
@@ -56,7 +59,7 @@ evaluated by `edition2::family::select`, the port of CC's reference evaluator
 family by `namespace_match::bind_leaf`) and the caller's `SelectContext`. CC's replay
 vectors `manifests/family_select_vectors.json` (279 vectors) are vendored at
 `tests/vectors/cc/family_select_vectors.json` (SHA-256
-`cf043525f48445e82d5dff0c922d6db04ad1bfa0b77025ef3a2548ad124bfbdd`) and run by
+`573e8740011fbe86c21f79a6f2a2f74c8e2ef5ee2f7a4452bdb85d952280f623`) and run by
 `tests/family_select_vectors.rs`, which pins both digests, the commit and the source
 model digest. The `count` cells those vectors also exercise are not in CC's extract:
 `tests/vectors/cc/family_count_cells.json` carries the count cells written as arms, cut
@@ -89,6 +92,6 @@ attested key, so `author` MUST be the CWT `sub` and `iss` the author, with no se
 vendored model carries it as the role `edition2::family::AUTHOR_IS_SUBJECT` on an authored rule.
 
 `family_blind.json` is embedded by `src/edition2/blind.rs` (`include_str!`, `FAMILY_BLIND_JSON`):
-the members of each family's rows that are minted blind (CC 2.6.1.10; at v1.0-rc23-pre15, blind members
-for 180 of the 194 families). The row reader refuses a row that carries one of them clear,
+the members of each family's rows that are minted blind (CC 2.6.1.10; at rc24, blind members
+for 181 of the 195 families). The row reader refuses a row that carries one of them clear,
 `blind_member_sealed`. `scripts/revendor_cc.py` cuts it from the model with the other files.

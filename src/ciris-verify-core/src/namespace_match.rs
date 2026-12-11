@@ -28,7 +28,7 @@
 //!
 //! `data/cc/namespace_registry.json` is CIRISConstitution v1.0-rc23-pre12 at commit
 //! `8bf8e0d`, SHA-256
-//! `0a17f6fa9d890d61c176fb22942c0aa84bf9622ef6776208c9bb66bd3d77acdc`
+//! `183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1`
 //! (`data/cc/README.md`).
 
 use crate::prelude::*;
@@ -41,11 +41,11 @@ use serde::Deserialize;
 pub const NAMESPACE_REGISTRY_JSON: &str = include_str!("../data/cc/namespace_registry.json");
 
 /// The CIRISConstitution commit the vendored registry was taken from.
-pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "ee06cae20819c987c6572300b9513c62e1f0941c";
+pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "5ca89be505c37a6058be578620ad22633dda668f";
 
 /// SHA-256 (lowercase hex) of the vendored registry file, LF line endings.
 pub const NAMESPACE_REGISTRY_SHA256: &str =
-    "0a17f6fa9d890d61c176fb22942c0aa84bf9622ef6776208c9bb66bd3d77acdc";
+    "183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1";
 
 /// A dimension resolved without refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]

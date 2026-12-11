@@ -20,7 +20,7 @@ use super::{Invalid, Value};
 pub const FAMILY_BLIND_JSON: &str = include_str!("../../data/cc/family_blind.json");
 /// SHA-256 (lowercase hex) of the vendored blind cells, LF line endings.
 pub const FAMILY_BLIND_SHA256: &str =
-    "8212b065efbe5fed62fa3e474ac3ef1120e81e652e10fba7de4f6066581714fc";
+    "9a337e3029df8afe49848daadfdd657a105a6330da154cd6c788e3bedd916f6f";
 /// The refusal token of a row that carries clear a member its family blinds.
 pub const BLIND_MEMBER_SEALED: &str = "blind_member_sealed";
 
@@ -116,7 +116,7 @@ mod tests {
             super::super::family::FAMILY_MODEL_SHA256
         );
         // Every family of the model has its cell, and the registry's ids match.
-        assert_eq!(cells().len(), 194);
+        assert_eq!(cells().len(), 195);
         for id in cells().keys() {
             assert!(crate::namespace_match::is_registered_family_id(id), "{id}");
         }

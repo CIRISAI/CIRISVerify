@@ -1,0 +1,61 @@
+; CC 3.1.2.1, "The file-tree manifest": the tree blob, ciris-file-manifest/1 (CIRISConstitution rc24 5ca89be, a branch
+; commit). Written by CIRISVerify (CIRISVerify#384); CC defines the blob in prose only, and this file and its known
+; answers are the verification library's (CC 2.6.1.12), offered to CC to vendor as manifests/file_manifest_v1.cddl.
+; Hand-written. RFC 8610 CDDL over CBOR with CBOR Common Deterministic Encoding (draft-ietf-cbor-cde-13, updating
+; RFC 8949), as CC 2.6.1.2 encodes every object.
+; The blob is NOT a signed object: no typ, no key, no signature. A file-tree manifest row
+; (provenance:file_manifest:{target}:v1) cites it by content hash in evidence_refs and describes it in `tree`
+; (project, version, manifest_hash, manifest_size); the row is its signature. No floats; no tag-4 decimals. The blob
+; states no instant: a generated_at (or any other member) is refused.
+; The known-answer vectors are CIRISVerify's (file_manifest_v1_vectors.json, from gen_file_manifest_v1.py, beside
+; this file); this file mints none.
+;
+; A blob is at most file_manifest_max_bytes (8,388,608 bytes, CC constants.tsv) long, checked before decoding.
+; "format" is a member, checked before any other member (absent or another value: file_manifest_wrong_format). It
+; cannot be the first bytes, since CDE orders map keys by the bytewise order of their encodings ("tool" and "files"
+; precede "format" on the wire).
+; project, version, target and tool are read as the build manifest's (binary_manifest_v1.cddl); a row whose
+; tree.project / tree.version (or its dimension's {target}) differs from the blob's is refused
+; build_manifest_descriptor_mismatch, as a size or digest mismatch between row and blob is.
+
+ceg-anything = file-manifest-blob
+
+file-manifest-blob = {
+  "format": "ciris-file-manifest/1",       ; a member, checked before any other member; any other value is refused
+  "project": descriptor-project,           ; = the row's tree.project, byte for byte
+  "version": descriptor-version,           ; = the row's tree.version, byte for byte
+  "target": target-triple,                 ; = the row's dimension {target}
+  "tool": tstr .size (1..128),             ; the generator and its version, and NOTHING about the run
+  "files": [+ file-entry],                 ; at least one; ascending BYTE order of path (not CDE's length-first
+                                           ; order); no path twice
+}
+
+descriptor-project = tstr .regexp "[a-z0-9-]{1,64}"
+descriptor-version = tstr .size (1..64)
+target-triple = tstr .regexp "[!-~]{1,64}"          ; printable ASCII, no space
+
+; One file the build installs, as its pipeline built it: no file of a source checkout or of a harness beside the
+; build.
+file-entry = {
+  "path": relative-path,
+  "size": uint,                            ; the file's length in bytes
+  "sha256": bstr .size 32,                 ; SHA-256 of the file's bytes: plain bytes, never hex text, never [-16, digest]
+}
+
+; A relative POSIX path: it does not start with "/", and none of its "/"-separated segments is empty, "." or "..".
+; (So "", "/", "a/", "a//b", "./a", "a/../b" are refused; ".hidden", "..a", "a..b" and "..." are paths.)
+relative-path = tstr .regexp "([^/]+/)*[^/]+"      ; the segment rule beyond this regexp is stated above
+
+; The refusals, CC 3.1.2.1's table:
+;   file_manifest_oversize           longer than file_manifest_max_bytes
+;   file_manifest_not_deterministic  not the deterministic encoding of what it decodes to
+;   file_manifest_float              a floating-point value anywhere
+;   file_manifest_not_a_map          the top-level item is not a map
+;   file_manifest_wrong_format       format absent or not ciris-file-manifest/1
+;   file_manifest_unknown_member     a member outside the closed list, in the blob or in an entry
+;   file_manifest_missing_member     a required member absent, from the blob or from an entry
+;   file_manifest_malformed          a member off its type or its bound
+;   file_manifest_empty_files        files has no entry
+;   file_manifest_duplicate_path     one path in two entries
+;   file_manifest_path_not_relative  a path starts with "/", or a segment is empty, "." or ".."
+;   file_manifest_unsorted           an entry's path greater in byte order than the next entry's

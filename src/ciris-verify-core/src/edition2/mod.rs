@@ -36,7 +36,10 @@ pub mod count;
 pub mod disclosure;
 pub mod family;
 pub mod family_shapes;
+// The `ciris-file-manifest/1` blob a file-tree manifest row cites (CC 3.1.2.1);
+// not a signed object.
 pub mod fedcode;
+pub mod file_manifest;
 // The `ceg-genesis-bundle/2` reader (CC 2.6.1.11). `std` tier: its custody
 // gate parses X.509 attestation chains.
 #[cfg(feature = "std")]

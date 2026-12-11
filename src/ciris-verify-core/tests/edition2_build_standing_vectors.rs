@@ -9,6 +9,12 @@
 //! The case files of v1, v2 and v3 stay byte-identical and are no longer
 //! replayed (under pre12 their unplaced key records, build rows and
 //! withdrawals no longer read); their pool files are read here beside v4's.
+//!
+//! It also replays `file_manifest_standing_v1.json`
+//! (`gen_file_manifest_standing_v1.py`, CC 3.1.2.1 "The file-tree manifest"
+//! at CIRISConstitution rc24): the file-tree manifest row's standing through
+//! `evaluate_file_manifest_standing`, and the rc24 pipeline scopes through
+//! both walks (each case names its `evaluator`).
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -16,8 +22,8 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::accord_halt::RosterHolder;
 use ciris_verify_core::edition2::build_standing::{
-    evaluate_build_standing, read_owner_binding, scope_satisfies, BundleLookup, BundleRoster,
-    BundleView, Descent, GranteeOwner, Reading, StandingInput,
+    evaluate_build_standing, evaluate_file_manifest_standing, read_owner_binding, scope_satisfies,
+    BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner, Reading, StandingInput,
 };
 use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
@@ -31,8 +37,13 @@ const POOL_2: &str = include_str!("vectors/edition2/build_standing/build_standin
 const POOL_3: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_0.json");
 const POOL_4: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_1.json");
 const POOL_5: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v4_0.json");
+/// The file-tree manifest's cases (`gen_file_manifest_standing_v1.py`).
+const FM_CASES: &str =
+    include_str!("vectors/edition2/build_standing/file_manifest_standing_v1.json");
+const POOL_FM: &str =
+    include_str!("vectors/edition2/build_standing/build_standing_pool_fm1_0.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 7] = [
+const PINS: [(&str, &str); 9] = [
     (
         CASES,
         "a7a91b58e0fbb3ec04d1f0e0df8c36f1254177fd2c42179354191dd76bd2603a",
@@ -61,6 +72,14 @@ const PINS: [(&str, &str); 7] = [
         POOL_5,
         "de809d271d3c60b86c14819effb67e88a5cc357b7283a2702f987cb20f687991",
     ),
+    (
+        FM_CASES,
+        "5d56e60c5b9bfd6116f38f5fc01448fa57af4c987f2963340de52f36e859ee1d",
+    ),
+    (
+        POOL_FM,
+        "f7e70215a23ef2546ef8eaf7d8579ed349e6177ab4f96a1d31a9a32530e04608",
+    ),
 ];
 
 fn key(n: u8) -> CompositeSigningKey {
@@ -69,7 +88,7 @@ fn key(n: u8) -> CompositeSigningKey {
 
 fn pool() -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
-    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5] {
+    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5, POOL_FM] {
         let j: J = serde_json::from_str(p).unwrap();
         for (k, v) in j["statements"].as_object().unwrap() {
             out.insert(k.clone(), hex::decode(v.as_str().unwrap()).unwrap());
@@ -157,13 +176,21 @@ fn scope_match() {
 
 #[test]
 fn build_standing_cases() {
-    let off = replay(CASES);
+    let off = replay(CASES, 130);
     assert!(off.is_empty(), "v4 answers off the file: {off:#?}");
 }
 
-/// Replays one case file; returns each case whose verdict differs from the
-/// file's, as `id: then -> now` (every other expectation is asserted).
-fn replay(cases_json: &str) -> Vec<String> {
+#[test]
+fn file_manifest_standing_cases() {
+    let off = replay(FM_CASES, 40);
+    assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
+}
+
+/// Replays one case file of `count` cases; returns each case whose verdict
+/// differs from the file's, as `id: then -> now` (every other expectation is
+/// asserted). A case's `evaluator` (`build` when absent, or `file_manifest`)
+/// names the walk.
+fn replay(cases_json: &str, count: usize) -> Vec<String> {
     let f: J = serde_json::from_str(cases_json).unwrap();
     let pool = pool();
     let mut moved: Vec<String> = vec![];
@@ -203,7 +230,7 @@ fn replay(cases_json: &str) -> Vec<String> {
         })
         .collect();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 130);
+    assert_eq!(cases.len(), count);
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let list = |k: &str| -> Vec<&[u8]> { c[k].as_array().unwrap().iter().map(st).collect() };
@@ -253,7 +280,16 @@ fn replay(cases_json: &str) -> Vec<String> {
             composers: composers.as_deref(),
             bundles: &bundles,
         };
-        let got = evaluate_build_standing(&input);
+        let file_tree = match c["evaluator"].as_str() {
+            None | Some("build") => false,
+            Some("file_manifest") => true,
+            Some(other) => panic!("{id}: evaluator {other}"),
+        };
+        let got = if file_tree {
+            evaluate_file_manifest_standing(&input)
+        } else {
+            evaluate_build_standing(&input)
+        };
         let e = &c["expect"];
         if got.token() != e["verdict"].as_str().unwrap() {
             moved.push(format!(
@@ -292,7 +328,18 @@ fn replay(cases_json: &str) -> Vec<String> {
                 f["pipeline"].as_str(),
                 "{id}"
             );
-            assert!(got.manifest.is_some(), "{id}");
+            if file_tree {
+                assert!(got.manifest.is_none(), "{id}");
+                let fm = got.file_manifest.as_ref().expect(id);
+                assert_eq!(
+                    fm.files.len() as u64,
+                    f["tree_blob_files"].as_u64().unwrap(),
+                    "{id}"
+                );
+            } else {
+                assert!(got.manifest.is_some(), "{id}");
+                assert!(got.file_manifest.is_none(), "{id}");
+            }
             assert_eq!(got.owner, owner.binding().map(|b| b.owner.clone()), "{id}");
         }
     }

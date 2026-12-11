@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "blind",
   "source": "manifests/family_model.json",
-  "source_sha256": "69f1dbf0191c76aa8e2ab60388643c32132316446b72f19379826dcc1b6d4289"
+  "source_sha256": "7c93e5c49e9bbcbd549d645adcd2e32f9b1177b7bee956af6073ea6b5e8a7a8e"
  },
  "families": {
   "accord:*": [
@@ -454,6 +454,9 @@
    "body.note"
   ],
   "provenance:build_manifest:{target}:locale:{lang_code}": [
+   "body.note"
+  ],
+  "provenance:file_manifest:{target}": [
    "body.note"
   ],
   "provenance:skill_import:{source}": [
