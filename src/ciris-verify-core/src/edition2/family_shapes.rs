@@ -1127,7 +1127,9 @@ pub fn check_view_consent(payload: &Value) -> Result<(), Invalid> {
 /// `content_hash` `"sha256:"` and 64 lowercase hex, `byte_len` an integer of
 /// at least 1, `component_count` an integer of at least 0); `run_kind` one
 /// of [`TRACE_RUN_KINDS`]; and `refs`, where carried (the agent has an
-/// owner), naming the owner-binding under `head`. A row off the shape is
+/// owner or an occurrence row), naming the owner-binding under `head`, the
+/// signer's occurrence row under the `also` role `cites` (CC 3.1.8.1), or
+/// both; a trace naming neither carries no `refs`. A row off the shape is
 /// refused, never truncated.
 ///
 /// # Errors
@@ -1153,8 +1155,17 @@ pub fn check_trace_complete(payload: &Value) -> Result<(), Invalid> {
     {
         return Err(shape("run_kind"));
     }
+    // `? "refs": refs` (rc24 5ca89be `trace-complete`): "The agent's
+    // owner-binding it signs under, under head; the signer's occurrence row,
+    // under the also role cites; a trace of an agent with neither names
+    // none." Carried, it names one of the two; either may stand alone.
     if let Some(refs) = payload.get_text("refs") {
-        if refs.get_text("head").is_none() {
+        let cites = refs
+            .get_text("also")
+            .and_then(|a| a.get_text("cites"))
+            .and_then(Value::as_array)
+            .is_some_and(|c| !c.is_empty());
+        if refs.get_text("head").is_none() && !cites {
             return Err(shape("refs"));
         }
     }
@@ -1477,7 +1488,49 @@ mod tests {
             shape(with(oversize(m_ok.clone()), "run_kind", t("mock"))),
             Ok(())
         );
+        // `refs`: head and cites, cites only, neither (rc24 `trace-complete`).
+        let cites = || {
+            (
+                t("also"),
+                Value::Map(vec![(t("cites"), Value::Array(vec![row_ref()]))]),
+            )
+        };
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(t("head"), row_ref()), cites()])
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            shape(with(inline(), "refs", Value::Map(vec![cites()]))),
+            Ok(())
+        );
         assert_eq!(shape(without(inline(), "refs")), Ok(()));
+        // An `also` naming another role and no head names neither.
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(
+                    t("also"),
+                    Value::Map(vec![(t("ack"), Value::Array(vec![row_ref()]))])
+                )])
+            )),
+            Err("refs")
+        );
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(
+                    t("also"),
+                    Value::Map(vec![(t("cites"), Value::Array(vec![]))])
+                )])
+            )),
+            Err("refs")
+        );
         // Refused, by member.
         assert_eq!(shape(without(inline(), "run_kind")), Err("run_kind"));
         assert_eq!(

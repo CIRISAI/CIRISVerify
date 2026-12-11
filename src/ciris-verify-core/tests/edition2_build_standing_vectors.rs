@@ -22,8 +22,9 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::accord_halt::RosterHolder;
 use ciris_verify_core::edition2::build_standing::{
-    evaluate_build_standing, evaluate_file_manifest_standing, read_owner_binding, scope_satisfies,
-    BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner, Reading, StandingInput,
+    evaluate_build_standing, evaluate_file_manifest_standing, fold_cited, read_owner_binding,
+    scope_satisfies, BuildStanding, BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner,
+    Reading, StandingInput, StandingRefusal, StandingWait,
 };
 use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
@@ -74,11 +75,11 @@ const PINS: [(&str, &str); 9] = [
     ),
     (
         FM_CASES,
-        "5d56e60c5b9bfd6116f38f5fc01448fa57af4c987f2963340de52f36e859ee1d",
+        "04d62a9f23d8a0bf63e5a622ab0296b6880a45b714924f464a3223fb2429b400",
     ),
     (
         POOL_FM,
-        "f7e70215a23ef2546ef8eaf7d8579ed349e6177ab4f96a1d31a9a32530e04608",
+        "80e52c270c5b283c5cee593277032a6ca5ae557ad79c8ea9ac39d0beb7ef6c4d",
     ),
 ];
 
@@ -182,7 +183,7 @@ fn build_standing_cases() {
 
 #[test]
 fn file_manifest_standing_cases() {
-    let off = replay(FM_CASES, 40);
+    let off = replay(FM_CASES, 44);
     assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
 }
 
@@ -231,6 +232,7 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
         .collect();
     let cases = f["cases"].as_array().unwrap();
     assert_eq!(cases.len(), count);
+    let mut standings: BTreeMap<&str, BuildStanding> = BTreeMap::new();
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let list = |k: &str| -> Vec<&[u8]> { c[k].as_array().unwrap().iter().map(st).collect() };
@@ -290,6 +292,7 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
         } else {
             evaluate_build_standing(&input)
         };
+        standings.insert(id, got.clone());
         let e = &c["expect"];
         if got.token() != e["verdict"].as_str().unwrap() {
             moved.push(format!(
@@ -342,6 +345,47 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
             }
             assert_eq!(got.owner, owner.binding().map(|b| b.owner.clone()), "{id}");
         }
+    }
+    // Builds that compose (CC 3.1.2.1): a case with `fold` cites the rows of
+    // the cases it names, and rows no case holds. The caller's gathering: a
+    // cited row id is held where one of the named cases read that row.
+    for c in cases.iter().filter(|c| !c["fold"].is_null()) {
+        let id = c["id"].as_str().unwrap();
+        let fold = &c["fold"];
+        let named: Vec<&BuildStanding> = fold["cites_cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| &standings[n.as_str().unwrap()])
+            .collect();
+        let own = standings[id].clone();
+        assert_eq!(
+            own.cites.len() as u64,
+            fold["cites"].as_u64().unwrap(),
+            "{id}: the row's cites"
+        );
+        let got = fold_cited(own, |row| {
+            named
+                .iter()
+                .copied()
+                .find(|s| s.manifest_row_id.as_ref() == Some(row))
+        });
+        let want = fold["verdict"].as_str().unwrap();
+        if got.token() != want {
+            moved.push(format!("{id} (fold): {want} -> {}", got.token()));
+            continue;
+        }
+        if let Some(r) = fold["cited_row"].as_str() {
+            let named_row = match &got.refusal {
+                Some(StandingRefusal::CitedRow { row, .. }) => Some(*row),
+                _ => got.waiting.iter().find_map(|w| match w {
+                    StandingWait::Cited(row) => Some(*row),
+                    _ => None,
+                }),
+            };
+            assert_eq!(named_row, Some(digest(r)), "{id}: the cited row named");
+        }
+        assert_eq!(got.cited_verdicts.len(), got.cites.len(), "{id}");
     }
     moved
 }

@@ -105,10 +105,11 @@ def granted(scope, projects=(PROJECT,), voices=(A, B)):
 
 
 cases = []
+CASE_ROW = {}       # case id -> the row id of its build_row
 
 
 def case(cid, desc, expect, scope=(SCOPE_FILE,), projects=(PROJECT,), row=None, b=None, gw=(), composers=(),
-         evaluator="file_manifest", stands_on=None, voices=(A, B), **measure):
+         evaluator="file_manifest", stands_on=None, voices=(A, B), fold=None, **measure):
     sts, gid, acc, acc_id = granted(scope, projects, voices)
     if callable(row):
         row = row(acc_id)
@@ -116,7 +117,9 @@ def case(cid, desc, expect, scope=(SCOPE_FILE,), projects=(PROJECT,), row=None, 
         row = tree_row(stands_on=acc_id if stands_on is None else stands_on)[0]
     e = {"verdict": expect}
     e.update(measure)
-    cases.append({
+    CASE_ROW[cid] = ROWID[row]
+    extra = {} if fold is None else {"fold": fold}
+    cases.append({**extra,
         "id": cid, "description": desc, "evaluator": evaluator,
         "build_row": put(row), "blob_hex": (b if b is not None else BLOB).hex(),
         "grant": [put(s) for s in sts], "grant_withdrawals": [put(s) for s in gw],
@@ -235,6 +238,40 @@ case("build_scope_file_only", "A BUILD row under a grant carrying only the file-
 case("build_scope_agent_files_only", "A BUILD row under a grant carrying only infra:attest:agent_files:build.",
      "refused:build_manifest_scope_not_granted", evaluator="build", scope=(SCOPE_AF,), projects=("ciris-server",),
      row=lambda acc: build_row(stands_on=acc)[0], b=G["BLOB"])
+
+# ======================================================================== builds that compose
+# CC 3.1.2.1, "Builds that compose": a row names the manifest rows it bundles under refs.also.cites. A reader checks
+# each cited row under the standing of the pipeline that signed it; a cited row not held makes the citing row wait
+# ("a wait is never a pass"); a cited row failing on a line of the verdict table fails the citing row, naming that
+# row and that line. A cited row held whose own verdict waits: the text names no rule; it waits (a wait is never a
+# pass). Each case's own walk stands (the cites change nothing in it); its `fold` names the cases whose rows it
+# cites (the caller holds a cited row where one of them read it) and the folded verdict.
+NOT_HELD = sha(b"a manifest row no reader holds")
+
+
+def citing(names, extra=()):
+    ids = [CASE_ROW[n] for n in names] + list(extra)
+    return lambda acc: tree_row(stands_on=acc, edit=lambda p: p["refs"].setdefault("also", {}).__setitem__(
+        "cites", cset([rref(i) for i in ids])))[0]
+
+
+BUILD_OK, TREE_OK = "build_stands_build_and_file_scopes", "tree_stands_sub_scope"
+case("cites_pass_two", "The tree row cites two rows that stand (a build row and a tree row): its own verdict.",
+     "stands", row=citing([BUILD_OK, TREE_OK]),
+     fold={"cites_cases": [BUILD_OK, TREE_OK], "cites": 2, "verdict": "stands"})
+case("cites_wait_not_held", "The tree row cites a build row that stands and a row the reader does not hold: it waits, "
+     "naming that row.", "stands", row=citing([BUILD_OK], [NOT_HELD]),
+     fold={"cites_cases": [BUILD_OK], "cites": 2, "verdict": "waiting:cited", "cited_row": NOT_HELD.hex()})
+case("cites_fail_through", "The tree row cites a build row that stands and one refused on its grant's scope: the "
+     "citing row fails, naming that row and that line.", "stands",
+     row=citing([BUILD_OK, "build_scope_file_only"]),
+     fold={"cites_cases": [BUILD_OK, "build_scope_file_only"], "cites": 2,
+           "verdict": "refused:cited_row_refused:build_manifest_scope_not_granted",
+           "cited_row": CASE_ROW["build_scope_file_only"].hex()})
+case("cites_cited_waits", "The tree row cites a row held whose own verdict waits on voices: it waits, naming that row.",
+     "stands", row=citing(["tree_count_one_of_three"]),
+     fold={"cites_cases": ["tree_count_one_of_three"], "cites": 1, "verdict": "waiting:cited",
+           "cited_row": CASE_ROW["tree_count_one_of_three"].hex()})
 
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"

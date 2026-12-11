@@ -380,6 +380,15 @@ pub enum StandingRefusal {
     /// target) with a different `build`, outside one `supersedes` chain:
     /// `build_manifest_equivocation`.
     Equivocation,
+    /// A row the build row cites (`refs.also.cites`) is refused on its own
+    /// verdict: `cited_row_refused:{the cited row's token}`
+    /// ([`fold_cited`]).
+    CitedRow {
+        /// The cited row's id.
+        row: Digest32,
+        /// The cited row's refusal.
+        refusal: Box<StandingRefusal>,
+    },
 }
 
 impl StandingRefusal {
@@ -425,6 +434,7 @@ impl StandingRefusal {
             Self::BuildWithdrawn => "build_manifest_withdrawn".into(),
             Self::BuildSuperseded => "build_manifest_superseded".into(),
             Self::Equivocation => "build_manifest_equivocation".into(),
+            Self::CitedRow { refusal, .. } => format!("cited_row_refused:{}", refusal.token()),
         }
     }
 
@@ -438,6 +448,7 @@ impl StandingRefusal {
             | Self::SetOrder { member, .. } => Some(member),
             Self::Blob(e) => e.detail(),
             Self::FileBlob(e) => e.detail(),
+            Self::CitedRow { refusal, .. } => refusal.detail(),
             _ => None,
         }
     }
@@ -461,11 +472,14 @@ pub enum StandingWait {
     Acceptance,
     /// No owner-binding of the grantee was supplied.
     OwnerBinding,
+    /// A row the build row cites (`refs.also.cites`) is not held, or is held
+    /// and its own verdict waits ([`fold_cited`]).
+    Cited(Digest32),
 }
 
 impl StandingWait {
     /// A stable token: `key`, `voice`, `record`, `row`, `bundle`, `grant`,
-    /// `acceptance` or `owner_binding`.
+    /// `acceptance`, `owner_binding` or `cited`.
     #[must_use]
     pub fn token(&self) -> &'static str {
         match self {
@@ -477,6 +491,7 @@ impl StandingWait {
             Self::Grant => "grant",
             Self::Acceptance => "acceptance",
             Self::OwnerBinding => "owner_binding",
+            Self::Cited(_) => "cited",
         }
     }
 }
@@ -584,6 +599,17 @@ fn refs_member(p: &Value, name: &str) -> Option<Digest32> {
     p.get_text("refs")?.get_text(name).and_then(row_ref_of)
 }
 
+/// The row ids under `refs.also.cites`; the statement reader holds the set's
+/// shape.
+fn cited_rows(p: &Value) -> Vec<Digest32> {
+    p.get_text("refs")
+        .and_then(|r| r.get_text("also"))
+        .and_then(|a| a.get_text("cites"))
+        .and_then(Value::as_array)
+        .map(|c| c.iter().filter_map(row_ref_of).collect())
+        .unwrap_or_default()
+}
+
 /// A set of text in CC 2.6.1.2 set order: non-empty, each element's
 /// deterministic encoding strictly increasing.
 fn text_set(part: Part, v: &Value, member: &'static str) -> Result<Vec<String>, StandingRefusal> {
@@ -633,6 +659,9 @@ pub struct BuildRow {
     /// `refs.also.stands_on`: the owner's acceptance of the grant the row
     /// stands on (CC 3.1.2.1, two standings). `None`: it stands on none.
     pub stands_on: Option<Digest32>,
+    /// `refs.also.cites`: the rows the row composes, in the row's set order
+    /// (CC 3.1.2.1, builds that compose). Empty: it cites none.
+    pub cites: Vec<Digest32>,
 }
 
 impl BuildRow {
@@ -786,11 +815,13 @@ fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, Sta
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .and_then(row_ref_of);
+    let cites = cited_rows(p);
     Ok(BuildRow {
         kind,
         row,
         superseding,
         stands_on,
+        cites,
         project,
         version,
         target,
@@ -1959,6 +1990,14 @@ pub struct BuildStanding {
     /// Equivocation by the signer at the row's (project, version, target);
     /// `None` without a view.
     pub equivocation: Option<bool>,
+
+    /// The row's `refs.also.cites`, once the row reads Valid; empty when it
+    /// cites none or was not read.
+    pub cites: Vec<Digest32>,
+    /// Per cited row, as [`fold_cited`] found it: `not_held`, or the cited
+    /// row's own token (`stands`, `waiting:{…}`, `refused:{token}`). Empty
+    /// until folded.
+    pub cited_verdicts: Vec<(Digest32, String)>,
 }
 
 impl BuildStanding {
@@ -1996,6 +2035,8 @@ impl BuildStanding {
             acceptance_withdrawn: None,
             withdrawal_state: WithdrawalState::Unknown,
             equivocation: None,
+            cites: Vec::new(),
+            cited_verdicts: Vec::new(),
         }
     }
 
@@ -2062,11 +2103,11 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
 /// `provenance:file_manifest` (scope token `infra:attest:provenance:file_manifest`,
 /// or a bare `infra:attest`). Equivocation reads rows of this one family.
 ///
-/// **Lapse.** CC: the row does not lapse while a node's unlapsed
-/// `attestation:agent_integrity` cites it (where a build row's is kept by
-/// `attestation:self_verify`). This walk reads no lapse for either family: it
-/// takes no `now` and reads no citing attestation, so neither rule changes
-/// its answer.
+/// **Lapse is not modelled.** CC 3.1.2.1: "A file-tree manifest row does
+/// not lapse while a node's `attestation:agent_integrity` that has not lapsed
+/// cites it." No code in verify reads that sentence yet (nor the build row's,
+/// kept by `attestation:self_verify`): this walk takes no `now` and reads no
+/// citing attestation, so neither rule changes its answer.
 #[must_use]
 pub fn evaluate_file_manifest_standing(input: &StandingInput<'_>) -> BuildStanding {
     evaluate_manifest_standing(ManifestKind::FileTree, input)
@@ -2093,6 +2134,7 @@ pub fn evaluate_manifest_standing(kind: ManifestKind, input: &StandingInput<'_>)
         },
     };
     out.manifest_row_id = Some(row.row.row_id);
+    out.cites.clone_from(&row.cites);
     out.manifest_pipeline = Some(row.row.iss.clone());
     out.manifest_pipeline_kid = Some(row.row.kid);
     out.manifest_asserted_at_ms = Some(row.row.asserted_at);
@@ -2262,6 +2304,51 @@ pub fn evaluate_manifest_standing(kind: ManifestKind, input: &StandingInput<'_>)
         out.refuse(StandingRefusal::Equivocation);
     }
     out.finish()
+}
+
+// ---------------------------------------------------------------- cites
+
+/// Fold the verdicts of the rows a build or tree row cites into its own
+/// (CC 3.1.2.1, "Builds that compose"): for each row id in
+/// [`BuildStanding::cites`], `held` gives that row's own standing, or `None`
+/// where the reader does not hold it.
+///
+/// - A cited row not held: the citing row waits, naming it
+///   ([`StandingWait::Cited`]); "a wait is never a pass".
+/// - A cited row refused on its own verdict: the citing row is refused,
+///   naming that row and that line ([`StandingRefusal::CitedRow`]). The
+///   citing row's own refusal comes first; among cited rows, the first in
+///   `cites` order.
+/// - A cited row held whose own verdict waits: the citing row waits, naming
+///   it. The text names no rule for this case; a wait is never a pass.
+/// - Otherwise the citing row's own verdict.
+///
+/// Pure: the caller gathers each cited row's statements, evaluates it under
+/// the standing of the pipeline that signed it (and folds its own cites
+/// first, where it has any), and passes the result here. Every cited row's
+/// verdict is recorded in [`BuildStanding::cited_verdicts`].
+#[must_use]
+pub fn fold_cited<'s>(
+    mut own: BuildStanding,
+    held: impl Fn(&Digest32) -> Option<&'s BuildStanding>,
+) -> BuildStanding {
+    for id in own.cites.clone() {
+        let Some(cited) = held(&id) else {
+            own.cited_verdicts.push((id, "not_held".into()));
+            own.waiting.push(StandingWait::Cited(id));
+            continue;
+        };
+        own.cited_verdicts.push((id, cited.token()));
+        if let Some(r) = &cited.refusal {
+            own.refuse(StandingRefusal::CitedRow {
+                row: id,
+                refusal: Box::new(r.clone()),
+            });
+        } else if !cited.stands {
+            own.waiting.push(StandingWait::Cited(id));
+        }
+    }
+    own.finish()
 }
 
 /// The statements [`grant_in_force`] reads beside a counted grant.
@@ -2474,6 +2561,74 @@ pub fn grant_in_force(grant: &Grant, input: &GrantEndsInput<'_>) -> GrantInForce
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A standing as the walk leaves it: `cites` named, its own verdict.
+    fn standing(cites: &[u8], refusal: Option<StandingRefusal>, wait: bool) -> BuildStanding {
+        let mut s = BuildStanding::new();
+        s.cites = cites.iter().map(|n| [*n; 32]).collect();
+        s.refusal = refusal;
+        if wait {
+            s.waiting.push(StandingWait::Grant);
+        }
+        s.finish()
+    }
+
+    /// CC 3.1.2.1, builds that compose: wait, fail-through, pass-with-two.
+    #[test]
+    fn cited_rows_fold() {
+        let id = |n: u8| -> Digest32 { [n; 32] };
+        let stands = standing(&[], None, false);
+        let refused = standing(&[], Some(StandingRefusal::ScopeNotGranted), false);
+        let waits = standing(&[], None, true);
+        fn held<'a>(
+            pairs: &'a [(u8, &'a BuildStanding)],
+        ) -> impl Fn(&Digest32) -> Option<&'a BuildStanding> + 'a {
+            move |d| pairs.iter().find(|(n, _)| [*n; 32] == *d).map(|(_, s)| *s)
+        }
+
+        // Pass with two: both cited rows stand.
+        let f = fold_cited(
+            standing(&[1, 2], None, false),
+            held(&[(1, &stands), (2, &stands)]),
+        );
+        assert_eq!(f.token(), "stands");
+        assert_eq!(
+            f.cited_verdicts,
+            vec![(id(1), "stands".into()), (id(2), "stands".into())]
+        );
+        // Wait: the second is not held; the citing row names it.
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &stands)]));
+        assert_eq!(f.token(), "waiting:cited");
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(2))]);
+        assert_eq!(f.cited_verdicts[1], (id(2), "not_held".into()));
+        // Fail-through: the cited row's line, and the row named; it outranks
+        // a wait on another cited row.
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(2, &refused)]));
+        assert_eq!(
+            f.token(),
+            "refused:cited_row_refused:build_manifest_scope_not_granted"
+        );
+        assert!(matches!(
+            f.refusal,
+            Some(StandingRefusal::CitedRow { row, .. }) if row == id(2)
+        ));
+        assert!(f.waiting.is_empty() && !f.stands);
+        // A cited row held that waits: the citing row waits on it.
+        let f = fold_cited(standing(&[1], None, false), held(&[(1, &waits)]));
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(1))]);
+        // The citing row's own refusal comes first.
+        let own = standing(&[1], Some(StandingRefusal::GrantWithdrawn), false);
+        let f = fold_cited(own, held(&[(1, &refused)]));
+        assert_eq!(f.token(), "refused:grant_withdrawn");
+        // The citing row's own wait survives a standing cite.
+        let f = fold_cited(standing(&[1], None, true), held(&[(1, &stands)]));
+        assert_eq!(f.token(), "waiting:grant");
+        // No cites: the row's own verdict.
+        assert_eq!(
+            fold_cited(standing(&[], None, false), |_| None).token(),
+            "stands"
+        );
+    }
 
     #[test]
     fn scope_match_is_on_whole_tokens() {

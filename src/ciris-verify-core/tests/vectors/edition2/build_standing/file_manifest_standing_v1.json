@@ -1280,6 +1280,155 @@
     ],
     "other_bindings": []
    }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657383a36470617468781863697269735f656e67696e652f5f5f696e69745f5f2e70796473697a6518246673686132353658201d4fb35d6b48d36691500a24239292120c489b006bfb48482831f6d5c151ca6aa36470617468781a63697269735f656e67696e652f6c6f6769632f636f72652e70796473697a65182666736861323536582062d2dee01a066968be8a68a2d54538f81d053b33d1490b117a21118ae39cc560a36470617468676d61696e2e70796473697a65136673686132353658203deb6fb6b39511cf0c36f3bc976d8ec434e93cf820e9b85c74bc1ae7a009897366666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c7079332d6e6f6e652d616e796770726f6a6563746b63697269732d6167656e746776657273696f6e65322e392e30",
+   "build_row": "68327ac99a7186f135fc387e855c26fd1b188248905e4ced656f14ff11e30156",
+   "composers": [],
+   "description": "The tree row cites two rows that stand (a build row and a tree row): its own verdict.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "verdict": "stands"
+   },
+   "fold": {
+    "cites": 2,
+    "cites_cases": [
+     "build_stands_build_and_file_scopes",
+     "tree_stands_sub_scope"
+    ],
+    "verdict": "stands"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "cites_pass_two",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657383a36470617468781863697269735f656e67696e652f5f5f696e69745f5f2e70796473697a6518246673686132353658201d4fb35d6b48d36691500a24239292120c489b006bfb48482831f6d5c151ca6aa36470617468781a63697269735f656e67696e652f6c6f6769632f636f72652e70796473697a65182666736861323536582062d2dee01a066968be8a68a2d54538f81d053b33d1490b117a21118ae39cc560a36470617468676d61696e2e70796473697a65136673686132353658203deb6fb6b39511cf0c36f3bc976d8ec434e93cf820e9b85c74bc1ae7a009897366666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c7079332d6e6f6e652d616e796770726f6a6563746b63697269732d6167656e746776657273696f6e65322e392e30",
+   "build_row": "c465013e5e15a2b714a24b5ce66f900dfbfad491bc6165149390ba1c08c020ab",
+   "composers": [],
+   "description": "The tree row cites a build row that stands and a row the reader does not hold: it waits, naming that row.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "verdict": "stands"
+   },
+   "fold": {
+    "cited_row": "8f64e634b808d2f6d7b7a9700b6045773c43c18e2d1e327d71880170fa2f9758",
+    "cites": 2,
+    "cites_cases": [
+     "build_stands_build_and_file_scopes"
+    ],
+    "verdict": "waiting:cited"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "cites_wait_not_held",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657383a36470617468781863697269735f656e67696e652f5f5f696e69745f5f2e70796473697a6518246673686132353658201d4fb35d6b48d36691500a24239292120c489b006bfb48482831f6d5c151ca6aa36470617468781a63697269735f656e67696e652f6c6f6769632f636f72652e70796473697a65182666736861323536582062d2dee01a066968be8a68a2d54538f81d053b33d1490b117a21118ae39cc560a36470617468676d61696e2e70796473697a65136673686132353658203deb6fb6b39511cf0c36f3bc976d8ec434e93cf820e9b85c74bc1ae7a009897366666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c7079332d6e6f6e652d616e796770726f6a6563746b63697269732d6167656e746776657273696f6e65322e392e30",
+   "build_row": "d945e5dc09808a75f0ed6c515889fd4fdbd337af0358bac7c60576b62e51c829",
+   "composers": [],
+   "description": "The tree row cites a build row that stands and one refused on its grant's scope: the citing row fails, naming that row and that line.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "verdict": "stands"
+   },
+   "fold": {
+    "cited_row": "4da4e081ee6df4596029ceefe7442cf9c6dfb48b471d4324a726f11287bf8754",
+    "cites": 2,
+    "cites_cases": [
+     "build_stands_build_and_file_scopes",
+     "build_scope_file_only"
+    ],
+    "verdict": "refused:cited_row_refused:build_manifest_scope_not_granted"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "cites_fail_through",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657383a36470617468781863697269735f656e67696e652f5f5f696e69745f5f2e70796473697a6518246673686132353658201d4fb35d6b48d36691500a24239292120c489b006bfb48482831f6d5c151ca6aa36470617468781a63697269735f656e67696e652f6c6f6769632f636f72652e70796473697a65182666736861323536582062d2dee01a066968be8a68a2d54538f81d053b33d1490b117a21118ae39cc560a36470617468676d61696e2e70796473697a65136673686132353658203deb6fb6b39511cf0c36f3bc976d8ec434e93cf820e9b85c74bc1ae7a009897366666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c7079332d6e6f6e652d616e796770726f6a6563746b63697269732d6167656e746776657273696f6e65322e392e30",
+   "build_row": "a13631720fa762c369c084cfdcb29a13d63758b8e81aa7c9279a965056f1a9fc",
+   "composers": [],
+   "description": "The tree row cites a row held whose own verdict waits on voices: it waits, naming that row.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "verdict": "stands"
+   },
+   "fold": {
+    "cited_row": "343a8458ccd6618705d02427c0c22e19476d1c9e2cd0df9a13cfbe6b27e9b1c1",
+    "cites": 1,
+    "cites_cases": [
+     "tree_count_one_of_three"
+    ],
+    "verdict": "waiting:cited"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "cites_cited_waits",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
   }
  ],
  "key_records": [
