@@ -13,8 +13,10 @@
 //! It also replays `file_manifest_standing_v1.json`
 //! (`gen_file_manifest_standing_v1.py`, CC 3.1.2.1 "The file-tree manifest"
 //! at CIRISConstitution rc24): the file-tree manifest row's standing through
-//! `evaluate_file_manifest_standing`, and the rc24 pipeline scopes through
-//! both walks (each case names its `evaluator`).
+//! `evaluate_file_manifest_standing`, the rc24 pipeline scopes through
+//! both walks, the pipeline's approval (`agent_files:build:{target}`)
+//! through `evaluate_approval_standing` (each case names its `evaluator`),
+//! and cited rows folded by `fold_cited` (a case's `fold`).
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -22,9 +24,9 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::accord_halt::RosterHolder;
 use ciris_verify_core::edition2::build_standing::{
-    evaluate_build_standing, evaluate_file_manifest_standing, fold_cited, read_owner_binding,
-    scope_satisfies, BuildStanding, BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner,
-    Reading, StandingInput, StandingRefusal, StandingWait,
+    evaluate_approval_standing, evaluate_build_standing, evaluate_file_manifest_standing,
+    fold_cited, read_owner_binding, scope_satisfies, BuildStanding, BundleLookup, BundleRoster,
+    BundleView, Descent, GranteeOwner, Reading, StandingInput, StandingRefusal, StandingWait,
 };
 use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
@@ -75,11 +77,11 @@ const PINS: [(&str, &str); 9] = [
     ),
     (
         FM_CASES,
-        "04d62a9f23d8a0bf63e5a622ab0296b6880a45b714924f464a3223fb2429b400",
+        "aeb47eb0cd9a011983c35f1032717281c702906f0324a5417edde0eee713761a",
     ),
     (
         POOL_FM,
-        "80e52c270c5b283c5cee593277032a6ca5ae557ad79c8ea9ac39d0beb7ef6c4d",
+        "3130e8083ab0cfcaa374ba7afd69c6fb7101430ae148fcd1fcf1f1e1c2e1061d",
     ),
 ];
 
@@ -183,7 +185,7 @@ fn build_standing_cases() {
 
 #[test]
 fn file_manifest_standing_cases() {
-    let off = replay(FM_CASES, 44);
+    let off = replay(FM_CASES, 56);
     assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
 }
 
@@ -269,7 +271,9 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
             .map(|x| read(x).row_ids[0])
             .collect();
         let owner = GranteeOwner::of_live(&live, &others);
-        let blob = hex::decode(c["blob_hex"].as_str().unwrap()).unwrap();
+        // `null`: the blob is not held (an approval's walk only).
+        let held_blob: Option<Vec<u8>> = c["blob_hex"].as_str().map(|h| hex::decode(h).unwrap());
+        let blob = held_blob.clone().unwrap_or_default();
         let input = StandingInput {
             build_row: st(&c["build_row"]),
             blob: &blob,
@@ -282,15 +286,14 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
             composers: composers.as_deref(),
             bundles: &bundles,
         };
-        let file_tree = match c["evaluator"].as_str() {
-            None | Some("build") => false,
-            Some("file_manifest") => true,
-            Some(other) => panic!("{id}: evaluator {other}"),
-        };
-        let got = if file_tree {
-            evaluate_file_manifest_standing(&input)
-        } else {
-            evaluate_build_standing(&input)
+        let evaluator = c["evaluator"].as_str().unwrap_or("build");
+        // Both the tree row and the approval decode a tree blob.
+        let file_tree = evaluator != "build";
+        let got = match evaluator {
+            "build" => evaluate_build_standing(&input),
+            "file_manifest" => evaluate_file_manifest_standing(&input),
+            "approval" => evaluate_approval_standing(&input, held_blob.as_deref()),
+            other => panic!("{id}: evaluator {other}"),
         };
         standings.insert(id, got.clone());
         let e = &c["expect"];

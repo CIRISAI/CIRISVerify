@@ -15,8 +15,9 @@
 #               sub-scopes (CC 2.6.1.4 at rc24) and no other: pipeline_grant_out_of_role.
 #   equivocation reads two rows of one family: a build row at the same (project, version, target) is not a peer.
 #
-# A case's `evaluator` names the walk: file_manifest (evaluate_file_manifest_standing) or build
-# (evaluate_build_standing); the build cases witness the rc24 widening of the pipeline scopes and that each walk
+# A case's `evaluator` names the walk: file_manifest (evaluate_file_manifest_standing), build
+# (evaluate_build_standing) or approval (evaluate_approval_standing, the pipeline's agent_files:build:{target} row);
+# a case's `fold` folds the rows it cites (fold_cited). The build cases witness the rc24 widening of the pipeline scopes and that each walk
 # refuses the other family's row (build_row_wrong_row).
 #
 # Loads gen_build_standing_v4.py's definitions (its text up to its first case, executed here; its keys, lineage,
@@ -109,7 +110,7 @@ CASE_ROW = {}       # case id -> the row id of its build_row
 
 
 def case(cid, desc, expect, scope=(SCOPE_FILE,), projects=(PROJECT,), row=None, b=None, gw=(), composers=(),
-         evaluator="file_manifest", stands_on=None, voices=(A, B), fold=None, **measure):
+         evaluator="file_manifest", stands_on=None, voices=(A, B), fold=None, blob_held=True, **measure):
     sts, gid, acc, acc_id = granted(scope, projects, voices)
     if callable(row):
         row = row(acc_id)
@@ -121,7 +122,7 @@ def case(cid, desc, expect, scope=(SCOPE_FILE,), projects=(PROJECT,), row=None, 
     extra = {} if fold is None else {"fold": fold}
     cases.append({**extra,
         "id": cid, "description": desc, "evaluator": evaluator,
-        "build_row": put(row), "blob_hex": (b if b is not None else BLOB).hex(),
+        "build_row": put(row), "blob_hex": (b if b is not None else BLOB).hex() if blob_held else None,
         "grant": [put(s) for s in sts], "grant_withdrawals": [put(s) for s in gw],
         "answers": [put(acc)], "answer_withdrawals": [], "owner_binding": BINDING,
         "composers": None if composers is None else [put(s) for s in composers], "expect": e,
@@ -273,6 +274,74 @@ case("cites_cited_waits", "The tree row cites a row held whose own verdict waits
      fold={"cites_cases": ["tree_count_one_of_three"], "cites": 1, "verdict": "waiting:cited",
            "cited_row": CASE_ROW["tree_count_one_of_three"].hex()})
 
+# ======================================================================== the pipeline's approval
+# CC 3.1.2.1, "The pipeline's approval" (and "One file list for three claims", "Builds that compose"): a scores row of
+# family agent_files:{kind}:{platform_or_target}, dimension agent_files:build:{target}:v1, signed by the pipeline
+# (author = iss = sub); evidence_refs cites the tree blob by digest; refs: head, also.stands_on the acceptance, also.cites
+# the manifest row of the build the agent runs on; cohort_scope federation; no descriptor, no score, no
+# subject_key_ids. It stands as its manifest row stands, scope family agent_files:build (infra:attest:agent_files:build
+# or infra:attest); its project is the blob's, and the grant must list it. A reader compares: the blob's digest is in
+# evidence_refs, the blob's target is the dimension's. A blob not held: the verdict waits (blob_hex null).
+# evaluator approval: evaluate_approval_standing.
+AFAM = "agent_files:.kind:.platform_or_target"
+
+
+def approval_payload(evidence=None, target=TARGET, stands_on=None, cites=None, edit=None):
+    refs = {"head": rref(G2)}
+    also = {}
+    if stands_on is not NO_STAND:
+        also["stands_on"] = [rref(stands_on)]
+    cites = [CASE_ROW[BUILD_OK]] if cites is None else cites
+    if cites:
+        also["cites"] = cset([rref(i) for i in cites])
+    if also:
+        refs["also"] = also
+    p = {"author": P.iss, "dimension": "agent_files:build:%s:v1" % target,
+         "evidence_refs": [hd(sha(BLOB))] if evidence is None else evidence, "cohort_scope": "federation",
+         "refs": refs, "asserted_at": TB}
+    if edit:
+        edit(p)
+    return p
+
+
+def approval_row(**kw):
+    return lambda acc: sign(P, P.iss, "scores", AFAM, approval_payload(stands_on=acc, **kw))[0]
+
+
+AF = dict(scope=(SCOPE_AF,), evaluator="approval")
+case("approval_stands", "The approval: scope infra:attest:agent_files:build, projects [ciris-agent] (the blob's "
+     "project), the tree blob held and cited in evidence_refs, the cited build row standing: stands.", "stands",
+     row=approval_row(), withdrawal_state="none_held", grant_scope=SCOPE_AF,
+     fold={"cites_cases": [BUILD_OK], "cites": 1, "verdict": "stands"}, **AF)
+case("approval_blob_not_held", "As approval_stands with the blob not held: the verdict waits.", "waiting:blob",
+     row=approval_row(), blob_held=False, **AF)
+_bt = tree_blob(target="py3-none-other")
+case("approval_target_mismatch", "The blob's target is not the dimension's (the blob is cited in evidence_refs).",
+     "refused:build_manifest_descriptor_mismatch", row=approval_row(evidence=[hd(sha(_bt))]), b=_bt, detail="target",
+     **AF)
+case("approval_project_not_granted", "The grant lists ciris-server; the blob's project is ciris-agent.",
+     "refused:build_manifest_project_not_granted", row=approval_row(), projects=("ciris-server",), **AF)
+case("approval_scope_not_granted", "The grant carries the file-tree sub-scope only: it does not reach "
+     "agent_files:build.", "refused:build_manifest_scope_not_granted", row=approval_row(), scope=(SCOPE_FILE,),
+     evaluator="approval")
+case("approval_blob_not_cited", "The held blob's digest is not among evidence_refs.",
+     "refused:build_manifest_descriptor_mismatch", row=approval_row(evidence=[hd(sha(b"another list"))]),
+     detail="evidence_refs", **AF)
+case("approval_not_federation", "The approval is placed at self, well formed: an approval is placed at federation.",
+     "refused:build_row_malformed:cohort_scope",
+     row=approval_row(edit=lambda p: p.__setitem__("cohort_scope", "self")), **AF)
+case("approval_no_cites", "The approval names no manifest row under refs.also.cites.",
+     "refused:build_row_malformed:refs.also.cites", row=approval_row(cites=[]), **AF)
+case("approval_tree_member", "The approval carries a `tree` descriptor.", "refused:build_row_malformed:tree",
+     row=approval_row(edit=lambda p: p.__setitem__("tree", {"project": PROJECT})), **AF)
+case("approval_score", "The approval carries a `score`.", "refused:build_row_malformed:score",
+     row=approval_row(edit=lambda p: p.__setitem__("score", 1)), **AF)
+case("approval_dimension_kind", "The dimension names another kind (agent_files:bundle:{target}:v1).",
+     "refused:build_row_malformed:dimension",
+     row=approval_row(edit=lambda p: p.__setitem__("dimension", "agent_files:bundle:%s:v1" % TARGET)), **AF)
+case("approval_to_tree_walk", "The file-tree walk reads an approval: another family.", "refused:build_row_wrong_row",
+     row=approval_row(), scope=(SCOPE_AF,))
+
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"
 
@@ -308,11 +377,13 @@ for i, p in enumerate(pools):
 out = {
     "_meta": {
         "spec": "CC 3.1.2.1 'The file-tree manifest' at CIRISConstitution rc24 5ca89be (a branch commit, not a tag): "
-                "the tree row, its blob, its standing as the build manifest's under the same names; CC 2.6.1.4 at "
-                "rc24, the pipeline grant's scopes.",
+                "the tree row, its blob, its standing as the build manifest's under the same names; 'Builds that "
+                "compose' (refs.also.cites, folded); 'The pipeline's approval' (agent_files:build:{target}, the "
+                "pipeline's arm); CC 2.6.1.4 at rc24, the pipeline grant's scopes.",
         "generator": "gen_file_manifest_standing_v1.py over gen_build_standing_v4.py's definitions (independent of "
                      "verify)",
-        "evaluator": "file_manifest: evaluate_file_manifest_standing; build: evaluate_build_standing",
+        "evaluator": "file_manifest: evaluate_file_manifest_standing; build: evaluate_build_standing; approval: "
+                     "evaluate_approval_standing (blob_hex null: the blob is not held)",
         "keys": "as build_standing_v4.json",
         "pool_files": ["build_standing_pool_v1_0.json", "build_standing_pool_v1_1.json",
                        "build_standing_pool_v2_0.json", "build_standing_pool_v3_0.json",
