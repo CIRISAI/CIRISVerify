@@ -8,6 +8,11 @@
 /// the registry's HTTP/gRPC handlers.
 pub mod register;
 
+/// `register-edition2` and `file-manifest` subcommands: an edition-2
+/// manifest row registered with a server 0.7.0 canonical, and the
+/// `ciris-file-manifest/1` blob of a directory tree (CIRISVerify#384).
+pub mod edition2;
+
 use std::fs;
 use std::path::Path;
 
