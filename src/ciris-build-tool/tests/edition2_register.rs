@@ -239,6 +239,28 @@ fn a_statement_signed_by_another_key_does_not_check() {
     assert!(check_statement(&key, &req, &assemble_statement(&protected, &payload, &sig)).is_ok());
 }
 
+/// A name that is not UTF-8 is refused, never rewritten (two such names
+/// would collapse into one listed path that is on no disk).
+#[cfg(unix)]
+#[test]
+fn a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    fs::write(r.join("ok.py"), b"a").unwrap();
+    fs::write(r.join(std::ffi::OsStr::from_bytes(b"bad\xff.py")), b"b").unwrap();
+    fs::write(r.join(std::ffi::OsStr::from_bytes(b"bad\xfe.py")), b"c").unwrap();
+    let rules = ExemptRules {
+        include_roots: vec![],
+        exempt_dirs: vec![],
+        exempt_extensions: vec![],
+    };
+    let e = emit_file_manifest(r, &rules, "ciris-agent", "2.9.0", "python-source-tree")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not UTF-8"), "{e}");
+}
+
 #[test]
 fn a_build_blob_must_name_the_build() {
     let bin = binary_blob();

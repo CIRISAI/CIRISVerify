@@ -721,11 +721,6 @@ impl BuildRow {
     }
 
     fn same_build(&self, other: &BuildRow) -> bool {
-        if self.kind == ManifestKind::Approval {
-            // An approval read alone names its blob only by digest.
-            let set = |r: &BuildRow| r.evidence_refs.iter().copied().collect::<BTreeSet<_>>();
-            return set(self) == set(other);
-        }
         self.project == other.project
             && self.version == other.version
             && self.manifest_hash == other.manifest_hash
@@ -2032,7 +2027,12 @@ pub fn build_row_state(
         } else {
             WithdrawalState::NoneHeld
         },
-        equivocation: Some(equivocation),
+        // Approval equivocation is not modelled in 23.16.0: an approval's
+        // slot is "one project, version and target", and the project and
+        // version are in each peer's blob, which this reading does not hold.
+        // Read from the row alone, every approval of a signer at a target
+        // would share a slot across versions. The real slot follows.
+        equivocation: (row.kind != ManifestKind::Approval).then_some(equivocation),
         unread,
     }
 }
@@ -2292,9 +2292,17 @@ pub fn evaluate_file_manifest_standing(input: &StandingInput<'_>) -> BuildStandi
 /// `agent_files:build` (`infra:attest:agent_files:build` or a bare
 /// `infra:attest`; else `build_manifest_scope_not_granted`). The decoded blob
 /// is in [`BuildStanding::file_manifest`]; the `manifest_*` fields carry the
-/// blob's project, version, digest and length. Ends and equivocation read
-/// approvals of the same signer and target; two approvals citing different
-/// digests outside one `supersedes` chain equivocate.
+/// blob's project, version, digest and length. Ends read approvals of the
+/// same signer and target: a `withdraws`, or a `supersedes` naming the
+/// approval.
+///
+/// **Approval equivocation is not modelled in 23.16.0.** The slot is one
+/// project, version and target, and an approval's project and version are
+/// in its blob, which this reading does not hold for its peers; read from
+/// the row alone, every approval of a pipeline at a target would share one
+/// slot across versions. So `equivocation` is `None` for an approval and
+/// never a refusal. The real slot (each peer's project and version read from
+/// its blob) follows.
 ///
 /// The pipeline's arm only: the founders' arm (the `ciris-canonical` room's
 /// founders' keys, CC 3.1.1) is not read here. The cited manifest row (the

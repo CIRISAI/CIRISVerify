@@ -388,6 +388,20 @@ case("build_stands_no_blob", "A BUILD row with no blob: it stands on the row alo
      evaluator="build", scope=(SCOPE_BUILD,), projects=("ciris-server",),
      row=lambda acc: build_row(stands_on=acc)[0], blob_held=False, blob_checked=False)
 
+# ======================================================================== approvals do not equivocate (23.16.0)
+# Approval equivocation is not modelled in 23.16.0: the slot is one project, version and target, and an approval's
+# project and version are in its blob, which the reader does not hold for its peers. Two approvals by one pipeline at
+# one target over different blobs (2.9.0 and 2.9.1), each held as the other's peer, no supersedes: both stand.
+_acc_af = granted((SCOPE_AF,))[3]
+_b291 = tree_blob(version="2.9.1")
+_ap290 = approval_row()(_acc_af)
+_ap291 = approval_row(evidence=[hd(sha(_b291))])(_acc_af)
+case("approvals_two_versions_2_9_0", "The 2.9.0 approval with the 2.9.1 approval of the same pipeline and target held "
+     "as a peer: both stand (approval equivocation is not modelled).", "stands", row=lambda acc: _ap290,
+     composers=[_ap291], withdrawal_state="none_held", **AF)
+case("approvals_two_versions_2_9_1", "The 2.9.1 approval (its own blob) with the 2.9.0 approval held as a peer: "
+     "stands.", "stands", row=lambda acc: _ap291, b=_b291, composers=[_ap290], withdrawal_state="none_held", **AF)
+
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"
 

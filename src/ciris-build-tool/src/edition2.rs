@@ -89,7 +89,8 @@ const TAG_COSE_SIGN1: u64 = 18;
 ///   extension), or any entry that is neither a file nor a directory;
 /// - an include root that is missing, is a symbolic link, or resolves
 ///   outside `root`;
-/// - a `root` that is a symbolic link or not a directory.
+/// - a `root` that is a symbolic link or not a directory;
+/// - a name that is not UTF-8 (it cannot be listed as itself).
 ///
 /// # Errors
 ///
@@ -155,13 +156,19 @@ fn visit(
     rules: &ExemptRules,
     out: &mut BTreeMap<String, FileEntry>,
 ) -> Result<()> {
-    let rel = path
-        .strip_prefix(root)
-        .map_err(|_| anyhow!("{} is not under the tree", path.display()))?
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/");
+    // A name that is not UTF-8 cannot be listed as itself: refused, never
+    // rewritten (two such names would collapse into one path).
+    let rel =
+        path.strip_prefix(root)
+            .map_err(|_| anyhow!("{} is not under the tree", path.display()))?
+            .components()
+            .map(|c| {
+                c.as_os_str().to_str().map(str::to_owned).ok_or_else(|| {
+                    anyhow!("{} has a name that is not UTF-8; refused", path.display())
+                })
+            })
+            .collect::<Result<Vec<_>>>()?
+            .join("/");
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
