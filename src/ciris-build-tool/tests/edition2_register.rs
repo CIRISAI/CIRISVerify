@@ -248,8 +248,14 @@ fn a_name_that_is_not_utf8_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let r = dir.path();
     fs::write(r.join("ok.py"), b"a").unwrap();
-    fs::write(r.join(std::ffi::OsStr::from_bytes(b"bad\xff.py")), b"b").unwrap();
-    fs::write(r.join(std::ffi::OsStr::from_bytes(b"bad\xfe.py")), b"c").unwrap();
+    // Some filesystems (APFS) refuse to create such a name at all; there
+    // the walker can never meet one, and the test does not apply.
+    for (name, body) in [(&b"bad\xff.py"[..], b"b"), (&b"bad\xfe.py"[..], b"c")] {
+        if let Err(e) = fs::write(r.join(std::ffi::OsStr::from_bytes(name)), body) {
+            eprintln!("not applicable: this filesystem refuses a non-UTF-8 name ({e})");
+            return;
+        }
+    }
     let rules = ExemptRules {
         include_roots: vec![],
         exempt_dirs: vec![],
