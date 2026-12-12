@@ -28,13 +28,11 @@
 //! passes both, as row ids.
 //!
 //! [`mint_statement`] signs the whole statement with the pipeline's composite
-//! key. [`sign_given`] signs a `Sig_structure` handed in (for a canonical
-//! that drafts the header and payload) after rebuilding it from the
-//! protected header and payload, and [`assemble_statement`] writes the
-//! tag-18 `COSE_Sign1`. Either way [`check_statement`] reads the statement
-//! back through Verify's row reader under the pipeline's own key, and
-//! refuses it unless it names this pipeline, project, version, target and
-//! blob.
+//! key, and [`check_statement`] reads it back through Verify's row reader
+//! under the pipeline's own key, refusing it unless it names this pipeline,
+//! project, version, target and blob. The tool signs nothing a server
+//! drafts: it writes every byte it signs. [`assemble_statement`] writes a
+//! tag-18 `COSE_Sign1` from its parts.
 //!
 //! ## Size
 //!
@@ -53,8 +51,7 @@ use ciris_verify_core::cde::{self, Value};
 use ciris_verify_core::edition2::build_standing::{read_manifest_row, ManifestKind, Reading};
 use ciris_verify_core::edition2::file_manifest::{self, FileEntry, FileManifest};
 use ciris_verify_core::edition2::{
-    hash_digest_value, identity_ref, row_ref, sig_structure, sign_row_statement, thumbprint,
-    Digest32,
+    hash_digest_value, identity_ref, row_ref, sign_row_statement, thumbprint, Digest32,
 };
 use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
@@ -387,131 +384,6 @@ pub fn mint_statement(
     .map_err(|e| anyhow!("composite sign: {e}"))?;
     let row_id = check_statement(key, req, &statement)?;
     Ok((statement, row_id))
-}
-
-/// The most a handed-in draft's `asserted_at` may differ from the local
-/// clock by default: 10 minutes.
-pub const DEFAULT_MAX_SKEW_MS: u64 = 10 * 60 * 1000;
-
-/// Sign a draft handed in (a protected header, a payload and its
-/// `Sig_structure`, for a canonical that drafts the row) only if it is the
-/// row the tool would write itself for `req`. Before anything is signed:
-/// - the `Sig_structure` is the one rebuilt from `protected` and `payload`;
-/// - the payload's `refs.head` and `refs.also.stands_on` are present and
-///   well-formed row references (they are the drafter's to fill), and its
-///   `asserted_at` is within `max_skew_ms` of `now_ms`;
-/// - with those three taken from the draft and everything else from `req`,
-///   the payload and the protected header are byte for byte the ones
-///   [`mint_statement`] writes: a `scores` row of `req.kind`'s family by this
-///   pipeline (never a `supersedes`; this tool signs none), exactly
-///   `req.cites` under `refs.also.cites`, exactly the blob's digest in
-///   `evidence_refs`, `cohort_scope` `federation`, `req`'s project, version,
-///   target and the blob's size, and no other member.
-///
-/// Returns the tag-18 statement, checked by [`check_statement`].
-///
-/// # Errors
-///
-/// Any check above, or a signing failure.
-pub fn sign_given(
-    key: &CompositeSigningKey,
-    req: &RowRequest<'_>,
-    protected: &[u8],
-    payload: &[u8],
-    given: &[u8],
-    now_ms: u64,
-    max_skew_ms: u64,
-) -> Result<Vec<u8>> {
-    let ss = sig_structure(protected, payload);
-    if ss != given {
-        bail!(
-            "the Sig_structure handed in is not the Sig_structure of its protected header \
-             and payload; not signed"
-        );
-    }
-    let p =
-        cde::decode(payload).map_err(|e| anyhow!("the drafted payload does not decode: {e}"))?;
-    let refs = p.get_text("refs");
-    let head = refs
-        .and_then(|r| r.get_text("head"))
-        .and_then(row_ref_id)
-        .ok_or_else(|| anyhow!("the draft names no well-formed refs.head; not signed"))?;
-    let stands_on = refs
-        .and_then(|r| r.get_text("also"))
-        .and_then(|a| a.get_text("stands_on"))
-        .and_then(Value::as_array)
-        .and_then(|a| match a {
-            [one] => row_ref_id(one),
-            _ => None,
-        })
-        .ok_or_else(|| anyhow!("the draft names no well-formed refs.also.stands_on; not signed"))?;
-    let asserted_at = p
-        .get_text("asserted_at")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| anyhow!("the draft has no asserted_at; not signed"))?;
-    if asserted_at.abs_diff(now_ms) > max_skew_ms {
-        bail!(
-            "the draft's asserted_at {asserted_at} is more than {max_skew_ms} ms from the local \
-             clock {now_ms}; not signed"
-        );
-    }
-    let own = RowRequest {
-        head,
-        stands_on,
-        asserted_at,
-        ..*req
-    };
-    let pipeline = pipeline_of(key);
-    let expected = sign_row_statement(
-        key,
-        &pipeline,
-        &pipeline,
-        "scores",
-        own.kind.family(),
-        &row_payload(&own, &pipeline)?,
-        Vec::new(),
-    )
-    .map_err(|e| anyhow!("composite sign: {e}"))?;
-    let (want_protected, want_payload) = statement_parts(&expected)?;
-    if want_payload != payload {
-        bail!("the drafted payload is not the row this tool writes for this build; not signed");
-    }
-    if want_protected != protected {
-        bail!("the drafted protected header is not the one this tool writes; not signed");
-    }
-    let sig = key.sign(&ss).map_err(|e| anyhow!("composite sign: {e}"))?;
-    let statement = assemble_statement(protected, payload, &sig);
-    check_statement(key, &own, &statement)?;
-    Ok(statement)
-}
-
-fn row_ref_id(v: &Value) -> Option<Digest32> {
-    match v.as_array()? {
-        [ed, d] if ed.as_u64() == Some(2) => match d.as_array()? {
-            [alg, b] if alg.as_i64() == Some(-16) => b.as_bytes()?.try_into().ok(),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The protected header and payload bytes of a tag-18 statement.
-///
-/// # Errors
-///
-/// Not a `COSE_Sign1` of four members with byte-string header and payload.
-pub fn statement_parts(statement: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let not = || anyhow!("not a COSE_Sign1 statement");
-    let Value::Tag(TAG_COSE_SIGN1, inner) = cde::decode(statement).map_err(|_| not())? else {
-        return Err(not());
-    };
-    match *inner {
-        Value::Array(a) => match a.as_slice() {
-            [Value::Bytes(p), _, Value::Bytes(q), _] => Ok((p.clone(), q.clone())),
-            _ => Err(not()),
-        },
-        _ => Err(not()),
-    }
 }
 
 /// The tag-18 `COSE_Sign1` of a protected header, an empty unprotected map,

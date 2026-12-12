@@ -13,8 +13,7 @@ use std::fs;
 use ciris_build_tool::edition2::routes::{self, register, HttpTransport, Reply, Transport};
 use ciris_build_tool::edition2::{
     assemble_statement, blob_bound, check_binary_blob, check_statement, emit_file_manifest,
-    mint_statement, pipeline_of, row_payload, sign_given, RowRequest, DEFAULT_MAX_SKEW_MS,
-    REPLICATION_LIMIT, TOOL,
+    mint_statement, pipeline_of, row_payload, RowRequest, REPLICATION_LIMIT, TOOL,
 };
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde::{self, Value};
@@ -23,9 +22,7 @@ use ciris_verify_core::edition2::build_standing::{
     read_approval_row, read_manifest_row, ManifestKind, Reading,
 };
 use ciris_verify_core::edition2::file_manifest;
-use ciris_verify_core::edition2::{
-    hash_digest_value, row_ref, sig_structure, sign_row_statement, thumbprint, Digest32,
-};
+use ciris_verify_core::edition2::{sig_structure, thumbprint, Digest32};
 use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
 
@@ -225,209 +222,21 @@ fn an_approval_mints_and_cites_its_build() {
     assert!(e.contains("--cites"), "{e}");
 }
 
-/// A draft as a canonical would hand it in: a statement of `kind` signed
-/// with `row_type` over `payload`, split into its header and payload.
-fn draft(kind: ManifestKind, row_type: &str, payload: &Value) -> (Vec<u8>, Vec<u8>) {
-    let key = pipeline_key();
-    let iss = pipeline_of(&key);
-    let st = sign_row_statement(
-        &key,
-        &iss,
-        &iss,
-        row_type,
-        kind.family(),
-        payload,
-        Vec::new(),
-    )
-    .unwrap();
-    parts(&st)
-}
-
-fn honest_payload(req: &RowRequest<'_>) -> Value {
-    row_payload(req, &pipeline_of(&pipeline_key())).unwrap()
-}
-
-/// `payload` with member `k` set to `v` (added when absent).
-fn set(payload: &Value, k: &str, v: Value) -> Value {
-    let Value::Map(m) = payload else { panic!() };
-    let mut m: Vec<(Value, Value)> = m
-        .iter()
-        .filter(|(key, _)| key.as_text() != Some(k))
-        .cloned()
-        .collect();
-    m.push((Value::Text(k.into()), v));
-    Value::Map(m)
-}
-
-/// Sign the draft for `req` at `AT`, the default skew.
-fn sign_draft(req: &RowRequest<'_>, protected: &[u8], payload: &[u8]) -> anyhow::Result<Vec<u8>> {
-    sign_given(
-        &pipeline_key(),
-        req,
-        protected,
-        payload,
-        &sig_structure(protected, payload),
-        AT,
-        DEFAULT_MAX_SKEW_MS,
-    )
-}
-
+/// A statement signed by another key over the pipeline's bytes does not
+/// check.
 #[test]
-fn an_honest_draft_is_signed_and_checks() {
+fn a_statement_signed_by_another_key_does_not_check() {
     let key = pipeline_key();
     let (_d, blob) = tree();
     let req = request(ManifestKind::FileTree, &blob, &[]);
-    // The drafter fills head, stands_on and the instant; the tool's own
-    // request names other ones, and the draft's are taken.
-    let drafted = RowRequest {
-        head: [0x44; 32],
-        stands_on: [0x55; 32],
-        asserted_at: AT + 60_000,
-        ..req
-    };
-    let (protected, payload) = draft(ManifestKind::FileTree, "scores", &honest_payload(&drafted));
-    let signed = sign_draft(&req, &protected, &payload).unwrap();
-    let row_id = check_statement(&key, &drafted, &signed).unwrap();
-    let Reading::Valid(row) = read_manifest_row(ManifestKind::FileTree, &signed, &keys_of(&key))
-    else {
-        panic!()
-    };
-    assert_eq!(
-        (*row.row_id(), row.head, row.stands_on),
-        (row_id, [0x44; 32], Some([0x55; 32]))
-    );
-    // A Sig_structure over another payload: not signed.
-    let mut other = payload.clone();
-    other.push(0);
-    let e = sign_given(
-        &key,
-        &req,
-        &protected,
-        &payload,
-        &sig_structure(&protected, &other),
-        AT,
-        DEFAULT_MAX_SKEW_MS,
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(e.contains("not signed"), "{e}");
-    // A signature by another key over the same bytes does not check.
+    let (minted, _) = mint_statement(&key, &req).unwrap();
+    let (protected, payload) = parts(&minted);
     let stranger = CompositeSigningKey::from_seeds(&[9; 32], &[109; 32]);
     let sig = stranger.sign(&sig_structure(&protected, &payload)).unwrap();
     assert!(check_statement(&key, &req, &assemble_statement(&protected, &payload, &sig)).is_err());
-}
-
-/// The review's drafts (CIRISVerify#384): each is refused before signing.
-#[test]
-fn a_draft_that_is_not_this_build_is_not_signed() {
-    let (_d, blob) = tree();
-    let req = request(ManifestKind::FileTree, &blob, &[]);
-    let honest = honest_payload(&req);
-    let tree_of = |p: &Value| p.get_text("tree").unwrap().clone();
-    let tree_with = |k: &str, v: Value| set(&honest, "tree", set(&tree_of(&honest), k, v));
-    let other_cites = [BUILD_ROW];
-    let mut drafts: Vec<(&str, (Vec<u8>, Vec<u8>))> = vec![
-        (
-            "version",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &tree_with("version", Value::Text("2.9.1".into())),
-            ),
-        ),
-        (
-            "target",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &honest_payload(&RowRequest {
-                    target: "py3-none-any",
-                    ..req
-                }),
-            ),
-        ),
-        (
-            "size",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &tree_with("manifest_size", Value::Uint(blob.len() as u64 + 1)),
-            ),
-        ),
-        (
-            "added cites",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &honest_payload(&RowRequest {
-                    cites: &other_cites,
-                    ..req
-                }),
-            ),
-        ),
-        (
-            "extra evidence",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &set(
-                    &honest,
-                    "evidence_refs",
-                    Value::Array(vec![
-                        hash_digest_value(&<[u8; 32]>::from(Sha256::digest(&blob))),
-                        hash_digest_value(&[0x66; 32]),
-                    ]),
-                ),
-            ),
-        ),
-        (
-            "extra member",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &set(&honest, "note", Value::Text("x".into())),
-            ),
-        ),
-        (
-            "another placement",
-            draft(
-                ManifestKind::FileTree,
-                "scores",
-                &set(&honest, "cohort_scope", Value::Text("self".into())),
-            ),
-        ),
-    ];
-    // A supersedes naming an earlier row of the pipeline.
-    let Value::Map(refs) = honest.get_text("refs").unwrap().clone() else {
-        panic!()
-    };
-    let mut refs = refs;
-    refs.push((Value::Text("target".into()), row_ref(&[0x77; 32])));
-    drafts.push((
-        "supersedes",
-        draft(
-            ManifestKind::FileTree,
-            "supersedes",
-            &set(&honest, "refs", Value::Map(refs)),
-        ),
-    ));
-    // Backdated an hour.
-    drafts.push((
-        "backdated",
-        draft(
-            ManifestKind::FileTree,
-            "scores",
-            &honest_payload(&RowRequest {
-                asserted_at: AT - 3_600_000,
-                ..req
-            }),
-        ),
-    ));
-    for (what, (protected, payload)) in drafts {
-        let r = sign_draft(&req, &protected, &payload);
-        assert!(r.is_err(), "{what}: signed");
-        assert!(r.unwrap_err().to_string().contains("not signed"), "{what}");
-    }
+    // The pipeline's own signature over the same bytes checks.
+    let sig = key.sign(&sig_structure(&protected, &payload)).unwrap();
+    assert!(check_statement(&key, &req, &assemble_statement(&protected, &payload, &sig)).is_ok());
 }
 
 #[test]
