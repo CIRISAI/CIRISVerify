@@ -9,6 +9,14 @@
 //! The case files of v1, v2 and v3 stay byte-identical and are no longer
 //! replayed (under pre12 their unplaced key records, build rows and
 //! withdrawals no longer read); their pool files are read here beside v4's.
+//!
+//! It also replays `file_manifest_standing_v1.json`
+//! (`gen_file_manifest_standing_v1.py`, CC 3.1.2.1 "The file-tree manifest"
+//! at CIRISConstitution rc24): the file-tree manifest row's standing through
+//! `evaluate_file_manifest_standing`, the rc24 pipeline scopes through
+//! both walks, the pipeline's approval (`agent_files:build:{target}`)
+//! through `evaluate_approval_standing` (each case names its `evaluator`),
+//! and cited rows folded by `fold_cited` (a case's `fold`).
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -16,8 +24,10 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::accord_halt::RosterHolder;
 use ciris_verify_core::edition2::build_standing::{
-    evaluate_build_standing, read_owner_binding, scope_satisfies, BundleLookup, BundleRoster,
-    BundleView, Descent, GranteeOwner, Reading, StandingInput,
+    evaluate_approval_standing, evaluate_build_standing, evaluate_file_manifest_standing,
+    evaluate_standing, fold_cited, read_owner_binding, scope_satisfies, BuildStanding,
+    BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner, ManifestKind, Reading,
+    StandingInput, StandingRefusal, StandingWait,
 };
 use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
@@ -31,8 +41,13 @@ const POOL_2: &str = include_str!("vectors/edition2/build_standing/build_standin
 const POOL_3: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_0.json");
 const POOL_4: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v3_1.json");
 const POOL_5: &str = include_str!("vectors/edition2/build_standing/build_standing_pool_v4_0.json");
+/// The file-tree manifest's cases (`gen_file_manifest_standing_v1.py`).
+const FM_CASES: &str =
+    include_str!("vectors/edition2/build_standing/file_manifest_standing_v1.json");
+const POOL_FM: &str =
+    include_str!("vectors/edition2/build_standing/build_standing_pool_fm1_0.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 7] = [
+const PINS: [(&str, &str); 9] = [
     (
         CASES,
         "a7a91b58e0fbb3ec04d1f0e0df8c36f1254177fd2c42179354191dd76bd2603a",
@@ -61,6 +76,14 @@ const PINS: [(&str, &str); 7] = [
         POOL_5,
         "de809d271d3c60b86c14819effb67e88a5cc357b7283a2702f987cb20f687991",
     ),
+    (
+        FM_CASES,
+        "69b24569ac3005ca7d7fcfa2d9123fa136b9611c9d2c31263dde6097ae2e25b1",
+    ),
+    (
+        POOL_FM,
+        "0921631d2a5eba7c77d4a5f378ea516151bdf7f74f75c653224d2b59ccdcce0e",
+    ),
 ];
 
 fn key(n: u8) -> CompositeSigningKey {
@@ -69,7 +92,7 @@ fn key(n: u8) -> CompositeSigningKey {
 
 fn pool() -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
-    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5] {
+    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5, POOL_FM] {
         let j: J = serde_json::from_str(p).unwrap();
         for (k, v) in j["statements"].as_object().unwrap() {
             out.insert(k.clone(), hex::decode(v.as_str().unwrap()).unwrap());
@@ -157,13 +180,21 @@ fn scope_match() {
 
 #[test]
 fn build_standing_cases() {
-    let off = replay(CASES);
+    let off = replay(CASES, 130);
     assert!(off.is_empty(), "v4 answers off the file: {off:#?}");
 }
 
-/// Replays one case file; returns each case whose verdict differs from the
-/// file's, as `id: then -> now` (every other expectation is asserted).
-fn replay(cases_json: &str) -> Vec<String> {
+#[test]
+fn file_manifest_standing_cases() {
+    let off = replay(FM_CASES, 72);
+    assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
+}
+
+/// Replays one case file of `count` cases; returns each case whose verdict
+/// differs from the file's, as `id: then -> now` (every other expectation is
+/// asserted). A case's `evaluator` (`build` when absent, or `file_manifest`)
+/// names the walk.
+fn replay(cases_json: &str, count: usize) -> Vec<String> {
     let f: J = serde_json::from_str(cases_json).unwrap();
     let pool = pool();
     let mut moved: Vec<String> = vec![];
@@ -203,7 +234,8 @@ fn replay(cases_json: &str) -> Vec<String> {
         })
         .collect();
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 130);
+    assert_eq!(cases.len(), count);
+    let mut standings: BTreeMap<&str, BuildStanding> = BTreeMap::new();
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let list = |k: &str| -> Vec<&[u8]> { c[k].as_array().unwrap().iter().map(st).collect() };
@@ -240,7 +272,9 @@ fn replay(cases_json: &str) -> Vec<String> {
             .map(|x| read(x).row_ids[0])
             .collect();
         let owner = GranteeOwner::of_live(&live, &others);
-        let blob = hex::decode(c["blob_hex"].as_str().unwrap()).unwrap();
+        // `null`: the blob is not held (an approval's walk only).
+        let held_blob: Option<Vec<u8>> = c["blob_hex"].as_str().map(|h| hex::decode(h).unwrap());
+        let blob = held_blob.clone().unwrap_or_default();
         let input = StandingInput {
             build_row: st(&c["build_row"]),
             blob: &blob,
@@ -253,7 +287,19 @@ fn replay(cases_json: &str) -> Vec<String> {
             composers: composers.as_deref(),
             bundles: &bundles,
         };
-        let got = evaluate_build_standing(&input);
+        let evaluator = c["evaluator"].as_str().unwrap_or("build");
+        // Both the tree row and the approval decode a tree blob.
+        let file_tree = evaluator != "build";
+        let got = match (evaluator, held_blob.is_some()) {
+            // No blob: a build or tree row judged on the row alone.
+            ("build", false) => evaluate_standing(ManifestKind::Build, &input, None),
+            ("file_manifest", false) => evaluate_standing(ManifestKind::FileTree, &input, None),
+            ("build", true) => evaluate_build_standing(&input),
+            ("file_manifest", true) => evaluate_file_manifest_standing(&input),
+            ("approval", _) => evaluate_approval_standing(&input, held_blob.as_deref()),
+            (other, _) => panic!("{id}: evaluator {other}"),
+        };
+        standings.insert(id, got.clone());
         let e = &c["expect"];
         if got.token() != e["verdict"].as_str().unwrap() {
             moved.push(format!(
@@ -276,6 +322,9 @@ fn replay(cases_json: &str) -> Vec<String> {
         if let Some(r) = e["grant_root"].as_str() {
             assert_eq!(got.grant_root, Some(digest(r)), "{id}");
         }
+        if let Some(q) = e["blob_checked"].as_bool() {
+            assert_eq!(got.blob_checked, q, "{id}: blob_checked");
+        }
         if let Some(q) = e["equivocation"].as_bool() {
             assert_eq!(got.equivocation, Some(q), "{id}");
         }
@@ -292,9 +341,66 @@ fn replay(cases_json: &str) -> Vec<String> {
                 f["pipeline"].as_str(),
                 "{id}"
             );
-            assert!(got.manifest.is_some(), "{id}");
+            if !got.blob_checked {
+                assert!(
+                    got.manifest.is_none() && got.file_manifest.is_none(),
+                    "{id}"
+                );
+            } else if file_tree {
+                assert!(got.manifest.is_none(), "{id}");
+                let fm = got.file_manifest.as_ref().expect(id);
+                assert_eq!(
+                    fm.files.len() as u64,
+                    f["tree_blob_files"].as_u64().unwrap(),
+                    "{id}"
+                );
+            } else {
+                assert!(got.manifest.is_some(), "{id}");
+                assert!(got.file_manifest.is_none(), "{id}");
+            }
             assert_eq!(got.owner, owner.binding().map(|b| b.owner.clone()), "{id}");
         }
+    }
+    // Builds that compose (CC 3.1.2.1): a case with `fold` cites the rows of
+    // the cases it names, and rows no case holds. The caller's gathering: a
+    // cited row id is held where one of the named cases read that row.
+    for c in cases.iter().filter(|c| !c["fold"].is_null()) {
+        let id = c["id"].as_str().unwrap();
+        let fold = &c["fold"];
+        let named: Vec<&BuildStanding> = fold["cites_cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| &standings[n.as_str().unwrap()])
+            .collect();
+        let own = standings[id].clone();
+        assert_eq!(
+            own.cites.len() as u64,
+            fold["cites"].as_u64().unwrap(),
+            "{id}: the row's cites"
+        );
+        let got = fold_cited(own, |row| {
+            named
+                .iter()
+                .copied()
+                .find(|s| s.manifest_row_id.as_ref() == Some(row))
+        });
+        let want = fold["verdict"].as_str().unwrap();
+        if got.token() != want {
+            moved.push(format!("{id} (fold): {want} -> {}", got.token()));
+            continue;
+        }
+        if let Some(r) = fold["cited_row"].as_str() {
+            let named_row = match &got.refusal {
+                Some(StandingRefusal::CitedRow { row, .. }) => Some(*row),
+                _ => got.waiting.iter().find_map(|w| match w {
+                    StandingWait::Cited(row) => Some(*row),
+                    _ => None,
+                }),
+            };
+            assert_eq!(named_row, Some(digest(r)), "{id}: the cited row named");
+        }
+        assert_eq!(got.cited_verdicts.len(), got.cites.len(), "{id}");
     }
     moved
 }

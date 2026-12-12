@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "blind",
   "source": "manifests/family_model.json",
-  "source_sha256": "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f"
+  "source_sha256": "2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23"
  },
  "families": {
   "accord:*": [
@@ -326,6 +326,9 @@
   "holon:claim": [
    "body.note"
   ],
+  "holon:stake": [
+   "body.note"
+  ],
   "identity:canonical_binding:{canonical_hash}": [
    "body.note"
   ],
@@ -396,18 +399,12 @@
   "method:{approach_id}:{substrate_rung}": [
    "body.note"
   ],
-  "mls:commit": [
-   "body.note"
-  ],
-  "mls:key_package": [
-   "body.note"
-  ],
+  "mls:commit": [],
+  "mls:key_package": [],
   "mls:leaf_vouch": [
-   "body.note"
+   "leaves"
   ],
-  "mls:welcome": [
-   "body.note"
-  ],
+  "mls:welcome": [],
   "model_3d:*": [
    "body.note",
    "body.sealed"
@@ -457,6 +454,9 @@
    "body.note"
   ],
   "provenance:build_manifest:{target}:locale:{lang_code}": [
+   "body.note"
+  ],
+  "provenance:file_manifest:{target}": [
    "body.note"
   ],
   "provenance:skill_import:{source}": [

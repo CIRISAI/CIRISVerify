@@ -31,9 +31,9 @@
 //! 4. **Scope and projects** ([`grant_confers_build`]): CC 4.5.5's check "may
 //!    this key attest family F" ([`scope_satisfies`]), F =
 //!    `provenance:build_manifest`; a pipeline's grant (one carrying
-//!    `projects`) may carry only `infra:attest` and
-//!    `infra:attest:provenance:build_manifest`; `build.project` is among
-//!    `projects`.
+//!    `projects`) may carry only [`PIPELINE_SCOPES`] (`infra:attest` and the
+//!    sub-scopes of the two manifest families and of `agent_files:build`);
+//!    `build.project` is among `projects`.
 //! 5. **The owner's answer** ([`read_answer`]): the grantee's owner, read
 //!    from the owner-binding the caller supplies ([`OwnerBinding`]), accepts
 //!    the grant by a `membership:acceptance:v1` row whose `refs.answers` names
@@ -62,6 +62,24 @@
 //! then asks one plain-id function for the decision,
 //! [`super::count::strict_majority`] and [`super::count::conferral_in_force`].
 //!
+//! **The file-tree manifest** (CC 3.1.2.1, rc24): a
+//! `provenance:file_manifest:{target}` row is read by every link above with
+//! `tree` in place of `build` ([`read_file_manifest_row`]), its blob is a
+//! `ciris-file-manifest/1` tree ([`check_file_blob`],
+//! [`super::file_manifest`]), and its scope family is
+//! `provenance:file_manifest`. [`evaluate_file_manifest_standing`] runs the
+//! same walk ([`ManifestKind`] is the one parameter).
+//!
+//! **The pipeline's approval** (CC 3.1.2.1, rc24): an
+//! `agent_files:build:{target}` row signed by the pipeline
+//! ([`read_approval_row`]) stands as its manifest row stands, scope family
+//! `agent_files:build`, its project the `project` of the tree blob it cites
+//! in `evidence_refs`; a blob not held waits ([`evaluate_approval_standing`]).
+//! The founders' arm (CC 3.1.1) is not read here.
+//!
+//! **Builds that compose** (CC 3.1.2.1): [`fold_cited`] folds the verdicts of
+//! the rows a row names under `refs.also.cites` into its own.
+//!
 //! [`evaluate_build_standing`] runs them all and answers flat, measurement
 //! named fields ([`BuildStanding`]) beside one `stands` and, when it does not
 //! stand, one refusal token or the list of what it waits on.
@@ -83,6 +101,7 @@ use super::family::{
     row_leaf, verify_row_in_family, verify_row_in_family_with, FamilyFault, FamilyVerdict,
     SelectContext, TargetRow, VendoredFamilyModel,
 };
+use super::file_manifest::{self, FileBlobError, FileManifest};
 use super::{
     identity_ref_thumbprint, is_identity_ref, Digest32, Invalid, KeyDirectory, KeyLookup, KeyOf,
     MissingKey, Value, VerifiedRow,
@@ -112,8 +131,88 @@ pub const DECLINE_DIMENSION: &str = "membership:decline:v1";
 pub const SCOPE_ATTEST: &str = "infra:attest";
 /// The narrowest scope a build pipeline's grant carries.
 pub const SCOPE_ATTEST_BUILD: &str = "infra:attest:provenance:build_manifest";
-/// The only scopes a pipeline's grant (one carrying `projects`) may carry.
-pub const PIPELINE_SCOPES: [&str; 2] = [SCOPE_ATTEST, SCOPE_ATTEST_BUILD];
+/// The family id of `provenance:file_manifest:{target}` (CC 3.1.2.1, the
+/// file-tree manifest).
+pub const FILE_FAMILY: &str = "provenance:file_manifest:.target";
+/// The family a file-tree manifest row attests, as CC 4.5.5's scope check
+/// names it.
+pub const FILE_ATTEST_FAMILY: &str = "provenance:file_manifest";
+/// The file-tree manifest's scope token (CC 3.1.2.1, the pipeline's approval).
+pub const SCOPE_ATTEST_FILE: &str = "infra:attest:provenance:file_manifest";
+/// The family a pipeline's `agent_files:build:{target}` approval attests, as
+/// CC 4.5.5's scope check names it: the stem and its kind.
+pub const AGENT_FILES_ATTEST_FAMILY: &str = "agent_files:build";
+/// The approval's scope token (CC 3.1.2.1, the pipeline's approval).
+pub const SCOPE_ATTEST_AGENT_FILES: &str = "infra:attest:agent_files:build";
+/// The family id of `agent_files:{kind}:{platform_or_target}`, under which
+/// a pipeline's approval `agent_files:build:{target}` is signed (CC 3.1.1,
+/// CC 3.1.2.1, the pipeline's approval).
+pub const AGENT_FILES_FAMILY: &str = "agent_files:.kind:.platform_or_target";
+/// The only scopes a pipeline's grant (one carrying `projects`) may carry
+/// (CC 2.6.1.4, the grant's `scope`: `infra:attest`, or any of the three
+/// sub-scopes, and no other).
+pub const PIPELINE_SCOPES: [&str; 4] = [
+    SCOPE_ATTEST,
+    SCOPE_ATTEST_BUILD,
+    SCOPE_ATTEST_FILE,
+    SCOPE_ATTEST_AGENT_FILES,
+];
+
+/// Which manifest family a row is read under. The two share every rule of
+/// standing (CC 3.1.2.1, "The file-tree manifest": its standing, projects,
+/// acceptance, two faults, verdicts and read answer are the build
+/// manifest's, under the same names); they differ in the family, the scope
+/// family, the payload member that describes the blob, and the blob's codec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ManifestKind {
+    /// `provenance:build_manifest:{target}`: member `build`, blob
+    /// `ciris-binary-manifest/1`.
+    Build,
+    /// `provenance:file_manifest:{target}`: member `tree`, blob
+    /// `ciris-file-manifest/1`.
+    FileTree,
+    /// A pipeline's approval, `agent_files:build:{target}` (CC 3.1.2.1, the
+    /// pipeline's approval): no descriptor member; it cites its
+    /// `ciris-file-manifest/1` blob by digest in `evidence_refs`, and the
+    /// blob's project, version and target are read from the blob.
+    Approval,
+}
+
+impl ManifestKind {
+    /// The family id ([`BUILD_FAMILY`], [`FILE_FAMILY`] or
+    /// [`AGENT_FILES_FAMILY`]).
+    #[must_use]
+    pub fn family(self) -> &'static str {
+        match self {
+            Self::Build => BUILD_FAMILY,
+            Self::FileTree => FILE_FAMILY,
+            Self::Approval => AGENT_FILES_FAMILY,
+        }
+    }
+
+    /// The family the row attests, as the scope check names it
+    /// ([`BUILD_ATTEST_FAMILY`], [`FILE_ATTEST_FAMILY`] or
+    /// [`AGENT_FILES_ATTEST_FAMILY`]).
+    #[must_use]
+    pub fn attest_family(self) -> &'static str {
+        match self {
+            Self::Build => BUILD_ATTEST_FAMILY,
+            Self::FileTree => FILE_ATTEST_FAMILY,
+            Self::Approval => AGENT_FILES_ATTEST_FAMILY,
+        }
+    }
+
+    /// The payload member that describes the blob: `build` or `tree`; an
+    /// approval carries none (the empty string).
+    #[must_use]
+    pub fn descriptor_member(self) -> &'static str {
+        match self {
+            Self::Build => "build",
+            Self::FileTree => "tree",
+            Self::Approval => "",
+        }
+    }
+}
 
 const DESCRIPTOR_MEMBERS: [&str; 4] = ["project", "version", "manifest_hash", "manifest_size"];
 
@@ -236,6 +335,9 @@ pub enum StandingRefusal {
     },
     /// The blob is refused by its codec: the codec's token.
     Blob(BlobError),
+    /// The tree blob is refused by its codec: the codec's token, one of CC
+    /// 3.1.2.1's twelve `file_manifest_*` refusals.
+    FileBlob(FileBlobError),
     /// The grant's grantee (CWT `sub`) is not the build row's signer:
     /// `grant_other_grantee`.
     GrantOtherGrantee,
@@ -303,6 +405,15 @@ pub enum StandingRefusal {
     /// target) with a different `build`, outside one `supersedes` chain:
     /// `build_manifest_equivocation`.
     Equivocation,
+    /// A row the build row cites (`refs.also.cites`) is refused on its own
+    /// verdict: `cited_row_refused:{the cited row's token}`
+    /// ([`fold_cited`]).
+    CitedRow {
+        /// The cited row's id.
+        row: Digest32,
+        /// The cited row's refusal.
+        refusal: Box<StandingRefusal>,
+    },
 }
 
 impl StandingRefusal {
@@ -326,6 +437,7 @@ impl StandingRefusal {
             Self::HeadVoidFork { part } => format!("{}_head_void_fork", part.as_str()),
             Self::DescriptorMismatch { .. } => "build_manifest_descriptor_mismatch".into(),
             Self::Blob(e) => e.token().into(),
+            Self::FileBlob(e) => e.token().into(),
             Self::GrantOtherGrantee => "grant_other_grantee".into(),
             Self::BuildRowOtherHead => "build_row_other_head".into(),
             Self::PipelineGrantOutOfRole => "pipeline_grant_out_of_role".into(),
@@ -347,6 +459,7 @@ impl StandingRefusal {
             Self::BuildWithdrawn => "build_manifest_withdrawn".into(),
             Self::BuildSuperseded => "build_manifest_superseded".into(),
             Self::Equivocation => "build_manifest_equivocation".into(),
+            Self::CitedRow { refusal, .. } => format!("cited_row_refused:{}", refusal.token()),
         }
     }
 
@@ -359,6 +472,8 @@ impl StandingRefusal {
             | Self::Malformed { member, .. }
             | Self::SetOrder { member, .. } => Some(member),
             Self::Blob(e) => e.detail(),
+            Self::FileBlob(e) => e.detail(),
+            Self::CitedRow { refusal, .. } => refusal.detail(),
             _ => None,
         }
     }
@@ -382,11 +497,17 @@ pub enum StandingWait {
     Acceptance,
     /// No owner-binding of the grantee was supplied.
     OwnerBinding,
+    /// A row the build row cites (`refs.also.cites`) is not held, or is held
+    /// and its own verdict waits ([`fold_cited`]).
+    Cited(Digest32),
+    /// The blob an approval cites is not held
+    /// ([`evaluate_approval_standing`]).
+    Blob,
 }
 
 impl StandingWait {
     /// A stable token: `key`, `voice`, `record`, `row`, `bundle`, `grant`,
-    /// `acceptance` or `owner_binding`.
+    /// `acceptance`, `owner_binding`, `cited` or `blob`.
     #[must_use]
     pub fn token(&self) -> &'static str {
         match self {
@@ -398,6 +519,8 @@ impl StandingWait {
             Self::Grant => "grant",
             Self::Acceptance => "acceptance",
             Self::OwnerBinding => "owner_binding",
+            Self::Cited(_) => "cited",
+            Self::Blob => "blob",
         }
     }
 }
@@ -505,6 +628,17 @@ fn refs_member(p: &Value, name: &str) -> Option<Digest32> {
     p.get_text("refs")?.get_text(name).and_then(row_ref_of)
 }
 
+/// The row ids under `refs.also.cites`; the statement reader holds the set's
+/// shape.
+fn cited_rows(p: &Value) -> Vec<Digest32> {
+    p.get_text("refs")
+        .and_then(|r| r.get_text("also"))
+        .and_then(|a| a.get_text("cites"))
+        .and_then(Value::as_array)
+        .map(|c| c.iter().filter_map(row_ref_of).collect())
+        .unwrap_or_default()
+}
+
 /// A set of text in CC 2.6.1.2 set order: non-empty, each element's
 /// deterministic encoding strictly increasing.
 fn text_set(part: Part, v: &Value, member: &'static str) -> Result<Vec<String>, StandingRefusal> {
@@ -533,25 +667,33 @@ fn text_set(part: Part, v: &Value, member: &'static str) -> Result<Vec<String>, 
 /// A build row that reads Valid under its family and its own rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildRow {
+    /// The family the row was read under.
+    pub kind: ManifestKind,
     /// The verified statement.
     pub row: VerifiedRow,
     /// `scores` (the first row) or `supersedes` (a later one).
     pub superseding: Option<Digest32>,
-    /// `build.project`.
+    /// `build.project` (`tree.project`).
     pub project: String,
-    /// `build.version`.
+    /// `build.version` (`tree.version`).
     pub version: String,
     /// The dimension's `{target}`.
     pub target: String,
-    /// `build.manifest_hash`.
+    /// `build.manifest_hash` (`tree.manifest_hash`).
     pub manifest_hash: Digest32,
-    /// `build.manifest_size`.
+    /// `build.manifest_size` (`tree.manifest_size`).
     pub manifest_size: u64,
     /// `refs.head`.
     pub head: Digest32,
     /// `refs.also.stands_on`: the owner's acceptance of the grant the row
     /// stands on (CC 3.1.2.1, two standings). `None`: it stands on none.
     pub stands_on: Option<Digest32>,
+    /// `refs.also.cites`: the rows the row composes, in the row's set order
+    /// (CC 3.1.2.1, builds that compose). Empty: it cites none.
+    pub cites: Vec<Digest32>,
+    /// `evidence_refs`, the digests the row cites (an approval's blob among
+    /// them).
+    pub evidence_refs: Vec<Digest32>,
 }
 
 impl BuildRow {
@@ -567,11 +709,12 @@ impl BuildRow {
         &self.row.iss
     }
 
-    /// Whether `other` is a row of the same signer at the same (project,
-    /// version, target).
+    /// Whether `other` is a row of the same family and signer at the same
+    /// (project, version, target).
     #[must_use]
     pub fn same_slot(&self, other: &BuildRow) -> bool {
-        self.row.iss == other.row.iss
+        self.kind == other.kind
+            && self.row.iss == other.row.iss
             && self.project == other.project
             && self.version == other.version
             && self.target == other.target
@@ -598,12 +741,49 @@ impl BuildRow {
 /// holds the pipeline's key record: the row reader, CC's vendored family
 /// model (authored, no second signer), then the row's own shape.
 pub fn read_build_row(statement: &[u8], keys: &dyn KeyDirectory) -> Reading<BuildRow> {
+    read_manifest_row(ManifestKind::Build, statement, keys)
+}
+
+/// Read one file-tree manifest row statement (CC 3.1.2.1, "The file-tree
+/// manifest"): a `scores` row of family `provenance:file_manifest:{target}`
+/// (or the `supersedes` of a later tree at the same (project, version,
+/// target)), read by every rule of [`read_build_row`] with `tree` in place
+/// of `build`.
+pub fn read_file_manifest_row(statement: &[u8], keys: &dyn KeyDirectory) -> Reading<BuildRow> {
+    read_manifest_row(ManifestKind::FileTree, statement, keys)
+}
+
+/// Read one approval statement (CC 3.1.2.1, the pipeline's approval): a
+/// `scores` row of family `agent_files:{kind}:{platform_or_target}` (or the
+/// `supersedes` of a later approval at the same target), authored by the
+/// pipeline (`author` = `iss` = CWT `sub`), dimension exactly
+/// `agent_files:build:{target}:v1`, `cohort_scope` `federation`,
+/// `evidence_refs` a non-empty list of digests, `refs.head`,
+/// `refs.also.stands_on`, and `refs.also.cites` naming at least one row
+/// (the manifest row of the build the agent runs on, CC 3.1.2.1, builds that
+/// compose). No descriptor (`build`, `tree`), no `score`, no
+/// `subject_key_ids`.
+///
+/// Read alone, the row names its blob only by digest: `project` and
+/// `version` are empty and `manifest_hash` / `manifest_size` zero, until
+/// [`evaluate_approval_standing`] matches a held blob.
+pub fn read_approval_row(statement: &[u8], keys: &dyn KeyDirectory) -> Reading<BuildRow> {
+    read_manifest_row(ManifestKind::Approval, statement, keys)
+}
+
+/// Read one manifest row statement of `kind` ([`read_build_row`],
+/// [`read_file_manifest_row`], [`read_approval_row`]).
+pub fn read_manifest_row(
+    kind: ManifestKind,
+    statement: &[u8],
+    keys: &dyn KeyDirectory,
+) -> Reading<BuildRow> {
     let part = Part::BuildRow;
     let row = valid_or_return!(from_family(
         part,
         verify_row_in_family(statement, keys, &VendoredFamilyModel)
     ));
-    build_row_shape(row).into()
+    build_row_shape(kind, row).into()
 }
 
 impl<T> From<Result<T, StandingRefusal>> for Reading<T> {
@@ -615,10 +795,10 @@ impl<T> From<Result<T, StandingRefusal>> for Reading<T> {
     }
 }
 
-fn build_row_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
     let part = Part::BuildRow;
     let m = |member| StandingRefusal::Malformed { part, member };
-    if row.family != BUILD_FAMILY || !matches!(row.row_type.as_str(), "scores" | "supersedes") {
+    if row.family != kind.family() || !matches!(row.row_type.as_str(), "scores" | "supersedes") {
         return Err(StandingRefusal::WrongRow { part });
     }
     let p = &row.payload;
@@ -627,18 +807,35 @@ fn build_row_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
     if row.author.as_deref() != Some(row.sub.as_str()) {
         return Err(m("sub"));
     }
+    // Every manifest row and approval is placed at `federation` (CC 3.1.2.1,
+    // CC 2.1): absent or another placement is `edition2_payload_invalid`
+    // naming `cohort_scope`. 23.15 read a build row at another placement
+    // Valid.
+    if p.get_text("cohort_scope").and_then(Value::as_text) != Some("federation") {
+        return Err(StandingRefusal::Statement {
+            part,
+            invalid: Invalid::PayloadInvalid {
+                member: "cohort_scope",
+            },
+        });
+    }
+    if kind == ManifestKind::Approval {
+        return approval_shape(row);
+    }
     // The dimension is the family's own, version 1: exactly
-    // `provenance:build_manifest:{target}:v1`.
+    // `provenance:build_manifest:{target}:v1`
+    // (`provenance:file_manifest:{target}:v1`).
     let target = row_leaf(&row).ok_or(m("dimension"))?;
     let dim = p.get_text("dimension").and_then(Value::as_text);
-    if dim != Some(format!("{BUILD_ATTEST_FAMILY}:{target}:v1").as_str()) {
+    if dim != Some(format!("{}:{target}:v1", kind.attest_family()).as_str()) {
         return Err(m("dimension"));
     }
-    let build = p.get_text("build").ok_or(m("build"))?;
+    let desc = kind.descriptor_member();
+    let build = p.get_text(desc).ok_or(m(desc))?;
     // Closed and complete: exactly the four members.
-    closed(part, build, &DESCRIPTOR_MEMBERS).map_err(|_| m("build"))?;
+    closed(part, build, &DESCRIPTOR_MEMBERS).map_err(|_| m(desc))?;
     if build.as_map().map(<[_]>::len) != Some(DESCRIPTOR_MEMBERS.len()) {
-        return Err(m("build"));
+        return Err(m(desc));
     }
     let field = |k: &'static str| build.get_text(k).ok_or(m(k));
     let project = field("project")?
@@ -683,10 +880,15 @@ fn build_row_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .and_then(row_ref_of);
+    let cites = cited_rows(p);
+    let evidence_refs = evidence.iter().filter_map(digest_of).collect();
     Ok(BuildRow {
+        kind,
         row,
         superseding,
         stands_on,
+        cites,
+        evidence_refs,
         project,
         version,
         target,
@@ -696,6 +898,90 @@ fn build_row_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
     })
 }
 
+/// An approval's own rules (after the family, the row type and the signer):
+/// [`read_approval_row`].
+fn approval_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+    let part = Part::BuildRow;
+    let m = |member| StandingRefusal::Malformed { part, member };
+    let p = &row.payload;
+    let target = p
+        .get_text("dimension")
+        .and_then(Value::as_text)
+        .and_then(|d| d.strip_prefix("agent_files:build:"))
+        .and_then(|d| d.strip_suffix(":v1"))
+        .filter(|t| !t.is_empty() && !t.contains(':'))
+        .ok_or(m("dimension"))?
+        .to_owned();
+    for member in ["build", "tree", "score", "subject_key_ids"] {
+        if p.get_text(member).is_some() {
+            return Err(m(member));
+        }
+    }
+    let evidence_refs: Vec<Digest32> = p
+        .get_text("evidence_refs")
+        .and_then(Value::as_array)
+        .filter(|e| !e.is_empty())
+        .and_then(|e| e.iter().map(digest_of).collect::<Option<Vec<_>>>())
+        .ok_or(m("evidence_refs"))?;
+    let head = refs_member(p, "head").ok_or(m("refs.head"))?;
+    let superseding = match row.row_type.as_str() {
+        "supersedes" => Some(refs_member(p, "target").ok_or(m("refs.target"))?),
+        _ => None,
+    };
+    let stands_on = p
+        .get_text("refs")
+        .and_then(|r| r.get_text("also"))
+        .and_then(|a| a.get_text("stands_on"))
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(row_ref_of);
+    let cites = cited_rows(p);
+    if cites.is_empty() {
+        return Err(m("refs.also.cites"));
+    }
+    Ok(BuildRow {
+        kind: ManifestKind::Approval,
+        row,
+        superseding,
+        stands_on,
+        cites,
+        evidence_refs,
+        project: String::new(),
+        version: String::new(),
+        target,
+        manifest_hash: [0; 32],
+        manifest_size: 0,
+        head,
+    })
+}
+
+/// An approval's blob against the row (CC 3.1.2.1): its SHA-256 is among
+/// the row's `evidence_refs`, it decodes as `ciris-file-manifest/1`, and its
+/// `target` is the dimension's. The row comes back with the blob's project,
+/// version, digest and length. A digest not cited, or another target, is
+/// `build_manifest_descriptor_mismatch` naming `evidence_refs` or `target`.
+fn check_approval_blob(
+    row: &BuildRow,
+    blob: &[u8],
+) -> Result<(BuildRow, FileManifest), StandingRefusal> {
+    let d: Digest32 = Sha256::digest(blob).into();
+    if !row.evidence_refs.iter().any(|e| bool::from(e.ct_eq(&d))) {
+        return Err(StandingRefusal::DescriptorMismatch {
+            member: "evidence_refs",
+        });
+    }
+    let tree = file_manifest::decode(blob).map_err(StandingRefusal::FileBlob)?;
+    if tree.target != row.target {
+        return Err(StandingRefusal::DescriptorMismatch { member: "target" });
+    }
+    let mut filled = row.clone();
+    filled.project.clone_from(&tree.project);
+    filled.version.clone_from(&tree.version);
+    filled.manifest_hash = d;
+    filled.manifest_size = u64::try_from(blob.len()).unwrap_or(u64::MAX);
+    Ok((filled, tree))
+}
+
 // ---------------------------------------------------------------- the blob
 
 /// Check the blob against the row that cites it: its length is
@@ -703,7 +989,44 @@ fn build_row_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
 /// constant time), it decodes as `ciris-binary-manifest/1`, and its project,
 /// version and target are the row's. Every mismatch is
 /// `build_manifest_descriptor_mismatch`, naming the member.
+///
+/// A file-tree manifest row is refused here, `build_row_wrong_row`: its blob
+/// is [`check_file_blob`]'s.
 pub fn check_blob(row: &BuildRow, blob: &[u8]) -> Result<BinaryManifest, StandingRefusal> {
+    if row.kind != ManifestKind::Build {
+        return Err(StandingRefusal::WrongRow {
+            part: Part::BuildRow,
+        });
+    }
+    check_length_and_digest(row, blob)?;
+    let m = build_manifest::decode(blob).map_err(StandingRefusal::Blob)?;
+    check_descriptor(row, &m.project, &m.version, &m.target)?;
+    Ok(m)
+}
+
+/// Check the tree blob against the file-tree manifest row that cites it, as
+/// [`check_blob`] checks a build row's: its length is `tree.manifest_size`
+/// (before any hashing), its SHA-256 is `tree.manifest_hash` (in constant
+/// time), it decodes as `ciris-file-manifest/1` ([`file_manifest::decode`];
+/// its refusals are the codec's `file_manifest_*` tokens), and its project,
+/// version and target are the row's. Every mismatch is
+/// `build_manifest_descriptor_mismatch`, naming the member (CC 3.1.2.1: the
+/// tree row's two faults are the build manifest's, under the same names).
+///
+/// A build row is refused here, `build_row_wrong_row`.
+pub fn check_file_blob(row: &BuildRow, blob: &[u8]) -> Result<FileManifest, StandingRefusal> {
+    if row.kind != ManifestKind::FileTree {
+        return Err(StandingRefusal::WrongRow {
+            part: Part::BuildRow,
+        });
+    }
+    check_length_and_digest(row, blob)?;
+    let m = file_manifest::decode(blob).map_err(StandingRefusal::FileBlob)?;
+    check_descriptor(row, &m.project, &m.version, &m.target)?;
+    Ok(m)
+}
+
+fn check_length_and_digest(row: &BuildRow, blob: &[u8]) -> Result<(), StandingRefusal> {
     let mismatch = |member| StandingRefusal::DescriptorMismatch { member };
     if u64::try_from(blob.len()).ok() != Some(row.manifest_size) {
         return Err(mismatch("manifest_size"));
@@ -712,17 +1035,25 @@ pub fn check_blob(row: &BuildRow, blob: &[u8]) -> Result<BinaryManifest, Standin
     if !bool::from(d.ct_eq(&row.manifest_hash)) {
         return Err(mismatch("manifest_hash"));
     }
-    let m = build_manifest::decode(blob).map_err(StandingRefusal::Blob)?;
+    Ok(())
+}
+
+fn check_descriptor(
+    row: &BuildRow,
+    project: &str,
+    version: &str,
+    target: &str,
+) -> Result<(), StandingRefusal> {
     for (member, a, b) in [
-        ("project", &m.project, &row.project),
-        ("version", &m.version, &row.version),
-        ("target", &m.target, &row.target),
+        ("project", project, &row.project),
+        ("version", version, &row.version),
+        ("target", target, &row.target),
     ] {
         if a.as_bytes() != b.as_bytes() {
-            return Err(mismatch(member));
+            return Err(StandingRefusal::DescriptorMismatch { member });
         }
     }
-    Ok(m)
+    Ok(())
 }
 
 // ---------------------------------------------------------------- bundles
@@ -1123,8 +1454,8 @@ fn grant_shape(row: &VerifiedRow) -> Result<(), StandingRefusal> {
         .map(|v| text_set(part, v, "projects"))
         .transpose()?;
     refs_member(p, "head").ok_or(m("refs.head"))?;
-    // A pipeline's grant (one carrying `projects`) carries no scope but the
-    // two attest scopes (CC 4.5.5, CC Q18).
+    // A pipeline's grant (one carrying `projects`) carries no scope but
+    // `infra:attest` and the three sub-scopes (CC 4.5.5, CC 2.6.1.4).
     if projects.is_some() && scope.iter().any(|s| !PIPELINE_SCOPES.contains(&s.as_str())) {
         return Err(StandingRefusal::PipelineGrantOutOfRole);
     }
@@ -1176,10 +1507,26 @@ pub fn grant_confers_build<'g>(
     grant: &'g Grant,
     project: &str,
 ) -> Result<&'g str, StandingRefusal> {
+    grant_confers(grant, BUILD_ATTEST_FAMILY, project)
+}
+
+/// Whether a counted grant confers an attestation of `family` for `project`:
+/// a scope it carries satisfies `family` ([`scope_satisfies`]), and `project`
+/// is among its `projects` (an absent `projects` grants no project). Returns
+/// the scope that satisfied. `family` is [`BUILD_ATTEST_FAMILY`],
+/// [`FILE_ATTEST_FAMILY`] or [`AGENT_FILES_ATTEST_FAMILY`]: CC 3.1.2.1 checks
+/// each row against the grant's scope on its own. The refusals keep the build
+/// manifest's names (`build_manifest_scope_not_granted`,
+/// `build_manifest_project_not_granted`).
+pub fn grant_confers<'g>(
+    grant: &'g Grant,
+    family: &str,
+    project: &str,
+) -> Result<&'g str, StandingRefusal> {
     let scope = grant
         .scope
         .iter()
-        .find(|s| scope_satisfies(s, BUILD_ATTEST_FAMILY))
+        .find(|s| scope_satisfies(s, family))
         .ok_or(StandingRefusal::ScopeNotGranted)?;
     match &grant.projects {
         Some(ps) if ps.iter().any(|p| p == project) => Ok(scope),
@@ -1610,7 +1957,7 @@ pub fn build_row_state(
     let mut peers: Vec<BuildRow> = Vec::new();
     let mut others: Vec<&[u8]> = Vec::new();
     for s in view {
-        match read_build_row(s, keys) {
+        match read_manifest_row(row.kind, s, keys) {
             Reading::Valid(peer) if peer.same_slot(row) && peer.row.row_id != row.row.row_id => {
                 peers.push(peer);
             },
@@ -1680,7 +2027,12 @@ pub fn build_row_state(
         } else {
             WithdrawalState::NoneHeld
         },
-        equivocation: Some(equivocation),
+        // Approval equivocation is not modelled in 23.16.0: an approval's
+        // slot is "one project, version and target", and the project and
+        // version are in each peer's blob, which this reading does not hold.
+        // Read from the row alone, every approval of a signer at a target
+        // would share a slot across versions. The real slot follows.
+        equivocation: (row.kind != ManifestKind::Approval).then_some(equivocation),
         unread,
     }
 }
@@ -1752,8 +2104,16 @@ pub struct BuildStanding {
     pub manifest_hash_matched: Option<bool>,
     /// The blob decodes and names the row's project, version and target.
     pub manifest_descriptor_matched: Option<bool>,
-    /// The decoded blob, once every check against the row holds.
+    /// A blob was given and every check of it against the row held. False
+    /// when the row was judged without its blob ([`evaluate_standing`] with
+    /// `None`) or the blob was refused.
+    pub blob_checked: bool,
+    /// The decoded blob, once every check against the row holds (a build
+    /// row's).
     pub manifest: Option<BinaryManifest>,
+    /// The decoded tree blob, once every check against the row holds (a
+    /// file-tree manifest row's).
+    pub file_manifest: Option<FileManifest>,
 
     /// The grant's verdict: `valid`, `waiting:{…}` or `refused:{token}`;
     /// `None` when not reached.
@@ -1766,7 +2126,8 @@ pub struct BuildStanding {
     pub grant_voices: Option<usize>,
     /// N, the holders of that bundle.
     pub grant_roster_size: Option<usize>,
-    /// The scope that satisfied `provenance:build_manifest`.
+    /// The scope that satisfied `provenance:build_manifest`
+    /// (`provenance:file_manifest` for a tree row).
     pub grant_scope: Option<String>,
     /// `build.project` is among the grant's `projects`.
     pub grant_project_granted: Option<bool>,
@@ -1789,6 +2150,14 @@ pub struct BuildStanding {
     /// Equivocation by the signer at the row's (project, version, target);
     /// `None` without a view.
     pub equivocation: Option<bool>,
+
+    /// The row's `refs.also.cites`, once the row reads Valid; empty when it
+    /// cites none or was not read.
+    pub cites: Vec<Digest32>,
+    /// Per cited row, as [`fold_cited`] found it: `not_held`, or the cited
+    /// row's own token (`stands`, `waiting:{…}`, `refused:{token}`). Empty
+    /// until folded.
+    pub cited_verdicts: Vec<(Digest32, String)>,
 }
 
 impl BuildStanding {
@@ -1810,7 +2179,9 @@ impl BuildStanding {
             manifest_size_matched: None,
             manifest_hash_matched: None,
             manifest_descriptor_matched: None,
+            blob_checked: false,
             manifest: None,
+            file_manifest: None,
             grant_verdict: None,
             grant_row_id: None,
             grant_root: None,
@@ -1825,6 +2196,8 @@ impl BuildStanding {
             acceptance_withdrawn: None,
             withdrawal_state: WithdrawalState::Unknown,
             equivocation: None,
+            cites: Vec::new(),
+            cited_verdicts: Vec::new(),
         }
     }
 
@@ -1879,10 +2252,106 @@ impl BuildStanding {
 /// must not read `refused` here as "was never valid".
 #[must_use]
 pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
+    evaluate_manifest_standing(ManifestKind::Build, input)
+}
+
+/// Decide whether a file-tree manifest row stands (CC 3.1.2.1, "The file-tree
+/// manifest"): every link of [`evaluate_build_standing`], under the same
+/// names, with `input.build_row` read as a `provenance:file_manifest:{target}`
+/// row ([`read_file_manifest_row`]), `input.blob` checked as its tree blob
+/// ([`check_file_blob`], the decoded blob in
+/// [`BuildStanding::file_manifest`]), and the grant's scope checked against
+/// `provenance:file_manifest` (scope token `infra:attest:provenance:file_manifest`,
+/// or a bare `infra:attest`). Equivocation reads rows of this one family.
+///
+/// **Lapse is not modelled.** CC 3.1.2.1: "A file-tree manifest row does
+/// not lapse while a node's `attestation:agent_integrity` that has not lapsed
+/// cites it." No code in verify reads that sentence yet (nor the build row's,
+/// kept by `attestation:self_verify`): this walk takes no `now` and reads no
+/// citing attestation, so neither rule changes its answer.
+#[must_use]
+pub fn evaluate_file_manifest_standing(input: &StandingInput<'_>) -> BuildStanding {
+    evaluate_manifest_standing(ManifestKind::FileTree, input)
+}
+
+/// Decide whether a pipeline's approval stands (CC 3.1.2.1, the pipeline's
+/// approval): it "stands as its manifest row stands: on the same grant,
+/// acceptance, `refs.head` and `refs.also.stands_on`, under the same
+/// verdicts". `input.build_row` is the approval's statement
+/// ([`read_approval_row`]); `input.blob` is not read: `blob` is the
+/// `ciris-file-manifest/1` blob it cites, or `None` where the reader does not
+/// hold it, and then the verdict waits ([`StandingWait::Blob`]) and the
+/// later links are read once it is held.
+///
+/// A held blob is checked against the row: its digest is among the row's
+/// `evidence_refs` and its `target` is the dimension's (else
+/// `build_manifest_descriptor_mismatch`, naming `evidence_refs` or
+/// `target`), and it decodes (its `file_manifest_*` refusals). The blob's
+/// `project` is the approval's: the grant must list it
+/// (`build_manifest_project_not_granted`), and its scope must reach
+/// `agent_files:build` (`infra:attest:agent_files:build` or a bare
+/// `infra:attest`; else `build_manifest_scope_not_granted`). The decoded blob
+/// is in [`BuildStanding::file_manifest`]; the `manifest_*` fields carry the
+/// blob's project, version, digest and length. Ends read approvals of the
+/// same signer and target: a `withdraws`, or a `supersedes` naming the
+/// approval.
+///
+/// **Approval equivocation is not modelled in 23.16.0.** The slot is one
+/// project, version and target, and an approval's project and version are
+/// in its blob, which this reading does not hold for its peers; read from
+/// the row alone, every approval of a pipeline at a target would share one
+/// slot across versions. So `equivocation` is `None` for an approval and
+/// never a refusal. The real slot (each peer's project and version read from
+/// its blob) follows.
+///
+/// The pipeline's arm only: the founders' arm (the `ciris-canonical` room's
+/// founders' keys, CC 3.1.1) is not read here. The cited manifest row (the
+/// build the agent runs on) folds in by [`fold_cited`]. Lapse is not
+/// modelled.
+#[must_use]
+pub fn evaluate_approval_standing(input: &StandingInput<'_>, blob: Option<&[u8]>) -> BuildStanding {
+    evaluate_row(ManifestKind::Approval, input, blob)
+}
+
+/// [`evaluate_build_standing`] or [`evaluate_file_manifest_standing`], by
+/// `kind`; for [`ManifestKind::Approval`], [`evaluate_approval_standing`]
+/// with `input.blob` held.
+#[must_use]
+pub fn evaluate_manifest_standing(kind: ManifestKind, input: &StandingInput<'_>) -> BuildStanding {
+    evaluate_row(kind, input, Some(input.blob))
+}
+
+/// The standing of a row of `kind` with its blob given or not:
+/// `input.blob` is not read.
+///
+/// For a build or file-tree row the blob is optional: "the row is enough;
+/// the descriptor is in the row" (the Constitution session's ruling for the
+/// build an occurrence runs, CC 3.3.6 after rc24-pre1). With `None` every
+/// other link is judged as with a blob (the row, the grant, the owner's
+/// answer, the ends, the slot peers) and the blob check is skipped;
+/// [`BuildStanding::blob_checked`] is then false, so "stands on the row
+/// alone" is told apart from "stands, blob verified". A blob given that
+/// disagrees with the row refuses it (`build_manifest_descriptor_mismatch`
+/// or the codec's token). For an approval the blob stays required: `None`
+/// waits ([`evaluate_approval_standing`]).
+#[must_use]
+pub fn evaluate_standing(
+    kind: ManifestKind,
+    input: &StandingInput<'_>,
+    blob: Option<&[u8]>,
+) -> BuildStanding {
+    evaluate_row(kind, input, blob)
+}
+
+fn evaluate_row(
+    kind: ManifestKind,
+    input: &StandingInput<'_>,
+    blob: Option<&[u8]>,
+) -> BuildStanding {
     let mut out = BuildStanding::new();
 
     // 1. The build row.
-    let reading = read_build_row(input.build_row, input.keys);
+    let reading = read_manifest_row(kind, input.build_row, input.keys);
     out.manifest_row_verdict = reading.token();
     let row = match reading {
         Reading::Valid(r) => r,
@@ -1896,6 +2365,7 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
         },
     };
     out.manifest_row_id = Some(row.row.row_id);
+    out.cites.clone_from(&row.cites);
     out.manifest_pipeline = Some(row.row.iss.clone());
     out.manifest_pipeline_kid = Some(row.row.kid);
     out.manifest_asserted_at_ms = Some(row.row.asserted_at);
@@ -1905,25 +2375,62 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
     out.manifest_hash = Some(row.manifest_hash);
     out.manifest_size = Some(row.manifest_size);
 
-    // 2. The blob against the row.
-    let size_ok = u64::try_from(input.blob.len()).ok() == Some(row.manifest_size);
-    out.manifest_size_matched = Some(size_ok);
-    if size_ok {
-        let d: Digest32 = Sha256::digest(input.blob).into();
-        out.manifest_hash_matched = Some(bool::from(d.ct_eq(&row.manifest_hash)));
-    }
-    match check_blob(&row, input.blob) {
-        Ok(m) => {
-            out.manifest_descriptor_matched = Some(true);
-            out.manifest = Some(m);
-        },
-        Err(r) => {
-            if out.manifest_hash_matched == Some(true) {
-                out.manifest_descriptor_matched = Some(false);
-            }
-            out.refuse(r);
+    // 2. The blob against the row. An approval names its blob by digest
+    // only: the blob, once held, gives the row its project, version, digest
+    // and length; ends and equivocation read the row as signed.
+    let state_row = row.clone();
+    let (row, blob) = if kind == ManifestKind::Approval {
+        let Some(blob) = blob else {
+            out.waiting.push(StandingWait::Blob);
             return out.finish();
-        },
+        };
+        match check_approval_blob(&row, blob) {
+            Ok((filled, tree)) => {
+                out.manifest_project = Some(filled.project.clone());
+                out.manifest_version = Some(filled.version.clone());
+                out.manifest_hash = Some(filled.manifest_hash);
+                out.manifest_size = Some(filled.manifest_size);
+                out.manifest_size_matched = Some(true);
+                out.manifest_hash_matched = Some(true);
+                out.manifest_descriptor_matched = Some(true);
+                out.blob_checked = true;
+                out.file_manifest = Some(tree);
+                (filled, None)
+            },
+            Err(r) => {
+                out.refuse(r);
+                return out.finish();
+            },
+        }
+    } else {
+        (row, blob)
+    };
+    if let Some(blob) = blob {
+        let size_ok = u64::try_from(blob.len()).ok() == Some(row.manifest_size);
+        out.manifest_size_matched = Some(size_ok);
+        if size_ok {
+            let d: Digest32 = Sha256::digest(blob).into();
+            out.manifest_hash_matched = Some(bool::from(d.ct_eq(&row.manifest_hash)));
+        }
+        let checked = match kind {
+            ManifestKind::FileTree => {
+                check_file_blob(&row, blob).map(|m| out.file_manifest = Some(m))
+            },
+            _ => check_blob(&row, blob).map(|m| out.manifest = Some(m)),
+        };
+        match checked {
+            Ok(()) => {
+                out.manifest_descriptor_matched = Some(true);
+                out.blob_checked = true;
+            },
+            Err(r) => {
+                if out.manifest_hash_matched == Some(true) {
+                    out.manifest_descriptor_matched = Some(false);
+                }
+                out.refuse(r);
+                return out.finish();
+            },
+        }
     }
 
     // 3–4. The grant, its grantee and head, its scope and projects.
@@ -1962,7 +2469,7 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
                 .as_ref()
                 .is_some_and(|ps| ps.contains(&row.project)),
         );
-        match grant_confers_build(g, &row.project) {
+        match grant_confers(g, kind.attest_family(), &row.project) {
             Ok(s) => out.grant_scope = Some(s.to_owned()),
             Err(r) => {
                 out.refuse(r);
@@ -2048,7 +2555,7 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
     }
 
     // 6. The row's state under the composers view.
-    let state = build_row_state(&row, input.composers, input.keys);
+    let state = build_row_state(&state_row, input.composers, input.keys);
     out.withdrawal_state = state.withdrawal_state;
     out.equivocation = state.equivocation;
     match state.withdrawal_state {
@@ -2060,6 +2567,57 @@ pub fn evaluate_build_standing(input: &StandingInput<'_>) -> BuildStanding {
         out.refuse(StandingRefusal::Equivocation);
     }
     out.finish()
+}
+
+// ---------------------------------------------------------------- cites
+
+/// Fold the verdicts of the rows a build or tree row cites into its own
+/// (CC 3.1.2.1, "Builds that compose"): for each row id in
+/// [`BuildStanding::cites`], `held` gives that row's own standing, or `None`
+/// where the reader does not hold it.
+///
+/// - A cited row not held: the citing row waits, naming it
+///   ([`StandingWait::Cited`]); "a wait is never a pass".
+/// - A cited row refused on its own verdict: the citing row is refused,
+///   naming that row and that line ([`StandingRefusal::CitedRow`]). The
+///   citing row's own refusal comes first; among cited rows, the first in
+///   `cites` order.
+/// - A cited row held whose own verdict waits: the citing row waits, naming
+///   it. The text names no rule for this case; a wait is never a pass.
+/// - Otherwise the citing row's own verdict.
+///
+/// A `held` answer whose `manifest_row_id` is not the id asked is read as
+/// not held. A row cannot cite itself, nor a chain of cites return to it: a
+/// row id is the digest of the row, cites included, so no row can name its
+/// own id or the id of a row that names it.
+///
+/// Pure: the caller gathers each cited row's statements, evaluates it under
+/// the standing of the pipeline that signed it (and folds its own cites
+/// first, where it has any), and passes the result here. Every cited row's
+/// verdict is recorded in [`BuildStanding::cited_verdicts`].
+#[must_use]
+pub fn fold_cited<'s>(
+    mut own: BuildStanding,
+    held: impl Fn(&Digest32) -> Option<&'s BuildStanding>,
+) -> BuildStanding {
+    for id in own.cites.clone() {
+        // A standing for another row than the one named is not that row's.
+        let Some(cited) = held(&id).filter(|c| c.manifest_row_id == Some(id)) else {
+            own.cited_verdicts.push((id, "not_held".into()));
+            own.waiting.push(StandingWait::Cited(id));
+            continue;
+        };
+        own.cited_verdicts.push((id, cited.token()));
+        if let Some(r) = &cited.refusal {
+            own.refuse(StandingRefusal::CitedRow {
+                row: id,
+                refusal: Box::new(r.clone()),
+            });
+        } else if !cited.stands {
+            own.waiting.push(StandingWait::Cited(id));
+        }
+    }
+    own.finish()
 }
 
 /// The statements [`grant_in_force`] reads beside a counted grant.
@@ -2273,6 +2831,86 @@ pub fn grant_in_force(grant: &Grant, input: &GrantEndsInput<'_>) -> GrantInForce
 mod tests {
     use super::*;
 
+    /// A standing as the walk leaves it: `cites` named, its own verdict.
+    fn standing(cites: &[u8], refusal: Option<StandingRefusal>, wait: bool) -> BuildStanding {
+        let mut s = BuildStanding::new();
+        s.cites = cites.iter().map(|n| [*n; 32]).collect();
+        s.refusal = refusal;
+        if wait {
+            s.waiting.push(StandingWait::Grant);
+        }
+        s.finish()
+    }
+
+    /// CC 3.1.2.1, builds that compose: wait, fail-through, pass-with-two.
+    #[test]
+    fn cited_rows_fold() {
+        let id = |n: u8| -> Digest32 { [n; 32] };
+        // A cited row's standing, for row `n`.
+        let of = |n: u8, refusal: Option<StandingRefusal>, wait: bool| {
+            let mut s = standing(&[], refusal, wait);
+            s.manifest_row_id = Some(id(n));
+            s
+        };
+        let (s1, s2) = (of(1, None, false), of(2, None, false));
+        let r1 = of(1, Some(StandingRefusal::ScopeNotGranted), false);
+        let r2 = of(2, Some(StandingRefusal::ScopeNotGranted), false);
+        let w1 = of(1, None, true);
+        fn held<'a>(
+            pairs: &'a [(u8, &'a BuildStanding)],
+        ) -> impl Fn(&Digest32) -> Option<&'a BuildStanding> + 'a {
+            move |d| pairs.iter().find(|(n, _)| [*n; 32] == *d).map(|(_, s)| *s)
+        }
+
+        // Pass with two: both cited rows stand.
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &s1), (2, &s2)]));
+        assert_eq!(f.token(), "stands");
+        assert_eq!(
+            f.cited_verdicts,
+            vec![(id(1), "stands".into()), (id(2), "stands".into())]
+        );
+        // Wait: the second is not held; the citing row names it.
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &s1)]));
+        assert_eq!(f.token(), "waiting:cited");
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(2))]);
+        assert_eq!(f.cited_verdicts[1], (id(2), "not_held".into()));
+        // Fail-through: the cited row's line, and the row named; it outranks
+        // a wait on another cited row.
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(2, &r2)]));
+        assert_eq!(
+            f.token(),
+            "refused:cited_row_refused:build_manifest_scope_not_granted"
+        );
+        assert!(matches!(
+            f.refusal,
+            Some(StandingRefusal::CitedRow { row, .. }) if row == id(2)
+        ));
+        assert!(f.waiting.is_empty() && !f.stands);
+        // A cited row held that waits: the citing row waits on it.
+        let f = fold_cited(standing(&[1], None, false), held(&[(1, &w1)]));
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(1))]);
+        // The citing row's own refusal comes first.
+        let own = standing(&[1], Some(StandingRefusal::GrantWithdrawn), false);
+        let f = fold_cited(own, held(&[(1, &r1)]));
+        assert_eq!(f.token(), "refused:grant_withdrawn");
+        // The citing row's own wait survives a standing cite.
+        let f = fold_cited(standing(&[1], None, true), held(&[(1, &s1)]));
+        assert_eq!(f.token(), "waiting:grant");
+        // No cites: the row's own verdict.
+        assert_eq!(
+            fold_cited(standing(&[], None, false), |_| None).token(),
+            "stands"
+        );
+        // A `held` answering with another row's standing: not held, it waits.
+        let f = fold_cited(standing(&[1], None, false), |_| Some(&s2));
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(1))]);
+        assert_eq!(f.cited_verdicts, vec![(id(1), "not_held".into())]);
+        // So does one with no row id (a standing whose row did not read).
+        let unread = standing(&[], None, false);
+        let f = fold_cited(standing(&[1], None, false), |_| Some(&unread));
+        assert_eq!(f.token(), "waiting:cited");
+    }
+
     #[test]
     fn scope_match_is_on_whole_tokens() {
         let f = BUILD_ATTEST_FAMILY;
@@ -2290,5 +2928,31 @@ mod tests {
         ] {
             assert!(!scope_satisfies(held, f), "{held}");
         }
+    }
+
+    #[test]
+    fn each_family_its_own_scope_token() {
+        // CC 3.1.2.1: each row is checked against the grant's scope on its
+        // own; one family's sub-scope confers no other.
+        let fams = [
+            BUILD_ATTEST_FAMILY,
+            FILE_ATTEST_FAMILY,
+            AGENT_FILES_ATTEST_FAMILY,
+        ];
+        let toks = [
+            SCOPE_ATTEST_BUILD,
+            SCOPE_ATTEST_FILE,
+            SCOPE_ATTEST_AGENT_FILES,
+        ];
+        for (i, f) in fams.iter().enumerate() {
+            assert!(scope_satisfies(SCOPE_ATTEST, f), "{f}");
+            for (j, t) in toks.iter().enumerate() {
+                assert_eq!(scope_satisfies(t, f), i == j, "{t} for {f}");
+            }
+        }
+        assert_eq!(ManifestKind::Build.attest_family(), BUILD_ATTEST_FAMILY);
+        assert_eq!(ManifestKind::FileTree.attest_family(), FILE_ATTEST_FAMILY);
+        assert_eq!(ManifestKind::FileTree.family(), FILE_FAMILY);
+        assert_eq!(ManifestKind::FileTree.descriptor_member(), "tree");
     }
 }

@@ -28,8 +28,13 @@
 //! signer that prehashes (Ed25519ph) would produce a signature that fails the
 //! strict check in `assemble_composite`, so it is refused at mint either way.
 
-use ciris_crypto::composite::{assemble_composite, message_representative, LABEL};
-pub use ciris_crypto::composite::{CompositePublicKey, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use ciris_crypto::composite::{
+    assemble_composite, assemble_composite_with_context, message_representative,
+    message_representative_with_context, LABEL,
+};
+pub use ciris_crypto::composite::{
+    CompositePublicKey, MLS_SIGN_CONTEXT, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+};
 use ciris_crypto::CryptoError;
 
 use crate::error::KeyringError;
@@ -130,6 +135,39 @@ pub async fn composite_sign(
     assemble_composite(composite_public, msg, &ml_sig, &ed_sig).map_err(crypto_err)
 }
 
+/// [`composite_sign`] under the application context `ctx` (RFC 10073 §3;
+/// the MLS leaf signs under [`MLS_SIGN_CONTEXT`], CC ruling M8′): both halves
+/// sign `M' = message_representative_with_context(ctx, msg)`, ML-DSA-65 still
+/// with ctx = `LABEL`, and the result is checked with
+/// `CompositePublicKey::verify_with_context`. With the empty context it is
+/// [`composite_sign`] byte for byte.
+///
+/// # Errors
+///
+/// As [`composite_sign`], and [`KeyringError::SigningFailed`] if `ctx` is
+/// over 255 bytes (refused before either half signs).
+pub async fn composite_sign_with_context(
+    ed25519: &dyn HardwareSigner,
+    mldsa: &dyn PqcSigner,
+    composite_public: &CompositePublicKey,
+    ctx: &[u8],
+    msg: &[u8],
+) -> Result<Vec<u8>, KeyringError> {
+    check_algorithms(ed25519, mldsa)?;
+    let mp = message_representative_with_context(ctx, msg).map_err(crypto_err)?;
+    let ml_sig = mldsa.sign_with_context(LABEL, &mp).await?;
+    let ed_sig = ed25519.sign(&mp).await?;
+    let ed_sig: [u8; 64] =
+        ed_sig
+            .as_slice()
+            .try_into()
+            .map_err(|_| KeyringError::SigningFailed {
+                reason: format!("Ed25519 signature is 64 bytes, got {}", ed_sig.len()),
+            })?;
+    assemble_composite_with_context(composite_public, ctx, msg, &ml_sig, &ed_sig)
+        .map_err(crypto_err)
+}
+
 #[cfg(all(test, feature = "software"))]
 mod tests {
     use async_trait::async_trait;
@@ -162,6 +200,36 @@ mod tests {
             assert_eq!(sig, whole.sign(msg).unwrap());
             public.verify(msg, &sig).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn context_matches_the_whole_key() {
+        let (ed, ml) = signers();
+        let whole = CompositeSigningKey::from_seeds(&ML_SEED, &ED_SEED);
+        let public = composite_public_key(&ed, &ml).await.unwrap();
+        let sig = composite_sign_with_context(&ed, &ml, &public, MLS_SIGN_CONTEXT, b"leaf")
+            .await
+            .unwrap();
+        assert_eq!(
+            sig,
+            whole.sign_with_context(MLS_SIGN_CONTEXT, b"leaf").unwrap()
+        );
+        public
+            .verify_with_context(MLS_SIGN_CONTEXT, b"leaf", &sig)
+            .unwrap();
+        assert!(public.verify(b"leaf", &sig).is_err());
+        // The empty context is composite_sign's bytes.
+        assert_eq!(
+            composite_sign_with_context(&ed, &ml, &public, b"", b"row")
+                .await
+                .unwrap(),
+            composite_sign(&ed, &ml, &public, b"row").await.unwrap()
+        );
+        assert!(
+            composite_sign_with_context(&ed, &ml, &public, &[0; 256], b"row")
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

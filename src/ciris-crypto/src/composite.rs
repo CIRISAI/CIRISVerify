@@ -1,13 +1,21 @@
 //! Composite ML-DSA-65 with Ed25519 (CC 2.6.1.7, CIRISVerify#326).
 //!
-//! The construction of draft-ietf-lamps-pq-composite-sigs-19 §3, as
-//! draft-ietf-jose-pq-composite-sigs-06 profiles it for COSE: the
-//! application context is always empty, so the message representative is
+//! The construction of RFC 10073 §3 (draft-ietf-lamps-pq-composite-sigs-19,
+//! byte for byte), as draft-ietf-jose-pq-composite-sigs-06 profiles it for
+//! COSE. The message representative is
 //!
 //! ```text
 //! M' = "CompositeAlgorithmSignatures2025" || "COMPSIG-MLDSA65-Ed25519-SHA512"
-//!      || 0x00 || SHA-512(M)
+//!      || len(ctx) || ctx || SHA-512(M)
 //! ```
+//!
+//! A statement's signature (COSE) has the empty application context, so its
+//! `M'` carries `0x00` and no context bytes: [`CompositeSigningKey::sign`],
+//! [`CompositePublicKey::verify`] and [`message_representative`]. The
+//! `*_with_context` forms take a context of at most 255 bytes; the MLS leaf
+//! signature (scheme 0xFE4D) signs under [`MLS_SIGN_CONTEXT`] (CC ruling
+//! M8′, 2026-12-04). A signature under one context never verifies under
+//! another, the empty one included.
 //!
 //! ML-DSA-65 signs `M'` with the label bytes as its FIPS 204 context string
 //! (never the empty one) and Ed25519 signs `M'` as it is. The signature is
@@ -56,6 +64,35 @@ pub const SIGNATURE_LEN: usize = MLDSA65_SIG_LEN + 64;
 pub const SECRET_KEY_LEN: usize = 64;
 /// Message representative length: prefix, label, the context length byte, SHA-512.
 pub const REPRESENTATIVE_LEN: usize = 32 + 30 + 1 + 64;
+
+/// The application context of the composite leaf signature inside MLS
+/// (signature scheme 0xFE4D; CC ruling M8′): 14 ASCII bytes.
+pub const MLS_SIGN_CONTEXT: &[u8; 14] = b"CEG-mls-sign/1";
+/// The longest application context (its length is one byte).
+pub const MAX_CONTEXT_LEN: usize = 255;
+
+/// `M'` for `msg` under the application context `ctx` (RFC 10073 §3):
+/// `PREFIX || LABEL || len(ctx) || ctx || SHA-512(msg)`. With the empty
+/// context this is [`message_representative`].
+///
+/// # Errors
+/// [`CryptoError::InvalidSignature`] if `ctx` is longer than
+/// [`MAX_CONTEXT_LEN`] bytes.
+pub fn message_representative_with_context(ctx: &[u8], msg: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    let len = u8::try_from(ctx.len()).map_err(|_| CryptoError::InvalidSignature {
+        reason: alloc::format!(
+            "composite context is at most {MAX_CONTEXT_LEN} bytes, got {}",
+            ctx.len()
+        ),
+    })?;
+    let mut out = Vec::with_capacity(REPRESENTATIVE_LEN + ctx.len());
+    out.extend_from_slice(PREFIX);
+    out.extend_from_slice(LABEL);
+    out.push(len);
+    out.extend_from_slice(ctx);
+    out.extend_from_slice(&Sha512::digest(msg));
+    Ok(out)
+}
 
 /// `M'` for `msg` under the empty application context.
 #[must_use]
@@ -125,15 +162,29 @@ impl CompositeSigningKey {
     /// # Errors
     /// [`CryptoError::SigningFailed`] if ML-DSA signing fails.
     pub fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        let mp = message_representative(msg);
+        self.sign_representative(&message_representative(msg))
+    }
+
+    /// Sign `msg` under the application context `ctx`: both halves over
+    /// [`message_representative_with_context`]`(ctx, msg)`. With the empty
+    /// context this is [`Self::sign`].
+    ///
+    /// # Errors
+    /// [`CryptoError::InvalidSignature`] if `ctx` is over 255 bytes;
+    /// [`CryptoError::SigningFailed`] if ML-DSA signing fails.
+    pub fn sign_with_context(&self, ctx: &[u8], msg: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        self.sign_representative(&message_representative_with_context(ctx, msg)?)
+    }
+
+    fn sign_representative(&self, mp: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let ml = self
             .mldsa
             .expanded_key()
-            .sign_deterministic(&mp, LABEL)
+            .sign_deterministic(mp, LABEL)
             .map_err(|_| CryptoError::SigningFailed {
                 reason: "ML-DSA-65 composite half".into(),
             })?;
-        let ed = self.ed25519.sign(&mp);
+        let ed = self.ed25519.sign(mp);
         let mut out = Vec::with_capacity(SIGNATURE_LEN);
         out.extend_from_slice(&ml.encode());
         out.extend_from_slice(&ed.to_bytes());
@@ -188,6 +239,14 @@ impl SplitCompositeSigner {
         message_representative(msg)
     }
 
+    /// [`Self::representative`] under the application context `ctx`.
+    ///
+    /// # Errors
+    /// [`CryptoError::InvalidSignature`] if `ctx` is over 255 bytes.
+    pub fn representative_with_context(ctx: &[u8], msg: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        message_representative_with_context(ctx, msg)
+    }
+
     /// Sign `msg`, calling `ed25519_sign` with `M'` for the classical half.
     ///
     /// # Errors
@@ -204,6 +263,36 @@ impl SplitCompositeSigner {
         self.assemble(msg, &ed)
     }
 
+    /// [`Self::sign`] under the application context `ctx`: `ed25519_sign`
+    /// is called with [`Self::representative_with_context`]`(ctx, msg)`.
+    ///
+    /// # Errors
+    /// As [`Self::sign`], and [`CryptoError::InvalidSignature`] if `ctx` is
+    /// over 255 bytes.
+    pub fn sign_with_context(
+        &self,
+        ctx: &[u8],
+        msg: &[u8],
+        ed25519_sign: impl FnOnce(&[u8]) -> Result<[u8; 64], CryptoError>,
+    ) -> Result<Vec<u8>, CryptoError> {
+        let mp = message_representative_with_context(ctx, msg)?;
+        let ed = ed25519_sign(&mp)?;
+        self.assemble_representative(&mp, &ed)
+    }
+
+    /// [`Self::assemble`] under the application context `ctx`.
+    ///
+    /// # Errors
+    /// As [`Self::sign_with_context`].
+    pub fn assemble_with_context(
+        &self,
+        ctx: &[u8],
+        msg: &[u8],
+        ed25519_sig: &[u8; 64],
+    ) -> Result<Vec<u8>, CryptoError> {
+        self.assemble_representative(&message_representative_with_context(ctx, msg)?, ed25519_sig)
+    }
+
     /// Assemble the composite from an Ed25519 signature over
     /// [`Self::representative`]`(msg)` obtained by the caller (for example
     /// asynchronously from a token), signing the ML-DSA-65 half here.
@@ -211,15 +300,22 @@ impl SplitCompositeSigner {
     /// # Errors
     /// As [`Self::sign`].
     pub fn assemble(&self, msg: &[u8], ed25519_sig: &[u8; 64]) -> Result<Vec<u8>, CryptoError> {
-        let mp = message_representative(msg);
+        self.assemble_representative(&message_representative(msg), ed25519_sig)
+    }
+
+    fn assemble_representative(
+        &self,
+        mp: &[u8],
+        ed25519_sig: &[u8; 64],
+    ) -> Result<Vec<u8>, CryptoError> {
         let ed_sig = ed25519_dalek::Signature::from_bytes(ed25519_sig);
-        if self.public.ed25519.verify_strict(&mp, &ed_sig).is_err() {
+        if self.public.ed25519.verify_strict(mp, &ed_sig).is_err() {
             return Err(CryptoError::VerificationFailed);
         }
         let ml = self
             .mldsa
             .expanded_key()
-            .sign_deterministic(&mp, LABEL)
+            .sign_deterministic(mp, LABEL)
             .map_err(|_| CryptoError::SigningFailed {
                 reason: "ML-DSA-65 composite half".into(),
             })?;
@@ -250,6 +346,23 @@ pub fn assemble_composite(
     mldsa_sig: &[u8],
     ed25519_sig: &[u8; 64],
 ) -> Result<Vec<u8>, CryptoError> {
+    assemble_composite_with_context(public, &[], msg, mldsa_sig, ed25519_sig)
+}
+
+/// [`assemble_composite`] under the application context `ctx`: each half
+/// signs [`message_representative_with_context`]`(ctx, msg)`, and both are
+/// checked with [`CompositePublicKey::verify_with_context`].
+///
+/// # Errors
+/// As [`assemble_composite`], and [`CryptoError::InvalidSignature`] if `ctx`
+/// is over 255 bytes.
+pub fn assemble_composite_with_context(
+    public: &CompositePublicKey,
+    ctx: &[u8],
+    msg: &[u8],
+    mldsa_sig: &[u8],
+    ed25519_sig: &[u8; 64],
+) -> Result<Vec<u8>, CryptoError> {
     if mldsa_sig.len() != MLDSA65_SIG_LEN {
         return Err(CryptoError::InvalidSignature {
             reason: alloc::format!(
@@ -261,7 +374,7 @@ pub fn assemble_composite(
     let mut out = Vec::with_capacity(SIGNATURE_LEN);
     out.extend_from_slice(mldsa_sig);
     out.extend_from_slice(ed25519_sig);
-    public.verify(msg, &out)?;
+    public.verify_with_context(ctx, msg, &out)?;
     Ok(out)
 }
 
@@ -362,6 +475,26 @@ impl CompositePublicKey {
     /// [`CryptoError::InvalidSignature`] on a wrong length,
     /// [`CryptoError::VerificationFailed`] otherwise.
     pub fn verify(&self, msg: &[u8], sig: &[u8]) -> Result<(), CryptoError> {
+        self.verify_representative(&message_representative(msg), sig)
+    }
+
+    /// Verify a composite signature over `msg` under the application context
+    /// `ctx`. With the empty context this is [`Self::verify`]; a signature
+    /// made under another context is refused.
+    ///
+    /// # Errors
+    /// [`CryptoError::InvalidSignature`] on a wrong length or a context over
+    /// 255 bytes, [`CryptoError::VerificationFailed`] otherwise.
+    pub fn verify_with_context(
+        &self,
+        ctx: &[u8],
+        msg: &[u8],
+        sig: &[u8],
+    ) -> Result<(), CryptoError> {
+        self.verify_representative(&message_representative_with_context(ctx, msg)?, sig)
+    }
+
+    fn verify_representative(&self, mp: &[u8], sig: &[u8]) -> Result<(), CryptoError> {
         if sig.len() != SIGNATURE_LEN {
             return Err(CryptoError::InvalidSignature {
                 reason: alloc::format!(
@@ -370,14 +503,13 @@ impl CompositePublicKey {
                 ),
             });
         }
-        let mp = message_representative(msg);
         let ml_ok = MlSignature::<MlDsa65>::try_from(&sig[..MLDSA65_SIG_LEN])
-            .map(|s| self.mldsa.verify_with_context(&mp, LABEL, &s))
+            .map(|s| self.mldsa.verify_with_context(mp, LABEL, &s))
             .unwrap_or(false);
         let ed_sig = ed25519_dalek::Signature::from_bytes(
             sig[MLDSA65_SIG_LEN..].try_into().expect("64 bytes"),
         );
-        let ed_ok = self.ed25519.verify_strict(&mp, &ed_sig).is_ok();
+        let ed_ok = self.ed25519.verify_strict(mp, &ed_sig).is_ok();
         // Evaluate both before deciding, so the failure is one outcome.
         if ml_ok & ed_ok {
             Ok(())

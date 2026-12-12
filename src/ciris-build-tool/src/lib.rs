@@ -8,6 +8,11 @@
 /// the registry's HTTP/gRPC handlers.
 pub mod register;
 
+// `register-edition2` and `file-manifest` subcommands (CIRISVerify#384); the
+// module's own docs say what it holds (rustdoc resolves an outer doc
+// comment here in this scope, not the module's).
+pub mod edition2;
+
 use std::fs;
 use std::path::Path;
 

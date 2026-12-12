@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "count",
   "source": "manifests/family_model.json",
-  "source_sha256": "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f"
+  "source_sha256": "2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23"
  },
  "families": {
   "accord:invoke:constitutional:{halt_id}": {
@@ -108,6 +108,16 @@
    "value": "none"
   },
   "holon:claim": {
+   "arms": [
+    {
+     "doors": "none",
+     "when": "*"
+    }
+   ],
+   "source": "cc-table",
+   "value": "none"
+  },
+  "holon:stake": {
    "arms": [
     {
      "doors": "none",

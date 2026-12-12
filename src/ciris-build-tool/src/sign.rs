@@ -261,6 +261,144 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
+
+    /// Emit the `ciris-file-manifest/1` blob of a directory tree (CC
+    /// 3.1.2.1, "The file-tree manifest"): one entry per file the build
+    /// installs, by its relative path, size and SHA-256, sorted by path.
+    /// Prints the blob's SHA-256 and length to stdout.
+    FileManifest {
+        /// The tree to walk (the files the build installs).
+        #[arg(long)]
+        tree: PathBuf,
+
+        /// The project, e.g. `ciris-agent`.
+        #[arg(long)]
+        project: String,
+
+        /// The version.
+        #[arg(long)]
+        version: String,
+
+        /// The target, the family's `{target}` (e.g. `python-source-tree`).
+        #[arg(long)]
+        target: String,
+
+        /// Top-level paths under --tree to include. Empty: the whole tree.
+        #[arg(long, num_args = 0..)]
+        tree_include: Vec<String>,
+
+        /// Directory basenames to skip anywhere in --tree.
+        #[arg(long, num_args = 0..)]
+        tree_exempt_dir: Vec<String>,
+
+        /// File extensions (without dot) to skip in --tree.
+        #[arg(long, num_args = 0..)]
+        tree_exempt_ext: Vec<String>,
+
+        /// Where to write the blob.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    /// Sign a build as an edition-2 manifest row and register it with a
+    /// canonical (CIRISVerify#384). The tool writes the row payload itself,
+    /// signs it with the pipeline's composite key, and reads it back
+    /// through Verify's own reader before anything leaves. Then it posts
+    /// the statement with its blob and fails unless the read-back says the
+    /// row stands and the server serves the same blob. The routes are
+    /// provisional (`ciris_build_tool::edition2::routes`). With --tree the
+    /// row is a `provenance:file_manifest:{target}` row over the tree's
+    /// `ciris-file-manifest/1` blob; with --manifest it is a
+    /// `provenance:build_manifest:{target}` row over that
+    /// `ciris-binary-manifest/1` blob. With --dry-run nothing is sent.
+    RegisterEdition2 {
+        /// The server's base URL. Falls back to `$REGISTRY_URL`.
+        #[arg(long)]
+        server: Option<String>,
+
+        /// The project the blob and the grant name.
+        #[arg(long)]
+        project: String,
+
+        /// The version.
+        #[arg(long)]
+        version: String,
+
+        /// The target, the family's `{target}`.
+        #[arg(long)]
+        target: String,
+
+        /// A `ciris-binary-manifest/1` blob: registers a build-manifest row.
+        #[arg(long, conflicts_with = "tree", required_unless_present = "tree")]
+        manifest: Option<PathBuf>,
+
+        /// A directory tree: emits its `ciris-file-manifest/1` blob and
+        /// registers a file-tree manifest row.
+        #[arg(long)]
+        tree: Option<PathBuf>,
+
+        /// Top-level paths under --tree to include. Empty: the whole tree.
+        #[arg(long, num_args = 0.., requires = "tree")]
+        tree_include: Vec<String>,
+
+        /// Directory basenames to skip anywhere in --tree.
+        #[arg(long, num_args = 0.., requires = "tree")]
+        tree_exempt_dir: Vec<String>,
+
+        /// File extensions (without dot) to skip in --tree.
+        #[arg(long, num_args = 0.., requires = "tree")]
+        tree_exempt_ext: Vec<String>,
+
+        /// Also write the tree blob here (with --tree).
+        #[arg(long, requires = "tree")]
+        tree_output: Option<PathBuf>,
+
+        /// The pipeline's Ed25519 seed (32 bytes, raw).
+        #[arg(long)]
+        ed25519_seed: PathBuf,
+
+        /// The pipeline's ML-DSA-65 seed (32 bytes, raw).
+        #[arg(long)]
+        mldsa_secret: PathBuf,
+
+        /// `refs.head`: the row id of the bundle in force (64 hex digits).
+        #[arg(long)]
+        head: String,
+
+        /// `refs.also.stands_on`: the row id of the owner's acceptance of the
+        /// pipeline's grant (64 hex digits).
+        #[arg(long)]
+        stands_on: String,
+
+        /// `refs.also.cites`: the row id of a manifest row this build
+        /// bundles (64 hex digits); repeat for each.
+        #[arg(long, num_args = 0..)]
+        cites: Vec<String>,
+
+        /// `asserted_at` in POSIX milliseconds. Default: now.
+        #[arg(long)]
+        asserted_at: Option<u64>,
+
+        /// Write the signed statement here.
+        #[arg(long)]
+        statement_output: Option<PathBuf>,
+
+        /// Sign and check the statement, send nothing.
+        #[arg(long)]
+        dry_run: bool,
+
+        /// With --tree: after the tree row, sign and register the pipeline's
+        /// approval (`agent_files:build:{target}`) over the same blob,
+        /// citing the tree row (CC 3.1.2.1, the pipeline's approval). The
+        /// grant's scope must reach `agent_files:build`.
+        #[arg(long, requires = "tree")]
+        approve: bool,
+
+        /// Send the bearer token ($REGISTRY_ADMIN_TOKEN) to a server that is
+        /// not https.
+        #[arg(long)]
+        allow_http: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -522,6 +660,180 @@ fn main() -> Result<()> {
             };
 
             register_run(args).context("register subcommand")?;
+        },
+
+        Cmd::FileManifest {
+            tree,
+            project,
+            version,
+            target,
+            tree_include,
+            tree_exempt_dir,
+            tree_exempt_ext,
+            output,
+        } => {
+            let rules = ExemptRules {
+                include_roots: tree_include,
+                exempt_dirs: tree_exempt_dir,
+                exempt_extensions: tree_exempt_ext,
+            };
+            let (m, bytes) = ciris_build_tool::edition2::emit_file_manifest(
+                &tree, &rules, &project, &version, &target,
+            )?;
+            if let Some(w) = ciris_build_tool::edition2::blob_bound(bytes.len())? {
+                eprintln!("{w}");
+            }
+            fs::write(&output, &bytes).with_context(|| format!("write {}", output.display()))?;
+            eprintln!(
+                "File manifest: {} files under {}, written to {}",
+                m.files.len(),
+                tree.display(),
+                output.display()
+            );
+            use sha2::{Digest, Sha256};
+            println!(
+                "{{\"manifest_hash\":\"{}\",\"manifest_size\":{}}}",
+                hex::encode(Sha256::digest(&bytes)),
+                bytes.len()
+            );
+        },
+
+        Cmd::RegisterEdition2 {
+            server,
+            project,
+            version,
+            target,
+            manifest,
+            tree,
+            tree_include,
+            tree_exempt_dir,
+            tree_exempt_ext,
+            tree_output,
+            ed25519_seed,
+            mldsa_secret,
+            head,
+            stands_on,
+            cites,
+            asserted_at,
+            statement_output,
+            dry_run,
+            approve,
+            allow_http,
+        } => {
+            use ciris_build_tool::edition2::routes::{register, HttpTransport};
+            use ciris_build_tool::edition2::{
+                blob_bound, emit_file_manifest, load_key, mint_statement, parse_row_id, RowRequest,
+            };
+            use ciris_verify_core::edition2::build_standing::ManifestKind;
+
+            let server = if dry_run {
+                None
+            } else {
+                match server.or_else(|| std::env::var("REGISTRY_URL").ok()) {
+                    Some(s) => Some(s),
+                    None => anyhow::bail!("pass --server, set REGISTRY_URL, or pass --dry-run"),
+                }
+            };
+            let (kind, blob) = match (tree, manifest) {
+                (Some(root), _) => {
+                    let rules = ExemptRules {
+                        include_roots: tree_include,
+                        exempt_dirs: tree_exempt_dir,
+                        exempt_extensions: tree_exempt_ext,
+                    };
+                    let (_, bytes) =
+                        emit_file_manifest(&root, &rules, &project, &version, &target)?;
+                    if let Some(out) = &tree_output {
+                        fs::write(out, &bytes)
+                            .with_context(|| format!("write {}", out.display()))?;
+                    }
+                    (ManifestKind::FileTree, bytes)
+                },
+                (None, Some(path)) => {
+                    let bytes =
+                        fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+                    ciris_build_tool::edition2::check_binary_blob(
+                        &bytes, &project, &version, &target,
+                    )
+                    .with_context(|| format!("{}", path.display()))?;
+                    (ManifestKind::Build, bytes)
+                },
+                (None, None) => anyhow::bail!("pass --tree or --manifest"),
+            };
+            if let Some(w) = blob_bound(blob.len())? {
+                eprintln!("{w}");
+            }
+            let cites = cites
+                .iter()
+                .map(|c| parse_row_id(c))
+                .collect::<Result<Vec<_>>>()?;
+            let asserted_at = match asserted_at {
+                Some(t) => t,
+                None => u64::try_from(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .context("clock before 1970")?
+                        .as_millis(),
+                )
+                .context("clock out of range")?,
+            };
+            let key = load_key(&mldsa_secret, &ed25519_seed)?;
+            let req = RowRequest {
+                kind,
+                project: &project,
+                version: &version,
+                target: &target,
+                blob: &blob,
+                head: parse_row_id(&head)?,
+                stands_on: parse_row_id(&stands_on)?,
+                cites: &cites,
+                asserted_at,
+            };
+            let (statement, row_id) = mint_statement(&key, &req)?;
+            eprintln!(
+                "Signed and checked: {} row {} ({project} {version} {target})",
+                kind.family(),
+                hex::encode(row_id)
+            );
+            // The approval cites the tree row just signed.
+            let approval = if approve {
+                let tree_row = [row_id];
+                let areq = RowRequest {
+                    kind: ManifestKind::Approval,
+                    cites: &tree_row,
+                    ..req
+                };
+                let (a, a_id) = mint_statement(&key, &areq)?;
+                eprintln!(
+                    "Signed and checked: approval row {} citing {}",
+                    hex::encode(a_id),
+                    hex::encode(row_id)
+                );
+                Some((a, a_id))
+            } else {
+                None
+            };
+            if let Some(out) = &statement_output {
+                fs::write(out, &statement).with_context(|| format!("write {}", out.display()))?;
+                if let Some((a, _)) = &approval {
+                    let mut ap = out.clone().into_os_string();
+                    ap.push(".approval");
+                    fs::write(&ap, a).with_context(|| format!("write {}", ap.to_string_lossy()))?;
+                }
+            }
+            if let Some(server) = server {
+                let bearer = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
+                let transport = HttpTransport::new(&server, bearer, allow_http)?;
+                register(&transport, &statement, &row_id, &blob).context("register-edition2")?;
+                eprintln!(
+                    "OK: {project} {version} {target} stands (row {}), blob held",
+                    hex::encode(row_id)
+                );
+                if let Some((a, a_id)) = &approval {
+                    register(&transport, a, a_id, &blob).context("register-edition2 approval")?;
+                    eprintln!("OK: the approval stands (row {})", hex::encode(a_id));
+                }
+            }
         },
     }
 

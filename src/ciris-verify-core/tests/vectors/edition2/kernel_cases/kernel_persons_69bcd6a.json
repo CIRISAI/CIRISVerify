@@ -1,6 +1,6 @@
 {
  "form": "ciris-kernel-cases/1",
- "constitution": "CIRISConstitution rc23-next d5d42bf",
+ "constitution": "CIRISConstitution v1.0-rc23-pre15 ee06cae",
  "cases": [
   {
    "id": "persons.first_key",
@@ -2303,6 +2303,10 @@
       "cohort_scope": "community",
       "community_id": {
        "$group": "gc"
+      },
+      "mls": {
+       "gen": 0,
+       "suite": 77
       }
      },
      "refs": {

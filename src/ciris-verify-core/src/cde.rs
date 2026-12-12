@@ -100,6 +100,10 @@ pub enum CdeError {
     DecimalNotNormal,
 }
 
+/// The most array or map entries reserved up front while decoding; the
+/// rest grow as the items are read.
+const RESERVE_CAP: usize = 1024;
+
 /// Decode `input`, refusing anything that is not the deterministic encoding
 /// of one item.
 ///
@@ -263,7 +267,9 @@ impl Reader<'_> {
             },
             4 => {
                 let n = self.len(n)?;
-                let mut a = Vec::with_capacity(n);
+                // The header's count is bounded by the bytes left, not by
+                // what the items will take: reserve a little and grow.
+                let mut a = Vec::with_capacity(n.min(RESERVE_CAP));
                 for _ in 0..n {
                     a.push(self.item(depth + 1)?);
                 }
@@ -271,7 +277,7 @@ impl Reader<'_> {
             },
             5 => {
                 let n = self.len(n)?;
-                let mut m = Vec::with_capacity(n);
+                let mut m = Vec::with_capacity(n.min(RESERVE_CAP));
                 let mut prev: Option<&[u8]> = None;
                 let base = self.b;
                 for _ in 0..n {
@@ -454,6 +460,21 @@ mod tests {
 
     fn h(s: &str) -> Vec<u8> {
         hex::decode(s).unwrap()
+    }
+
+    /// A declared count near the bytes left, whose first item is refused:
+    /// refused, and the decoder reserves at most `RESERVE_CAP` entries for
+    /// it (the reservation itself is not observable here).
+    #[test]
+    fn a_large_declared_count_is_refused() {
+        for major in [0x9a_u8, 0xba] {
+            let n: u32 = 4_000_000;
+            let mut b = vec![major];
+            b.extend_from_slice(&n.to_be_bytes());
+            b.extend(core::iter::repeat_n(0xff_u8, n as usize));
+            assert!(decode(&b).is_err());
+        }
+        assert_eq!(RESERVE_CAP, 1024);
     }
 
     /// RFC 8949 Appendix A examples that are deterministic encodings.

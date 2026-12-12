@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-build-tool"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-crypto"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-host-abi"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "ciris-crypto",
  "getrandom 0.2.17",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-keyring"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-manifest-tool"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "anyhow",
  "ciris-verify-core",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-rt"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "ciris-host-abi",
  "futures-channel",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-tpm-plugin"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "sha2 0.10.9",
  "tracing",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-verify-core"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "android_system_properties",
  "async-trait",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-verify-ffi"
-version = "23.13.0"
+version = "23.16.0"
 dependencies = [
  "aes-gcm",
  "android_logger",
@@ -3888,9 +3888,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

@@ -464,6 +464,8 @@ pub(crate) fn invalid_token(i: &Invalid) -> String {
         Invalid::TrustAcceptsClassesMalformed => "trust_accepts_classes_malformed".into(),
         Invalid::TrustAcceptsDepthOutOfRange => "trust_accepts_depth_out_of_range".into(),
         Invalid::LeafVouchPresentationInvalid => "leaf_vouch_presentation_invalid".into(),
+        Invalid::TraceFieldShape { member } => format!("trace_field_shape_violation:{member}"),
+        Invalid::TraceSignerNotAgent => "trace_signer_not_agent".into(),
         Invalid::RoomBindingMlKem768Reuse => "room_binding_ml_kem_768_reuse".into(),
         Invalid::RoomBindingX25519Reuse => "room_binding_x25519_reuse".into(),
         Invalid::BlindMemberSealed { member } => format!("blind_member_sealed:{member}"),

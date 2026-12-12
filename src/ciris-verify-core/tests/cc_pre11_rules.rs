@@ -126,7 +126,7 @@ fn without(p: &Value, k: &str) -> Value {
 
 const REFUSAL_TOKENS: &str = include_str!("vectors/cc/refusal_tokens.tsv");
 const REFUSAL_TOKENS_SHA256: &str =
-    "453974e5cd63a2c7d1fb1f708afd8f00ac730634e2e4ddd476595bd6d8b9d7a1";
+    "197fb3c9dac33a82af3b8a5725c36d223c641768d1c3a6643eab698c4884da29";
 
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
@@ -137,27 +137,27 @@ fn the_vendored_manifests_are_pre11() {
     use ciris_verify_core::edition2::{blind, family};
     use ciris_verify_core::namespace_match;
     assert_eq!(sha(REFUSAL_TOKENS.as_bytes()), REFUSAL_TOKENS_SHA256);
-    // 370 rows under the header.
-    assert_eq!(REFUSAL_TOKENS.lines().count(), 371);
+    // 393 rows under the header (v1.0-rc24-pre1, ac10449).
+    assert_eq!(REFUSAL_TOKENS.lines().count(), 394);
     assert_eq!(
         namespace_match::NAMESPACE_REGISTRY_CC_COMMIT,
-        "8bf8e0d98156bb157e80cc65fa1bc1e3ecbc95a6"
+        "ac10449b12a71c9614a77efb0e6a625106156c71"
     );
     assert_eq!(
         sha(namespace_match::NAMESPACE_REGISTRY_JSON.as_bytes()),
-        "c97776b4ed144f361188c39f2d7b4140694c025d9a2520f9187b8344df027285"
+        "3ebcb435ea52634225240aafdb7e8040e4b820cc0cd10ee23ccda6b503718685"
     );
     assert_eq!(
         sha(family::FAMILY_AUTHORSHIP_JSON.as_bytes()),
-        "c3eca1223ffefc7e0cd40079ca62449af18e843e443d204ce1847378c00123fa"
+        "89e7df273512e0e4931b5059ed22adc07932453b9fd1d5f63d2f9b556525d742"
     );
     assert_eq!(
         family::FAMILY_MODEL_SHA256,
-        "cc147cd284d08cf82dc933ad2f4e8b2f6f972ca610a0db3b6d4aada5bc7db94f"
+        "2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23"
     );
     assert_eq!(
         sha(blind::FAMILY_BLIND_JSON.as_bytes()),
-        "a8a7d2c3c754a02bed70ce5ebde2192951cf52e347ba9a054461e99542c9f05a"
+        "a900efe64218a1240b7fbd3b19aeffc9bd56efd1c353ed5ee3e70b3c42b90fdb"
     );
 }
 
@@ -739,6 +739,11 @@ fn roster(kind: &str, founders: &[&CompositeSigningKey], duty: Option<Value>) ->
         ("founded_at", Value::Uint(T0)),
         ("nonce", Value::Bytes(nonce.to_vec())),
         ("consensus_protocol", t("founder_only")),
+        // Every roster version states its MLS group (rc23 977c8c46).
+        (
+            "mls",
+            m(vec![("gen", Value::Uint(0)), ("suite", Value::Uint(77))]),
+        ),
         ("cohort_scope", t("self")),
         ("asserted_at", Value::Uint(T0)),
     ];
