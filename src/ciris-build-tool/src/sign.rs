@@ -386,6 +386,18 @@ enum Cmd {
         /// Sign and check the statement, send nothing.
         #[arg(long)]
         dry_run: bool,
+
+        /// With --tree: after the tree row, sign and register the pipeline's
+        /// approval (`agent_files:build:{target}`) over the same blob,
+        /// citing the tree row (CC 3.1.2.1, the pipeline's approval). The
+        /// grant's scope must reach `agent_files:build`.
+        #[arg(long, requires = "tree")]
+        approve: bool,
+
+        /// Send the bearer token ($REGISTRY_ADMIN_TOKEN) to a server that is
+        /// not https.
+        #[arg(long)]
+        allow_http: bool,
     },
 }
 
@@ -705,6 +717,8 @@ fn main() -> Result<()> {
             asserted_at,
             statement_output,
             dry_run,
+            approve,
+            allow_http,
         } => {
             use ciris_build_tool::edition2::routes::{register, HttpTransport};
             use ciris_build_tool::edition2::{
@@ -738,8 +752,10 @@ fn main() -> Result<()> {
                 (None, Some(path)) => {
                     let bytes =
                         fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-                    ciris_verify_core::edition2::build_manifest::decode(&bytes)
-                        .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+                    ciris_build_tool::edition2::check_binary_blob(
+                        &bytes, &project, &version, &target,
+                    )
+                    .with_context(|| format!("{}", path.display()))?;
                     (ManifestKind::Build, bytes)
                 },
                 (None, None) => anyhow::bail!("pass --tree or --manifest"),
@@ -779,17 +795,44 @@ fn main() -> Result<()> {
                 kind.family(),
                 hex::encode(row_id)
             );
+            // The approval cites the tree row just signed.
+            let approval = if approve {
+                let tree_row = [row_id];
+                let areq = RowRequest {
+                    kind: ManifestKind::Approval,
+                    cites: &tree_row,
+                    ..req
+                };
+                let (a, a_id) = mint_statement(&key, &areq)?;
+                eprintln!(
+                    "Signed and checked: approval row {} citing {}",
+                    hex::encode(a_id),
+                    hex::encode(row_id)
+                );
+                Some((a, a_id))
+            } else {
+                None
+            };
             if let Some(out) = &statement_output {
                 fs::write(out, &statement).with_context(|| format!("write {}", out.display()))?;
+                if let Some((a, _)) = &approval {
+                    let mut ap = out.clone().into_os_string();
+                    ap.push(".approval");
+                    fs::write(&ap, a).with_context(|| format!("write {}", ap.to_string_lossy()))?;
+                }
             }
             if let Some(server) = server {
                 let bearer = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
-                let transport = HttpTransport::new(&server, bearer)?;
-                register(&transport, &statement, &blob).context("register-edition2")?;
+                let transport = HttpTransport::new(&server, bearer, allow_http)?;
+                register(&transport, &statement, &row_id, &blob).context("register-edition2")?;
                 eprintln!(
                     "OK: {project} {version} {target} stands (row {}), blob held",
                     hex::encode(row_id)
                 );
+                if let Some((a, a_id)) = &approval {
+                    register(&transport, a, a_id, &blob).context("register-edition2 approval")?;
+                    eprintln!("OK: the approval stands (row {})", hex::encode(a_id));
+                }
             }
         },
     }

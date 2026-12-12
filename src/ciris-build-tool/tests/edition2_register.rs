@@ -4,16 +4,17 @@
 //! `tests/fixtures/edition2_routes.json` and a scripted server. The fixture
 //! was written by hand from the server branch's route list; nothing here
 //! was recorded from a live server.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::type_complexity)]
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 
-use ciris_build_tool::edition2::routes::{self, register, Reply, Transport};
+use ciris_build_tool::edition2::routes::{self, register, HttpTransport, Reply, Transport};
 use ciris_build_tool::edition2::{
-    assemble_statement, blob_bound, check_statement, emit_file_manifest, mint_statement,
-    pipeline_of, row_payload, sign_given, RowRequest, REPLICATION_LIMIT, TOOL,
+    assemble_statement, blob_bound, check_binary_blob, check_statement, emit_file_manifest,
+    mint_statement, pipeline_of, row_payload, sign_given, RowRequest, DEFAULT_MAX_SKEW_MS,
+    REPLICATION_LIMIT, TOOL,
 };
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde::{self, Value};
@@ -22,7 +23,9 @@ use ciris_verify_core::edition2::build_standing::{
     read_approval_row, read_manifest_row, ManifestKind, Reading,
 };
 use ciris_verify_core::edition2::file_manifest;
-use ciris_verify_core::edition2::{sig_structure, thumbprint, Digest32};
+use ciris_verify_core::edition2::{
+    hash_digest_value, row_ref, sig_structure, sign_row_statement, thumbprint, Digest32,
+};
 use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
 
@@ -222,30 +225,88 @@ fn an_approval_mints_and_cites_its_build() {
     assert!(e.contains("--cites"), "{e}");
 }
 
+/// A draft as a canonical would hand it in: a statement of `kind` signed
+/// with `row_type` over `payload`, split into its header and payload.
+fn draft(kind: ManifestKind, row_type: &str, payload: &Value) -> (Vec<u8>, Vec<u8>) {
+    let key = pipeline_key();
+    let iss = pipeline_of(&key);
+    let st = sign_row_statement(
+        &key,
+        &iss,
+        &iss,
+        row_type,
+        kind.family(),
+        payload,
+        Vec::new(),
+    )
+    .unwrap();
+    parts(&st)
+}
+
+fn honest_payload(req: &RowRequest<'_>) -> Value {
+    row_payload(req, &pipeline_of(&pipeline_key())).unwrap()
+}
+
+/// `payload` with member `k` set to `v` (added when absent).
+fn set(payload: &Value, k: &str, v: Value) -> Value {
+    let Value::Map(m) = payload else { panic!() };
+    let mut m: Vec<(Value, Value)> = m
+        .iter()
+        .filter(|(key, _)| key.as_text() != Some(k))
+        .cloned()
+        .collect();
+    m.push((Value::Text(k.into()), v));
+    Value::Map(m)
+}
+
+/// Sign the draft for `req` at `AT`, the default skew.
+fn sign_draft(req: &RowRequest<'_>, protected: &[u8], payload: &[u8]) -> anyhow::Result<Vec<u8>> {
+    sign_given(
+        &pipeline_key(),
+        req,
+        protected,
+        payload,
+        &sig_structure(protected, payload),
+        AT,
+        DEFAULT_MAX_SKEW_MS,
+    )
+}
+
 #[test]
-fn a_given_sig_structure_is_signed_only_when_it_is_its_own() {
+fn an_honest_draft_is_signed_and_checks() {
     let key = pipeline_key();
     let (_d, blob) = tree();
     let req = request(ManifestKind::FileTree, &blob, &[]);
-    let (minted, row_id) = mint_statement(&key, &req).unwrap();
-    let (protected, payload) = parts(&minted);
-    // Its own: signed, assembled, and it checks as the same row.
-    let signed = sign_given(
-        &key,
-        &protected,
-        &payload,
-        &sig_structure(&protected, &payload),
-    )
-    .unwrap();
-    assert_eq!(check_statement(&key, &req, &signed).unwrap(), row_id);
-    // Over another payload: not signed.
+    // The drafter fills head, stands_on and the instant; the tool's own
+    // request names other ones, and the draft's are taken.
+    let drafted = RowRequest {
+        head: [0x44; 32],
+        stands_on: [0x55; 32],
+        asserted_at: AT + 60_000,
+        ..req
+    };
+    let (protected, payload) = draft(ManifestKind::FileTree, "scores", &honest_payload(&drafted));
+    let signed = sign_draft(&req, &protected, &payload).unwrap();
+    let row_id = check_statement(&key, &drafted, &signed).unwrap();
+    let Reading::Valid(row) = read_manifest_row(ManifestKind::FileTree, &signed, &keys_of(&key))
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (*row.row_id(), row.head, row.stands_on),
+        (row_id, [0x44; 32], Some([0x55; 32]))
+    );
+    // A Sig_structure over another payload: not signed.
     let mut other = payload.clone();
     other.push(0);
     let e = sign_given(
         &key,
+        &req,
         &protected,
         &payload,
         &sig_structure(&protected, &other),
+        AT,
+        DEFAULT_MAX_SKEW_MS,
     )
     .unwrap_err()
     .to_string();
@@ -254,6 +315,184 @@ fn a_given_sig_structure_is_signed_only_when_it_is_its_own() {
     let stranger = CompositeSigningKey::from_seeds(&[9; 32], &[109; 32]);
     let sig = stranger.sign(&sig_structure(&protected, &payload)).unwrap();
     assert!(check_statement(&key, &req, &assemble_statement(&protected, &payload, &sig)).is_err());
+}
+
+/// The review's drafts (CIRISVerify#384): each is refused before signing.
+#[test]
+fn a_draft_that_is_not_this_build_is_not_signed() {
+    let (_d, blob) = tree();
+    let req = request(ManifestKind::FileTree, &blob, &[]);
+    let honest = honest_payload(&req);
+    let tree_of = |p: &Value| p.get_text("tree").unwrap().clone();
+    let tree_with = |k: &str, v: Value| set(&honest, "tree", set(&tree_of(&honest), k, v));
+    let other_cites = [BUILD_ROW];
+    let mut drafts: Vec<(&str, (Vec<u8>, Vec<u8>))> = vec![
+        (
+            "version",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &tree_with("version", Value::Text("2.9.1".into())),
+            ),
+        ),
+        (
+            "target",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &honest_payload(&RowRequest {
+                    target: "py3-none-any",
+                    ..req
+                }),
+            ),
+        ),
+        (
+            "size",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &tree_with("manifest_size", Value::Uint(blob.len() as u64 + 1)),
+            ),
+        ),
+        (
+            "added cites",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &honest_payload(&RowRequest {
+                    cites: &other_cites,
+                    ..req
+                }),
+            ),
+        ),
+        (
+            "extra evidence",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &set(
+                    &honest,
+                    "evidence_refs",
+                    Value::Array(vec![
+                        hash_digest_value(&<[u8; 32]>::from(Sha256::digest(&blob))),
+                        hash_digest_value(&[0x66; 32]),
+                    ]),
+                ),
+            ),
+        ),
+        (
+            "extra member",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &set(&honest, "note", Value::Text("x".into())),
+            ),
+        ),
+        (
+            "another placement",
+            draft(
+                ManifestKind::FileTree,
+                "scores",
+                &set(&honest, "cohort_scope", Value::Text("self".into())),
+            ),
+        ),
+    ];
+    // A supersedes naming an earlier row of the pipeline.
+    let Value::Map(refs) = honest.get_text("refs").unwrap().clone() else {
+        panic!()
+    };
+    let mut refs = refs;
+    refs.push((Value::Text("target".into()), row_ref(&[0x77; 32])));
+    drafts.push((
+        "supersedes",
+        draft(
+            ManifestKind::FileTree,
+            "supersedes",
+            &set(&honest, "refs", Value::Map(refs)),
+        ),
+    ));
+    // Backdated an hour.
+    drafts.push((
+        "backdated",
+        draft(
+            ManifestKind::FileTree,
+            "scores",
+            &honest_payload(&RowRequest {
+                asserted_at: AT - 3_600_000,
+                ..req
+            }),
+        ),
+    ));
+    for (what, (protected, payload)) in drafts {
+        let r = sign_draft(&req, &protected, &payload);
+        assert!(r.is_err(), "{what}: signed");
+        assert!(r.unwrap_err().to_string().contains("not signed"), "{what}");
+    }
+}
+
+#[test]
+fn a_build_blob_must_name_the_build() {
+    let bin = binary_blob();
+    check_binary_blob(&bin, "ciris-verify", "23.16.0", "x86_64-unknown-linux-gnu").unwrap();
+    for (p, v, t) in [
+        ("ciris-agent", "23.16.0", "x86_64-unknown-linux-gnu"),
+        ("ciris-verify", "23.15.0", "x86_64-unknown-linux-gnu"),
+        ("ciris-verify", "23.16.0", "aarch64-unknown-linux-gnu"),
+    ] {
+        assert!(check_binary_blob(&bin, p, v, t).is_err(), "{p} {v} {t}");
+    }
+}
+
+/// The file-manifest walk refuses what would make `files` wrong.
+#[cfg(unix)]
+#[test]
+fn the_tree_walk_refuses_links_and_bad_include_roots() {
+    use std::os::unix::fs::symlink;
+    let walk = |dir: &std::path::Path, include: &[&str], exts: &[&str]| {
+        let rules = ExemptRules {
+            include_roots: include.iter().map(|s| (*s).to_owned()).collect(),
+            exempt_dirs: vec![],
+            exempt_extensions: exts.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        emit_file_manifest(dir, &rules, "ciris-agent", "2.9.0", "python-source-tree")
+            .map(|(m, _)| m.files.len())
+            .map_err(|e| e.to_string())
+    };
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.py"), b"x").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    fs::create_dir_all(r.join("pkg")).unwrap();
+    fs::write(r.join("pkg/a.py"), b"a").unwrap();
+    assert_eq!(walk(r, &[], &[]), Ok(1));
+    // A link to a file: refused, naming it; exempted by extension: skipped.
+    symlink(r.join("pkg/a.py"), r.join("pkg/b.lnk")).unwrap();
+    let e = walk(r, &[], &[]).unwrap_err();
+    assert!(
+        e.contains("pkg/b.lnk") && e.contains("symbolic link"),
+        "{e}"
+    );
+    assert_eq!(walk(r, &[], &["lnk"]), Ok(1));
+    fs::remove_file(r.join("pkg/b.lnk")).unwrap();
+    // An include root that is a link to a directory outside the tree.
+    symlink(outside.path(), r.join("ext")).unwrap();
+    let e = walk(r, &["ext"], &[]).unwrap_err();
+    assert!(e.contains("ext") && e.contains("symbolic link"), "{e}");
+    fs::remove_file(r.join("ext")).unwrap();
+    // An include root that resolves outside the tree.
+    let up = format!(
+        "../{}",
+        outside.path().file_name().unwrap().to_string_lossy()
+    );
+    let e = walk(r, &[&up], &[]).unwrap_err();
+    assert!(e.contains("outside the tree"), "{e}");
+    // A missing include root.
+    let e = walk(r, &["pkg", "missing"], &[]).unwrap_err();
+    assert!(
+        e.contains("missing") && e.contains("not in the tree"),
+        "{e}"
+    );
+    assert_eq!(walk(r, &["pkg"], &[]), Ok(1));
 }
 
 #[test]
@@ -354,12 +593,14 @@ fn the_routes_are_the_fixtures() {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Script {
     Honest,
-    /// Answers 403 to the registration.
+    /// Answers 403 to the registration, with a terminal escape in the body.
     Refuse,
     /// Answers 202 waiting to the registration.
     Waiting,
-    /// Reads back a row that does not stand.
+    /// Reads back the row as not standing.
     NotStanding,
+    /// Reads back another row standing, and not the one posted.
+    OtherRow,
     /// Does not hold the blob.
     BlobMissing,
     /// Serves other bytes for the blob.
@@ -367,12 +608,13 @@ enum Script {
 }
 
 /// A server scripted on the fixture's routes: it reads each posted statement
-/// through Verify's reader and keeps the blob it was given.
+/// through Verify's reader (a tree row or an approval) and keeps the blob
+/// and the rows over it.
 struct Server {
     script: Script,
     key: CompositeSigningKey,
     log: RefCell<Vec<String>>,
-    held: RefCell<Option<(Digest32, Vec<u8>)>>,
+    held: RefCell<BTreeMap<Digest32, (Vec<u8>, Vec<Digest32>)>>,
 }
 
 impl Server {
@@ -381,7 +623,7 @@ impl Server {
             script,
             key: pipeline_key(),
             log: RefCell::new(Vec::new()),
-            held: RefCell::new(None),
+            held: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -412,21 +654,26 @@ impl Transport for Server {
         assert_eq!(members, ["manifest", "statement"]);
         let statement = hex::decode(body["statement"].as_str().unwrap()).unwrap();
         let blob = hex::decode(body["manifest"].as_str().unwrap()).unwrap();
-        let Reading::Valid(row) =
-            read_manifest_row(ManifestKind::FileTree, &statement, &keys_of(&self.key))
-        else {
+        let digest: Digest32 = Sha256::digest(&blob).into();
+        let keys = keys_of(&self.key);
+        let row = [ManifestKind::FileTree, ManifestKind::Approval]
+            .into_iter()
+            .find_map(|k| match read_manifest_row(k, &statement, &keys) {
+                Reading::Valid(r) => Some(r),
+                _ => None,
+            });
+        let Some(row) = row else {
             return Ok(Self::reply(
                 400,
                 &serde_json::json!({"refusal": "statement_invalid"}),
             ));
         };
-        let digest: Digest32 = Sha256::digest(&blob).into();
-        assert_eq!(row.manifest_hash, digest, "the blob is the row's");
+        assert!(row.evidence_refs.contains(&digest), "the blob is the row's");
         match self.script {
             Script::Refuse => {
                 return Ok(Self::reply(
                     403,
-                    &serde_json::json!({"refusal": "build_manifest_scope_not_granted"}),
+                    &serde_json::json!({"refusal": "build_manifest_scope_not_granted\u{1b}[2J"}),
                 ))
             },
             Script::Waiting => {
@@ -434,7 +681,9 @@ impl Transport for Server {
             },
             _ => {},
         }
-        *self.held.borrow_mut() = Some((digest, blob));
+        let mut held = self.held.borrow_mut();
+        let e = held.entry(digest).or_insert_with(|| (blob, Vec::new()));
+        e.1.push(*row.row_id());
         Ok(Self::reply(
             201,
             &serde_json::json!({"row_id": hex::encode(row.row_id())}),
@@ -442,13 +691,20 @@ impl Transport for Server {
     }
 
     fn get(&self, path: &str) -> anyhow::Result<Reply> {
-        let held = self.held.borrow().clone().unwrap();
-        if path == routes::by_hash(&held.0) {
+        let held = self.held.borrow();
+        let (digest, (blob, rows)) = held.iter().next().unwrap();
+        if path == routes::by_hash(digest) {
             self.log.borrow_mut().push("GET by_hash".into());
-            let stands = self.script != Script::NotStanding;
-            return Ok(Self::reply(200, &serde_json::json!({"stands": stands})));
+            let rows: Vec<serde_json::Value> = match self.script {
+                Script::OtherRow => vec![serde_json::json!({"row_id": hex::encode([0x99; 32]), "stands": true})],
+                s => rows
+                    .iter()
+                    .map(|r| serde_json::json!({"row_id": hex::encode(r), "stands": s != Script::NotStanding}))
+                    .collect(),
+            };
+            return Ok(Self::reply(200, &serde_json::json!({ "rows": rows })));
         }
-        if path == routes::manifest_by_hash(&held.0) {
+        if path == routes::manifest_by_hash(digest) {
             self.log.borrow_mut().push("GET manifest_by_hash".into());
             return Ok(match self.script {
                 Script::BlobMissing => Self::reply(404, &serde_json::Value::Null),
@@ -458,7 +714,7 @@ impl Transport for Server {
                 },
                 _ => Reply {
                     status: 200,
-                    body: held.1,
+                    body: blob.clone(),
                 },
             });
         }
@@ -470,9 +726,9 @@ fn run(script: Script) -> (Server, anyhow::Result<routes::Registered>) {
     let key = pipeline_key();
     let (_d, blob) = tree();
     let req = request(ManifestKind::FileTree, &blob, &[]);
-    let (statement, _) = mint_statement(&key, &req).unwrap();
+    let (statement, row_id) = mint_statement(&key, &req).unwrap();
     let server = Server::new(script);
-    let r = register(&server, &statement, &blob);
+    let r = register(&server, &statement, &row_id, &blob);
     (server, r)
 }
 
@@ -480,7 +736,7 @@ fn run(script: Script) -> (Server, anyhow::Result<routes::Registered>) {
 fn a_tree_registers_on_the_fixture_routes() {
     let (server, r) = run(Script::Honest);
     let done = r.unwrap();
-    assert_eq!(done.read_back["stands"], true);
+    assert_eq!(done.read_back["rows"][0]["stands"], true);
     let flow: Vec<String> = fixture()["flow"]
         .as_array()
         .unwrap()
@@ -490,7 +746,32 @@ fn a_tree_registers_on_the_fixture_routes() {
     assert_eq!(server.flow(), flow);
 }
 
-fn fails(script: Script, needle: &str, calls: usize) {
+/// The tool's second signing: the approval over the same blob, citing the
+/// tree row, registered after it.
+#[test]
+fn a_tree_and_its_approval_register() {
+    let key = pipeline_key();
+    let (_d, blob) = tree();
+    let req = request(ManifestKind::FileTree, &blob, &[]);
+    let (statement, row_id) = mint_statement(&key, &req).unwrap();
+    let cites = [row_id];
+    let areq = RowRequest {
+        kind: ManifestKind::Approval,
+        cites: &cites,
+        ..req
+    };
+    let (approval, a_id) = mint_statement(&key, &areq).unwrap();
+    let server = Server::new(Script::Honest);
+    register(&server, &statement, &row_id, &blob).unwrap();
+    let done = register(&server, &approval, &a_id, &blob).unwrap();
+    assert_eq!(done.read_back["rows"].as_array().unwrap().len(), 2);
+    let Reading::Valid(row) = read_approval_row(&approval, &keys_of(&key)) else {
+        panic!()
+    };
+    assert_eq!(row.cites, vec![row_id]);
+}
+
+fn fails(script: Script, needle: &str, calls: usize) -> String {
     let (server, r) = run(script);
     let e = format!("{:#}", r.unwrap_err());
     assert!(e.contains(needle), "{script:?}: {e}");
@@ -500,11 +781,13 @@ fn fails(script: Script, needle: &str, calls: usize) {
         "{script:?}: {:?}",
         server.flow()
     );
+    e
 }
 
 #[test]
-fn a_refusal_stops_the_run() {
-    fails(Script::Refuse, "build_manifest_scope_not_granted", 1);
+fn a_refusal_stops_the_run_and_is_echoed_clean() {
+    let e = fails(Script::Refuse, "build_manifest_scope_not_granted", 1);
+    assert!(!e.chars().any(char::is_control), "{e:?}");
 }
 
 #[test]
@@ -514,7 +797,12 @@ fn waiting_fails_the_run() {
 
 #[test]
 fn a_row_that_does_not_stand_fails() {
-    fails(Script::NotStanding, "does not say the row stands", 2);
+    fails(Script::NotStanding, "does not say row", 2);
+}
+
+#[test]
+fn a_read_back_about_another_row_fails() {
+    fails(Script::OtherRow, "does not list row", 2);
 }
 
 #[test]
@@ -525,4 +813,17 @@ fn a_blob_not_held_fails() {
 #[test]
 fn a_blob_served_as_other_bytes_fails() {
     fails(Script::BlobOther, "other bytes", 3);
+}
+
+#[test]
+fn a_bearer_token_needs_https() {
+    let t = || Some("token".to_owned());
+    let e = HttpTransport::new("http://registry.example", t(), false)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(e.contains("not https"), "{e}");
+    assert!(HttpTransport::new("http://registry.example", t(), true).is_ok());
+    assert!(HttpTransport::new("https://registry.example", t(), false).is_ok());
+    assert!(HttpTransport::new("http://registry.example", None, false).is_ok());
 }

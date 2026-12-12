@@ -56,7 +56,7 @@ use ciris_verify_core::edition2::{
     hash_digest_value, identity_ref, row_ref, sig_structure, sign_row_statement, thumbprint,
     Digest32,
 };
-use ciris_verify_core::security::build_manifest::{walk_file_tree, ExemptRules};
+use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
 
 /// The tool named in a blob's `tool` member: the generator and its version,
@@ -74,19 +74,30 @@ const TAG_COSE_SIGN1: u64 = 18;
 // The file-tree manifest blob
 // =============================================================================
 
-/// Walk `root` under `rules` (the same walker and rules as `sign --tree`) and
-/// build its `ciris-file-manifest/1` blob: one entry per file, its path
-/// relative to `root` with `/` separators, its length and its SHA-256. The
-/// entries are sorted by the bytes of their paths. Returns the decoded
-/// manifest and its deterministic encoding, which [`file_manifest::decode`]
-/// reads back to the same value. The size bound is the caller's
-/// ([`blob_bound`]).
+/// Walk `root` under `rules` and build its `ciris-file-manifest/1` blob: one
+/// entry per file, its path relative to `root` with `/` separators, its
+/// length and its SHA-256, sorted by the bytes of their paths. Returns the
+/// decoded manifest and its deterministic encoding, which
+/// [`file_manifest::decode`] reads back to the same value. The size bound is
+/// the caller's ([`blob_bound`]).
+///
+/// The rules mean what they mean for `sign --tree` (include roots, exempt
+/// directory names, exempt extensions), but this walk is strict where that
+/// one is lenient, since `files` lists the files the build installs (CC
+/// 3.1.2.1) and a silent omission or an outside file would make the list
+/// wrong. `sign --tree` keeps its own walk, so the manifests of existing
+/// releases do not change. Refused, each naming the path:
+/// - a symbolic link anywhere in the tree (a link is not a file with bytes
+///   of its own: resolve it in the tree, or exempt it by name or
+///   extension), or any entry that is neither a file nor a directory;
+/// - an include root that is missing, is a symbolic link, or resolves
+///   outside `root`;
+/// - a `root` that is a symbolic link or not a directory.
 ///
 /// # Errors
 ///
-/// A walk or read failure, a file that changed between the walk and the
-/// read, or a blob the codec refuses (a path that is not relative, an empty
-/// tree, a blob over 8 MiB).
+/// Any refusal above, a walk or read failure, or a blob the codec refuses
+/// (an empty tree, a blob over 8 MiB).
 pub fn emit_file_manifest(
     root: &Path,
     rules: &ExemptRules,
@@ -94,26 +105,137 @@ pub fn emit_file_manifest(
     version: &str,
     target: &str,
 ) -> Result<(FileManifest, Vec<u8>)> {
-    let walked =
-        walk_file_tree(root, rules).map_err(|e| anyhow!("walk {}: {e}", root.display()))?;
-    let mut files = Vec::with_capacity(walked.len());
-    for (path, walked_hash) in &walked {
-        let bytes = std::fs::read(root.join(path))
-            .with_context(|| format!("read {path} under the tree"))?;
-        let sha256: [u8; 32] = Sha256::digest(&bytes).into();
-        if format!("sha256:{}", hex::encode(sha256)) != *walked_hash {
-            bail!("{path} changed while the tree was read");
-        }
-        files.push(FileEntry {
-            path: path.clone(),
-            size: bytes.len() as u64,
-            sha256,
-        });
-    }
+    let files = walk_tree_strict(root, rules)?;
     let m = FileManifest::new(project, version, target, TOOL, files)
         .map_err(|e| anyhow!("file manifest refused: {e}"))?;
     let bytes = file_manifest::encode(&m).map_err(|e| anyhow!("file manifest refused: {e}"))?;
     Ok((m, bytes))
+}
+
+fn walk_tree_strict(root: &Path, rules: &ExemptRules) -> Result<Vec<FileEntry>> {
+    let meta = std::fs::symlink_metadata(root)
+        .with_context(|| format!("the tree {} cannot be read", root.display()))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        bail!(
+            "the tree {} is not a directory (a link is refused)",
+            root.display()
+        );
+    }
+    let canon_root = root
+        .canonicalize()
+        .with_context(|| format!("resolve {}", root.display()))?;
+    let starts: Vec<std::path::PathBuf> = if rules.include_roots.is_empty() {
+        vec![root.to_path_buf()]
+    } else {
+        let mut v = Vec::new();
+        for inc in &rules.include_roots {
+            let p = root.join(inc);
+            let m = std::fs::symlink_metadata(&p)
+                .map_err(|_| anyhow!("the include root {inc} is not in the tree"))?;
+            if m.file_type().is_symlink() {
+                bail!("the include root {inc} is a symbolic link; refused");
+            }
+            let c = p
+                .canonicalize()
+                .with_context(|| format!("resolve the include root {inc}"))?;
+            if !c.starts_with(&canon_root) {
+                bail!("the include root {inc} resolves outside the tree; refused");
+            }
+            v.push(p);
+        }
+        v
+    };
+    let mut files: BTreeMap<String, FileEntry> = BTreeMap::new();
+    for start in starts {
+        visit(&start, root, rules, &mut files)?;
+    }
+    Ok(files.into_values().collect())
+}
+
+fn visit(
+    path: &Path,
+    root: &Path,
+    rules: &ExemptRules,
+    out: &mut BTreeMap<String, FileEntry>,
+) -> Result<()> {
+    let rel = path
+        .strip_prefix(root)
+        .map_err(|_| anyhow!("{} is not under the tree", path.display()))?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext_exempt = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| rules.exempt_extensions.iter().any(|x| x == e));
+    let ft = std::fs::symlink_metadata(path)
+        .with_context(|| format!("read {rel}"))?
+        .file_type();
+    if ft.is_dir() {
+        if path != root && rules.exempt_dirs.contains(&name) {
+            return Ok(());
+        }
+        let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(path)
+            .with_context(|| format!("read the directory {rel}"))?
+            .map(|e| e.map(|e| e.path()))
+            .collect::<std::io::Result<_>>()
+            .with_context(|| format!("read the directory {rel}"))?;
+        entries.sort();
+        for e in entries {
+            visit(&e, root, rules, out)?;
+        }
+    } else if ft.is_symlink() {
+        if ext_exempt || rules.exempt_dirs.contains(&name) {
+            return Ok(());
+        }
+        bail!(
+            "{rel} is a symbolic link: the file manifest lists the files the build installs; \
+             resolve it in the tree or exempt it"
+        );
+    } else if ft.is_file() {
+        if ext_exempt {
+            return Ok(());
+        }
+        let bytes = std::fs::read(path).with_context(|| format!("read {rel} under the tree"))?;
+        out.insert(
+            rel.clone(),
+            FileEntry {
+                path: rel,
+                size: bytes.len() as u64,
+                sha256: Sha256::digest(&bytes).into(),
+            },
+        );
+    } else {
+        bail!("{rel} is neither a file nor a directory; refused");
+    }
+    Ok(())
+}
+
+/// A `ciris-binary-manifest/1` blob given for a build row: it must decode
+/// and name `project`, `version` and `target`, the build the row is signed
+/// for.
+///
+/// # Errors
+///
+/// The blob does not decode, or names another project, version or target.
+pub fn check_binary_blob(blob: &[u8], project: &str, version: &str, target: &str) -> Result<()> {
+    let m = ciris_verify_core::edition2::build_manifest::decode(blob)
+        .map_err(|e| anyhow!("the build manifest does not decode: {e}"))?;
+    for (what, says, asked) in [
+        ("project", m.project.as_str(), project),
+        ("version", m.version.as_str(), version),
+        ("target", m.target.as_str(), target),
+    ] {
+        if says != asked {
+            bail!("the build manifest names {what} {says:?}, not {asked:?}; not signed");
+        }
+    }
+    Ok(())
 }
 
 /// The size bound on a blob of `len` bytes: refused over
@@ -143,6 +265,7 @@ pub fn blob_bound(len: usize) -> Result<Option<String>> {
 // =============================================================================
 
 /// What one row is about.
+#[derive(Clone, Copy)]
 pub struct RowRequest<'a> {
     /// The family the row is signed under.
     pub kind: ManifestKind,
@@ -266,19 +389,38 @@ pub fn mint_statement(
     Ok((statement, row_id))
 }
 
-/// Sign a `Sig_structure` handed in: it must be the one rebuilt from
-/// `protected` and `payload`, or nothing is signed. Returns the tag-18
-/// statement ([`assemble_statement`]); check it with [`check_statement`]
-/// before it leaves.
+/// The most a handed-in draft's `asserted_at` may differ from the local
+/// clock by default: 10 minutes.
+pub const DEFAULT_MAX_SKEW_MS: u64 = 10 * 60 * 1000;
+
+/// Sign a draft handed in (a protected header, a payload and its
+/// `Sig_structure`, for a canonical that drafts the row) only if it is the
+/// row the tool would write itself for `req`. Before anything is signed:
+/// - the `Sig_structure` is the one rebuilt from `protected` and `payload`;
+/// - the payload's `refs.head` and `refs.also.stands_on` are present and
+///   well-formed row references (they are the drafter's to fill), and its
+///   `asserted_at` is within `max_skew_ms` of `now_ms`;
+/// - with those three taken from the draft and everything else from `req`,
+///   the payload and the protected header are byte for byte the ones
+///   [`mint_statement`] writes: a `scores` row of `req.kind`'s family by this
+///   pipeline (never a `supersedes`; this tool signs none), exactly
+///   `req.cites` under `refs.also.cites`, exactly the blob's digest in
+///   `evidence_refs`, `cohort_scope` `federation`, `req`'s project, version,
+///   target and the blob's size, and no other member.
+///
+/// Returns the tag-18 statement, checked by [`check_statement`].
 ///
 /// # Errors
 ///
-/// A `Sig_structure` that is not the one rebuilt, or a signing failure.
+/// Any check above, or a signing failure.
 pub fn sign_given(
     key: &CompositeSigningKey,
+    req: &RowRequest<'_>,
     protected: &[u8],
     payload: &[u8],
     given: &[u8],
+    now_ms: u64,
+    max_skew_ms: u64,
 ) -> Result<Vec<u8>> {
     let ss = sig_structure(protected, payload);
     if ss != given {
@@ -287,8 +429,89 @@ pub fn sign_given(
              and payload; not signed"
         );
     }
+    let p =
+        cde::decode(payload).map_err(|e| anyhow!("the drafted payload does not decode: {e}"))?;
+    let refs = p.get_text("refs");
+    let head = refs
+        .and_then(|r| r.get_text("head"))
+        .and_then(row_ref_id)
+        .ok_or_else(|| anyhow!("the draft names no well-formed refs.head; not signed"))?;
+    let stands_on = refs
+        .and_then(|r| r.get_text("also"))
+        .and_then(|a| a.get_text("stands_on"))
+        .and_then(Value::as_array)
+        .and_then(|a| match a {
+            [one] => row_ref_id(one),
+            _ => None,
+        })
+        .ok_or_else(|| anyhow!("the draft names no well-formed refs.also.stands_on; not signed"))?;
+    let asserted_at = p
+        .get_text("asserted_at")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow!("the draft has no asserted_at; not signed"))?;
+    if asserted_at.abs_diff(now_ms) > max_skew_ms {
+        bail!(
+            "the draft's asserted_at {asserted_at} is more than {max_skew_ms} ms from the local \
+             clock {now_ms}; not signed"
+        );
+    }
+    let own = RowRequest {
+        head,
+        stands_on,
+        asserted_at,
+        ..*req
+    };
+    let pipeline = pipeline_of(key);
+    let expected = sign_row_statement(
+        key,
+        &pipeline,
+        &pipeline,
+        "scores",
+        own.kind.family(),
+        &row_payload(&own, &pipeline)?,
+        Vec::new(),
+    )
+    .map_err(|e| anyhow!("composite sign: {e}"))?;
+    let (want_protected, want_payload) = statement_parts(&expected)?;
+    if want_payload != payload {
+        bail!("the drafted payload is not the row this tool writes for this build; not signed");
+    }
+    if want_protected != protected {
+        bail!("the drafted protected header is not the one this tool writes; not signed");
+    }
     let sig = key.sign(&ss).map_err(|e| anyhow!("composite sign: {e}"))?;
-    Ok(assemble_statement(protected, payload, &sig))
+    let statement = assemble_statement(protected, payload, &sig);
+    check_statement(key, &own, &statement)?;
+    Ok(statement)
+}
+
+fn row_ref_id(v: &Value) -> Option<Digest32> {
+    match v.as_array()? {
+        [ed, d] if ed.as_u64() == Some(2) => match d.as_array()? {
+            [alg, b] if alg.as_i64() == Some(-16) => b.as_bytes()?.try_into().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The protected header and payload bytes of a tag-18 statement.
+///
+/// # Errors
+///
+/// Not a `COSE_Sign1` of four members with byte-string header and payload.
+pub fn statement_parts(statement: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let not = || anyhow!("not a COSE_Sign1 statement");
+    let Value::Tag(TAG_COSE_SIGN1, inner) = cde::decode(statement).map_err(|_| not())? else {
+        return Err(not());
+    };
+    match *inner {
+        Value::Array(a) => match a.as_slice() {
+            [Value::Bytes(p), _, Value::Bytes(q), _] => Ok((p.clone(), q.clone())),
+            _ => Err(not()),
+        },
+        _ => Err(not()),
+    }
 }
 
 /// The tag-18 `COSE_Sign1` of a protected header, an empty unprotected map,
