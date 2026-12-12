@@ -159,6 +159,15 @@ refuse("float_size_integral", "A size written as a double (2.0): an integral flo
 tl = enc("ciris-build-sign/23.16.0")
 assert good.count(tl) == 1
 refuse("float_tool", "tool as a half float.", good.replace(tl, b"\xf9\x3c\x00"), "file_manifest_float")
+um = ok(extra="unknown-member-value")
+assert um.count(enc("unknown-member-value")) == 1
+refuse("float_in_unknown_member", "An unknown member whose value is a half float: the float is refused before the "
+       "member list is read.", um.replace(enc("unknown-member-value"), b"\xf9\x3c\x00"), "file_manifest_float")
+e0 = enc(FILES[0])
+assert e0[0] == 0xa3 and good.count(e0) == 1
+refuse("entry_duplicate_key", "An entry carrying sha256 twice (the second after the first, equal keys): not the "
+       "deterministic encoding.", good.replace(e0, b"\xa4" + e0[1:] + enc("sha256") + enc(FILES[0]["sha256"])),
+       "file_manifest_not_deterministic")
 
 # Member types and bounds.
 refuse("project_upper", "project outside [a-z0-9-].", ok(project="CIRIS-agent"), "file_manifest_malformed", "project")
@@ -169,6 +178,8 @@ refuse("version_long", "version of 65 bytes.", ok(version="1" * 65), "file_manif
 refuse("target_space", "A target with a space.", ok(target="py3 none"), "file_manifest_malformed", "target")
 refuse("tool_empty", "An empty tool.", ok(tool=""), "file_manifest_malformed", "tool")
 refuse("tool_long", "tool of 129 bytes.", ok(tool="t" * 129), "file_manifest_malformed", "tool")
+refuse("tool_tagged", "tool as text under tag 32 (a URI tag): not a text string.",
+       ok(tool=Tag(32, "ciris-build-sign/23.16.0")), "file_manifest_malformed", "tool")
 refuse("files_map", "files as a map keyed by path.", ok(files={e["path"]: {"size": e["size"], "sha256": e["sha256"]}
                                                                 for e in FILES}), "file_manifest_malformed", "files")
 refuse("entry_array", "An entry as an array.", ok([FILES[0], [FILES[1]["path"], 1, FILES[1]["sha256"]], FILES[2]]),

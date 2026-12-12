@@ -812,6 +812,18 @@ fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, Sta
     if row.author.as_deref() != Some(row.sub.as_str()) {
         return Err(m("sub"));
     }
+    // Every manifest row and approval is placed at `federation` (CC 3.1.2.1,
+    // CC 2.1): absent or another placement is `edition2_payload_invalid`
+    // naming `cohort_scope`. 23.15 read a build row at another placement
+    // Valid.
+    if p.get_text("cohort_scope").and_then(Value::as_text) != Some("federation") {
+        return Err(StandingRefusal::Statement {
+            part,
+            invalid: Invalid::PayloadInvalid {
+                member: "cohort_scope",
+            },
+        });
+    }
     if kind == ManifestKind::Approval {
         return approval_shape(row);
     }
@@ -909,9 +921,6 @@ fn approval_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
         if p.get_text(member).is_some() {
             return Err(m(member));
         }
-    }
-    if p.get_text("cohort_scope").and_then(Value::as_text) != Some("federation") {
-        return Err(m("cohort_scope"));
     }
     let evidence_refs: Vec<Digest32> = p
         .get_text("evidence_refs")
@@ -2540,6 +2549,11 @@ fn evaluate_row(
 ///   it. The text names no rule for this case; a wait is never a pass.
 /// - Otherwise the citing row's own verdict.
 ///
+/// A `held` answer whose `manifest_row_id` is not the id asked is read as
+/// not held. A row cannot cite itself, nor a chain of cites return to it: a
+/// row id is the digest of the row, cites included, so no row can name its
+/// own id or the id of a row that names it.
+///
 /// Pure: the caller gathers each cited row's statements, evaluates it under
 /// the standing of the pipeline that signed it (and folds its own cites
 /// first, where it has any), and passes the result here. Every cited row's
@@ -2550,7 +2564,8 @@ pub fn fold_cited<'s>(
     held: impl Fn(&Digest32) -> Option<&'s BuildStanding>,
 ) -> BuildStanding {
     for id in own.cites.clone() {
-        let Some(cited) = held(&id) else {
+        // A standing for another row than the one named is not that row's.
+        let Some(cited) = held(&id).filter(|c| c.manifest_row_id == Some(id)) else {
             own.cited_verdicts.push((id, "not_held".into()));
             own.waiting.push(StandingWait::Cited(id));
             continue;
@@ -2794,9 +2809,16 @@ mod tests {
     #[test]
     fn cited_rows_fold() {
         let id = |n: u8| -> Digest32 { [n; 32] };
-        let stands = standing(&[], None, false);
-        let refused = standing(&[], Some(StandingRefusal::ScopeNotGranted), false);
-        let waits = standing(&[], None, true);
+        // A cited row's standing, for row `n`.
+        let of = |n: u8, refusal: Option<StandingRefusal>, wait: bool| {
+            let mut s = standing(&[], refusal, wait);
+            s.manifest_row_id = Some(id(n));
+            s
+        };
+        let (s1, s2) = (of(1, None, false), of(2, None, false));
+        let r1 = of(1, Some(StandingRefusal::ScopeNotGranted), false);
+        let r2 = of(2, Some(StandingRefusal::ScopeNotGranted), false);
+        let w1 = of(1, None, true);
         fn held<'a>(
             pairs: &'a [(u8, &'a BuildStanding)],
         ) -> impl Fn(&Digest32) -> Option<&'a BuildStanding> + 'a {
@@ -2804,23 +2826,20 @@ mod tests {
         }
 
         // Pass with two: both cited rows stand.
-        let f = fold_cited(
-            standing(&[1, 2], None, false),
-            held(&[(1, &stands), (2, &stands)]),
-        );
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &s1), (2, &s2)]));
         assert_eq!(f.token(), "stands");
         assert_eq!(
             f.cited_verdicts,
             vec![(id(1), "stands".into()), (id(2), "stands".into())]
         );
         // Wait: the second is not held; the citing row names it.
-        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &stands)]));
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(1, &s1)]));
         assert_eq!(f.token(), "waiting:cited");
         assert_eq!(f.waiting, vec![StandingWait::Cited(id(2))]);
         assert_eq!(f.cited_verdicts[1], (id(2), "not_held".into()));
         // Fail-through: the cited row's line, and the row named; it outranks
         // a wait on another cited row.
-        let f = fold_cited(standing(&[1, 2], None, false), held(&[(2, &refused)]));
+        let f = fold_cited(standing(&[1, 2], None, false), held(&[(2, &r2)]));
         assert_eq!(
             f.token(),
             "refused:cited_row_refused:build_manifest_scope_not_granted"
@@ -2831,20 +2850,28 @@ mod tests {
         ));
         assert!(f.waiting.is_empty() && !f.stands);
         // A cited row held that waits: the citing row waits on it.
-        let f = fold_cited(standing(&[1], None, false), held(&[(1, &waits)]));
+        let f = fold_cited(standing(&[1], None, false), held(&[(1, &w1)]));
         assert_eq!(f.waiting, vec![StandingWait::Cited(id(1))]);
         // The citing row's own refusal comes first.
         let own = standing(&[1], Some(StandingRefusal::GrantWithdrawn), false);
-        let f = fold_cited(own, held(&[(1, &refused)]));
+        let f = fold_cited(own, held(&[(1, &r1)]));
         assert_eq!(f.token(), "refused:grant_withdrawn");
         // The citing row's own wait survives a standing cite.
-        let f = fold_cited(standing(&[1], None, true), held(&[(1, &stands)]));
+        let f = fold_cited(standing(&[1], None, true), held(&[(1, &s1)]));
         assert_eq!(f.token(), "waiting:grant");
         // No cites: the row's own verdict.
         assert_eq!(
             fold_cited(standing(&[], None, false), |_| None).token(),
             "stands"
         );
+        // A `held` answering with another row's standing: not held, it waits.
+        let f = fold_cited(standing(&[1], None, false), |_| Some(&s2));
+        assert_eq!(f.waiting, vec![StandingWait::Cited(id(1))]);
+        assert_eq!(f.cited_verdicts, vec![(id(1), "not_held".into())]);
+        // So does one with no row id (a standing whose row did not read).
+        let unread = standing(&[], None, false);
+        let f = fold_cited(standing(&[1], None, false), |_| Some(&unread));
+        assert_eq!(f.token(), "waiting:cited");
     }
 
     #[test]

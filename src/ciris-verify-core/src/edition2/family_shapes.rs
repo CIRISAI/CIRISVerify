@@ -1507,6 +1507,22 @@ mod tests {
             shape(with(inline(), "refs", Value::Map(vec![cites()]))),
             Ok(())
         );
+        // A fork of the occurrence: each tip named, more than one cite.
+        let two = Value::Array(vec![
+            row_ref(),
+            Value::Array(vec![
+                Value::Uint(2),
+                Value::Array(vec![Value::Nint(15), Value::Bytes(vec![8; 32])]),
+            ]),
+        ]);
+        assert_eq!(
+            shape(with(
+                inline(),
+                "refs",
+                Value::Map(vec![(t("also"), Value::Map(vec![(t("cites"), two)]))])
+            )),
+            Ok(())
+        );
         assert_eq!(shape(without(inline(), "refs")), Ok(()));
         // An `also` naming another role and no head names neither.
         assert_eq!(

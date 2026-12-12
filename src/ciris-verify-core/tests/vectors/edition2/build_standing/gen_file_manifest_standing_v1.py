@@ -328,7 +328,7 @@ case("approval_blob_not_cited", "The held blob's digest is not among evidence_re
      "refused:build_manifest_descriptor_mismatch", row=approval_row(evidence=[hd(sha(b"another list"))]),
      detail="evidence_refs", **AF)
 case("approval_not_federation", "The approval is placed at self, well formed: an approval is placed at federation.",
-     "refused:build_row_malformed:cohort_scope",
+     "refused:build_row_statement_invalid:edition2_payload_invalid:cohort_scope",
      row=approval_row(edit=lambda p: p.__setitem__("cohort_scope", "self")), **AF)
 case("approval_no_cites", "The approval names no manifest row under refs.also.cites.",
      "refused:build_row_malformed:refs.also.cites", row=approval_row(cites=[]), **AF)
@@ -341,6 +341,37 @@ case("approval_dimension_kind", "The dimension names another kind (agent_files:b
      row=approval_row(edit=lambda p: p.__setitem__("dimension", "agent_files:bundle:%s:v1" % TARGET)), **AF)
 case("approval_to_tree_walk", "The file-tree walk reads an approval: another family.", "refused:build_row_wrong_row",
      row=approval_row(), scope=(SCOPE_AF,))
+
+# ======================================================================== placed at federation
+# CC 3.1.2.1 (rc24-pre1 lists it as always required on all three rows), CC 2.1: a build row, a tree row and an approval
+# are placed at federation. Absent, or another well-formed placement, is edition2_payload_invalid naming cohort_scope.
+# 23.15 read a build row at another placement Valid.
+import base64
+GROUP = "group-" + base64.urlsafe_b64encode(bytes([42] * 32)).rstrip(b"=").decode()
+PLACED_INVALID = "refused:build_row_statement_invalid:edition2_payload_invalid:cohort_scope"
+
+
+def at_community(p):
+    p["cohort_scope"] = "community"
+    p["community_id"] = GROUP
+
+
+def unplaced(p):
+    p.pop("cohort_scope")
+
+
+BUILD_FED = dict(evaluator="build", scope=(SCOPE_BUILD,), projects=("ciris-server",), b=G["BLOB"])
+case("build_row_at_community", "A BUILD row placed at community with a well-formed community_id (23.15: Valid).",
+     PLACED_INVALID, row=lambda acc: build_row(stands_on=acc, edit=at_community)[0], **BUILD_FED)
+case("build_row_unplaced", "A BUILD row with no cohort_scope.", PLACED_INVALID,
+     row=lambda acc: build_row(stands_on=acc, edit=unplaced)[0], **BUILD_FED)
+case("tree_row_at_community", "The tree row placed at community with a well-formed community_id.", PLACED_INVALID,
+     row=lambda acc: tree_row(stands_on=acc, edit=at_community)[0])
+case("tree_row_unplaced", "The tree row with no cohort_scope.", PLACED_INVALID,
+     row=lambda acc: tree_row(stands_on=acc, edit=unplaced)[0])
+case("approval_at_community", "The approval placed at community with a well-formed community_id.", PLACED_INVALID,
+     row=approval_row(edit=at_community), **AF)
+case("approval_unplaced", "The approval with no cohort_scope.", PLACED_INVALID, row=approval_row(edit=unplaced), **AF)
 
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"

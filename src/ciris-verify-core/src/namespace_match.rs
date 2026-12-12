@@ -26,8 +26,8 @@
 //!
 //! # Vendored registry
 //!
-//! `data/cc/namespace_registry.json` is CIRISConstitution v1.0-rc23-pre12 at commit
-//! `8bf8e0d`, SHA-256
+//! `data/cc/namespace_registry.json` is CIRISConstitution rc24 at commit
+//! `5ca89be`, SHA-256
 //! `183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1`
 //! (`data/cc/README.md`).
 

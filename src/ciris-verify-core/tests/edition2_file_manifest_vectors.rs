@@ -12,7 +12,7 @@ use serde_json::Value as J;
 
 const FILE: &str = include_str!("vectors/edition2/file_manifest/file_manifest_v1_vectors.json");
 /// SHA-256 of the file, pinned so a regeneration is a visible change.
-const FILE_SHA256: &str = "6f4b1bff657b8b06a25bd0030a751be9ca30b85187b96abbadf8224b5211f9cb";
+const FILE_SHA256: &str = "a10c9d221a6467c2892d13642eb9467a44a10d108adb195391758f0799d6fca8";
 
 fn file() -> J {
     serde_json::from_str(FILE).unwrap()
@@ -95,7 +95,7 @@ fn valid_trees_decode_and_re_encode() {
 fn refusals_by_token() {
     let f = file();
     let cases = f["refusals"].as_array().unwrap();
-    assert_eq!(cases.len(), 72);
+    assert_eq!(cases.len(), 75);
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let err = decode(&bytes_of(c)).expect_err(id);
