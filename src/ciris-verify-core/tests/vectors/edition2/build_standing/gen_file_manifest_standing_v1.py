@@ -402,6 +402,22 @@ case("approvals_two_versions_2_9_0", "The 2.9.0 approval with the 2.9.1 approval
 case("approvals_two_versions_2_9_1", "The 2.9.1 approval (its own blob) with the 2.9.0 approval held as a peer: "
      "stands.", "stands", row=lambda acc: _ap291, b=_b291, composers=[_ap290], withdrawal_state="none_held", **AF)
 
+# ======================================================================== stands_on names exactly one acceptance (v1.0-rc24-pre1)
+# The reference rule refuses zero and refuses two refs.also.stands_on entries, for the approval as for the build and
+# tree rows. Two entries: the statement reader refuses the set (CC 4.5.5, exactly one row-ref). Zero: stands on nothing.
+_two = lambda acc: (lambda p: p["refs"]["also"].__setitem__("stands_on", cset([rref(acc), rref(bytes([0x5a]) * 32)])))
+TWO_STANDS = "refused:build_row_statement_invalid:malformed:stands_on"
+case("build_row_stands_on_two", "A build row naming two acceptances in refs.also.stands_on.", TWO_STANDS,
+     evaluator="build", scope=(SCOPE_BUILD,), projects=("ciris-server",), b=G["BLOB"],
+     row=lambda acc: build_row(stands_on=acc, edit=_two(acc))[0])
+case("tree_row_stands_on_two", "A tree row naming two acceptances in refs.also.stands_on.", TWO_STANDS,
+     row=lambda acc: tree_row(stands_on=acc, edit=_two(acc))[0])
+case("approval_stands_on_two", "An approval naming two acceptances in refs.also.stands_on.", TWO_STANDS,
+     row=lambda acc: sign(P, P.iss, "scores", AFAM, approval_payload(stands_on=acc, edit=_two(acc)))[0], **AF)
+case("approval_stands_on_nothing", "An approval naming no acceptance in refs.also.stands_on.",
+     "refused:build_row_stands_on_nothing",
+     row=lambda acc: sign(P, P.iss, "scores", AFAM, approval_payload(stands_on=NO_STAND))[0], **AF)
+
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"
 

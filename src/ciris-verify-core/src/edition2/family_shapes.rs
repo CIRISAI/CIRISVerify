@@ -1155,7 +1155,7 @@ pub fn check_trace_complete(payload: &Value) -> Result<(), Invalid> {
     {
         return Err(shape("run_kind"));
     }
-    // `? "refs": refs` (rc24 5ca89be `trace-complete`): "The agent's
+    // `? "refs": refs` (v1.0-rc24-pre1 `trace-complete`): "The agent's
     // owner-binding it signs under, under head; the signer's occurrence row,
     // under the also role cites; a trace of an agent with neither names
     // none." Carried, it names one of the two; either may stand alone.

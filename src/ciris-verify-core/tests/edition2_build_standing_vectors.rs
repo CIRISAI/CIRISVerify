@@ -78,11 +78,11 @@ const PINS: [(&str, &str); 9] = [
     ),
     (
         FM_CASES,
-        "ca3d65366e4a512bca86ca3b51cdab3e24cc0c95d0817f4bbdc685d1925c47df",
+        "69b24569ac3005ca7d7fcfa2d9123fa136b9611c9d2c31263dde6097ae2e25b1",
     ),
     (
         POOL_FM,
-        "0d4577044d8d262c316049259b6dca9745a295257610a5e28f0e5f68b542d0be",
+        "0921631d2a5eba7c77d4a5f378ea516151bdf7f74f75c653224d2b59ccdcce0e",
     ),
 ];
 
@@ -186,7 +186,7 @@ fn build_standing_cases() {
 
 #[test]
 fn file_manifest_standing_cases() {
-    let off = replay(FM_CASES, 68);
+    let off = replay(FM_CASES, 72);
     assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
 }
 

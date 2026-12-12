@@ -32,7 +32,7 @@ fn every_cc_vector_agrees() {
     assert_eq!(
         vectors.len(),
         1391,
-        "CC rc24 (5ca89be, a branch commit) ships 1,391 namespace vectors"
+        "CC v1.0-rc24-pre1 (ac10449) ships 1,391 namespace vectors"
     );
     let mut failures = Vec::new();
     for (i, v) in vectors.iter().enumerate() {

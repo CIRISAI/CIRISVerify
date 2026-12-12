@@ -240,7 +240,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CIRISAI/CIRISConstitution
-          ref: 5ca89be505c37a6058be578620ad22633dda668f # rc24 5ca89be, a branch commit, not a tag (the commit 23.16.0 vendors)
+          ref: ac10449b12a71c9614a77efb0e6a625106156c71 # the tag v1.0-rc24-pre1 (the commit 23.16.0 vendors)
           path: .cc
       - name: CC registry tokens — every emitted family (matcher replay)
         env:

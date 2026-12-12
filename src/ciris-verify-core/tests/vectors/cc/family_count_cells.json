@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "count",
   "source": "manifests/family_model.json",
-  "source_sha256": "7c93e5c49e9bbcbd549d645adcd2e32f9b1177b7bee956af6073ea6b5e8a7a8e"
+  "source_sha256": "2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23"
  },
  "families": {
   "accord:invoke:constitutional:{halt_id}": {

@@ -26,9 +26,9 @@
 //!
 //! # Vendored registry
 //!
-//! `data/cc/namespace_registry.json` is CIRISConstitution rc24 at commit
-//! `5ca89be`, SHA-256
-//! `183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1`
+//! `data/cc/namespace_registry.json` is CIRISConstitution `v1.0-rc24-pre1`
+//! (commit `ac10449`), SHA-256
+//! `3ebcb435ea52634225240aafdb7e8040e4b820cc0cd10ee23ccda6b503718685`
 //! (`data/cc/README.md`).
 
 use crate::prelude::*;
@@ -41,11 +41,11 @@ use serde::Deserialize;
 pub const NAMESPACE_REGISTRY_JSON: &str = include_str!("../data/cc/namespace_registry.json");
 
 /// The CIRISConstitution commit the vendored registry was taken from.
-pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "5ca89be505c37a6058be578620ad22633dda668f";
+pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "ac10449b12a71c9614a77efb0e6a625106156c71";
 
 /// SHA-256 (lowercase hex) of the vendored registry file, LF line endings.
 pub const NAMESPACE_REGISTRY_SHA256: &str =
-    "183488110561aa867230bb104b4228b26193df6e42af1698b9c3f718244bb0b1";
+    "3ebcb435ea52634225240aafdb7e8040e4b820cc0cd10ee23ccda6b503718685";
 
 /// A dimension resolved without refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
