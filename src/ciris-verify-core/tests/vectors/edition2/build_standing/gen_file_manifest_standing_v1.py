@@ -373,6 +373,21 @@ case("approval_at_community", "The approval placed at community with a well-form
      row=approval_row(edit=at_community), **AF)
 case("approval_unplaced", "The approval with no cohort_scope.", PLACED_INVALID, row=approval_row(edit=unplaced), **AF)
 
+# ======================================================================== the row alone
+# For a build or file-tree row the blob is optional ("the row is enough. The descriptor is in the row ... A reader
+# refuses only where a row it holds is the wrong one", the Constitution session's ruling for CC 3.3.6 after rc24-pre1):
+# blob_hex null with evaluator build or file_manifest runs evaluate_standing(kind, input, None), every other link
+# judged as with a blob, blob_checked false. A blob that disagrees refuses the row (tree_blob_* above).
+case("tree_stands_no_blob", "The tree row with no blob: it stands on the row alone, blob not checked.", "stands",
+     blob_held=False, blob_checked=False, withdrawal_state="none_held")
+case("tree_stands_blob_checked", "As tree_stands_no_blob with the agreeing blob: stands, blob checked.", "stands",
+     blob_checked=True)
+case("tree_no_blob_scope_refused", "With no blob the grant is still read: scope build-manifest only.",
+     "refused:build_manifest_scope_not_granted", scope=(SCOPE_BUILD,), blob_held=False)
+case("build_stands_no_blob", "A BUILD row with no blob: it stands on the row alone, blob not checked.", "stands",
+     evaluator="build", scope=(SCOPE_BUILD,), projects=("ciris-server",),
+     row=lambda acc: build_row(stands_on=acc)[0], blob_held=False, blob_checked=False)
+
 ids = [c["id"] for c in cases]
 assert len(ids) == len(set(ids)), "duplicate case id"
 

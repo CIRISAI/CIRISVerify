@@ -25,8 +25,9 @@ use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::accord_halt::RosterHolder;
 use ciris_verify_core::edition2::build_standing::{
     evaluate_approval_standing, evaluate_build_standing, evaluate_file_manifest_standing,
-    fold_cited, read_owner_binding, scope_satisfies, BuildStanding, BundleLookup, BundleRoster,
-    BundleView, Descent, GranteeOwner, Reading, StandingInput, StandingRefusal, StandingWait,
+    evaluate_standing, fold_cited, read_owner_binding, scope_satisfies, BuildStanding,
+    BundleLookup, BundleRoster, BundleView, Descent, GranteeOwner, ManifestKind, Reading,
+    StandingInput, StandingRefusal, StandingWait,
 };
 use ciris_verify_core::edition2::keys::KeyRecordDirectory;
 use ciris_verify_core::edition2::{identity_ref, thumbprint, Digest32};
@@ -77,7 +78,7 @@ const PINS: [(&str, &str); 9] = [
     ),
     (
         FM_CASES,
-        "5364be9bbf35f0665fa72ef585a7ab685c7bbb34f250eb2f8168cb1a5631e3fc",
+        "5340bfee036046bebbb9c9e7a9297481a2238198828c3ed3c21cec1d6892506a",
     ),
     (
         POOL_FM,
@@ -185,7 +186,7 @@ fn build_standing_cases() {
 
 #[test]
 fn file_manifest_standing_cases() {
-    let off = replay(FM_CASES, 62);
+    let off = replay(FM_CASES, 66);
     assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
 }
 
@@ -289,11 +290,14 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
         let evaluator = c["evaluator"].as_str().unwrap_or("build");
         // Both the tree row and the approval decode a tree blob.
         let file_tree = evaluator != "build";
-        let got = match evaluator {
-            "build" => evaluate_build_standing(&input),
-            "file_manifest" => evaluate_file_manifest_standing(&input),
-            "approval" => evaluate_approval_standing(&input, held_blob.as_deref()),
-            other => panic!("{id}: evaluator {other}"),
+        let got = match (evaluator, held_blob.is_some()) {
+            // No blob: a build or tree row judged on the row alone.
+            ("build", false) => evaluate_standing(ManifestKind::Build, &input, None),
+            ("file_manifest", false) => evaluate_standing(ManifestKind::FileTree, &input, None),
+            ("build", true) => evaluate_build_standing(&input),
+            ("file_manifest", true) => evaluate_file_manifest_standing(&input),
+            ("approval", _) => evaluate_approval_standing(&input, held_blob.as_deref()),
+            (other, _) => panic!("{id}: evaluator {other}"),
         };
         standings.insert(id, got.clone());
         let e = &c["expect"];
@@ -318,6 +322,9 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
         if let Some(r) = e["grant_root"].as_str() {
             assert_eq!(got.grant_root, Some(digest(r)), "{id}");
         }
+        if let Some(q) = e["blob_checked"].as_bool() {
+            assert_eq!(got.blob_checked, q, "{id}: blob_checked");
+        }
         if let Some(q) = e["equivocation"].as_bool() {
             assert_eq!(got.equivocation, Some(q), "{id}");
         }
@@ -334,7 +341,12 @@ fn replay(cases_json: &str, count: usize) -> Vec<String> {
                 f["pipeline"].as_str(),
                 "{id}"
             );
-            if file_tree {
+            if !got.blob_checked {
+                assert!(
+                    got.manifest.is_none() && got.file_manifest.is_none(),
+                    "{id}"
+                );
+            } else if file_tree {
                 assert!(got.manifest.is_none(), "{id}");
                 let fm = got.file_manifest.as_ref().expect(id);
                 assert_eq!(

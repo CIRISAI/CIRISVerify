@@ -9,7 +9,8 @@
 Since 23.16.0 the vendored files are cut from CC branch `rc24` at commit
 `5ca89be505c37a6058be578620ad22633dda668f`. **That is a branch commit, not a tag**: CC had not tagged rc24 when
 23.16.0 was cut (CIRISVerify#384 needed the `provenance:file_manifest:{target}` family it adds). Re-vendor from the tag
-once it exists. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
+once it exists: 23.16.0 is vendored at rc24 commit 5ca89be5; the `v1.0-rc24-pre1` re-vendor follows in a patch
+release. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
 over commit `ee06cae20819c987c6572300b9513c62e1f0941c`). The manifests this crate reads or pins, by SHA-256 at
 5ca89be (`tests/cc_pre11_rules.rs` pins the vendored ones):
 

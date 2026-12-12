@@ -1962,6 +1962,126 @@
     ],
     "other_bindings": []
    }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": null,
+   "build_row": "f456c8538890294b634d7e81415071b5bce1e20e71339a5370be801a0e5926c3",
+   "composers": [],
+   "description": "The tree row with no blob: it stands on the row alone, blob not checked.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "blob_checked": false,
+    "verdict": "stands",
+    "withdrawal_state": "none_held"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "tree_stands_no_blob",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "8a2180ff51adbc3a37be574ca718cbc1c3a4f74580a92b1f32998aadd589ee63"
+   ],
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657383a36470617468781863697269735f656e67696e652f5f5f696e69745f5f2e70796473697a6518246673686132353658201d4fb35d6b48d36691500a24239292120c489b006bfb48482831f6d5c151ca6aa36470617468781a63697269735f656e67696e652f6c6f6769632f636f72652e70796473697a65182666736861323536582062d2dee01a066968be8a68a2d54538f81d053b33d1490b117a21118ae39cc560a36470617468676d61696e2e70796473697a65136673686132353658203deb6fb6b39511cf0c36f3bc976d8ec434e93cf820e9b85c74bc1ae7a009897366666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c7079332d6e6f6e652d616e796770726f6a6563746b63697269732d6167656e746776657273696f6e65322e392e30",
+   "build_row": "f456c8538890294b634d7e81415071b5bce1e20e71339a5370be801a0e5926c3",
+   "composers": [],
+   "description": "As tree_stands_no_blob with the agreeing blob: stands, blob checked.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "blob_checked": true,
+    "verdict": "stands"
+   },
+   "grant": [
+    "d0e22bdef35306824a9cb21ca6f886baefc0dbbec7f2c0dfa42754c3822b65a1",
+    "6503347599a7eca8ccd2ea07a4c990908f2a26f8c29592d0cc770fbdb6f7a83e"
+   ],
+   "grant_withdrawals": [],
+   "id": "tree_stands_blob_checked",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "23aad510abe7b6dd1b48877de155449b1354d99a44cf39525f2871440852ea81"
+   ],
+   "blob_hex": null,
+   "build_row": "37b8e43e5686ec442545ddd88eeaa3c6bcd64cbcec50ffe3f2845d47d7a4616b",
+   "composers": [],
+   "description": "With no blob the grant is still read: scope build-manifest only.",
+   "evaluator": "file_manifest",
+   "expect": {
+    "verdict": "refused:build_manifest_scope_not_granted"
+   },
+   "grant": [
+    "1ec1281366b6650a0dbd85a1006eec4e0e59bf58e5dc9cc60c88c7e7fdf4a7f5",
+    "07a03792493384f0d2536b442b56096987b33b4324cf724f2b426d33e47c00df"
+   ],
+   "grant_withdrawals": [],
+   "id": "tree_no_blob_scope_refused",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455"
+   ],
+   "blob_hex": null,
+   "build_row": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889",
+   "composers": [],
+   "description": "A BUILD row with no blob: it stands on the row alone, blob not checked.",
+   "evaluator": "build",
+   "expect": {
+    "blob_checked": false,
+    "verdict": "stands"
+   },
+   "grant": [
+    "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+    "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+   ],
+   "grant_withdrawals": [],
+   "id": "build_stands_no_blob",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
   }
  ],
  "key_records": [

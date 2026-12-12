@@ -2104,6 +2104,10 @@ pub struct BuildStanding {
     pub manifest_hash_matched: Option<bool>,
     /// The blob decodes and names the row's project, version and target.
     pub manifest_descriptor_matched: Option<bool>,
+    /// A blob was given and every check of it against the row held. False
+    /// when the row was judged without its blob ([`evaluate_standing`] with
+    /// `None`) or the blob was refused.
+    pub blob_checked: bool,
     /// The decoded blob, once every check against the row holds (a build
     /// row's).
     pub manifest: Option<BinaryManifest>,
@@ -2175,6 +2179,7 @@ impl BuildStanding {
             manifest_size_matched: None,
             manifest_hash_matched: None,
             manifest_descriptor_matched: None,
+            blob_checked: false,
             manifest: None,
             file_manifest: None,
             grant_verdict: None,
@@ -2308,6 +2313,28 @@ pub fn evaluate_manifest_standing(kind: ManifestKind, input: &StandingInput<'_>)
     evaluate_row(kind, input, Some(input.blob))
 }
 
+/// The standing of a row of `kind` with its blob given or not:
+/// `input.blob` is not read.
+///
+/// For a build or file-tree row the blob is optional: "the row is enough;
+/// the descriptor is in the row" (the Constitution session's ruling for the
+/// build an occurrence runs, CC 3.3.6 after rc24-pre1). With `None` every
+/// other link is judged as with a blob (the row, the grant, the owner's
+/// answer, the ends, the slot peers) and the blob check is skipped;
+/// [`BuildStanding::blob_checked`] is then false, so "stands on the row
+/// alone" is told apart from "stands, blob verified". A blob given that
+/// disagrees with the row refuses it (`build_manifest_descriptor_mismatch`
+/// or the codec's token). For an approval the blob stays required: `None`
+/// waits ([`evaluate_approval_standing`]).
+#[must_use]
+pub fn evaluate_standing(
+    kind: ManifestKind,
+    input: &StandingInput<'_>,
+    blob: Option<&[u8]>,
+) -> BuildStanding {
+    evaluate_row(kind, input, blob)
+}
+
 fn evaluate_row(
     kind: ManifestKind,
     input: &StandingInput<'_>,
@@ -2358,6 +2385,7 @@ fn evaluate_row(
                 out.manifest_size_matched = Some(true);
                 out.manifest_hash_matched = Some(true);
                 out.manifest_descriptor_matched = Some(true);
+                out.blob_checked = true;
                 out.file_manifest = Some(tree);
                 (filled, None)
             },
@@ -2385,6 +2413,7 @@ fn evaluate_row(
         match checked {
             Ok(()) => {
                 out.manifest_descriptor_matched = Some(true);
+                out.blob_checked = true;
             },
             Err(r) => {
                 if out.manifest_hash_matched == Some(true) {
