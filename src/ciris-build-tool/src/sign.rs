@@ -301,13 +301,19 @@ enum Cmd {
     },
 
     /// Sign a build as an edition-2 manifest row and register it with a
-    /// canonical (CIRISVerify#384). The tool writes the row payload itself,
-    /// signs it with the pipeline's composite key, and reads it back
-    /// through Verify's own reader before anything leaves. Then it posts
-    /// the statement with its blob and fails unless the read-back says the
-    /// row stands and the server serves the same blob. The routes are
-    /// provisional (`ciris_build_tool::edition2::routes`). With --tree the
-    /// row is a `provenance:file_manifest:{target}` row over the tree's
+    /// server 0.7.0 node (CIRISVerify#384). Without --head and --stands-on
+    /// the tool asks the node for the row's draft (POST /v1/builds/draft),
+    /// takes refs.head, refs.also.stands_on and asserted_at from it, writes
+    /// the row itself and signs it only if the draft is byte for byte that
+    /// row. With --head and --stands-on it writes the row from those and
+    /// asks for no draft. Either way it reads the statement and the blob
+    /// back through Verify's own checks before anything leaves, then posts
+    /// the statement (POST /v1/builds), puts the blob
+    /// (PUT /v1/builds/{row}/manifest), and reads the row back
+    /// (GET /v1/builds/{project}/{version}?target=) until it stands with
+    /// its blob held, failing on a refusal or after --wait-secs. With
+    /// --tree or --tree-manifest the row is a
+    /// `provenance:file_manifest:{target}` row over a
     /// `ciris-file-manifest/1` blob; with --manifest it is a
     /// `provenance:build_manifest:{target}` row over that
     /// `ciris-binary-manifest/1` blob. With --dry-run nothing is sent.
@@ -329,13 +335,23 @@ enum Cmd {
         target: String,
 
         /// A `ciris-binary-manifest/1` blob: registers a build-manifest row.
-        #[arg(long, conflicts_with = "tree", required_unless_present = "tree")]
+        #[arg(
+            long,
+            conflicts_with_all = ["tree", "tree_manifest"],
+            required_unless_present_any = ["tree", "tree_manifest"]
+        )]
         manifest: Option<PathBuf>,
 
         /// A directory tree: emits its `ciris-file-manifest/1` blob and
         /// registers a file-tree manifest row.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "tree_manifest")]
         tree: Option<PathBuf>,
+
+        /// A `ciris-file-manifest/1` blob already written (`file-manifest`):
+        /// checked with Verify's codec, then registered as a file-tree
+        /// manifest row.
+        #[arg(long)]
+        tree_manifest: Option<PathBuf>,
 
         /// Top-level paths under --tree to include. Empty: the whole tree.
         #[arg(long, num_args = 0.., requires = "tree")]
@@ -362,36 +378,50 @@ enum Cmd {
         mldsa_secret: PathBuf,
 
         /// `refs.head`: the row id of the bundle in force (64 hex digits).
-        #[arg(long)]
-        head: String,
+        /// With --stands-on: no draft is asked for. Without: the node's
+        /// draft supplies it.
+        #[arg(long, requires = "stands_on")]
+        head: Option<String>,
 
         /// `refs.also.stands_on`: the row id of the owner's acceptance of the
-        /// pipeline's grant (64 hex digits).
-        #[arg(long)]
-        stands_on: String,
+        /// pipeline's grant (64 hex digits). Given with --head.
+        #[arg(long, requires = "head")]
+        stands_on: Option<String>,
 
         /// `refs.also.cites`: the row id of a manifest row this build
         /// bundles (64 hex digits); repeat for each.
         #[arg(long, num_args = 0..)]
         cites: Vec<String>,
 
-        /// `asserted_at` in POSIX milliseconds. Default: now.
-        #[arg(long)]
+        /// `asserted_at` in POSIX milliseconds, with --head. Default: now.
+        /// Without --head the draft's is used.
+        #[arg(long, requires = "head")]
         asserted_at: Option<u64>,
 
-        /// Write the signed statement here.
+        /// Write the signed statement here (the approval's beside it, with
+        /// `.approval` appended).
         #[arg(long)]
         statement_output: Option<PathBuf>,
 
-        /// Sign and check the statement, send nothing.
-        #[arg(long)]
+        /// Sign and check the statement, send nothing (needs --head and
+        /// --stands-on).
+        #[arg(long, requires = "head")]
         dry_run: bool,
 
-        /// With --tree: after the tree row, sign and register the pipeline's
-        /// approval (`agent_files:build:{target}`) over the same blob,
-        /// citing the tree row (CC 3.1.2.1, the pipeline's approval). The
-        /// grant's scope must reach `agent_files:build`.
-        #[arg(long, requires = "tree")]
+        /// How long to wait for a draft or for the row to stand, in seconds.
+        #[arg(long, default_value_t = 300)]
+        wait_secs: u64,
+
+        /// The pause between asks while waiting, in seconds.
+        #[arg(long, default_value_t = 5)]
+        poll_secs: u64,
+
+        /// With --tree or --tree-manifest: after the tree row, sign and
+        /// register the pipeline's approval (`agent_files:build:{target}`)
+        /// over the same blob, citing the tree row (CC 3.1.2.1, the
+        /// pipeline's approval). The grant's scope must reach
+        /// `agent_files:build`.
+        #[arg(long)]
         approve: bool,
 
         /// Send the bearer token ($REGISTRY_ADMIN_TOKEN) to a server that is
@@ -705,6 +735,7 @@ fn main() -> Result<()> {
             target,
             manifest,
             tree,
+            tree_manifest,
             tree_include,
             tree_exempt_dir,
             tree_exempt_ext,
@@ -717,12 +748,17 @@ fn main() -> Result<()> {
             asserted_at,
             statement_output,
             dry_run,
+            wait_secs,
+            poll_secs,
             approve,
             allow_http,
         } => {
-            use ciris_build_tool::edition2::routes::{register, HttpTransport};
+            use ciris_build_tool::edition2::routes::{
+                now_ms, read_back, register_drafted, register_statement, HttpTransport, Wait,
+            };
             use ciris_build_tool::edition2::{
-                blob_bound, emit_file_manifest, load_key, mint_statement, parse_row_id, RowRequest,
+                blob_bound, check_tree_blob, emit_file_manifest, load_key, mint_statement,
+                parse_row_id, BuildSubject, DEFAULT_MAX_SKEW_MS,
             };
             use ciris_verify_core::edition2::build_standing::ManifestKind;
 
@@ -734,8 +770,8 @@ fn main() -> Result<()> {
                     None => anyhow::bail!("pass --server, set REGISTRY_URL, or pass --dry-run"),
                 }
             };
-            let (kind, blob) = match (tree, manifest) {
-                (Some(root), _) => {
+            let (kind, blob) = match (tree, tree_manifest, manifest) {
+                (Some(root), _, _) => {
                     let rules = ExemptRules {
                         include_roots: tree_include,
                         exempt_dirs: tree_exempt_dir,
@@ -749,7 +785,14 @@ fn main() -> Result<()> {
                     }
                     (ManifestKind::FileTree, bytes)
                 },
-                (None, Some(path)) => {
+                (None, Some(path), _) => {
+                    let bytes =
+                        fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+                    check_tree_blob(&bytes, &project, &version, &target)
+                        .with_context(|| format!("{}", path.display()))?;
+                    (ManifestKind::FileTree, bytes)
+                },
+                (None, None, Some(path)) => {
                     let bytes =
                         fs::read(&path).with_context(|| format!("read {}", path.display()))?;
                     ciris_build_tool::edition2::check_binary_blob(
@@ -758,8 +801,11 @@ fn main() -> Result<()> {
                     .with_context(|| format!("{}", path.display()))?;
                     (ManifestKind::Build, bytes)
                 },
-                (None, None) => anyhow::bail!("pass --tree or --manifest"),
+                (None, None, None) => anyhow::bail!("pass --tree, --tree-manifest or --manifest"),
             };
+            if approve && kind != ManifestKind::FileTree {
+                anyhow::bail!("--approve needs --tree or --tree-manifest");
+            }
             if let Some(w) = blob_bound(blob.len())? {
                 eprintln!("{w}");
             }
@@ -767,72 +813,111 @@ fn main() -> Result<()> {
                 .iter()
                 .map(|c| parse_row_id(c))
                 .collect::<Result<Vec<_>>>()?;
-            let asserted_at = match asserted_at {
-                Some(t) => t,
-                None => u64::try_from(
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .context("clock before 1970")?
-                        .as_millis(),
-                )
-                .context("clock out of range")?,
-            };
             let key = load_key(&mldsa_secret, &ed25519_seed)?;
-            let req = RowRequest {
+            let wait = Wait {
+                deadline: std::time::Duration::from_secs(wait_secs),
+                interval: std::time::Duration::from_secs(poll_secs),
+            };
+            // --head and --stands-on (clap requires both or neither): the row
+            // is written from them and no draft is asked for.
+            let given = match (&head, &stands_on) {
+                (Some(h), Some(s)) => Some((
+                    parse_row_id(h)?,
+                    parse_row_id(s)?,
+                    match asserted_at {
+                        Some(t) => t,
+                        None => now_ms()?,
+                    },
+                )),
+                _ => None,
+            };
+            let transport = match &server {
+                Some(s) => Some(HttpTransport::new(
+                    s,
+                    std::env::var("REGISTRY_ADMIN_TOKEN").ok(),
+                    allow_http,
+                )?),
+                None => None,
+            };
+            let write_statement = |statement: &[u8], suffix: &str| -> Result<()> {
+                if let Some(out) = &statement_output {
+                    let mut p = out.clone().into_os_string();
+                    p.push(suffix);
+                    fs::write(&p, statement)
+                        .with_context(|| format!("write {}", p.to_string_lossy()))?;
+                }
+                Ok(())
+            };
+            // One row: written from the given refs or from the node's draft,
+            // then registered (when a server is named). Returns its row id.
+            let one = |subject: BuildSubject<'_>, suffix: &str, what: &str| -> Result<[u8; 32]> {
+                let row_id = match (given, &transport) {
+                    (Some((h, s, at)), t) => {
+                        let (statement, row_id) =
+                            mint_statement(&key, &subject.with_refs(h, s, at))?;
+                        eprintln!(
+                            "Signed and checked: {} row {} ({project} {version} {target})",
+                            subject.kind.family(),
+                            hex::encode(row_id)
+                        );
+                        write_statement(&statement, suffix)?;
+                        if let Some(t) = t {
+                            register_statement(
+                                t,
+                                &statement,
+                                &row_id,
+                                subject.blob,
+                                &read_back(subject.project, subject.version, subject.target),
+                                wait,
+                            )
+                            .with_context(|| format!("register-edition2 {what}"))?;
+                        }
+                        row_id
+                    },
+                    (None, Some(t)) => {
+                        let (signed, _) = register_drafted(
+                            t,
+                            &key,
+                            &subject,
+                            now_ms()?,
+                            DEFAULT_MAX_SKEW_MS,
+                            wait,
+                        )
+                        .with_context(|| format!("register-edition2 {what}"))?;
+                        write_statement(&signed.statement, suffix)?;
+                        signed.row_id
+                    },
+                    (None, None) => anyhow::bail!("--dry-run needs --head and --stands-on"),
+                };
+                if transport.is_some() {
+                    eprintln!(
+                        "OK: {what} {project} {version} {target} stands (row {}), blob held",
+                        hex::encode(row_id)
+                    );
+                }
+                Ok(row_id)
+            };
+            let subject = BuildSubject {
                 kind,
                 project: &project,
                 version: &version,
                 target: &target,
                 blob: &blob,
-                head: parse_row_id(&head)?,
-                stands_on: parse_row_id(&stands_on)?,
                 cites: &cites,
-                asserted_at,
             };
-            let (statement, row_id) = mint_statement(&key, &req)?;
-            eprintln!(
-                "Signed and checked: {} row {} ({project} {version} {target})",
-                kind.family(),
-                hex::encode(row_id)
-            );
-            // The approval cites the tree row just signed.
-            let approval = if approve {
+            let row_id = one(subject, "", "row")?;
+            if approve {
+                // The approval cites the tree row just registered.
                 let tree_row = [row_id];
-                let areq = RowRequest {
-                    kind: ManifestKind::Approval,
-                    cites: &tree_row,
-                    ..req
-                };
-                let (a, a_id) = mint_statement(&key, &areq)?;
-                eprintln!(
-                    "Signed and checked: approval row {} citing {}",
-                    hex::encode(a_id),
-                    hex::encode(row_id)
-                );
-                Some((a, a_id))
-            } else {
-                None
-            };
-            if let Some(out) = &statement_output {
-                fs::write(out, &statement).with_context(|| format!("write {}", out.display()))?;
-                if let Some((a, _)) = &approval {
-                    let mut ap = out.clone().into_os_string();
-                    ap.push(".approval");
-                    fs::write(&ap, a).with_context(|| format!("write {}", ap.to_string_lossy()))?;
-                }
-            }
-            if let Some(server) = server {
-                let bearer = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
-                let transport = HttpTransport::new(&server, bearer, allow_http)?;
-                register(&transport, &statement, &row_id, &blob).context("register-edition2")?;
-                eprintln!(
-                    "OK: {project} {version} {target} stands (row {}), blob held",
-                    hex::encode(row_id)
-                );
-                if let Some((a, a_id)) = &approval {
-                    register(&transport, a, a_id, &blob).context("register-edition2 approval")?;
-                    eprintln!("OK: the approval stands (row {})", hex::encode(a_id));
-                }
+                one(
+                    BuildSubject {
+                        kind: ManifestKind::Approval,
+                        cites: &tree_row,
+                        ..subject
+                    },
+                    ".approval",
+                    "approval",
+                )?;
             }
         },
     }

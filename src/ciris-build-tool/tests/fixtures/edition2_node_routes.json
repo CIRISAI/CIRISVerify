@@ -1,0 +1,70 @@
+{
+  "_meta": {
+    "what": "The wire of ciris_build_tool::edition2::routes::register_drafted (CIRISVerify#384, 23.16.1): what ciris-build-sign register-edition2 sends to a server 0.7.0 node. A change of route is a change in routes.rs and here.",
+    "recorded": "written by hand; tests/edition2_node.rs runs the flow against an in-process HTTP node on these routes. Nothing here was recorded from a live server 0.7.0.",
+    "encodings": "digests and row ids are 64 lowercase hex digits; protected, payload, sig_structure and statement are lowercase hex; the blob is sent as raw bytes",
+    "kinds": ["build_manifest", "file_manifest", "build_approval"],
+    "read_back": "200 {rows: [{row_id, stands, blob_held, lacks?, refusal?}]}: every row about the project, version and target; the tool reads the entry with its row_id. Done when stands and blob_held; fails on refusal, or stands false without lacks; asks again on lacks, on stands without blob_held, when not listed, on 202 {lacks} and on 404; fails on 403 {refusal}."
+  },
+  "inputs": {
+    "kind": "file_manifest",
+    "project": "ciris-agent",
+    "version": "2.9.0+local",
+    "target": "python-source-tree",
+    "blob_hex": "a0",
+    "pipeline_key_id": "urn:ietf:params:oauth:ckt:sha-256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "cites": ["3333333333333333333333333333333333333333333333333333333333333333"],
+    "row_id": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "statement_hex": "d2840102"
+  },
+  "draft": {
+    "method": "POST",
+    "path": "/v1/builds/draft",
+    "body": {
+      "kind": "file_manifest",
+      "project": "ciris-agent",
+      "version": "2.9.0+local",
+      "target": "python-source-tree",
+      "manifest_hash": "c19a797fa1fd590cd2e5b42d1cf5f246e29b91684e2f87404b81dc345c7a56a0",
+      "manifest_size": 1,
+      "pipeline_key_id": "urn:ietf:params:oauth:ckt:sha-256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "cites": ["3333333333333333333333333333333333333333333333333333333333333333"]
+    },
+    "reply": {
+      "protected": "<hex>",
+      "payload": "<hex>",
+      "sig_structure": "<hex>"
+    }
+  },
+  "statement": {
+    "method": "POST",
+    "path": "/v1/builds",
+    "body": {
+      "statement": "d2840102"
+    }
+  },
+  "manifest": {
+    "method": "PUT",
+    "path": "/v1/builds/00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff/manifest",
+    "content_type": "application/octet-stream"
+  },
+  "read_back": {
+    "method": "GET",
+    "path": "/v1/builds/ciris-agent/2.9.0%2Blocal?target=python-source-tree",
+    "reply": {
+      "rows": [
+        {
+          "row_id": "<64 lowercase hex: the row just posted>",
+          "stands": true,
+          "blob_held": true
+        }
+      ]
+    }
+  },
+  "flow": [
+    "POST draft",
+    "POST statement",
+    "PUT manifest",
+    "GET read_back"
+  ]
+}

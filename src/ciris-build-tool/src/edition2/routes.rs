@@ -1,10 +1,53 @@
 //! The registration of an edition-2 row with a canonical over HTTP.
 //!
-//! **Provisional.** The server's routes are not settled (CIRISVerify#384).
 //! Every path and body the tool sends is written in this module and nowhere
 //! else, and `tests/fixtures/edition2_routes.json` pins them, so a change of
-//! route is a change here and in that file. The shapes below follow the
-//! server's branch as of 2026-12-11:
+//! route is a change here and in that file.
+//!
+//! ## The server 0.7.0 flow (23.16.1, CIRISVerify#384), [`register_drafted`]
+//!
+//! Every request body is JSON except the blob; every digest and row id is 64
+//! lowercase hex digits; a bearer token (`Authorization: Bearer`) is sent
+//! when one is set, and only over `https` unless the caller allows plain
+//! HTTP. Bodies the server sends are echoed with control characters removed.
+//!
+//! 1. `POST /v1/builds/draft` ([`DRAFT`]) with [`draft_body`]: `{kind,
+//!    project, version, target, manifest_hash, manifest_size,
+//!    pipeline_key_id, cites}`. `kind` is `build_manifest`, `file_manifest`
+//!    or `build_approval`; `pipeline_key_id` is the pipeline's identity
+//!    reference (the row's `author`, `iss` and `sub`); `cites` is a list of
+//!    row ids (empty unless the build composes others; an approval's names
+//!    the tree row). 200 or 201: the draft, persist's `Draft::to_json`,
+//!    `{protected, payload, sig_structure}` in hex
+//!    ([`ServerDraft::from_json`]); the tool signs it only if it is the row
+//!    the tool writes itself ([`super::sign_draft`]). 202: waiting, the
+//!    body's `lacks` is reported and the draft is asked again until the
+//!    deadline. 403: refused, the body's `refusal` is reported.
+//! 2. `POST /v1/builds` ([`REGISTER`]) with [`statement_body`]:
+//!    `{statement}`, the tag-18 `COSE_Sign1` in hex. 200 or 201: admitted
+//!    (a `row_id` in the body, if any, must be the tool's). 202: admitted and
+//!    waiting (`lacks` reported; the flow goes on). 403: refused.
+//! 3. `PUT /v1/builds/{row_id}/manifest` ([`manifest_put`]): the blob's raw
+//!    bytes, `Content-Type: application/octet-stream`. `{row_id}` is the row
+//!    id of the statement just posted. Any 2xx: held. 403: refused.
+//! 4. `GET /v1/builds/{project}/{version}?target={target}` ([`read_back`],
+//!    each part percent-encoded), asked until the row stands or the
+//!    deadline passes. 200: `{rows: [{row_id, stands, blob_held, lacks?,
+//!    refusal?}]}`, every row about that project, version and target (of
+//!    any of the three kinds); the tool reads the entry whose `row_id` is
+//!    its own. It is done when `stands` and `blob_held` are both `true`; it
+//!    fails at once on a `refusal`, or on `stands: false` with no `lacks`;
+//!    it asks again while the entry has `lacks`, has `stands` without
+//!    `blob_held`, or is not listed. 202 (`{lacks}`) and 404: asked again.
+//!    403 (`{refusal}`): fails.
+//!
+//! Waiting is bounded by [`Wait`] (default 300 s, asked every 5 s); past the
+//! deadline the run fails naming what the row still lacks.
+//!
+//! ## 23.16.0's provisional routes
+//!
+//! Kept for callers of the library; the CLI no longer uses them. They
+//! followed the server's branch as of 2026-12-11:
 //!
 //! - `POST /v1/builds` ([`REGISTER`]) with [`register_body`]:
 //!   `{statement, manifest}`, each lowercase hex: the signed row and its
@@ -18,14 +61,273 @@
 //!   blob as held. The run fails unless its SHA-256 is the blob's.
 //! - `GET /v1/builds/{version}` ([`by_version`]): not used by the flow.
 //!
-//! `{manifest_hash}` is 64 lowercase hex digits. A bearer token is sent only
-//! over `https` unless the caller allows plain HTTP. Server bodies are
-//! echoed with control characters removed. The tests run against a scripted
-//! transport; nothing here has run against a live server.
+//! `{manifest_hash}` is 64 lowercase hex digits.
+//!
+//! The tests run against a scripted transport and an in-process HTTP server;
+//! nothing here has run against a live server 0.7.0.
 
-use anyhow::{bail, Context, Result};
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, bail, Context, Result};
+use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::edition2::Digest32;
 use sha2::{Digest as _, Sha256};
+
+use super::{kind_token, sign_draft, BuildSubject, ServerDraft, SignedDraft};
+
+/// `POST`: ask the canonical for the draft of a row.
+pub const DRAFT: &str = "/v1/builds/draft";
+
+/// `PUT`: the blob of the row `row_id`.
+#[must_use]
+pub fn manifest_put(row_id: &Digest32) -> String {
+    format!("/v1/builds/{}/manifest", hex::encode(row_id))
+}
+
+/// `GET`: the rows about a project, version and target.
+#[must_use]
+pub fn read_back(project: &str, version: &str, target: &str) -> String {
+    format!(
+        "/v1/builds/{}/{}?target={}",
+        pct(project),
+        pct(version),
+        pct(target)
+    )
+}
+
+/// The body of `POST` [`DRAFT`] for `subject`, signed by `pipeline_key_id`
+/// (the pipeline's identity reference).
+#[must_use]
+pub fn draft_body(subject: &BuildSubject<'_>, pipeline_key_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "kind": kind_token(subject.kind),
+        "project": subject.project,
+        "version": subject.version,
+        "target": subject.target,
+        "manifest_hash": hex::encode(subject.manifest_hash()),
+        "manifest_size": subject.blob.len(),
+        "pipeline_key_id": pipeline_key_id,
+        "cites": subject.cites.iter().map(hex::encode).collect::<Vec<_>>(),
+    })
+}
+
+/// The body of `POST` [`REGISTER`] in the 0.7.0 flow.
+#[must_use]
+pub fn statement_body(statement: &[u8]) -> serde_json::Value {
+    serde_json::json!({ "statement": hex::encode(statement) })
+}
+
+/// How long the flow waits for a draft or a standing row, and how often it
+/// asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wait {
+    /// The deadline, from the first ask.
+    pub deadline: Duration,
+    /// The pause between asks.
+    pub interval: Duration,
+}
+
+impl Default for Wait {
+    fn default() -> Self {
+        Self {
+            deadline: Duration::from_secs(300),
+            interval: Duration::from_secs(5),
+        }
+    }
+}
+
+enum Step<T> {
+    Done(T),
+    Waiting(String),
+}
+
+fn poll<T>(wait: Wait, what: &str, mut ask: impl FnMut() -> Result<Step<T>>) -> Result<T> {
+    let start = Instant::now();
+    loop {
+        match ask()? {
+            Step::Done(t) => return Ok(t),
+            Step::Waiting(lacks) => {
+                if start.elapsed() + wait.interval > wait.deadline {
+                    bail!(
+                        "{what}: still waiting after {} s; lacks {lacks}",
+                        start.elapsed().as_secs()
+                    );
+                }
+                eprintln!("      waiting; lacks {lacks}");
+                std::thread::sleep(wait.interval);
+            },
+        }
+    }
+}
+
+fn lacks_of(b: &serde_json::Value) -> String {
+    b.get("lacks").map_or_else(|| shown(b), shown)
+}
+
+fn refusal_of(b: &serde_json::Value) -> String {
+    b.get("refusal").map_or_else(|| shown(b), shown)
+}
+
+/// Ask the canonical for the draft of `subject`'s row ([`DRAFT`]), waiting
+/// on a 202.
+///
+/// # Errors
+/// A 403 (its refusal), another status, a body that is not a draft, or a
+/// wait past the deadline.
+pub fn fetch_draft(
+    t: &dyn Transport,
+    subject: &BuildSubject<'_>,
+    pipeline_key_id: &str,
+    wait: Wait,
+) -> Result<ServerDraft> {
+    let body = draft_body(subject, pipeline_key_id);
+    poll(wait, &format!("POST {DRAFT}"), || {
+        let r = t.post_json(DRAFT, &body)?;
+        match r.status {
+            200 | 201 => ServerDraft::from_json(&r.json()).map(Step::Done),
+            202 => Ok(Step::Waiting(lacks_of(&r.json()))),
+            403 => bail!("POST {DRAFT} refused: {}", refusal_of(&r.json())),
+            s => bail!("POST {DRAFT} answered {s}: {}", shown(&r.json())),
+        }
+    })
+}
+
+/// Post a checked statement (row id `row_id`), put its blob, and read the
+/// row back until it stands with its blob held (module docs, steps 2 to 4).
+/// Returns the read-back's entry for the row.
+///
+/// # Errors
+/// A refused or failed step, a row that does not stand, or a wait past the
+/// deadline.
+pub fn register_statement(
+    t: &dyn Transport,
+    statement: &[u8],
+    row_id: &Digest32,
+    blob: &[u8],
+    read_back_path: &str,
+    wait: Wait,
+) -> Result<Registered> {
+    let row_hex = hex::encode(row_id);
+
+    eprintln!("[2/4] POST {REGISTER}  (row {row_hex})");
+    let r = t.post_json(REGISTER, &statement_body(statement))?;
+    match r.status {
+        200 | 201 => {
+            let b = r.json();
+            if let Some(id) = b.get("row_id").and_then(serde_json::Value::as_str) {
+                if id != row_hex {
+                    bail!(
+                        "POST {REGISTER} names row {}, not the row posted ({row_hex})",
+                        clean(id)
+                    );
+                }
+            }
+        },
+        202 => eprintln!("      admitted, waiting; lacks {}", lacks_of(&r.json())),
+        403 => bail!("POST {REGISTER} refused: {}", refusal_of(&r.json())),
+        s => bail!("POST {REGISTER} answered {s}: {}", shown(&r.json())),
+    }
+
+    let path = manifest_put(row_id);
+    eprintln!("[3/4] PUT {path}  ({} bytes)", blob.len());
+    let r = t.put_bytes(&path, blob)?;
+    match r.status {
+        s if (200..300).contains(&s) => {},
+        403 => bail!("PUT {path} refused: {}", refusal_of(&r.json())),
+        s => bail!("PUT {path} answered {s}: {}", shown(&r.json())),
+    }
+
+    eprintln!("[4/4] GET {read_back_path}");
+    poll(wait, &format!("GET {read_back_path}"), || {
+        let r = t.get(read_back_path)?;
+        let b = r.json();
+        match r.status {
+            200 => {},
+            202 => return Ok(Step::Waiting(lacks_of(&b))),
+            404 => return Ok(Step::Waiting("the row (not found)".into())),
+            403 => bail!("GET {read_back_path} refused: {}", refusal_of(&b)),
+            s => bail!("GET {read_back_path} answered {s}: {}", shown(&b)),
+        }
+        let Some(rows) = b.get("rows").and_then(serde_json::Value::as_array) else {
+            bail!("GET {read_back_path} has no rows: {}", shown(&b));
+        };
+        let Some(x) = rows.iter().find(|x| {
+            x.get("row_id").and_then(serde_json::Value::as_str) == Some(row_hex.as_str())
+        }) else {
+            return Ok(Step::Waiting(format!("row {row_hex} (not listed)")));
+        };
+        if let Some(why) = x.get("refusal").filter(|v| !v.is_null()) {
+            bail!("row {row_hex} is refused: {}", shown(why));
+        }
+        let flag = |k: &str| x.get(k).and_then(serde_json::Value::as_bool) == Some(true);
+        let lacks = x.get("lacks").filter(|v| !v.is_null());
+        match (flag("stands"), flag("blob_held")) {
+            (true, true) => Ok(Step::Done(Registered {
+                read_back: x.clone(),
+            })),
+            (true, false) => Ok(Step::Waiting(
+                lacks.map_or_else(|| "blob_held".to_owned(), shown),
+            )),
+            (false, _) => match lacks {
+                Some(l) => Ok(Step::Waiting(shown(l))),
+                None => bail!("row {row_hex} does not stand: {}", shown(x)),
+            },
+        }
+    })
+}
+
+/// The whole 0.7.0 flow for one row (module docs): draft, sign (only the
+/// row the tool writes itself), post, put the blob, read back. Returns the
+/// signed statement and the read-back's entry.
+///
+/// # Errors
+/// As [`fetch_draft`], [`super::sign_draft`] and [`register_statement`].
+pub fn register_drafted(
+    t: &dyn Transport,
+    key: &CompositeSigningKey,
+    subject: &BuildSubject<'_>,
+    now_ms: u64,
+    max_skew_ms: u64,
+    wait: Wait,
+) -> Result<(SignedDraft, Registered)> {
+    let pipeline = super::pipeline_of(key);
+    eprintln!(
+        "[1/4] POST {DRAFT}  ({} {} {} {})",
+        kind_token(subject.kind),
+        subject.project,
+        subject.version,
+        subject.target
+    );
+    let draft = fetch_draft(t, subject, &pipeline, wait)?;
+    let signed = sign_draft(key, subject, &draft, now_ms, max_skew_ms)?;
+    eprintln!(
+        "      signed and checked: row {}",
+        hex::encode(signed.row_id)
+    );
+    let reg = register_statement(
+        t,
+        &signed.statement,
+        &signed.row_id,
+        subject.blob,
+        &read_back(subject.project, subject.version, subject.target),
+        wait,
+    )?;
+    Ok((signed, reg))
+}
+
+/// The milliseconds since the POSIX epoch.
+///
+/// # Errors
+/// A clock before 1970 or past `u64` milliseconds.
+pub fn now_ms() -> Result<u64> {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| anyhow!("clock before 1970"))?
+            .as_millis(),
+    )
+    .context("clock out of range")
+}
 
 /// `POST`: register a signed row with its blob.
 pub const REGISTER: &str = "/v1/builds";
@@ -112,6 +414,15 @@ pub trait Transport {
     /// # Errors
     /// A transport failure.
     fn get(&self, path: &str) -> Result<Reply>;
+    /// `PUT {path}` with raw bytes (`application/octet-stream`). The default
+    /// refuses, so a transport written for 23.16.0 still builds.
+    ///
+    /// # Errors
+    /// A transport failure, or a transport that cannot `PUT`.
+    fn put_bytes(&self, path: &str, body: &[u8]) -> Result<Reply> {
+        let _ = body;
+        bail!("this transport cannot PUT {path}")
+    }
 }
 
 /// The live transport: blocking `reqwest` against a base URL, with an
@@ -140,6 +451,8 @@ impl HttpTransport {
             base: base.trim_end_matches('/').to_owned(),
             bearer,
             client: reqwest::blocking::Client::builder()
+                // One request never holds the run past the flow's own wait.
+                .timeout(Duration::from_secs(120))
                 .build()
                 .context("build reqwest client")?,
         })
@@ -166,6 +479,17 @@ impl Transport for HttpTransport {
     fn get(&self, path: &str) -> Result<Reply> {
         let url = format!("{}{path}", self.base);
         self.send(self.client.get(&url), &format!("GET {url}"))
+    }
+
+    fn put_bytes(&self, path: &str, body: &[u8]) -> Result<Reply> {
+        let url = format!("{}{path}", self.base);
+        self.send(
+            self.client
+                .put(&url)
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .body(body.to_vec()),
+            &format!("PUT {url}"),
+        )
     }
 }
 
