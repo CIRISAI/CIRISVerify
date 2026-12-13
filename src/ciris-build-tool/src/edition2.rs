@@ -25,14 +25,18 @@
 //! - `asserted_at`: milliseconds, the caller's.
 //!
 //! The tool cannot learn `head` or the acceptance on its own: the operator
-//! passes both, as row ids.
+//! passes both, as row ids, or a canonical's draft supplies them
+//! ([`sign_draft`]).
 //!
 //! [`mint_statement`] signs the whole statement with the pipeline's composite
 //! key, and [`check_statement`] reads it back through Verify's row reader
 //! under the pipeline's own key, refusing it unless it names this pipeline,
-//! project, version, target and blob. The tool signs nothing a server
-//! drafts: it writes every byte it signs. [`assemble_statement`] writes a
-//! tag-18 `COSE_Sign1` from its parts.
+//! project, version, target and blob, and unless the blob passes Verify's
+//! own check against the row (`check_blob`, `check_file_blob`). The tool
+//! writes every byte it signs: [`sign_draft`] takes only `refs.head`,
+//! `refs.also.stands_on` and `asserted_at` from a canonical's draft, writes
+//! the row itself, and signs it only if the draft is byte for byte that row.
+//! [`assemble_statement`] writes a tag-18 `COSE_Sign1` from its parts.
 //!
 //! ## Size
 //!
@@ -48,7 +52,9 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Context, Result};
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde::{self, Value};
-use ciris_verify_core::edition2::build_standing::{read_manifest_row, ManifestKind, Reading};
+use ciris_verify_core::edition2::build_standing::{
+    check_blob, check_file_blob, read_manifest_row, ManifestKind, Reading,
+};
 use ciris_verify_core::edition2::file_manifest::{self, FileEntry, FileManifest};
 use ciris_verify_core::edition2::{
     hash_digest_value, identity_ref, row_ref, sign_row_statement, thumbprint, Digest32,
@@ -459,7 +465,375 @@ pub fn check_statement(
     if let Some((what, _)) = checks.iter().find(|(_, ok)| !ok) {
         bail!("the statement's {what} is not this build's; not sent");
     }
+    // The blob as Verify checks it against the row (persist runs the same
+    // check): a blob Verify would refuse is not sent.
+    match req.kind {
+        ManifestKind::Build => {
+            check_blob(&row, req.blob).map_err(|e| {
+                anyhow!(
+                    "the blob is refused against the row: {}; not sent",
+                    e.token()
+                )
+            })?;
+        },
+        ManifestKind::FileTree => {
+            check_file_blob(&row, req.blob).map_err(|e| {
+                anyhow!(
+                    "the blob is refused against the row: {}; not sent",
+                    e.token()
+                )
+            })?;
+        },
+        ManifestKind::Approval => {
+            let m = file_manifest::decode(req.blob).map_err(|e| {
+                anyhow!(
+                    "the approval's tree blob is refused: {}; not sent",
+                    e.token()
+                )
+            })?;
+            if m.target != row.target {
+                bail!(
+                    "the approval's tree blob names target {:?}, not the row's; not sent",
+                    m.target
+                );
+            }
+        },
+    }
     Ok(*row.row_id())
+}
+
+// =============================================================================
+// A canonical's draft
+// =============================================================================
+
+/// How far a draft's `asserted_at` may be from the tool's clock, in
+/// milliseconds (10 minutes), by default.
+pub const DEFAULT_MAX_SKEW_MS: u64 = 10 * 60 * 1000;
+
+/// The `kind` a draft request names for a family: `build_manifest`,
+/// `file_manifest` or `build_approval` (persist's producer for each).
+#[must_use]
+pub fn kind_token(kind: ManifestKind) -> &'static str {
+    match kind {
+        ManifestKind::Build => "build_manifest",
+        ManifestKind::FileTree => "file_manifest",
+        ManifestKind::Approval => "build_approval",
+    }
+}
+
+/// The family a draft request's `kind` names ([`kind_token`]'s inverse).
+#[must_use]
+pub fn kind_of_token(token: &str) -> Option<ManifestKind> {
+    [
+        ManifestKind::Build,
+        ManifestKind::FileTree,
+        ManifestKind::Approval,
+    ]
+    .into_iter()
+    .find(|k| kind_token(*k) == token)
+}
+
+/// What one row is about, before its refs are known: a [`RowRequest`]
+/// without `refs.head`, `refs.also.stands_on` and `asserted_at`, which a
+/// canonical's draft supplies.
+#[derive(Clone, Copy)]
+pub struct BuildSubject<'a> {
+    /// The family the row is signed under.
+    pub kind: ManifestKind,
+    /// The project.
+    pub project: &'a str,
+    /// The version.
+    pub version: &'a str,
+    /// The target.
+    pub target: &'a str,
+    /// The blob's bytes.
+    pub blob: &'a [u8],
+    /// `refs.also.cites`.
+    pub cites: &'a [Digest32],
+}
+
+impl<'a> BuildSubject<'a> {
+    /// The row request with these refs.
+    #[must_use]
+    pub fn with_refs(
+        &self,
+        head: Digest32,
+        stands_on: Digest32,
+        asserted_at: u64,
+    ) -> RowRequest<'a> {
+        RowRequest {
+            kind: self.kind,
+            project: self.project,
+            version: self.version,
+            target: self.target,
+            blob: self.blob,
+            head,
+            stands_on,
+            cites: self.cites,
+            asserted_at,
+        }
+    }
+
+    /// The blob's SHA-256.
+    #[must_use]
+    pub fn manifest_hash(&self) -> Digest32 {
+        Sha256::digest(self.blob).into()
+    }
+}
+
+/// A canonical's draft of a row, as persist's `Draft::to_json` writes it:
+/// `protected`, `payload` and `sig_structure`, each lowercase hex.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerDraft {
+    /// The protected header, CDE.
+    pub protected: Vec<u8>,
+    /// The payload, CDE.
+    pub payload: Vec<u8>,
+    /// The bytes the draft asks to be signed.
+    pub sig_structure: Vec<u8>,
+}
+
+impl ServerDraft {
+    /// Read a draft from its JSON.
+    ///
+    /// # Errors
+    /// A member missing, not a string, or not hex.
+    pub fn from_json(v: &serde_json::Value) -> Result<Self> {
+        let member = |k: &str| -> Result<Vec<u8>> {
+            let s = v
+                .get(k)
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| anyhow!("the draft has no {k} (a hex string)"))?;
+            hex::decode(s).map_err(|_| anyhow!("the draft's {k} is not hex"))
+        };
+        Ok(Self {
+            protected: member("protected")?,
+            payload: member("payload")?,
+            sig_structure: member("sig_structure")?,
+        })
+    }
+}
+
+/// The refs a draft supplies: `refs.head`, the one `refs.also.stands_on`,
+/// `refs.also.cites` (possibly empty) and `asserted_at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftRefs {
+    /// `refs.head`.
+    pub head: Digest32,
+    /// `refs.also.stands_on`, exactly one.
+    pub stands_on: Digest32,
+    /// `refs.also.cites`.
+    pub cites: Vec<Digest32>,
+    /// `asserted_at`, POSIX milliseconds.
+    pub asserted_at: u64,
+}
+
+fn row_ref_digest(v: &Value) -> Option<Digest32> {
+    let d: Digest32 = v
+        .as_array()?
+        .get(1)?
+        .as_array()?
+        .get(1)?
+        .as_bytes()?
+        .try_into()
+        .ok()?;
+    (row_ref(&d) == *v).then_some(d)
+}
+
+/// Read the refs out of a draft's payload.
+///
+/// # Errors
+/// A payload that is not a CDE map, or a `refs.head`, `refs.also.stands_on`
+/// (exactly one), `refs.also.cites` or `asserted_at` missing or malformed.
+pub fn draft_refs(draft: &ServerDraft) -> Result<DraftRefs> {
+    let p =
+        cde::decode(&draft.payload).map_err(|e| anyhow!("the draft's payload is not CDE: {e}"))?;
+    if p.as_map().is_none() {
+        bail!("the draft's payload is not a map");
+    }
+    let refs = p
+        .get_text("refs")
+        .ok_or_else(|| anyhow!("the draft's payload has no refs"))?;
+    let head = refs
+        .get_text("head")
+        .and_then(row_ref_digest)
+        .ok_or_else(|| anyhow!("the draft names no refs.head row"))?;
+    let also = refs.get_text("also");
+    let stands_on = match also
+        .and_then(|a| a.get_text("stands_on"))
+        .and_then(Value::as_array)
+    {
+        Some([one]) => row_ref_digest(one)
+            .ok_or_else(|| anyhow!("the draft's refs.also.stands_on is malformed"))?,
+        Some(_) => bail!("the draft's refs.also.stands_on does not name exactly one row"),
+        None => {
+            bail!("the draft names no refs.also.stands_on (the owner's acceptance of the grant)")
+        },
+    };
+    let cites = match also.and_then(|a| a.get_text("cites")) {
+        None => Vec::new(),
+        Some(c) => c
+            .as_array()
+            .ok_or_else(|| anyhow!("the draft's refs.also.cites is not an array"))?
+            .iter()
+            .map(|v| {
+                row_ref_digest(v).ok_or_else(|| anyhow!("the draft's refs.also.cites is malformed"))
+            })
+            .collect::<Result<_>>()?,
+    };
+    let asserted_at = p
+        .get_text("asserted_at")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow!("the draft has no asserted_at"))?;
+    Ok(DraftRefs {
+        head,
+        stands_on,
+        cites,
+        asserted_at,
+    })
+}
+
+/// A statement signed over a canonical's draft.
+#[derive(Clone, Debug)]
+pub struct SignedDraft {
+    /// The tag-18 `COSE_Sign1`.
+    pub statement: Vec<u8>,
+    /// Its row id.
+    pub row_id: Digest32,
+    /// The refs the draft supplied.
+    pub refs: DraftRefs,
+}
+
+/// The first member of two CDE maps that differs, for a refusal.
+fn first_difference(ours: &[u8], theirs: &[u8]) -> String {
+    let (Ok(a), Ok(b)) = (cde::decode(ours), cde::decode(theirs)) else {
+        return "it does not decode".into();
+    };
+    let (Some(am), Some(bm)) = (a.as_map(), b.as_map()) else {
+        return "it is not a map".into();
+    };
+    let name = |k: &Value| match k {
+        Value::Text(t) => t.clone(),
+        other => hex::encode(cde::encode(other)),
+    };
+    for (k, v) in am {
+        match b.get(k) {
+            None => return format!("{} is missing", name(k)),
+            Some(w) if w != v => return format!("{} differs", name(k)),
+            Some(_) => {},
+        }
+    }
+    for (k, _) in bm {
+        if a.get(k).is_none() {
+            return format!("{} is added", name(k));
+        }
+    }
+    "the encoding differs".into()
+}
+
+/// Sign a canonical's draft of the row for `subject`, only if it is the row
+/// the tool writes itself.
+///
+/// The draft supplies `refs.head`, `refs.also.stands_on` and `asserted_at`
+/// ([`draft_refs`]); `asserted_at` must be within `max_skew_ms` of `now_ms`,
+/// and the draft's `refs.also.cites` must be `subject.cites` as a set. The
+/// tool then writes and signs the row itself ([`mint_statement`], which
+/// checks it, blob included, through Verify's reader), and refuses unless
+/// the draft's protected header and payload are byte for byte the ones it
+/// wrote and the draft's `sig_structure` is theirs. A draft that differs in
+/// anything else (another signer, row type, family, placement, descriptor,
+/// size, an added member or ref) is refused, naming what differs, and
+/// nothing is signed over the canonical's bytes.
+///
+/// # Errors
+/// Any refusal above.
+pub fn sign_draft(
+    key: &CompositeSigningKey,
+    subject: &BuildSubject<'_>,
+    draft: &ServerDraft,
+    now_ms: u64,
+    max_skew_ms: u64,
+) -> Result<SignedDraft> {
+    if draft.sig_structure
+        != ciris_verify_core::edition2::sig_structure(&draft.protected, &draft.payload)
+    {
+        bail!("the draft's sig_structure is not the one over its protected header and payload; not signed");
+    }
+    let refs = draft_refs(draft)?;
+    if refs.asserted_at.abs_diff(now_ms) > max_skew_ms {
+        bail!(
+            "the draft's asserted_at {} is more than {} s from this clock ({now_ms}); not signed",
+            refs.asserted_at,
+            max_skew_ms / 1000
+        );
+    }
+    let set = |v: &[Digest32]| {
+        let mut v = v.to_vec();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    if set(&refs.cites) != set(subject.cites) {
+        bail!("the draft's refs.also.cites is not the rows this build cites; not signed");
+    }
+    let req = subject.with_refs(refs.head, refs.stands_on, refs.asserted_at);
+    let (statement, row_id) = mint_statement(key, &req)?;
+    let (protected, payload) = statement_parts(&statement)?;
+    if protected != draft.protected {
+        bail!(
+            "the draft's protected header is not the one this tool writes ({}); not signed",
+            first_difference(&protected, &draft.protected)
+        );
+    }
+    if payload != draft.payload {
+        bail!(
+            "the draft's payload is not the row this tool writes ({}); not signed",
+            first_difference(&payload, &draft.payload)
+        );
+    }
+    Ok(SignedDraft {
+        statement,
+        row_id,
+        refs,
+    })
+}
+
+/// The protected header and payload of a tag-18 `COSE_Sign1`.
+///
+/// # Errors
+/// Not a `COSE_Sign1`.
+pub fn statement_parts(statement: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let v = cde::decode(statement).map_err(|e| anyhow!("the statement is not CDE: {e}"))?;
+    let Value::Tag(TAG_COSE_SIGN1, inner) = v else {
+        bail!("the statement is not a tag-18 COSE_Sign1");
+    };
+    match inner.as_array() {
+        Some([Value::Bytes(p), _, Value::Bytes(q), Value::Bytes(_)]) => Ok((p.clone(), q.clone())),
+        _ => bail!("the statement is not a COSE_Sign1"),
+    }
+}
+
+/// A `ciris-file-manifest/1` blob given for a tree row: it must decode under
+/// Verify's codec (its `file_manifest_*` refusals) and name `project`,
+/// `version` and `target`.
+///
+/// # Errors
+/// The blob is over 8 MiB, does not decode, or names another project,
+/// version or target.
+pub fn check_tree_blob(blob: &[u8], project: &str, version: &str, target: &str) -> Result<()> {
+    blob_bound(blob.len())?;
+    let m = file_manifest::decode(blob)
+        .map_err(|e| anyhow!("the file manifest is refused: {}", e.token()))?;
+    for (what, says, asked) in [
+        ("project", m.project.as_str(), project),
+        ("version", m.version.as_str(), version),
+        ("target", m.target.as_str(), target),
+    ] {
+        if says != asked {
+            bail!("the file manifest names {what} {says:?}, not {asked:?}; not signed");
+        }
+    }
+    Ok(())
 }
 
 /// Read a row id given as 64 hex digits (an optional `sha256:` prefix is
