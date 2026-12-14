@@ -57,7 +57,11 @@
 //! - **Caller rules** (§8): fresh bytes are drawn by the keyring from the
 //!   health-latched RNG and handed out once (rule 1); fresh bytes answered are
 //!   remembered for each peer, in memory, for [`DEFAULT_ANSWER_MEMORY`] unless
-//!   set (rule 2); one hold at a time and §6.3 (rule 4); the write inside
+//!   set (rule 2), a window that must be at least as long as the caller's
+//!   handshake budget, the longest an attempt may last (a caller whose budget
+//!   is longer raises it with [`LinkSlots::set_answer_memory`]; past
+//!   [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only); one hold at a
+//!   time and §6.3 (rule 4); the write inside
 //!   `settle` (rule 5); the lock and newest-only (rule 6); a slot in any state
 //!   is reported, so the handshake can refuse a session without the link
 //!   (rule 7).
@@ -96,9 +100,14 @@ pub const LOCK_FILE: &str = "ciris-link-slots.lock";
 pub const MAX_ALIAS_LEN: usize = 64;
 /// How long a slot remembers the fresh bytes it answered (caller rule 2),
 /// unless [`LinkSlots::set_answer_memory`] sets another.
+///
+/// The window must be at least as long as the caller's handshake budget, the
+/// longest an attempt may last. A caller whose budget is longer than this
+/// must raise it with [`LinkSlots::set_answer_memory`]. Past
+/// [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only.
 pub const DEFAULT_ANSWER_MEMORY: Duration = Duration::from_secs(600);
 /// The most answered fresh strings a slot remembers; past it the oldest is
-/// forgotten first.
+/// forgotten first, and the cost is liveness only.
 pub const MAX_ANSWERS_REMEMBERED: usize = 1024;
 
 // ------------------------------------------------------------------- refusals
@@ -334,6 +343,30 @@ pub struct SlotReport {
     pub load_refused: Option<SlotRefusal>,
 }
 
+/// What [`LinkSlots::remove_store`] did (FSD-009 §5.8): a flat measurement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StoreRemoved {
+    /// The directory was flushed after the slots were removed, and again
+    /// after the name was. `false`: every file is gone, but a stop may bring
+    /// one back. The store then holds a slot or a name again and refuses to
+    /// open as before, and the person removes it again.
+    pub flushed: bool,
+}
+
+/// What [`LinkSlots::remove`] did (FSD-009 §5.8): flat measurements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SlotRemoved {
+    /// A slot existed for the peer, in any state.
+    pub existed: bool,
+    /// The directory was flushed after the removal. `false`: the slot is
+    /// gone from the store, but a stop may bring its file back. The store
+    /// then holds the slot again when it is next opened, and the person
+    /// removes it again.
+    pub flushed: bool,
+}
+
 // ---------------------------------------------------------------------- names
 
 fn name_len(name: &str) -> Option<u16> {
@@ -497,8 +530,8 @@ impl Listing {
     }
 }
 
-/// Remove `files`, then flush `dir`. A file already gone is not an error.
-fn remove_files(dir: &Path, files: &[PathBuf]) -> io::Result<()> {
+/// Delete `files`. A file already gone is not an error.
+fn delete_files(files: &[PathBuf]) -> io::Result<()> {
     for f in files {
         match std::fs::remove_file(f) {
             Ok(()) => {},
@@ -506,7 +539,21 @@ fn remove_files(dir: &Path, files: &[PathBuf]) -> io::Result<()> {
             Err(e) => return Err(e),
         }
     }
-    durable::flush_dir(dir)
+    Ok(())
+}
+
+/// Flush `dir` after a removal; whether it was flushed.
+fn flushed_after_removal(dir: &Path) -> bool {
+    match durable::flush_removal(dir) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                "link slots: the directory's flush after a removal was refused"
+            );
+            false
+        },
+    }
 }
 
 fn parent_of(dir: &Path) -> Option<&Path> {
@@ -903,28 +950,51 @@ impl LinkSlots {
         })
     }
 
-    /// Remove a whole store (FSD-009 §5.8): every slot, then the recorded
-    /// local name, each followed by a flush of the directory. Needs no open
-    /// store, so it is the way out of a store that refuses to open. Takes the
-    /// store's lock first. Made only on the person's act.
+    /// Remove a whole store (FSD-009 §5.8): every slot, a flush of the
+    /// directory, then the recorded local name and a second flush. Made only
+    /// on the person's act.
     ///
-    /// A removal a stop cut short leaves a store that still holds a slot or a
-    /// name, never an empty one, and is run again. The tier's own files (its
-    /// master key or seal file) are left. Removal deletes files; what the
-    /// medium keeps of them is FSD-009 §9.2's.
+    /// It needs no open store, and it is the person's way out of a store that
+    /// refuses to open: it acts where [`Self::open`] refuses, but in the two
+    /// states below. A flush the directory refuses does not stop it: the name
+    /// is removed after the slots all the same, and
+    /// [`StoreRemoved::flushed`] is `false`. Every file is then gone, but a
+    /// stop may bring one back; the store then holds a slot or a name again,
+    /// refuses to open as before, and is removed again. A removal a stop cut
+    /// short likewise leaves a store that still holds a slot or a name, never
+    /// an empty one, and is run again.
+    ///
+    /// It takes the store's lock first. While another holds the store it is
+    /// refused ([`LinkSlotError::Locked`]): that is the rule of one holder at
+    /// a time (§5.4), not a limit. The states it cannot act on, a limit of
+    /// this cut, where it refuses as `open` does:
+    ///
+    /// - a lock that cannot be taken for a reason other than another holder
+    ///   ([`OpenRefused::Unlockable`]);
+    /// - a directory that cannot be listed ([`OpenRefused::Unlistable`]): a
+    ///   slot is named by its peer, so a slot it cannot list it cannot find.
+    ///
+    /// An absent directory holds nothing: `Ok`, flushed. The tier's own files
+    /// (its master key or seal file) and the lock file are left. Removal
+    /// deletes files; what the medium keeps of them is FSD-009 §9.2's.
     ///
     /// # Errors
     ///
     /// [`LinkSlotError::Locked`] while another holds the store;
     /// [`LinkSlotError::InvalidName`] for an alias out of bounds;
-    /// [`LinkSlotError::Storage`] when a file cannot be listed or removed.
-    pub fn remove_store(alias: &str, dir: impl AsRef<Path>) -> Result<(), LinkSlotError> {
+    /// [`LinkSlotError::Storage`] when the lock cannot be taken for another
+    /// reason, the directory cannot be listed, or a file cannot be deleted. A
+    /// slot file that cannot be deleted leaves the name in place, so the store
+    /// still holds slots and refuses to open as before.
+    pub fn remove_store(alias: &str, dir: impl AsRef<Path>) -> Result<StoreRemoved, LinkSlotError> {
         if !valid_alias(alias) {
             return Err(LinkSlotError::InvalidName);
         }
         let dir = dir.as_ref();
         match std::fs::metadata(dir) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(StoreRemoved { flushed: true })
+            },
             Err(e) => return Err(storage_error(&e)),
             Ok(m) if !m.is_dir() => {
                 return Err(LinkSlotError::Storage {
@@ -938,13 +1008,20 @@ impl LinkSlots {
             LockRefused::Other(e) => storage_error(&e),
         })?;
         let listing = Listing::read(alias, dir).map_err(|e| storage_error(&e))?;
-        remove_files(dir, &listing.every_slot_file()).map_err(|e| storage_error(&e))?;
-        remove_files(dir, &listing.every_name_file()).map_err(|e| storage_error(&e))?;
-        Ok(())
+        delete_files(&listing.every_slot_file()).map_err(|e| storage_error(&e))?;
+        let slots_flushed = flushed_after_removal(dir);
+        delete_files(&listing.every_name_file()).map_err(|e| storage_error(&e))?;
+        let name_flushed = flushed_after_removal(dir);
+        Ok(StoreRemoved {
+            flushed: slots_flushed && name_flushed,
+        })
     }
 
     /// Set how long each slot remembers the fresh bytes it answered (caller
-    /// rule 2): at least as long as an attempt may last.
+    /// rule 2). The window must be at least as long as the caller's handshake
+    /// budget, the longest an attempt may last; a caller whose budget is
+    /// longer than [`DEFAULT_ANSWER_MEMORY`] must raise it here. Past
+    /// [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only.
     pub fn set_answer_memory(&self, memory: Duration) {
         let ms = u64::try_from(memory.as_millis()).unwrap_or(u64::MAX);
         self.inner.answer_memory_ms.store(ms, Ordering::Relaxed);
@@ -1098,16 +1175,24 @@ impl LinkSlots {
     }
 
     /// Remove the slot for `peer` (FSD-009 §5.8), only on the person's act.
-    /// Every file of the slot is deleted and the directory flushed. Returns
-    /// whether there was one. A slot refused when loaded is removed like any
-    /// other: removal is the way out of it.
+    /// Every file of the slot is deleted, then the directory flushed. A slot
+    /// refused when loaded is removed like any other: removal is the way out
+    /// of it.
+    ///
+    /// Once its files are deleted (or were already gone) the slot is gone
+    /// from the store, whether or not the flush went through. A flush the
+    /// directory refuses is [`SlotRemoved::flushed`] `false`, not an error:
+    /// a stop may then bring the file back, the store holds the slot again
+    /// when it is next opened, and the person removes it again. A second call
+    /// is `Ok`, with `existed` `false`, and flushes again.
     ///
     /// # Errors
     ///
     /// [`LinkSlotError::Busy`] while a hold is out; [`LinkSlotError::Storage`]
-    /// when a file cannot be removed (the slot then reads again from the disk
-    /// at its next hold); [`LinkSlotError::InvalidName`].
-    pub fn remove(&self, peer: &str) -> Result<bool, LinkSlotError> {
+    /// when the directory cannot be listed or a file cannot be deleted. The
+    /// slot then stays in the store and its state is read again from the
+    /// disk at its next hold. [`LinkSlotError::InvalidName`].
+    pub fn remove(&self, peer: &str) -> Result<SlotRemoved, LinkSlotError> {
         let name = self.peer_slot(peer)?;
         let mut index = lock(&self.inner.index)?;
         let listing =
@@ -1116,29 +1201,31 @@ impl LinkSlots {
         let Some(entry) = index.slots.get(&name).cloned() else {
             // Not listed at open: a temporary file at most, unless a file
             // came since.
-            remove_files(&self.inner.dir, &files).map_err(|e| storage_error(&e))?;
-            return Ok(listing.holds(&name));
+            delete_files(&files).map_err(|e| storage_error(&e))?;
+            return Ok(SlotRemoved {
+                existed: listing.holds(&name),
+                flushed: flushed_after_removal(&self.inner.dir),
+            });
         };
         let mut e = lock(&entry)?;
         if matches!(e.live, Live::Held { .. }) {
             return Err(LinkSlotError::Busy);
         }
-        match remove_files(&self.inner.dir, &files) {
-            Ok(()) => {
-                e.live = Live::Gone;
-                e.proven = None;
-                e.strong = None;
-                e.load_refused = None;
-                e.answered.clear();
-                drop(e);
-                index.slots.remove(&name);
-                Ok(true)
-            },
-            Err(err) => {
-                e.live = Live::Unloaded;
-                Err(storage_error(&err))
-            },
+        if let Err(err) = delete_files(&files) {
+            e.live = Live::Unloaded;
+            return Err(storage_error(&err));
         }
+        e.live = Live::Gone;
+        e.proven = None;
+        e.strong = None;
+        e.load_refused = None;
+        e.answered.clear();
+        drop(e);
+        index.slots.remove(&name);
+        Ok(SlotRemoved {
+            existed: true,
+            flushed: flushed_after_removal(&self.inner.dir),
+        })
     }
 
     /// The initiator's hold on the slot for `peer` (FSD-009 §4.4 step 1).

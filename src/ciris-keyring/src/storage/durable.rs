@@ -191,6 +191,15 @@ pub(crate) fn flush_dir(_dir: &Path) -> io::Result<()> {
     ))
 }
 
+/// Flush `dir` after files in it were removed, so the removal is on stable
+/// storage. The slot's removal calls this, and a test can refuse it
+/// ([`fault::Point::RemovalFlush`]).
+#[cfg(feature = "link")]
+pub(crate) fn flush_removal(dir: &Path) -> io::Result<()> {
+    fault::point(fault::Point::RemovalFlush, None).map_err(Halt::into_io)?;
+    flush_dir(dir)
+}
+
 /// Flush a file that is already written, if it is there: a tier's master key
 /// or seal file, which a durable blob is useless without. Absent, it is not
 /// this storage's to keep (the master came from the caller), and nothing is
@@ -244,7 +253,8 @@ pub(crate) mod fault {
     #[cfg(not(test))]
     use std::fs::File;
 
-    /// The points of a durable write, in order.
+    /// The points of a durable write, in order, and the directory's flush
+    /// after a removal.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Point {
         /// Before the temporary file is created.
@@ -257,6 +267,10 @@ pub(crate) mod fault {
         Rename,
         /// Renamed, before the directory's flush.
         FlushDir,
+        /// Not a point of a write: files were removed, before the directory's
+        /// flush ([`super::flush_removal`]).
+        #[cfg(feature = "link")]
+        RemovalFlush,
     }
 
     #[cfg(not(test))]
@@ -446,6 +460,21 @@ mod tests {
         assert!(probe(dir.path()).is_err());
         fault::disarm();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(feature = "link")]
+    #[test]
+    fn a_flush_after_a_removal_can_be_refused() {
+        let dir = tempfile::TempDir::new().unwrap();
+        flush_removal(dir.path()).unwrap();
+        fault::arm(fault::Point::RemovalFlush, fault::Kind::Fail);
+        assert!(flush_removal(dir.path()).is_err());
+        // Armed once: the next flush goes through.
+        flush_removal(dir.path()).unwrap();
+        // A write passes no removal point.
+        fault::arm(fault::Point::RemovalFlush, fault::Kind::Fail);
+        write(&dir.path().join("a.blob"), b"x").unwrap();
+        fault::disarm();
     }
 
     #[test]

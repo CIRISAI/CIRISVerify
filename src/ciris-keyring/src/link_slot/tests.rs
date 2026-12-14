@@ -200,6 +200,18 @@ fn handshake(i: &LinkSlots, i_name: &str, r: &LinkSlots, r_name: &str, lose: Los
     }
 }
 
+/// `remove` of a slot that existed, flushed.
+const REMOVED: SlotRemoved = SlotRemoved {
+    existed: true,
+    flushed: true,
+};
+
+/// `remove` where there was no slot.
+const NO_SLOT: SlotRemoved = SlotRemoved {
+    existed: false,
+    flushed: true,
+};
+
 const IN_STEP: Run = Run {
     step3: "done",
     step4: "done",
@@ -682,7 +694,7 @@ fn no_slot_is_none() {
     assert!(p.a.hold("carol").unwrap().is_none());
     assert!(p.a.hold_to_answer("carol").unwrap().is_none());
     assert!(!p.a.has_slot("carol").unwrap());
-    assert_eq!(p.a.remove("carol"), Ok(false));
+    assert_eq!(p.a.remove("carol"), Ok(NO_SLOT));
     let r = p.a.slot_report("carol").unwrap();
     assert!(!r.exists && r.proven.is_none() && r.load_refused.is_none());
     // A temporary file is no slot: removing it says there was none.
@@ -691,7 +703,7 @@ fn no_slot_is_none() {
         .path()
         .join(format!("{ALIAS}.{}.blob.tmp", slot_name("carol").unwrap()));
     std::fs::write(&temp, b"x").unwrap();
-    assert_eq!(p.a.remove("carol"), Ok(false));
+    assert_eq!(p.a.remove("carol"), Ok(NO_SLOT));
     assert!(!temp.exists());
 }
 
@@ -954,19 +966,152 @@ fn remove_store_on_a_store_that_refuses_to_open() {
         LinkSlots::open_with_storage(ALIAS, a_dir.path(), "carol", software(a_dir.path())).err(),
         Some(OpenRefused::LocalNameChanged)
     );
-    LinkSlots::remove_store(ALIAS, a_dir.path()).unwrap();
-    // The tier's master key and the lock file stay; nothing of the store.
     assert_eq!(
-        file_names(a_dir.path()),
-        vec![LOCK_FILE.to_string(), format!("{ALIAS}.master.key")]
+        LinkSlots::remove_store(ALIAS, a_dir.path()),
+        Ok(StoreRemoved { flushed: true })
     );
+    // The tier's master key and the lock file stay; nothing of the store.
+    assert_eq!(file_names(a_dir.path()), tier_files_only());
     let c = open(a_dir.path(), "carol");
     assert_eq!(c.report().unwrap().slots, 0);
     assert!(!c.report().unwrap().local_name_recorded);
     drop(c);
     // Again, and on a directory that is not there: nothing to do.
-    LinkSlots::remove_store(ALIAS, a_dir.path()).unwrap();
-    LinkSlots::remove_store(ALIAS, a_dir.path().join("absent")).unwrap();
+    assert_eq!(
+        LinkSlots::remove_store(ALIAS, a_dir.path()),
+        Ok(StoreRemoved { flushed: true })
+    );
+    assert_eq!(
+        LinkSlots::remove_store(ALIAS, a_dir.path().join("absent")),
+        Ok(StoreRemoved { flushed: true })
+    );
+}
+
+/// What a store's directory holds after `remove_store`: the lock file and
+/// the software tier's master key.
+fn tier_files_only() -> Vec<String> {
+    vec![LOCK_FILE.to_string(), format!("{ALIAS}.master.key")]
+}
+
+/// `remove_store` acts on storage whose directory flush is refused: the
+/// store `open` refuses as `NotDurable`, and an empty store on such storage.
+/// It goes on past the refused flush and removes the name too; every file is
+/// gone, `flushed` is `false`, and a second call is `Ok` as well.
+#[test]
+fn remove_store_where_the_directory_flush_is_refused() {
+    let p = traded();
+    let Pair { a, a_dir, .. } = p;
+    drop(a);
+    fault::arm_every(Point::FlushDir, Kind::Fail);
+    let refused =
+        LinkSlots::open_with_storage(ALIAS, a_dir.path(), ALICE, software(a_dir.path())).err();
+    fault::disarm();
+    assert_eq!(refused, Some(OpenRefused::NotDurable));
+
+    let empty = TempDir::new().unwrap();
+    drop(open(empty.path(), ALICE));
+
+    fault::arm_every(Point::RemovalFlush, Kind::Fail);
+    let first = LinkSlots::remove_store(ALIAS, a_dir.path());
+    let left = file_names(a_dir.path());
+    let second = LinkSlots::remove_store(ALIAS, a_dir.path());
+    let of_empty = LinkSlots::remove_store(ALIAS, empty.path());
+    fault::disarm();
+    assert_eq!(first, Ok(StoreRemoved { flushed: false }));
+    assert_eq!(left, tier_files_only());
+    assert_eq!(second, Ok(StoreRemoved { flushed: false }));
+    assert_eq!(of_empty, Ok(StoreRemoved { flushed: false }));
+
+    // The flush back: the removal is flushed, and the store opens empty under
+    // any name.
+    assert_eq!(
+        LinkSlots::remove_store(ALIAS, a_dir.path()),
+        Ok(StoreRemoved { flushed: true })
+    );
+    let c = open(a_dir.path(), "carol");
+    assert_eq!(c.report().unwrap().slots, 0);
+    assert!(!c.report().unwrap().local_name_recorded);
+}
+
+/// An open store whose removal flush is refused after `open`: the slot is
+/// gone from the store all the same, `flushed` is `false`, and a second
+/// `remove` is `Ok` and finds no slot. A file `remove` cannot delete stays an
+/// error and leaves the slot in the store.
+#[test]
+fn remove_where_the_directory_flush_is_refused_after_open() {
+    let p = traded();
+    fault::arm_every(Point::RemovalFlush, Kind::Fail);
+    let first = p.a.remove(BOB);
+    let still = p.a.has_slot(BOB);
+    let second = p.a.remove(BOB);
+    fault::disarm();
+    assert_eq!(
+        first,
+        Ok(SlotRemoved {
+            existed: true,
+            flushed: false,
+        })
+    );
+    assert_eq!(still, Ok(false));
+    assert_eq!(
+        second,
+        Ok(SlotRemoved {
+            existed: false,
+            flushed: false,
+        })
+    );
+    assert!(!blob_path(p.a_dir.path(), BOB).exists());
+    assert!(p.a.hold(BOB).unwrap().is_none());
+    assert_eq!(p.a.report().unwrap().slots, 0);
+    // With the flush back, the next call flushes.
+    assert_eq!(p.a.remove(BOB), Ok(NO_SLOT));
+    // A new trade after the removal.
+    assert_eq!(p.b.remove(ALICE), Ok(REMOVED));
+    trade(&p.a, ALICE, &p.b, BOB);
+    assert_eq!(handshake(&p.a, ALICE, &p.b, BOB, Lose::default()), IN_STEP);
+
+    // A file that cannot be deleted: an error, and the slot stays.
+    let stuck = p.a_dir.path().join(format!(
+        "{ALIAS}.{}.blob.superseded-pre-v8",
+        slot_name(BOB).unwrap()
+    ));
+    std::fs::create_dir(&stuck).unwrap();
+    let r = p.a.remove(BOB);
+    assert!(matches!(r, Err(LinkSlotError::Storage { .. })), "{r:?}");
+    assert!(p.a.has_slot(BOB).unwrap());
+    std::fs::remove_dir(&stuck).unwrap();
+    assert_eq!(p.a.remove(BOB), Ok(REMOVED));
+    assert!(!p.a.has_slot(BOB).unwrap());
+}
+
+/// A file `remove_store` cannot delete stays an error, and the name stays
+/// with it: the store still holds slots and refuses as before.
+#[test]
+fn remove_store_stops_at_a_slot_it_cannot_delete() {
+    let p = traded();
+    let Pair { a, a_dir, .. } = p;
+    drop(a);
+    // A directory under a slot's file name is not deleted as a file.
+    let stuck = a_dir
+        .path()
+        .join(format!("{ALIAS}.{}.blob", slot_name("carol").unwrap()));
+    std::fs::create_dir(&stuck).unwrap();
+    let r = LinkSlots::remove_store(ALIAS, a_dir.path());
+    assert!(matches!(r, Err(LinkSlotError::Storage { .. })), "{r:?}");
+    assert!(a_dir
+        .path()
+        .join(format!("{ALIAS}.{LOCAL_NAME_ID}.blob"))
+        .exists());
+    assert_eq!(
+        LinkSlots::open_with_storage(ALIAS, a_dir.path(), "carol", software(a_dir.path())).err(),
+        Some(OpenRefused::LocalNameChanged)
+    );
+    std::fs::remove_dir(&stuck).unwrap();
+    assert_eq!(
+        LinkSlots::remove_store(ALIAS, a_dir.path()),
+        Ok(StoreRemoved { flushed: true })
+    );
+    assert_eq!(file_names(a_dir.path()), tier_files_only());
 }
 
 #[test]
@@ -1011,12 +1156,19 @@ fn a_directory_that_cannot_be_listed_refuses() {
     set(0o300);
     let listable = std::fs::read_dir(a_dir.path()).is_ok();
     let r = LinkSlots::open_with_storage(ALIAS, a_dir.path(), ALICE, storage).err();
+    // A limit of this cut: what it cannot list, remove_store cannot find.
+    let removed = LinkSlots::remove_store(ALIAS, a_dir.path());
     set(0o700);
     if listable {
         // Run with a capability that reads any directory: nothing to show.
         return;
     }
     assert!(matches!(r, Some(OpenRefused::Unlistable { .. })), "{r:?}");
+    assert!(
+        matches!(removed, Err(LinkSlotError::Storage { .. })),
+        "{removed:?}"
+    );
+    assert!(open(a_dir.path(), ALICE).has_slot(BOB).unwrap());
 }
 
 /// A temporary file a stopped write left is never a state; it is removed at
@@ -1051,7 +1203,7 @@ fn leftovers_and_other_copies() {
         a.hold("dave").err(),
         Some(LinkSlotError::Refused(SlotRefusal::Unreadable))
     );
-    assert_eq!(a.remove("dave"), Ok(true));
+    assert_eq!(a.remove("dave"), Ok(REMOVED));
     assert!(!a.has_slot("dave").unwrap());
     assert_eq!(a.report().unwrap().slots, 1);
 }
@@ -1120,7 +1272,7 @@ fn a_refused_state_is_reported_never_absent() {
         );
     }
     let a = open(a_dir.path(), ALICE);
-    assert_eq!(a.remove(BOB), Ok(true));
+    assert_eq!(a.remove(BOB), Ok(REMOVED));
     assert!(!a.has_slot(BOB).unwrap());
     assert!(a.hold(BOB).unwrap().is_none());
 }
@@ -1144,8 +1296,8 @@ fn an_unreadable_slot_is_reported() {
         Some(SlotRefusal::Unreadable)
     );
     // Removal at both ends and a new trade.
-    assert_eq!(b.remove(ALICE), Ok(true));
-    assert_eq!(a.remove(BOB), Ok(true));
+    assert_eq!(b.remove(ALICE), Ok(REMOVED));
+    assert_eq!(a.remove(BOB), Ok(REMOVED));
     trade(&a, ALICE, &b, BOB);
     assert_eq!(handshake(&a, ALICE, &b, BOB, Lose::default()), IN_STEP);
     drop((a, b, a_dir));
