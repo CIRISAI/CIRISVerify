@@ -47,7 +47,11 @@ fn trade(a: &LinkSlots, a_name: &str, b: &LinkSlots, b_name: &str) {
 /// finished in step, under one key.
 fn in_step(i: &LinkSlots, i_name: &str, r: &LinkSlots, r_name: &str) -> bool {
     let offer = i.hold(r_name).unwrap().expect("a slot").offer().unwrap();
-    let mut answer = r.hold_to_answer(i_name).unwrap().expect("a slot");
+    let mut answer = r
+        .hold_to_answer(i_name)
+        .unwrap()
+        .into_slot()
+        .expect("a slot");
     let f_r = answer.fresh().unwrap();
     let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
     let (i_attempt, proof_i) = offer.open(&f_r, &X, REST).unwrap();

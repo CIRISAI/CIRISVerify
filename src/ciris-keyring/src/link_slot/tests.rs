@@ -134,7 +134,11 @@ fn handshake(i: &LinkSlots, i_name: &str, r: &LinkSlots, r_name: &str, lose: Los
     // 1. The initiator offers.
     let offer = i.hold(r_name).unwrap().expect("a slot").offer().unwrap();
     // 2. The responder answers.
-    let mut answer = r.hold_to_answer(i_name).unwrap().expect("a slot");
+    let mut answer = r
+        .hold_to_answer(i_name)
+        .unwrap()
+        .into_slot()
+        .expect("a slot");
     let f_r = answer.fresh().unwrap();
     let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
     // 3. The initiator opens its offer and settles on proof_r.
@@ -565,7 +569,7 @@ fn four_bad_proofs_close_the_attempt() {
     let p = traded();
     let before = stored(p.a_dir.path(), BOB);
     let offer = p.a.hold(BOB).unwrap().unwrap().offer().unwrap();
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     let f_r = answer.fresh().unwrap();
     let (r_attempt, _) = answer.answer(offer.fresh(), &X, REST).unwrap();
     let (mut attempt, _) = offer.open(&f_r, &X, REST).unwrap();
@@ -589,6 +593,40 @@ fn four_bad_proofs_close_the_attempt() {
     assert_eq!(handshake(&p.a, ALICE, &p.b, BOB, Lose::default()), IN_STEP);
 }
 
+/// Caller rule 7: the token for answering without the link (transit's
+/// `ResponderOpened::answer`) is given only where this end holds no slot for
+/// the peer, whether `msg1` offered or not.
+#[test]
+fn the_no_slot_token_is_given_only_without_a_slot() {
+    let p = pair();
+    assert!(matches!(
+        p.b.hold_to_answer(ALICE),
+        Ok(Answering::NoSlot(_))
+    ));
+    assert!(p.b.no_slot(ALICE).unwrap().is_some());
+
+    trade(&p.a, ALICE, &p.b, BOB);
+    assert!(p.b.no_slot(ALICE).unwrap().is_none());
+    let answer = p.b.hold_to_answer(ALICE).unwrap();
+    assert!(matches!(answer, Answering::Slot(_)));
+    // A slot that is held still gives no token.
+    assert!(p.b.no_slot(ALICE).unwrap().is_none());
+    drop(answer);
+
+    // An initiator's own hold out: still no token.
+    let hold = p.b.hold(ALICE).unwrap().unwrap();
+    assert!(p.b.no_slot(ALICE).unwrap().is_none());
+    drop(hold);
+
+    // Removed on the person's act: the peer has no slot again.
+    p.b.remove(ALICE).unwrap();
+    assert!(p.b.no_slot(ALICE).unwrap().is_some());
+    assert!(matches!(
+        p.b.hold_to_answer(ALICE),
+        Ok(Answering::NoSlot(_))
+    ));
+}
+
 /// A slot gives out one hold at a time (FSD-009 §5.4), and a removal waits
 /// for none.
 #[test]
@@ -602,7 +640,7 @@ fn a_second_hold_is_busy() {
     assert!(!p.a.slot_report(BOB).unwrap().held);
 
     // A responder's hold: a second answer and an offer are both refused.
-    let answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     assert_eq!(p.b.hold_to_answer(ALICE).err(), Some(LinkSlotError::Busy));
     assert_eq!(p.b.hold(ALICE).err(), Some(LinkSlotError::Busy));
     drop(answer);
@@ -610,7 +648,7 @@ fn a_second_hold_is_busy() {
     // An initiator whose offer was answered and opened does not give way,
     // even where its name sorts second.
     let offer = p.b.hold(ALICE).unwrap().unwrap().offer().unwrap();
-    let mut answer = p.a.hold_to_answer(BOB).unwrap().unwrap();
+    let mut answer = p.a.hold_to_answer(BOB).unwrap().into_slot().unwrap();
     let f_r = answer.fresh().unwrap();
     let (_r_attempt, _) = answer.answer(offer.fresh(), &X, REST).unwrap();
     let (_attempt, _) = offer.open(&f_r, &X, REST).unwrap();
@@ -626,7 +664,7 @@ fn two_offers_at_once() {
     // "alice" sorts first: it keeps its offer and refuses to answer.
     assert_eq!(p.a.hold_to_answer(BOB).err(), Some(LinkSlotError::Busy));
     // "bob" sorts second: it gives its offer up and answers alice's.
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     let f_r = answer.fresh().unwrap();
     let (r_attempt, proof_r) = answer.answer(a_offer.fresh(), &X, REST).unwrap();
     // A reply that comes for bob's offer finds nothing to open.
@@ -646,7 +684,7 @@ fn two_offers_at_once() {
 
     // A hold not yet made into an offer gives way too.
     let b_hold = p.b.hold(ALICE).unwrap().unwrap();
-    let answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     assert_eq!(b_hold.offer().err(), Some(LinkSlotError::GaveWay));
     drop(answer);
     assert_eq!(handshake(&p.a, ALICE, &p.b, BOB, Lose::default()), IN_STEP);
@@ -658,11 +696,11 @@ fn two_offers_at_once() {
 fn an_offer_is_answered_once() {
     let p = traded();
     let f_i = [0x42; 32];
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     answer.fresh().unwrap();
     let (attempt, _) = answer.answer(&f_i, &X, REST).unwrap();
     drop(attempt);
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     answer.fresh().unwrap();
     assert_eq!(
         answer.answer(&f_i, &X, REST).err(),
@@ -671,12 +709,12 @@ fn an_offer_is_answered_once() {
     // The refusal gave the hold up.
     assert!(!p.b.slot_report(ALICE).unwrap().held);
     // Other fresh bytes are answered.
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     answer.fresh().unwrap();
     drop(answer.answer(&[0x43; 32], &X, REST).unwrap());
     // Memory over: answered again.
     p.b.set_answer_memory(Duration::ZERO);
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     answer.fresh().unwrap();
     assert!(answer.answer(&f_i, &X, REST).is_ok());
 }
@@ -685,16 +723,16 @@ fn an_offer_is_answered_once() {
 #[test]
 fn fresh_bytes_are_drawn_once_and_first() {
     let p = traded();
-    let answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     assert_eq!(
         answer.answer(&[0x42; 32], &X, REST).err(),
         Some(LinkSlotError::FreshNotDrawn)
     );
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     let first = answer.fresh().unwrap();
     assert_eq!(answer.fresh().err(), Some(LinkSlotError::FreshTaken));
     drop(answer);
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     assert_ne!(answer.fresh().unwrap(), first);
     let o1 = p.a.hold(BOB).unwrap().unwrap().offer().unwrap();
     let f1 = *o1.fresh();
@@ -713,7 +751,7 @@ fn fresh_bytes_are_drawn_once_and_first() {
 fn no_slot_is_none() {
     let p = traded();
     assert!(p.a.hold("carol").unwrap().is_none());
-    assert!(p.a.hold_to_answer("carol").unwrap().is_none());
+    assert!(p.a.hold_to_answer("carol").unwrap().into_slot().is_none());
     assert!(!p.a.has_slot("carol").unwrap());
     assert_eq!(p.a.remove("carol"), Ok(NO_SLOT));
     let r = p.a.slot_report("carol").unwrap();
@@ -741,7 +779,7 @@ fn a_stop_or_a_failure_at_each_point_of_settles_write() {
             let p = traded();
             let before = stored(p.b_dir.path(), ALICE);
             let offer = p.a.hold(BOB).unwrap().unwrap().offer().unwrap();
-            let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+            let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
             let f_r = answer.fresh().unwrap();
             let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
             let (i_attempt, proof_i) = offer.open(&f_r, &X, REST).unwrap();
@@ -795,7 +833,7 @@ fn a_store_that_fails() {
     let before = stored(b_dir.path(), ALICE);
 
     let offer = a.hold(BOB).unwrap().unwrap().offer().unwrap();
-    let mut answer = b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     let f_r = answer.fresh().unwrap();
     let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
     let (i_attempt, proof_i) = offer.open(&f_r, &X, REST).unwrap();
@@ -1484,7 +1522,7 @@ fn the_answered_memory_refuses_when_full_inside_its_window() {
     let p = traded();
     let (a, b) = (&p.a, &p.b);
     let answer_once = |f: &[u8]| -> Result<(), LinkSlotError> {
-        let mut h = b.hold_to_answer(ALICE)?.expect("a slot");
+        let mut h = b.hold_to_answer(ALICE)?.into_slot().expect("a slot");
         h.fresh()?;
         let (attempt, _) = h.answer(f, &X, REST)?;
         match attempt.settle(&[0xee; 32])? {
@@ -1576,7 +1614,7 @@ fn a_refused_directory_flush_leaves_an_end_that_finished() {
         let (a, b) = (&p.a, &p.b);
         let before = stored(p.b_dir.path(), ALICE);
         let offer = a.hold(BOB).unwrap().unwrap().offer().unwrap();
-        let mut answer = b.hold_to_answer(ALICE).unwrap().unwrap();
+        let mut answer = b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
         let f_r = answer.fresh().unwrap();
         let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
         let (i_attempt, proof_i) = offer.open(&f_r, &X, REST).unwrap();
@@ -1620,7 +1658,7 @@ fn debug_prints_nothing_secret() {
     let p = traded();
     let offer = p.a.hold(BOB).unwrap().unwrap().offer().unwrap();
     let fresh_hex = hex::encode(offer.fresh());
-    let mut answer = p.b.hold_to_answer(ALICE).unwrap().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
     assert_eq!(format!("{answer:?}"), "AnswerHold { .. }");
     assert_eq!(format!("{offer:?}"), "LinkOffer { .. }");
     let f_r = answer.fresh().unwrap();

@@ -50,7 +50,7 @@ pqc-ml-dsa = ["ciris-crypto/pqc-ml-dsa", "ciris-crypto/ed25519", "ciris-crypto/c
 # keyring selected, behind an exclusive lock on its directory. Draws every
 # fresh string and trade half from the health-latched RNG (`random`, already
 # on in the base ciris-crypto dependency).
-link = ["fs", "ciris-crypto/link", "dep:zeroize"]
+link = ["fs", "ciris-crypto/link", "ciris-crypto/transit", "dep:zeroize"]
 
 [dependencies]
 async-trait.workspace = true

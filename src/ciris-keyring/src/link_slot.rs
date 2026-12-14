@@ -24,12 +24,31 @@
 //! let (attempt, proof_i) = offer.open(&f_r, &x, &caller_part)?;
 //! match attempt.settle(&proof_r)? { … }
 //!
-//! // responder
-//! let mut hold = slots.hold_to_answer(peer)?;        // applies FSD-009 §6.3
-//! let f_r = hold.fresh()?;                           // drawn once
-//! let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
-//! match attempt.settle(&proof_i)? { … }
+//! // responder, after transit's `Responder::open`
+//! // msg1 offered: answer under the slot, or answer without the link
+//! match slots.hold_to_answer(peer)? {                // applies FSD-009 §6.3
+//!     Answering::Slot(mut hold) => {                 // transit: `answer_link`
+//!         let f_r = hold.fresh()?;                   // drawn once
+//!         let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
+//!         match attempt.settle(&proof_i)? { … }
+//!     }
+//!     Answering::NoSlot(no_slot) => { … }            // transit: `answer(no_slot, …)`
+//! }
+//! // msg1 did not offer: answer only where no slot exists
+//! match slots.no_slot(peer)? {
+//!     Some(no_slot) => { … }                         // transit: `answer(no_slot, …)`
+//!     None => { … }                                  // transit: `require_link` refuses
+//! }
 //! ```
+//!
+//! The responder's one answer without the link, transit's
+//! `ResponderOpened::answer`, takes a [`NoSlot`]. This module hands one out
+//! only where it holds no slot for the peer ([`LinkSlots::hold_to_answer`],
+//! [`LinkSlots::no_slot`]), so an end that takes its token from here cannot
+//! answer a peer it holds a slot for without the link (caller rule 7).
+//! `NoSlot` also has a public constructor, for a build with no slot store,
+//! and transit's `Responder::accept` and `Initiator::start` take none: an end
+//! with a slot store does not use them for a peer it holds a slot for.
 //!
 //! [`LinkAttempt::settle`] is `accept`, then `finish`, then the durable
 //! write, as one call ([`Settled`]). The session key and a reply leave the
@@ -112,6 +131,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+pub use ciris_crypto::transit::NoSlot;
 
 use ciris_crypto::link::{
     self, Accepted, LinkError, OwnedAttempt, OwnedOffer, Proof, Role, Secret, SessionKey,
@@ -1475,7 +1496,8 @@ impl LinkSlots {
     /// The responder's hold on the slot for `peer`, made after `id_ct` opened
     /// and showed an offer (FSD-009 §4.4 step 2).
     ///
-    /// `None`: no slot; answer without the link flag. When this end's own
+    /// [`Answering::NoSlot`]: no slot; answer without the link flag, with the
+    /// token this gives (transit's `ResponderOpened::answer`). When this end's own
     /// offer to `peer` is out (an initiator's hold not yet opened), FSD-009
     /// §6.3 applies: if this end's name sorts second it gives its offer up
     /// (that offer then finds nothing to open, [`LinkSlotError::GaveWay`]) and
@@ -1486,9 +1508,9 @@ impl LinkSlots {
     /// # Errors
     ///
     /// As listed, [`LinkSlotError::Refused`] and [`LinkSlotError::InvalidName`].
-    pub fn hold_to_answer(&self, peer: &str) -> Result<Option<AnswerHold>, LinkSlotError> {
+    pub fn hold_to_answer(&self, peer: &str) -> Result<Answering, LinkSlotError> {
         let Some(entry) = self.entry(peer)? else {
-            return Ok(None);
+            return Ok(Answering::NoSlot(NoSlot::holds_no_slot_for_peer()));
         };
         let mut e = lock(&entry)?;
         self.inner.ensure_loaded(&mut e);
@@ -1516,7 +1538,7 @@ impl LinkSlots {
             },
             Live::Gone => {
                 e.live = Live::Gone;
-                return Ok(None);
+                return Ok(Answering::NoSlot(NoSlot::holds_no_slot_for_peer()));
             },
             other => {
                 e.live = other;
@@ -1537,10 +1559,23 @@ impl LinkSlots {
             half: Half::Secret(secret),
         };
         drop(e);
-        Ok(Some(AnswerHold {
+        Ok(Answering::Slot(AnswerHold {
             h: self.handle(entry, hold),
             fresh: None,
         }))
+    }
+
+    /// The responder's token for a `msg1` that did not offer (FSD-009 §4.4
+    /// step 2): `Some` where this end holds no slot for `peer`, to answer
+    /// without the link (transit's `ResponderOpened::answer`); `None` where a
+    /// slot exists in any state, readable, refused or held, and the session
+    /// is refused (transit's `require_link`, caller rule 7). Takes no hold.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::InvalidName`], [`LinkSlotError::Poisoned`].
+    pub fn no_slot(&self, peer: &str) -> Result<Option<NoSlot>, LinkSlotError> {
+        Ok((!self.has_slot(peer)?).then(NoSlot::holds_no_slot_for_peer))
     }
 
     fn peer_slot(&self, peer: &str) -> Result<String, LinkSlotError> {
@@ -1745,6 +1780,29 @@ impl LinkOffer {
             },
             proof,
         ))
+    }
+}
+
+/// What the responder answers under, after a `msg1` that offered
+/// ([`LinkSlots::hold_to_answer`]).
+#[derive(Debug)]
+pub enum Answering {
+    /// This end holds a slot for the peer: answer under it (transit's
+    /// `answer_link`).
+    Slot(AnswerHold),
+    /// This end holds no slot for the peer: answer without the link
+    /// (transit's `ResponderOpened::answer`, which takes this token).
+    NoSlot(NoSlot),
+}
+
+impl Answering {
+    /// The hold, where this end holds a slot for the peer.
+    #[must_use]
+    pub fn into_slot(self) -> Option<AnswerHold> {
+        match self {
+            Self::Slot(h) => Some(h),
+            Self::NoSlot(_) => None,
+        }
     }
 }
 
