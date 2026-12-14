@@ -1,9 +1,11 @@
 //! Tests of the slot (FSD-009 §10): a stop at each point of a write, a second
-//! process, a second hold, a store that fails, storage that does not keep the
-//! promise of §5.2, and sessions through two stores.
+//! hold, a store that fails, storage that does not keep the promise of §5.2,
+//! and sessions through two stores. The tests that start a second process are
+//! in `tests/link_slot_processes.rs`, their own test binary: a child forked
+//! from this one would hold every store's lock for a moment (see the module's
+//! documentation), and the tests here drop a store and open it again.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +31,9 @@ const POINTS: [Point; 5] = [
 ];
 
 // ------------------------------------------------------------------- helpers
+
+/// Whether a removal or a new directory is flushed here: not on Windows.
+const FLUSHES: bool = durable::FLUSHES_DIRECTORIES;
 
 fn software(dir: &Path) -> Box<dyn SecureBlobStorage> {
     Box::new(SoftwareSecureBlobStorage::new(ALIAS, dir).unwrap())
@@ -203,13 +208,13 @@ fn handshake(i: &LinkSlots, i_name: &str, r: &LinkSlots, r_name: &str, lose: Los
 /// `remove` of a slot that existed, flushed.
 const REMOVED: SlotRemoved = SlotRemoved {
     existed: true,
-    flushed: true,
+    flushed: FLUSHES,
 };
 
 /// `remove` where there was no slot.
 const NO_SLOT: SlotRemoved = SlotRemoved {
     existed: false,
-    flushed: true,
+    flushed: FLUSHES,
 };
 
 const IN_STEP: Run = Run {
@@ -397,6 +402,22 @@ fn a_trade_is_stored_and_never_replaced() {
     );
     assert_eq!(stored(p.a_dir.path(), BOB), before);
     assert!(no_leftovers(p.a_dir.path()));
+}
+
+/// FSD-009 §5.2 on this system: every directory a trade's files depend on
+/// is flushed.
+#[test]
+fn a_trade_reports_its_directories_flushed() {
+    let p = pair();
+    let ha = p.a.trade_begin().unwrap();
+    let hb = p.b.trade_begin().unwrap();
+    let sb = *hb.as_bytes();
+    assert_eq!(
+        p.a.trade_complete(BOB, ha, &sb),
+        Ok(Traded {
+            directories_flushed: FLUSHES,
+        })
+    );
 }
 
 #[test]
@@ -874,52 +895,6 @@ fn a_second_open_of_the_directory_is_refused() {
     assert!(open(a_dir.path(), ALICE).has_slot(BOB).unwrap());
 }
 
-const CHILD_DIR: &str = "CIRIS_LINK_SLOT_CHILD_DIR";
-
-/// The second process of [`a_second_process_is_refused`]. Run alone, with
-/// no directory named, it does nothing.
-#[test]
-fn child_opens_a_held_store() {
-    let Some(dir) = std::env::var_os(CHILD_DIR) else {
-        return;
-    };
-    let dir = PathBuf::from(dir);
-    match LinkSlots::open_with_storage(ALIAS, &dir, ALICE, software(&dir)) {
-        Err(OpenRefused::Locked) => println!("child: open refused: locked"),
-        Err(e) => println!("child: open refused: {}", e.code()),
-        Ok(_) => println!("child: open opened"),
-    }
-    match LinkSlots::remove_store(ALIAS, &dir) {
-        Err(LinkSlotError::Locked) => println!("child: remove_store refused: locked"),
-        other => println!("child: remove_store gave {other:?}"),
-    }
-}
-
-/// FSD-009 §5.4: a second process is refused, and does not wait.
-#[test]
-fn a_second_process_is_refused() {
-    let p = traded();
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "link_slot::tests::child_opens_a_held_store",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .env(CHILD_DIR, p.a_dir.path())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}");
-    assert!(stdout.contains("child: open refused: locked"), "{stdout}");
-    assert!(
-        stdout.contains("child: remove_store refused: locked"),
-        "{stdout}"
-    );
-    assert!(p.a.has_slot(BOB).unwrap());
-    assert_eq!(handshake(&p.a, ALICE, &p.b, BOB, Lose::default()), IN_STEP);
-}
-
 // --------------------------------------------------------------- open's rules
 
 #[test]
@@ -968,7 +943,7 @@ fn remove_store_on_a_store_that_refuses_to_open() {
     );
     assert_eq!(
         LinkSlots::remove_store(ALIAS, a_dir.path()),
-        Ok(StoreRemoved { flushed: true })
+        Ok(StoreRemoved { flushed: FLUSHES })
     );
     // The tier's master key and the lock file stay; nothing of the store.
     assert_eq!(file_names(a_dir.path()), tier_files_only());
@@ -979,7 +954,7 @@ fn remove_store_on_a_store_that_refuses_to_open() {
     // Again, and on a directory that is not there: nothing to do.
     assert_eq!(
         LinkSlots::remove_store(ALIAS, a_dir.path()),
-        Ok(StoreRemoved { flushed: true })
+        Ok(StoreRemoved { flushed: FLUSHES })
     );
     assert_eq!(
         LinkSlots::remove_store(ALIAS, a_dir.path().join("absent")),
@@ -1026,7 +1001,7 @@ fn remove_store_where_the_directory_flush_is_refused() {
     // any name.
     assert_eq!(
         LinkSlots::remove_store(ALIAS, a_dir.path()),
-        Ok(StoreRemoved { flushed: true })
+        Ok(StoreRemoved { flushed: FLUSHES })
     );
     let c = open(a_dir.path(), "carol");
     assert_eq!(c.report().unwrap().slots, 0);
@@ -1109,7 +1084,7 @@ fn remove_store_stops_at_a_slot_it_cannot_delete() {
     std::fs::remove_dir(&stuck).unwrap();
     assert_eq!(
         LinkSlots::remove_store(ALIAS, a_dir.path()),
-        Ok(StoreRemoved { flushed: true })
+        Ok(StoreRemoved { flushed: FLUSHES })
     );
     assert_eq!(file_names(a_dir.path()), tier_files_only());
 }
@@ -1328,6 +1303,313 @@ fn an_unreadable_slot_is_reported() {
         Some(LinkSlotError::Refused(SlotRefusal::Unreadable))
     );
     assert!(a.has_slot(BOB).unwrap());
+}
+
+// ------------------------------------------------------ the blind read's finds
+
+/// One directory holds one store: the slots or the name of another alias,
+/// or of this alias in another case, refuse `open` and `remove_store`, and
+/// nothing is removed. Another alias's tier files alone (a master key) are no
+/// store.
+#[test]
+fn a_directory_holds_one_store() {
+    let p = traded();
+    let Pair { a, a_dir, .. } = p;
+    drop(a);
+    let slot_file = blob_path(a_dir.path(), BOB);
+    for other in ["link2", "LINK", "Link"] {
+        let before = file_names(a_dir.path());
+        assert_eq!(
+            LinkSlots::open(other, a_dir.path(), ALICE).err(),
+            Some(OpenRefused::ForeignStore),
+            "{other}"
+        );
+        // Refused before any tier is opened in the directory.
+        assert_eq!(file_names(a_dir.path()), before, "{other}");
+        assert_eq!(
+            LinkSlots::remove_store(other, a_dir.path()),
+            Err(LinkSlotError::ForeignStore),
+            "{other}"
+        );
+        assert!(slot_file.exists(), "{other}");
+    }
+    assert!(open(a_dir.path(), ALICE).has_slot(BOB).unwrap());
+
+    // Files of another store in this store's directory: a name, a slot, and
+    // this alias's slot in another case. (None is the name of a file there
+    // in another case: on a filesystem that ignores case it would be that
+    // file.)
+    let hex = slot_name("carol").unwrap();
+    for foreign in [
+        "other.local_name.blob".to_string(),
+        format!("other.{hex}.enc"),
+        format!("{ALIAS}.{}.blob", hex.to_uppercase()),
+        format!("{}.{hex}.blob", ALIAS.to_uppercase()),
+    ] {
+        let path = a_dir.path().join(&foreign);
+        std::fs::write(&path, b"x").unwrap();
+        assert_eq!(
+            LinkSlots::open_with_storage(ALIAS, a_dir.path(), ALICE, software(a_dir.path())).err(),
+            Some(OpenRefused::ForeignStore),
+            "{foreign}"
+        );
+        assert_eq!(
+            LinkSlots::remove_store(ALIAS, a_dir.path()),
+            Err(LinkSlotError::ForeignStore),
+            "{foreign}"
+        );
+        assert!(slot_file.exists(), "{foreign}");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    // Another alias's tier file, and files of no store, are not a store.
+    std::fs::write(a_dir.path().join("link2.master.key"), b"x").unwrap();
+    std::fs::write(a_dir.path().join("notes.txt"), b"x").unwrap();
+    assert!(open(a_dir.path(), ALICE).has_slot(BOB).unwrap());
+    let empty = TempDir::new().unwrap();
+    std::fs::write(empty.path().join("link2.master.key"), b"x").unwrap();
+    assert_eq!(open(empty.path(), ALICE).report().unwrap().slots, 0);
+    // This alias's name in another case.
+    let other = TempDir::new().unwrap();
+    std::fs::write(other.path().join(format!("{ALIAS}.LOCAL_NAME.blob")), b"x").unwrap();
+    assert_eq!(
+        LinkSlots::open(ALIAS, other.path(), ALICE).err(),
+        Some(OpenRefused::ForeignStore)
+    );
+}
+
+/// The store's directory is resolved once, at `open`: a link on its path
+/// retargeted later moves no write, no listing and no removal away from the
+/// lock. (A relative path and a change of the working directory are
+/// `tests/link_slot_processes.rs`'s, since the working directory is the
+/// process's.)
+#[cfg(unix)]
+#[test]
+fn a_link_on_the_path_is_read_once() {
+    let base = TempDir::new().unwrap();
+    let (home, elsewhere) = (base.path().join("home"), base.path().join("elsewhere"));
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&elsewhere).unwrap();
+    let link = base.path().join("slots");
+    std::os::unix::fs::symlink(&home, &link).unwrap();
+    // The sealed bytes of the slot's file, whatever the tier's suffix.
+    let slot_bytes = |dir: &Path| -> Option<Vec<u8>> {
+        let prefix = format!("{ALIAS}.{}.", slot_name(BOB).unwrap());
+        file_names(dir)
+            .into_iter()
+            .find(|n| n.starts_with(&prefix))
+            .map(|n| std::fs::read(dir.join(n)).unwrap())
+    };
+    let a = LinkSlots::open(ALIAS, &link, ALICE).unwrap();
+    let b_dir = TempDir::new().unwrap();
+    let b = open(b_dir.path(), BOB);
+    trade(&a, ALICE, &b, BOB);
+    assert_eq!(handshake(&a, ALICE, &b, BOB, Lose::default()), IN_STEP);
+    let first = slot_bytes(&home).unwrap();
+
+    // Retarget the link while the store is open.
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    assert_eq!(handshake(&a, ALICE, &b, BOB, Lose::default()), IN_STEP);
+    assert_ne!(slot_bytes(&home).unwrap(), first);
+    assert!(file_names(&elsewhere).is_empty());
+    // The directory the link now names is not the store, and not locked.
+    let other = LinkSlots::open(ALIAS, &link, "carol").unwrap();
+    assert_eq!(other.report().unwrap().slots, 0);
+    drop(other);
+    // The store's own directory is.
+    assert_eq!(
+        LinkSlots::open(ALIAS, &home, ALICE).err(),
+        Some(OpenRefused::Locked)
+    );
+    assert_eq!(a.remove(BOB), Ok(REMOVED));
+    assert!(slot_bytes(&home).is_none());
+}
+
+/// FSD-009 §5.2, §6.2: `open` creates every absent level of the store's
+/// path, and the first trade flushes the parent of each level it created,
+/// deepest first, before the name and the slot are written. A later trade
+/// flushes only the store's directory. (Windows flushes no directory.)
+#[cfg(unix)]
+#[test]
+fn the_first_trade_flushes_each_level_open_created() {
+    let base = TempDir::new().unwrap();
+    let canonical_base = std::fs::canonicalize(base.path()).unwrap();
+    let new = canonical_base.join("new");
+    let slots = new.join("slots");
+    let a = LinkSlots::open(ALIAS, base.path().join("new").join("slots"), ALICE).unwrap();
+    let half = a.trade_begin().unwrap();
+    fault::record_dir_flushes();
+    let r = a.trade_complete(BOB, half, &[0x5a; 32]);
+    let flushed = fault::flushed_dirs();
+    assert_eq!(
+        r,
+        Ok(Traded {
+            directories_flushed: true
+        })
+    );
+    assert_eq!(
+        flushed[..2],
+        [new.clone(), canonical_base.clone()],
+        "{flushed:?}"
+    );
+    assert!(flushed.len() > 2, "{flushed:?}");
+    assert!(flushed[2..].iter().all(|d| *d == slots), "{flushed:?}");
+
+    let half = a.trade_begin().unwrap();
+    fault::record_dir_flushes();
+    a.trade_complete("carol", half, &[0x5b; 32]).unwrap();
+    let flushed = fault::flushed_dirs();
+    assert!(!flushed.is_empty());
+    assert!(flushed.iter().all(|d| *d == slots), "{flushed:?}");
+
+    // A directory that was there: its parent alone, then the directory.
+    let there = TempDir::new().unwrap();
+    let canonical = std::fs::canonicalize(there.path()).unwrap();
+    let s = LinkSlots::open(ALIAS, there.path(), ALICE).unwrap();
+    let half = s.trade_begin().unwrap();
+    fault::record_dir_flushes();
+    s.trade_complete(BOB, half, &[0x5a; 32]).unwrap();
+    let flushed = fault::flushed_dirs();
+    assert_eq!(flushed[0], canonical.parent().unwrap(), "{flushed:?}");
+    assert!(flushed[1..].iter().all(|d| *d == canonical), "{flushed:?}");
+}
+
+/// Caller rule 2: no answered offer is forgotten inside the window. With
+/// `MAX_ANSWERS_REMEMBERED` answers inside it, the slot refuses new answers
+/// (liveness), still knows the first, and answers again once the window has
+/// passed. Its own offers are not refused.
+#[test]
+fn the_answered_memory_refuses_when_full_inside_its_window() {
+    let p = traded();
+    let (a, b) = (&p.a, &p.b);
+    let answer_once = |f: &[u8]| -> Result<(), LinkSlotError> {
+        let mut h = b.hold_to_answer(ALICE)?.expect("a slot");
+        h.fresh()?;
+        let (attempt, _) = h.answer(f, &X, REST)?;
+        match attempt.settle(&[0xee; 32])? {
+            Settled::Wait(attempt) => drop(attempt),
+            other => panic!("{}", outcome(&other)),
+        }
+        Ok(())
+    };
+    let first = [0x42_u8; 32];
+    let started = std::time::Instant::now();
+    answer_once(&first).unwrap();
+    assert_eq!(answer_once(&first), Err(LinkSlotError::AlreadyAnswered));
+    for i in 1..u32::try_from(MAX_ANSWERS_REMEMBERED).unwrap() {
+        let mut f = [0x01_u8; 32];
+        f[..4].copy_from_slice(&i.to_be_bytes());
+        answer_once(&f).unwrap();
+    }
+    assert!(started.elapsed() < DEFAULT_ANSWER_MEMORY);
+    assert_eq!(
+        answer_once(&[0x02; 32]),
+        Err(LinkSlotError::AnswerMemoryFull)
+    );
+    assert_eq!(answer_once(&first), Err(LinkSlotError::AlreadyAnswered));
+    assert_eq!(LinkSlotError::AnswerMemoryFull.code(), "answer_memory_full");
+    // The slot is unchanged, and its own offers run.
+    assert_eq!(handshake(b, BOB, a, ALICE, Lose::default()), IN_STEP);
+    // Once the window has passed, it answers again.
+    b.set_answer_memory(Duration::from_millis(1));
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(handshake(a, ALICE, b, BOB, Lose::default()), IN_STEP);
+    answer_once(&first).unwrap();
+}
+
+/// A read that fails is read again at the next hold or report; a state that
+/// was read and refused stays refused.
+#[cfg(unix)]
+#[test]
+fn a_read_that_fails_is_read_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = traded();
+    let Pair { a, b, a_dir, .. } = p;
+    drop(a);
+    let file = blob_path(a_dir.path(), BOB);
+    let a = open(a_dir.path(), ALICE);
+    let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read(&file).is_ok() {
+        // Run with a capability that reads any file: nothing to show.
+        mode(0o600);
+        return;
+    }
+    let held = a.hold(BOB).err();
+    let reported = a.slot_report(BOB).unwrap().load_refused;
+    mode(0o600);
+    assert_eq!(held, Some(LinkSlotError::Refused(SlotRefusal::Unreadable)));
+    assert_eq!(reported, Some(SlotRefusal::Unreadable));
+    // Readable again: the report reads it, and the session is in step.
+    assert_eq!(a.slot_report(BOB).unwrap().load_refused, None);
+    assert_eq!(handshake(&a, ALICE, &b, BOB, Lose::default()), IN_STEP);
+
+    // A state read and refused: putting the good bytes back changes nothing
+    // until the store is opened again.
+    let good = std::fs::read(&file).unwrap();
+    drop(a);
+    let raw = SoftwareSecureBlobStorage::new(ALIAS, a_dir.path()).unwrap();
+    raw.store_durable(&slot_name(BOB).unwrap(), &[0_u8; 78])
+        .unwrap();
+    let a = open(a_dir.path(), ALICE);
+    let Some(LinkSlotError::Refused(refusal)) = a.hold(BOB).err() else {
+        panic!("refused")
+    };
+    assert_ne!(refusal, SlotRefusal::Unreadable);
+    std::fs::write(&file, &good).unwrap();
+    assert_eq!(a.hold(BOB).err(), Some(LinkSlotError::Refused(refusal)));
+    assert_eq!(a.slot_report(BOB).unwrap().load_refused, Some(refusal));
+    drop(a);
+    let a = open(a_dir.path(), ALICE);
+    assert_eq!(handshake(&a, ALICE, &b, BOB, Lose::default()), IN_STEP);
+}
+
+/// A write that failed only at the directory's flush, after its rename,
+/// leaves the finished state: that end finished, and the next session is in
+/// step. A write that failed before its rename leaves the state before, and
+/// the next session repairs it.
+#[test]
+fn a_refused_directory_flush_leaves_an_end_that_finished() {
+    for at in [Point::Rename, Point::FlushDir] {
+        let p = traded();
+        let (a, b) = (&p.a, &p.b);
+        let before = stored(p.b_dir.path(), ALICE);
+        let offer = a.hold(BOB).unwrap().unwrap().offer().unwrap();
+        let mut answer = b.hold_to_answer(ALICE).unwrap().unwrap();
+        let f_r = answer.fresh().unwrap();
+        let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
+        let (i_attempt, proof_i) = offer.open(&f_r, &X, REST).unwrap();
+        assert!(matches!(
+            i_attempt.settle(&proof_r),
+            Ok(Settled::Done { .. })
+        ));
+        fault::arm(at, Kind::Fail);
+        let r = r_attempt.settle(&proof_i);
+        fault::disarm();
+        assert!(
+            matches!(r, Err(LinkSlotError::WriteFailed { .. })),
+            "{at:?}"
+        );
+        let on_disk = stored(p.b_dir.path(), ALICE);
+        let next = handshake(a, ALICE, b, BOB, Lose::default());
+        if at == Point::FlushDir {
+            assert_ne!(on_disk, before);
+            assert_eq!(next, IN_STEP, "{at:?}");
+        } else {
+            assert_eq!(on_disk, before);
+            assert_eq!(
+                next,
+                Run {
+                    step3: "wait",
+                    step4: "moved",
+                    step5: "done",
+                    keys: "agree",
+                },
+                "{at:?}"
+            );
+        }
+    }
 }
 
 // ------------------------------------------------------------------- misc
