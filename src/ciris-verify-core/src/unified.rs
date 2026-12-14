@@ -604,8 +604,7 @@ impl From<&ValidationResult> for SourceCheckResult {
 ///
 /// Runs all verification checks and returns a comprehensive result.
 pub struct UnifiedAttestationEngine {
-    /// Configuration (reserved for future use).
-    #[allow(dead_code)]
+    /// Configuration.
     config: VerifyConfig,
     /// Trust-root validator (CC 5.3.4).
     trust_root_validator: TrustRootValidator,

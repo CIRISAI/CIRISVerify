@@ -30,9 +30,6 @@
 //! | Tampered | Refuse to operate |
 //! | NotFound | First release? Client decides |
 
-// Placeholder code - constructors will be enabled in a future release
-#![allow(dead_code)]
-
 use std::sync::OnceLock;
 use std::time::Duration;
 

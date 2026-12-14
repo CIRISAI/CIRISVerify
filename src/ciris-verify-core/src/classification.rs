@@ -444,10 +444,9 @@ mod shipped_classifications {
     #[test]
     fn every_shipped_classification_asserts_its_disposition() {
         use crate::presentation::IdentifierScope;
-        use crate::redactable::MemberState;
         use crate::trust_anchor_store::AnchorProvenance;
 
-        let all: [(&str, Gating); 7] = [
+        let all: [(&str, Gating); 6] = [
             (
                 "ConsentDisposition",
                 Gating::Normative {
@@ -473,19 +472,15 @@ mod shipped_classifications {
             // An identifier's correlation reach. What reach is acceptable is
             // CC/consumer policy.
             ("IdentifierScope", Gating::Measurement),
-            // Whether a member was disclosed or redacted — an observation
-            // about an artifact, not a ruling about it.
-            ("MemberState", Gating::Measurement),
         ];
 
-        let actual: [(&str, Gating); 7] = [
+        let actual: [(&str, Gating); 6] = [
             ("ConsentDisposition", ConsentDisposition::gating()),
             ("Purpose", Purpose::gating()),
             ("AndroidSecurityLevel", AndroidSecurityLevel::gating()),
             ("AppAttestEnvironment", AppAttestEnvironment::gating()),
             ("AnchorProvenance", AnchorProvenance::gating()),
             ("IdentifierScope", IdentifierScope::gating()),
-            ("MemberState", MemberState::gating()),
         ];
 
         for ((name, expected), (name2, got)) in all.into_iter().zip(actual) {
@@ -504,7 +499,6 @@ mod shipped_classifications {
     #[test]
     fn nothing_ships_as_an_unresolved_proposal() {
         use crate::presentation::IdentifierScope;
-        use crate::redactable::MemberState;
         use crate::trust_anchor_store::AnchorProvenance;
 
         for (what, g) in [
@@ -514,7 +508,6 @@ mod shipped_classifications {
             ("AppAttestEnvironment", AppAttestEnvironment::gating()),
             ("AnchorProvenance", AnchorProvenance::gating()),
             ("IdentifierScope", IdentifierScope::gating()),
-            ("MemberState", MemberState::gating()),
         ] {
             assert!(
                 !matches!(g, Gating::Proposal { .. }),

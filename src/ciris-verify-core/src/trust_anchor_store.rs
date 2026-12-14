@@ -1162,8 +1162,7 @@ impl ChainValidationCache {
     /// Has this exact chain already validated, and not yet expired?
     ///
     /// `now_epoch_secs` is caller-supplied — this crate is clock-free so
-    /// behaviour stays reproducible in tests (the same discipline as
-    /// [`crate::reconsider_dos`]).
+    /// behaviour stays reproducible in tests.
     #[must_use]
     pub fn is_valid(&self, key: &[u8; 32], now_epoch_secs: u64) -> bool {
         self.entries

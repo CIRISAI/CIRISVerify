@@ -207,8 +207,8 @@ attesting = root, `row.attested_key_id` = the subject, federation tier, `scope` 
 containing the token, and `dimension` `trust:confers:v1` or absent (reference: persist's fixture
 `confer_scope_from_trusted_root`, admission.rs). So no grant this producer mints can bless a
 pipeline. Production standing does not depend on it (accord role). The self-at-login delegation
-and `operational_admit`'s role chain read `delegated_scope`, so moving the producer to
-`trust:confers:v1` + `scope` + row mirror changes those consumers too. Tracked as CIRISVerify#300.
+reads `delegated_scope`, so moving the producer to `trust:confers:v1` + `scope` + row mirror
+changes that consumer too. Tracked as CIRISVerify#300.
 
 ## 9. Verify's surface
 

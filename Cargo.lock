@@ -668,7 +668,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "tokio",
  "tracing",
  "tracing-subscriber",
 ]
@@ -854,7 +853,6 @@ dependencies = [
  "x509-parser",
  "zeroize",
  "zip",
- "zmij",
 ]
 
 [[package]]

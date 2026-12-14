@@ -140,10 +140,6 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 # `serde_jcs` stays as the dev-time oracle it is tested against, and
 # `ryu-js` 0.2 is the ECMAScript number formatter both use.
 ryu-js = { version = "0.2", default-features = false }
-# `persist_canonical::format_f64`: the float token CIRISPersist writes into a
-# `persist_row_hash` preimage is zmij's (serde_json's formatter); pinned
-# directly so a serde_json upgrade cannot move it unnoticed.
-zmij = { version = "1", default-features = false }
 
 # `humanity_accord_genesis()` parses the baked genesis once; `race::OnceBox`
 # needs only `alloc`, so the cache is the same with and without `std` (#325).

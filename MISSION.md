@@ -6,7 +6,7 @@
 > file. Methodology: `~/CIRISAgent/FSD/MISSION_DRIVEN_DEVELOPMENT.md`
 > and the overview at [ciris.ai/mdd](https://ciris.ai/mdd).
 
-**Version**: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
+**Version**: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
 **Status**: Active — tracking `main` at v6.11.0. v1.2 adds the HUMANITY_ACCORD
 kill-switch as a first-class mission pillar (§1.7) — the most direct realization
 of the Accord's halt mandate, which had grown from a one-line M-of-N use to a
@@ -364,8 +364,6 @@ peer claims something an entity never said.
 - **`bootstrap_stewards.json`** (`src/ciris-verify-ffi/data/`) — the
   packaged keyset of bootstrap-trusted steward pubkeys, schema
   `bootstrap_keyset/v1.json`, embedded via `include_bytes!`.
-- **`FederationEnvelope`** (incoming — CIRISVerify#27) — the federation
-  message envelope's canonical signing-bytes.
 - **Accord invocation + lifecycle rows** (`edition2/accord_halt.rs`) — on
   edition 2 the kind is the row's family (COSE header -70002) and the row id
   reads it, so a `notify`/`drill` statement can never verify as a
@@ -411,8 +409,8 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   CIRISNodeCore#14.
 - **M-of-N threshold-signature verifier** (v3.1.0,
   `src/ciris-verify-core/src/threshold.rs`) — generic hybrid M-of-N
-  primitive powering federation-keyset rotation (#31) and constitutional
-  shutdown (#32 Ask 3). Mitigates single-steward compromise. The federation's
+  primitive, built for federation-keyset rotation (#31, since removed) and
+  constitutional shutdown (#32 Ask 3). Mitigates single-steward compromise. The federation's
   *one* quorum rule is **strict majority** (`QuorumPolicy::validate`, `2M > N`,
   no `M==1` escape); `verify_quorum_policy` (founder-only) and
   `verify_threshold_signatures` (role-agnostic) are its two evaluators.
@@ -449,11 +447,13 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   + A/B/C migration protocol in `docs/CRYPTO_AGILITY.md` (v2.11.0).
 - **Hardware-rooted signing** — TPM 2.0 / Android Keystore / iOS Secure
   Enclave via `ciris-keyring`; the seed never leaves secure hardware.
-- **Transport-identity binding** (v3.0.0, AV-42 §3.9) —
-  `FederationEnvelope` + `TransportEpochGuard` + deterministic
-  `derive_transport_identity(storage, key_id, interface)` (v2.10.0).
-  Advisory by default; `EnvelopeVerifyPolicy::RequireTransportBinding`
-  is the fleet-coordination flip (#28).
+- **Transport-identity binding** (AV-42 §3.9) — the signed
+  `transport_destination` of an `identity:occurrence` row, shape-checked
+  by the edition-2 reader; `transport_binding::verify_destination_hash`;
+  deterministic `derive_transport_identity(storage, key_id, interface)`.
+  The envelope form (`FederationEnvelope`, `TransportEpochGuard`,
+  `EnvelopeVerifyPolicy`) is removed: Verify keeps no transport-epoch
+  guard and no enforcement policy.
 
 ## 5. Constant alignment — the review heuristic
 
@@ -518,14 +518,12 @@ CIRISVerify does not stand alone. The authoritative federation map is
   substrate, not a CIRISVerify-internal log: CIRISPersist's audit
   chains and CIRISEdge's transport plug into the `TransparencyStore` /
   `TransparencyLeaf` traits.
-- The authenticated transport-identity binding (AV-42 / Option C′) is
-  shipped: the `FederationEnvelope` substrate (#27, v2.9.0), the
-  `federation_keys` provenance verifier and enforcement-capable verify
-  path (#29 WS-4 / #28 Phase 4 verify-side, v2.14.0 / v3.0.0), with
-  CIRISPersist v1.12.0 (`root_binding`) and CIRISEdge v0.4.0 (the
-  authenticated `PeerResolver`) as the consumers. The remaining #28
-  Phase 4 step is the fleet-wide advisory→required enforcement cutover —
-  a coordination flip, the capability already shipped.
+- The transport-identity binding (AV-42) is read from the signed
+  `identity:occurrence` row. The envelope substrate
+  (`FederationEnvelope`, #27), the `federation_keys` provenance verifier
+  and the enforcement-capable verify path (#28) are removed from Verify;
+  refusing a stale occurrence and enforcing the binding on send are the
+  admitting store's and the transport's.
 - **The v3.x scalar-attestation surface** is shipped: M-of-N threshold
   verifier (#31 Part A, v3.1.0), `federation_provenance` carrier (#33,
   v3.2.0), per-source `to_attestation_entries` emitters on Play
@@ -538,10 +536,11 @@ CIRISVerify does not stand alone. The authoritative federation map is
 - **CEG 0.2 conformance landed v4.0.0** (#38): §5.2 mechanism-only
   wire strings; §0.5/§0.6 canonicalization discipline on
   `SkillImportManifest` + `steward_key`; §10.0.1 typed error envelope
-  (`ceg_error::CegErrorCode` with 13 stable wire codes); §10.1.1
-  full-SHA verification with §0.6 hex enforcement before hashing
-  (closes the short-prefix attack on the
-  `holds_bytes:sha256:{prefix}` directory dimension); §10.2
+  (`ceg_error::CegErrorCode` with 13 stable wire codes; removed in
+  24.0.0); §10.1.1 full-SHA verification with §0.6 hex enforcement
+  before hashing (closes the short-prefix attack on the
+  `holds_bytes:sha256:{prefix}` directory dimension; the verifier was
+  removed in 24.0.0); §10.2
   multi-steward response verifier (deployed-only signing gate +
   `cert_validity:{steward_id}` emission per deployed steward only);
   §10.3.1 STH witness consistency-proof requirement (wire-break on

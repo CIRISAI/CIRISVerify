@@ -20,9 +20,8 @@
 //! the CC 2.6.1.7 composite ([`crate::edition2`]).
 //!
 //! **family vs community:** this is the entrenched **family** (§9.1);
-//! `ciris-canonical` is the infrastructure **community**
-//! ([`crate::infrastructure_community`], #31). Easy to conflate — they are not
-//! the same object.
+//! `ciris-canonical` is the infrastructure **community**. Easy to conflate:
+//! they are not the same object.
 
 #[allow(unused_imports)]
 use crate::prelude::*;

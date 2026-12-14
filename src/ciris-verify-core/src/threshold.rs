@@ -4,21 +4,13 @@
 //! (each with their hybrid public keys), and a set of submitted
 //! signatures, verify that ≥ `threshold` *distinct* trusted members
 //! each produced a valid hybrid signature over the bytes. One library
-//! primitive, two named consumers:
-//!
-//! - **CIRISVerify#31 — federation keyset rotation.** A new
-//!   [`crate::federation_keyset::FederationKeyset`] is signed by ≥
-//!   (old threshold) of the old keyset's members over the new
-//!   keyset's canonical bytes.
-//! - **CIRISVerify#32 Ask 3 — `EmergencyShutdown CONSTITUTIONAL`.** A
-//!   shutdown intent is signed by ≥ 2 of the 3 HUMANITY_ACCORD holders
-//!   before a verify client honors it.
+//! primitive; its one caller in this crate is the v4 GenesisBundle reader
+//! ([`crate::genesis_bundle`]).
 //!
 //! The federation's "every signature is hybrid + the PQC binds the
 //! classical" discipline applies: each submitted signature carries an
 //! Ed25519 half and an ML-DSA-65 half. The PQC half covers
-//! `bytes ‖ classical_sig` — the bound-signature rule shared with
-//! `FederationEnvelope` and `ProvenanceLink`. (Transparency-log STHs and
+//! `bytes ‖ classical_sig`, the bound-signature rule. (Transparency-log STHs and
 //! witness cosignatures are the CC 2.6.1.7 composite instead; see
 //! [`crate::transparency`].)
 //!

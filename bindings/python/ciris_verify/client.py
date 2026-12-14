@@ -681,18 +681,8 @@ class CIRISVerify:
         except AttributeError:
             self._has_attest_bundle_support = False
 
-        # CIRISVerify#40/#41/#42 — v4.2.0 conformance cross-wheel boundary fns
+        # CIRISVerify#42 — v4.2.0 conformance cross-wheel boundary fn
         try:
-            self._lib.ciris_verify_admit_attestation.argtypes = [
-                ctypes.c_char_p,                                  # entry_json
-                ctypes.c_size_t,                                  # entry_len
-                ctypes.c_char_p,                                  # attested_key_id
-                ctypes.c_size_t,                                  # attested_key_id_len
-                ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),   # result_out
-                ctypes.POINTER(ctypes.c_size_t),                  # result_len_out
-            ]
-            self._lib.ciris_verify_admit_attestation.restype = ctypes.c_int
-
             self._lib.ciris_verify_sth_cosignature_consistency_proof.argtypes = [
                 ctypes.c_char_p,                                  # proof_json
                 ctypes.c_size_t,                                  # proof_len
@@ -2343,52 +2333,7 @@ class CIRISVerify:
         except Exception:
             return None
 
-    # ---- CIRISVerify#40 / #41 / #42 — v4.2.0 conformance surface ----
-
-    def admit_attestation(
-        self,
-        entry: dict,
-        attested_key_id: str,
-    ) -> Optional[dict]:
-        """CEG §0.5 fractal-self admission decision for an attestation entry
-        (CIRISVerify#40, v4.2.0+).
-
-        Per the §0.5 fractal-self framing (MISSION.md §1.5.1), admission
-        is the default — a self-attestation with zero prior cross-
-        attestations is admitted, not gated for lack of vouching.
-
-        Args:
-            entry: AttestationEntry dict
-                ({"dimension", "score", "attester", optional "source_ref"}).
-            attested_key_id: The entity being attested.
-
-        Returns:
-            AdmissionDecision dict
-                ({"admitted": bool, "witness_relation": str, "reason": str})
-            or None on FFI failure / older library.
-        """
-        if not self._has_v4_2_conformance_support:
-            return None
-        entry_bytes = json.dumps(entry).encode("utf-8")
-        key_bytes = attested_key_id.encode("utf-8")
-        result_ptr = ctypes.POINTER(ctypes.c_uint8)()
-        result_len = ctypes.c_size_t()
-        ret = self._lib.ciris_verify_admit_attestation(
-            entry_bytes,
-            len(entry_bytes),
-            key_bytes,
-            len(key_bytes),
-            ctypes.byref(result_ptr),
-            ctypes.byref(result_len),
-        )
-        if ret != 0:
-            return None
-        try:
-            data = ctypes.string_at(result_ptr, result_len.value)
-            self._lib.ciris_verify_free(result_ptr)
-            return json.loads(data)
-        except Exception:
-            return None
+    # ---- CIRISVerify#42 — v4.2.0 conformance surface ----
 
     def verify_sth_cosignature_consistency_proof(
         self,
@@ -3956,10 +3901,6 @@ class MockCIRISVerify(CIRISVerify):
 # =============================================================================
 from ._wheel_hybrid_kex import attach_to as _attach_hybrid_kex  # noqa: E402
 from ._wheel_key_grant import attach_to as _attach_key_grant  # noqa: E402
-from ._wheel_locale_merkle import attach_to as _attach_locale_merkle  # noqa: E402
-from ._wheel_reconsider_dos import attach_to as _attach_reconsider_dos  # noqa: E402
 
 _attach_hybrid_kex(CIRISVerify)
 _attach_key_grant(CIRISVerify)
-_attach_locale_merkle(CIRISVerify)
-_attach_reconsider_dos(CIRISVerify)

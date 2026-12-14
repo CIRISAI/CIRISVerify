@@ -233,7 +233,7 @@ canonical bytes with their own hybrid key — Ed25519 touch + ML-DSA-65) to prov
 control of both halves.
 
 - Canonical bytes for the row sign via **JCS / RFC 8785** (CEG §0.9) — use
-  `ciris_verify_core::jcs::canonicalize` (or the `jcs_canonicalize` Python binding)
+  `ciris_verify_core::jcs::canonicalize`
   so the bytes are byte-identical to what every verifier recomputes. **Do not**
   hand-roll the encoding.
 - The hybrid signature: Ed25519 half via the YubiKey (touch), ML-DSA-65 half via
@@ -400,7 +400,7 @@ accord_genesis::verify_membership_change(&standing, &draft.next, &draft.change_e
 
 - **Tooled (as of the 2026-06 ceremony; the producers and the `accord` CLI were removed in
   23.3.3):** hybrid sign/verify (`ciris_crypto`),
-  `jcs::canonicalize` (+ `jcs_canonicalize` Python binding) for the Contribution
+  `jcs::canonicalize` for the Contribution
   signing bytes, `threshold::verify_founder_quorum`, `humanity_accord::{Invocation,
   verify_invocation, InvocationDedup}` for §9.2.1, the `boundary_degraded` /
   hardware attestation surface, **and the producer side:

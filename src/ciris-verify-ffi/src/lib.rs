@@ -52,18 +52,13 @@ mod constructor;
 // v4.7.0+ wheel-surface modules (CIRISVerify#50). Each one wraps a
 // Rust crate API that lacked Python wheel exposure pre-v4.7 — the
 // "if it ain't on the wheel, it doesn't exist" gap-closure for
-// v3.8 (skill_import, locale_merkle), v4.4 (key_grant), v4.5
-// (reconsider_dos), v4.6 (hybrid_kex). Each module owns its own
+// v4.4 (key_grant) and v4.6 (hybrid_kex). Each module owns its own
 // `wheel_guard!` panic catch (sibling modules cannot see the
 // crate-root `ffi_guard!` macro without `#[macro_export]`).
 mod wheel_canonical_subject;
 mod wheel_epoch_key;
 mod wheel_hybrid_kex;
-mod wheel_jcs;
 mod wheel_key_grant;
-mod wheel_locale_merkle;
-mod wheel_operational_admit;
-mod wheel_reconsider_dos;
 mod wheel_rns_dest_hash;
 mod wheel_scope_privacy;
 mod wheel_self_enc;
@@ -108,7 +103,6 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     // Referencing each address forces the linker to retain its object file
     // in a downstream cdylib fold (--gc-sections cannot drop a referenced sym).
     let mut acc: usize = 0;
-    acc ^= ciris_verify_admit_attestation as usize;
     acc ^= ciris_verify_app_attest as usize;
     acc ^= ciris_verify_app_attest_assertion as usize;
     acc ^= ciris_verify_attest_bundle_from_attestation as usize;
@@ -119,7 +113,6 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_check_capability as usize;
     acc ^= ciris_verify_create_federation_identity as usize;
     acc ^= ciris_verify_decrypt_with_named_key as usize;
-    acc ^= wheel_operational_admit::ciris_verify_delegation_scope_split as usize;
     acc ^= ciris_verify_delete_key as usize;
     acc ^= ciris_verify_delete_named_key as usize;
     acc ^= ciris_verify_derive_symmetric_key as usize;
@@ -144,16 +137,9 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_import_key as usize;
     acc ^= ciris_verify_init as usize;
     acc ^= ciris_verify_accord_latch_status as usize;
-    acc ^= wheel_jcs::ciris_verify_jcs_canonicalize as usize;
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
-    acc ^= wheel_locale_merkle::ciris_verify_locale_inclusion_verify as usize;
-    acc ^= wheel_locale_merkle::ciris_verify_locale_merkle_root as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_admit_filing as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_guard_free as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_guard_new as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_record_outcome as usize;
     acc ^= wheel_rns_dest_hash::ciris_verify_rns_destination_hash as usize;
     acc ^= ciris_verify_run_attestation as usize;
     acc ^= ciris_verify_run_conformance_tests as usize;
@@ -679,12 +665,6 @@ pub struct CirisVerifyHandle {
 }
 
 impl CirisVerifyHandle {
-    /// Check if the handle's magic number is valid.
-    #[allow(dead_code)]
-    fn is_valid(&self) -> bool {
-        self.magic == HANDLE_MAGIC
-    }
-
     // =========================================================================
     // Safe wrapper methods for conformance testing
     // =========================================================================
@@ -961,15 +941,6 @@ unsafe fn validate_handle(
 /// shift bug where a length/count was passed instead of a pointer.
 /// 64KB covers the null guard page on most platforms.
 const MIN_VALID_PTR: usize = 0x10000;
-
-/// Check if a pointer value looks valid (not null or suspiciously small).
-/// Returns true if the pointer is likely valid, false otherwise.
-#[inline]
-#[allow(dead_code)]
-fn is_valid_ptr<T>(ptr: *const T) -> bool {
-    let addr = ptr as usize;
-    addr >= MIN_VALID_PTR
-}
 
 /// Validate a pointer and return an error message if invalid.
 /// Returns None if valid, Some(error_message) if invalid.
@@ -3607,91 +3578,6 @@ unsafe fn attest_bundle_from_attestation_inner(
     *result_out = ptr;
     *result_len_out = len;
 
-    CirisVerifyError::Success as i32
-}
-
-// ============================================================================
-// CIRISVerify#40 / #41 / #42 — v4.2.0 conformance cross-wheel boundary exposure
-// ============================================================================
-
-/// CEG §0.5 fractal-self admission decision for an attestation entry
-/// (CIRISVerify#40, v4.2.0+).
-///
-/// Pure projection — no new verification logic. Input is the JSON
-/// of an `AttestationEntry` plus the `attested_key_id` the harness
-/// wants the admission decision against; output is JSON of an
-/// `AdmissionDecision`.
-///
-/// # Safety
-///
-/// All `*const u8` inputs must point to valid memory of at least
-/// the declared length. `result_out` and `result_len_out` must be
-/// valid pointers.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ciris_verify_admit_attestation(
-    entry_json: *const u8,
-    entry_len: usize,
-    attested_key_id: *const u8,
-    attested_key_id_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    ffi_guard!("ciris_verify_admit_attestation", {
-        admit_attestation_inner(
-            entry_json,
-            entry_len,
-            attested_key_id,
-            attested_key_id_len,
-            result_out,
-            result_len_out,
-        )
-    })
-}
-
-unsafe fn admit_attestation_inner(
-    entry_json: *const u8,
-    entry_len: usize,
-    attested_key_id: *const u8,
-    attested_key_id_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    use ciris_verify_core::{admit_attestation, AttestationEntry};
-
-    if entry_json.is_null()
-        || attested_key_id.is_null()
-        || result_out.is_null()
-        || result_len_out.is_null()
-    {
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let entry_bytes = std::slice::from_raw_parts(entry_json, entry_len);
-    let key_bytes = std::slice::from_raw_parts(attested_key_id, attested_key_id_len);
-
-    let key_str = match std::str::from_utf8(key_bytes) {
-        Ok(s) => s,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
-    let entry: AttestationEntry = match serde_json::from_slice(entry_bytes) {
-        Ok(e) => e,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-
-    let decision = admit_attestation(&entry, key_str);
-    let json = match serde_json::to_string(&decision) {
-        Ok(j) => j,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    let len = json.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-    *result_out = ptr;
-    *result_len_out = len;
     CirisVerifyError::Success as i32
 }
 

@@ -9,8 +9,7 @@
 //!
 //! See [`ciris_crypto::hybrid_kex`] for protocol/algorithm details —
 //! this module is a stateless JSON-in/JSON-out marshalling seam over
-//! that surface, identical in shape to the v4.2.0 conformance FFI
-//! triad ([`crate::ciris_verify_admit_attestation`] et al.).
+//! that surface.
 //!
 //! ## Wire shapes
 //!

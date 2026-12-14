@@ -24,7 +24,6 @@ pub struct FunctionInfo {
 
 /// Error during binary parsing.
 #[derive(Debug, Error)]
-#[allow(dead_code)]
 #[non_exhaustive]
 pub enum ParseError {
     #[error("Failed to read file: {0}")]
@@ -38,9 +37,6 @@ pub enum ParseError {
 
     #[error("No code section found")]
     NoCodeSection,
-
-    #[error("Function '{0}' not found")]
-    FunctionNotFound(String),
 }
 
 /// Result of parsing a binary.
@@ -51,9 +47,6 @@ pub struct ParsedBinary {
     pub functions: Vec<FunctionInfo>,
     /// Offset of the code section in the file.
     pub code_section_offset: u64,
-    /// Size of the code section.
-    #[allow(dead_code)]
-    pub code_section_size: u64,
     /// Virtual address base of the code section.
     pub code_section_vaddr: u64,
     /// Virtual address base of the executable segment (for runtime offset calculation).

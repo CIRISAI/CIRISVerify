@@ -14,14 +14,9 @@
 //! the *identical* bytes to verify.
 //!
 //! Those bytes are JCS (RFC 8785), **not** CIRISVerify's internal
-//! length-prefixed binary framing. The crate's other signed units
-//! ([`crate::federation_envelope`], [`crate::federation_keyset`],
-//! [`crate::infrastructure_community`]) use
-//! `domain_sep · schema_version · LP(field)…` framing because they are
-//! **verify-internal, verify-to-verify** primitives that never cross the
-//! four-implementation boundary as JSON. A federation Contribution is the
-//! opposite: a JSON object Agent / NodeCore / LensCore / Registry / Verify
-//! all sign and verify, so it MUST use the JCS encoding CEG mandates.
+//! length-prefixed binary framing. A federation Contribution is a JSON
+//! object Agent / NodeCore / LensCore / Registry / Verify all sign and
+//! verify, so it MUST use the JCS encoding CEG mandates.
 //! Do not conflate the two framings.
 //!
 //! ## What JCS pins (RFC 8785 §3.2)
@@ -61,7 +56,7 @@
 //! This module canonicalizes only. The detached Ed25519 + ML-DSA-65 pair
 //! verifier over JCS bytes (`verify_jcs_hybrid_signature`) was removed in
 //! 23.3.3: forward-model signatures are the CC 2.6.1.7 composite over CBOR
-//! (`edition2`), and earlier-form objects are read by `earlier_form`.
+//! (`edition2`).
 
 #[allow(unused_imports)]
 use crate::prelude::*;

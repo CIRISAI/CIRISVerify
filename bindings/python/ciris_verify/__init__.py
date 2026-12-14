@@ -54,7 +54,6 @@ def _point_at_bundled_tpm_plugin() -> None:
 _point_at_bundled_tpm_plugin()
 
 from .client import CIRISVerify, MockCIRISVerify, verify_tree, DEFAULT_REGISTRY_URL
-from ._jcs import jcs_canonicalize
 from ._rns_dest_hash import rns_destination_hash
 from . import _scope_privacy as scope_privacy
 from ._epoch_key import derive_epoch_key, derive_epoch_stream_nonce
@@ -77,7 +76,6 @@ from ._canonical_subject import (
     canonical_subject_from_triple,
     parse_canonical_subject,
 )
-from ._operational_admit import verify_delegation_scope_split
 from .types import (
     LicenseStatus,
     LicenseTier,
@@ -174,7 +172,6 @@ __all__ = [
     "CIRISVerify",
     "MockCIRISVerify",
     "verify_tree",
-    "jcs_canonicalize",
     "rns_destination_hash",
     "keccak256",
     "checksum_address",
@@ -198,7 +195,6 @@ __all__ = [
     "canonical_subject_from_triple",
     "parse_canonical_subject",
     "CanonicalSubjectError",
-    "verify_delegation_scope_split",
     "DEFAULT_REGISTRY_URL",
     "TreeVerifyRequest",
     "TreeVerifyResult",
