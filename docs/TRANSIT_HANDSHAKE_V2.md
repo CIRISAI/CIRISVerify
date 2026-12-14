@@ -2,6 +2,8 @@
 
 **Status: AGREED and IMPLEMENTED** (`ciris_crypto::transit`, verify 23.1.0), revised after edge's review (`handshake_v2_review.md`). This is verify's half of the joint submission with edge (CIRISEdge#1007). Eric ruled that it lands in the refactor cut. Edge accepted it, and the constitution confirmed its reading of CC 5.3.3.10. It is implemented as `ciris_crypto::transit` (feature `transit`, `no_std`), with known answers at `src/ciris-crypto/tests/vectors/transit/transit_ctkx_v2_v1.json`. It replaces `ciris_crypto::transit_kex` (`CTKX` v1: one message, responder-only, X25519 + ML-KEM under HKDF) as a hard cut.
 
+The hardened link (`FSD/FSD-009_HARDENED_LINK.md` §4) is bound to this handshake as an option an initiator offers; see [The hardened link](#the-hardened-link-fsd-009-4). A session whose initiator does not offer is this document's handshake byte for byte.
+
 ## What CC 5.3.3.10 requires
 
 - **A KEM-authenticated handshake.** Nobody signs to open a link.
@@ -43,15 +45,18 @@ The transcript is a running hash, Noise-style, bound to the Reticulum link:
 h0 = H("ciris-transit/v2" ‖ link_id[16] ‖ pk(S_r))
 h1 = H(h0 ‖ pk(E_i) ‖ ct1)
 h2 = H(h1 ‖ id_ct)
-h3 = H(h2 ‖ flags ‖ ct2 ‖ [ct3])
+h3 = H(h2 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r])
 ```
+
+`f_r` is present only with a link (below).
 
 ## Message 1, initiator to responder
 
 ```
 (ct1, ss1) = XW.Encaps(pk(S_r))
 k_id       = HKDF(salt = h1, ikm = ss1, info = "ciris-transit/v2/identity", 32)
-id_block   = u16 len ‖ initiator_key_id ‖ u8 has_static ‖ [H(pk(S_i))]
+id_block   = u16 len ‖ initiator_key_id ‖ u8 caps ‖ [H(pk(S_i))] ‖ [f_i[32]]
+             caps bit 0: has_static    bit 1: offers a link    other bits refused
 id_ct      = AEAD(k_id, nonce = 0^12, aad = h1, id_block)
 
 msg1 = 0x01 ‖ u8 len ‖ "transit_xwing_hkdf_sha256" ‖ u16 len ‖ responder_key_id
@@ -69,17 +74,17 @@ ss1        = XW.Decaps(S_r, ct1)                      # vault: seal.xwing-decap
 id_block   = AEAD-open(k_id, …)                        # refused, the link closes, if it fails
 (ct2, ss2) = XW.Encaps(pk(E_i))                        # forward secrecy
 (ct3, ss3) = XW.Encaps(pk(S_i))  iff the binding is held and matches  # mutual
-flags      = u8, bit 0 = mutual (ct3 present)
+flags      = u8, bit 0 = mutual (ct3 present), bit 1 = link (f_r ‖ proof_r present)
 prk        = HKDF-Extract(salt = h3, ikm = ss1 ‖ ss2 ‖ [ss3])
 k_i2r      = HKDF-Expand(prk, "ciris-transit/v2/initiator-to-responder" ‖ bound, 32)
 k_r2i      = HKDF-Expand(prk, "ciris-transit/v2/responder-to-initiator" ‖ bound, 32)
 k_conf     = HKDF-Expand(prk, "ciris-transit/v2/confirm" ‖ bound, 32)
 confirm_r  = MAC(k_conf, "responder" ‖ h3)
 
-msg2 = 0x02 ‖ flags ‖ ct2[1120] ‖ [ct3[1120]] ‖ confirm_r[32]
+msg2 = 0x02 ‖ flags ‖ ct2[1120] ‖ [ct3[1120]] ‖ [f_r[32] ‖ proof_r[32]] ‖ confirm_r[32]
 ```
 
-Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ responder_key_id`, as in v1.
+Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ responder_key_id`, as in v1. With a link, `k_i2r` and `k_r2i` are not derived from `prk`, and `CTKC` is under another key (below); `confirm_r` is as written here.
 
 **The initiator** decapsulates `ct2` with `E_i` in node memory, and `ct3` with `S_i` in the vault (`seal.xwing-decap`). It derives the same keys, checks `confirm_r` in constant time (closing the link on a mismatch), and then zeroizes `E_i` and the shared secrets.
 
@@ -119,10 +124,68 @@ Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ 
   - **The receiver keeps the previous phase's open keys** until it has seen the new phase on that lane, or for one handshake budget, whichever comes first. Then it zeroizes them.
   - A frame of an unknown phase fails to open.
 
+## The hardened link (FSD-009 §4)
+
+`FSD/FSD-009_HARDENED_LINK.md` §4 is normative; this section states how `ciris_crypto::transit` carries it. The session part (the traded value, proofs and `K_L`) is `ciris_crypto::link` (FSD-009 §3). Transit does not depend on it: it takes `K_L` as 32 bytes and keeps no copy. It has not survived outside attack.
+
+**Wire.** An initiator offers by setting `caps` bit 1 and appending its fresh bytes `f_i` to `id_block`, inside `id_ct`. A responder answers by setting `flags` bit 1 and carrying `f_r ‖ proof_r` before `confirm_r`. Two more handshake messages travel in the `CTKX` part framing, unsealed:
+
+```
+msg4 = 0x04 ‖ proof_i[32]      initiator to responder, only with a link
+msg5 = 0x05 ‖ proof_r'[32]     responder to initiator, only when the responder moved
+```
+
+**Keys.** The schedule is unchanged up to `confirm_r`, with `f_r` in `h3`. With a link:
+
+```
+x         = HKDF-Expand(prk, "ciris-transit/v2/link/x"    ‖ bound, 32)
+k_base    = HKDF-Expand(prk, "ciris-transit/v2/link/base" ‖ bound, 32)
+caller's part of the link's transcript = h3 ‖ bound
+
+prk_l     = HKDF-Extract(salt = K_L, ikm = k_base)
+k_i2r     = HKDF-Expand(prk_l, "ciris-transit/v2/link/initiator-to-responder" ‖ bound, 32)
+k_r2i     = HKDF-Expand(prk_l, "ciris-transit/v2/link/responder-to-initiator" ‖ bound, 32)
+k_conf_l  = HKDF-Expand(prk_l, "ciris-transit/v2/link/confirm" ‖ bound, 32)
+k_next    = HKDF-Expand(prk_l, "ciris-transit/v2/link/next"    ‖ bound, 32)
+CTKC      = "CTKC" ‖ MAC(k_conf_l, "initiator" ‖ h3)
+```
+
+`prk` is zeroized before `msg2` is sent (responder) or before `finish` returns (initiator). `x` and `k_base` are held by the pending state and zeroized when it completes or is dropped; `prk_l` is zeroized once the keys are made. No key that seals a frame exists before the caller passes `K_L`. The per-frame seal is unchanged.
+
+**Promotion.** A first-contact link whose initiator has a static is promoted as above, keyed by `k_next`:
+
+```
+h3'    = H(h3 ‖ "promote" ‖ ct3')
+prk_l' = HKDF-Extract(salt = k_next, ikm = ss3')
+k_i2r' = HKDF-Expand(prk_l', "ciris-transit/v2/link/initiator-to-responder" ‖ bound ‖ h3', 32)
+k_r2i' = HKDF-Expand(prk_l', "ciris-transit/v2/link/responder-to-initiator" ‖ bound ‖ h3', 32)
+k_conf'= HKDF-Expand(prk_l', "ciris-transit/v2/link/confirm" ‖ bound ‖ h3', 32)
+CTKC'  = "CTKC" ‖ MAC(k_conf', "initiator" ‖ h3')
+```
+
+`k_next` is zeroized at promotion; it is not kept by a link that cannot be promoted (mutual, or an initiator with no static). `msg3`, the key phases and the seal are as without a link.
+
+**Order (FSD-009 §4.4) and the calls that carry it.** Each step names the call; `[stored]` is the caller's one durable write of the session part.
+
+| Step | Initiator | Responder |
+|---|---|---|
+| 1 | holds its slot, draws `f_i`, `Secret::offer`; `Initiator::start_link` → `msg1` | |
+| 2 | | `Responder::open` (parses `msg1`, opens `id_ct`; no store read before this); then looks for its slot for `initiator_key_id()`: no offer and no slot → `answer` (as without a link); no offer and a slot → `require_link` refuses `link_required`; an offer and no slot → `answer` (reports *offered, not answered*); an offer and a slot it can hold → `answer_link(f_r)`, `Secret::answer(f_i, f_r, x, caller_part)`, `msg2(proof_r)` |
+| 3 | `InitiatorOffer::finish(msg2)`: `confirm_r` first, then `link_required` if `msg2` has no link; `Offer::open(f_r, x, caller_part)`, `Attempt::accept(proof_r)`; in step or moved: `finish` → `K_L`, `[stored]`, `msg4(proof)`, `complete(K_L)` → `CTKC`; no match: `msg4(proof_i)` and wait | |
+| 4 | | `read_msg4`, `Attempt::accept`; in step: `finish`, `[stored]`, `complete(K_L, None)`; moved: `finish`, `[stored]`, `complete(K_L, Some(proof_r'))` → keys and `msg5`; no match: close |
+| 5 | if waiting: `read_msg5`, `Attempt::accept`; a match: `finish`, `[stored]`, `complete(K_L)` → `CTKC`; else close | |
+| 6 | | `confirm(CTKC)` |
+
+`Responder::accept` is `open` then `answer` with a binding lookup, for a responder that holds no link slots; its messages and refusals are unchanged. Each pending state keeps its order: `msg4` once, `read_msg5` at most once and only after `msg4`, `complete` only after `msg4`; `msg2` once, `read_msg4` once and only after `msg2`, `complete` only after `msg4` has been read. Any other order is `out_of_order`; a refused `msg4` or `msg5` closes the pending state.
+
+**Reports (FSD-009 §4.7).** `InitiatorLink::link_report` and `ResponderState::link_report` give `NotOffered`, `OfferedNotAnswered` (the responder only: an initiator that offered refuses such a `msg2`) or `Mixed`. `Mixed` means the attempt confirmed and the keys are made from `K_L`.
+
+**Refusals.** One new code, `link_required`: at the responder from `require_link` or `answer_link` when `msg1` carries no offer, and at the initiator from `InitiatorOffer::finish` when `msg2` carries no link (after `confirm_r` verifies). Every other refusal is an existing code: unknown `caps` bits, a short or extra `f_i` (`identity_block_malformed`); a link flag to an initiator that did not offer, or an unknown `flags` bit (`flags_unknown`); a short `msg2` (`truncated`); `msg4` and `msg5` of another type (`message_type`), short (`truncated`) or long (`trailing_bytes`).
+
 ## Encoding details
 
 - **Byte order:** every length (`u16 len` in `msg1` and in `id_block`; `u32 total_len` in the part framing) and every integer is big-endian, as in v1's `bound`.
-- **Unknown bits refused:** `flags` bits other than bit 0 are refused (closed format).
+- **Unknown bits refused:** `caps` bits other than bits 0 and 1 are refused (`identity_block_malformed`, as a `has_static` byte above 1 was). `flags` bits other than bit 0 are refused (`flags_unknown`), and bit 1 is known only to an initiator that offered a link: one that did not offer refuses a `msg2` carrying it as an unknown bit, so every refusal of a session without an offer is unchanged.
 - **v1 refused by name:** the v1 suite string `transit_x25519_mlkem768_hkdf_sha256` is refused with its own error, separate from an unknown suite.
 
 ## Framing, sizes, limits
@@ -136,6 +199,7 @@ Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ 
   - `msg1` is about 2,400 bytes (6 + suite + key id + 1216 + 1120 + about 70);
   - `msg2` is 1,154 bytes (first contact) or 2,274 bytes (mutual): 1 + 1 + 1120 [+ 1120] + 32;
   - in total about 4.7 KB, roughly thirteen frames at the base link MDU, as CC states.
+  - With a link: `msg1` grows by 32 bytes (`f_i` in `id_ct`); `msg2` is 1,218 bytes (first contact) or 2,338 bytes (mutual); `msg4` and `msg5` are 33 bytes each, 43 with the part header.
 - **Resource limits:** each stranger's `msg1` costs the responder one X-Wing decapsulation (in the vault) and one AEAD open, and costs the attacker almost nothing. So:
   - decapsulation runs behind the receiver rates of E1 rule 9 (per link, per sender, node-wide) and outside any node-wide lock, as CC requires;
   - a node-wide decapsulation token bucket caps vault work;
@@ -195,10 +259,20 @@ These are in `src/ciris-crypto/tests/vectors/transit/transit_ctkx_v2_v1.json`. T
 
 `tests/transit_vectors.rs` reproduces every message, key and refusal code byte for byte.
 
+The link's known answers are in `src/ciris-crypto/tests/vectors/transit/transit_ctkx_v2_link_v1.json`, generated by `gen_link.py` from FSD-009 §4 over `gen.py`'s X-Wing and HKDF and `../link/gen.py`'s model of the session part. Before writing, it checks that its link-aware handshake, run with no offer, gives every message, key and `CTKC` of `transit_ctkx_v2_v1.json` and its promotion. The file contains:
+
+- ten handshakes with a link: the first session after the trade of FSD-009 §10.1; in step (mutual, first contact, no static); the initiator 1 and 4 behind; the responder 1 and 4 behind (`msg5`); no match 5 apart either way (the responder closes and neither state changes);
+- one promotion after a link;
+- three reports: not offered (with no slot, and with a slot at the responder) and offered, not answered;
+- four framing cases (`msg1`, `msg2`, `msg4`, `msg5`) and the sizes of FSD-009 §4.2;
+- 36 refusals.
+
+`tests/transit_link_vectors.rs` drives each handshake through `ciris_crypto::link` in the order above and reproduces every message, proof, key, stored state and refusal code byte for byte; it also replays `transit_ctkx_v2_v1.json` through `Responder::open` and `answer`. `tests/transit_link_properties.rs` checks reach (ends within 4 steps finish with one key, 5 or more close with nothing changed) and that no single flipped bit in `msg1`, `msg2`, `msg4`, `msg5` or one end's `K_L` gives two ends matching keys.
+
 **Choices the vectors fix**, beyond this document:
 
 - key ids are non-empty UTF-8 of at most 1024 bytes;
-- `has_static` is 0 or 1;
+- `has_static` is 0 or 1 (with a link: `caps` holds only bits 0 and 1);
 - messages are checked in a fixed order: parse, then key ids, then decapsulation and `id_ct`;
 - `max_part_len` includes the part header.
 
