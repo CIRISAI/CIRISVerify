@@ -46,9 +46,10 @@
 //! only where it holds no slot for the peer ([`LinkSlots::hold_to_answer`],
 //! [`LinkSlots::no_slot`]), so an end that takes its token from here cannot
 //! answer a peer it holds a slot for without the link (caller rule 7).
-//! `NoSlot` also has a public constructor, for a build with no slot store,
-//! and transit's `Responder::accept` and `Initiator::start` take none: an end
-//! with a slot store does not use them for a peer it holds a slot for.
+//! Transit's public constructor, `NoSlot::for_a_build_with_no_slot_store`,
+//! is for a build with no slot store: a build that links this store MUST NOT
+//! call it, nor transit's `Responder::accept` or `Initiator::start` for a
+//! peer it holds a slot for. Where it does, the rule is the caller's.
 //!
 //! [`LinkAttempt::settle`] is `accept`, then `finish`, then the durable
 //! write, as one call ([`Settled`]). The session key and a reply leave the
@@ -1510,7 +1511,7 @@ impl LinkSlots {
     /// As listed, [`LinkSlotError::Refused`] and [`LinkSlotError::InvalidName`].
     pub fn hold_to_answer(&self, peer: &str) -> Result<Answering, LinkSlotError> {
         let Some(entry) = self.entry(peer)? else {
-            return Ok(Answering::NoSlot(NoSlot::holds_no_slot_for_peer()));
+            return Ok(Answering::NoSlot(no_slot_token()));
         };
         let mut e = lock(&entry)?;
         self.inner.ensure_loaded(&mut e);
@@ -1538,7 +1539,7 @@ impl LinkSlots {
             },
             Live::Gone => {
                 e.live = Live::Gone;
-                return Ok(Answering::NoSlot(NoSlot::holds_no_slot_for_peer()));
+                return Ok(Answering::NoSlot(no_slot_token()));
             },
             other => {
                 e.live = other;
@@ -1575,7 +1576,7 @@ impl LinkSlots {
     ///
     /// [`LinkSlotError::InvalidName`], [`LinkSlotError::Poisoned`].
     pub fn no_slot(&self, peer: &str) -> Result<Option<NoSlot>, LinkSlotError> {
-        Ok((!self.has_slot(peer)?).then(NoSlot::holds_no_slot_for_peer))
+        Ok((!self.has_slot(peer)?).then(no_slot_token))
     }
 
     fn peer_slot(&self, peer: &str) -> Result<String, LinkSlotError> {
@@ -1781,6 +1782,13 @@ impl LinkOffer {
             proof,
         ))
     }
+}
+
+/// The token, made where this store's lookup found no slot for the peer. A
+/// build that links this store takes its `NoSlot` from here only: transit's
+/// public constructor is for a build with no slot store.
+const fn no_slot_token() -> NoSlot {
+    NoSlot::for_a_build_with_no_slot_store()
 }
 
 /// What the responder answers under, after a `msg1` that offered

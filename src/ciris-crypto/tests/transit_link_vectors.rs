@@ -539,7 +539,7 @@ fn reports() {
     );
     let (mut rs, msg2, mode) = opened
         .answer(
-            NoSlot::holds_no_slot_for_peer(),
+            NoSlot::for_a_build_with_no_slot_store(),
             k.held().as_ref(),
             &k.r2,
             &k.r3,
@@ -589,7 +589,7 @@ fn reports() {
         .open(&msg1)
         .unwrap()
         .answer(
-            NoSlot::holds_no_slot_for_peer(),
+            NoSlot::for_a_build_with_no_slot_store(),
             k.held().as_ref(),
             &k.r2,
             &k.r3,
@@ -753,7 +753,7 @@ fn v1_handshakes_through_open_and_answer() {
         );
         let (mut rs, msg2, _) = opened
             .answer(
-                NoSlot::holds_no_slot_for_peer(),
+                NoSlot::for_a_build_with_no_slot_store(),
                 k.held().as_ref(),
                 &k.r2,
                 &k.r3,

@@ -10,7 +10,7 @@
 //! sk = the 32-byte seed, expanded by SHAKE256 to 96 bytes    (§5.2)
 //! ```
 //!
-//! It is the KEM of the MLS Welcome wrap ([`crate::hpke`], KEM id `0x647a`)
+//! It is the KEM of the MLS Welcome wrap (`ciris_crypto::hpke`, feature `hpke`, KEM id `0x647a`)
 //! and of the onion hop (CC 5.4.6, `outfox-xwing-v1`). The construction is
 //! RustCrypto's `x-wing` crate (draft-06, whose output bytes CC compared with
 //! -11 and found identical). This module locks it to the -11 Appendix C known

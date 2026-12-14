@@ -332,6 +332,12 @@ fn no_file_name_shows_a_name_and_no_file_holds_the_state() {
     for dir in [p.a_dir.path(), p.b_dir.path()] {
         for name in file_names(dir) {
             assert!(!name.contains(ALICE) && !name.contains(BOB), "{name}");
+            if name == LOCK_FILE {
+                // Held under the store's lock, which Windows enforces on
+                // reads; it is never written.
+                assert_eq!(std::fs::metadata(dir.join(&name)).unwrap().len(), 0);
+                continue;
+            }
             let bytes = std::fs::read(dir.join(&name)).unwrap();
             assert!(!bytes.windows(state.len()).any(|w| w == state.as_slice()));
         }

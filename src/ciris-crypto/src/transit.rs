@@ -1757,7 +1757,7 @@ impl Responder {
             .commitment
             .and_then(|c| lookup(&opened.initiator_key_id, &c));
         opened.answer(
-            NoSlot::holds_no_slot_for_peer(),
+            NoSlot::for_a_build_with_no_slot_store(),
             pk_s.as_ref(),
             ct2_rand,
             ct3_rand,
@@ -1949,11 +1949,17 @@ fn parse_id_block(
 pub struct NoSlot(());
 
 impl NoSlot {
-    /// States "this end holds no slot for the peer": the keyring's slot lookup
-    /// for the peer's `initiator_key_id` found none, or this build keeps no
+    /// States "this end holds no slot for the peer", for a build that keeps no
     /// slot store.
+    ///
+    /// A build that links the keyring's slot store MUST NOT call this: it
+    /// takes its token from the store's lookup
+    /// (`ciris_keyring::link_slot::LinkSlots::hold_to_answer` and `no_slot`),
+    /// which gives one only where no slot exists for the peer. Where a build
+    /// with a slot store calls it anyway, the rule is the caller's, as it is
+    /// for [`Responder::accept`] and [`Initiator::start`].
     #[must_use]
-    pub const fn holds_no_slot_for_peer() -> Self {
+    pub const fn for_a_build_with_no_slot_store() -> Self {
         Self(())
     }
 }

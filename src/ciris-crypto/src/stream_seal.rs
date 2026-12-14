@@ -16,7 +16,7 @@
 //!
 //! ## Why this lives here
 //!
-//! The derivation is [`crate::kdf::hkdf_sha256`] with an empty salt. Pinning it
+//! The derivation is `ciris_crypto::kdf::hkdf_sha256` (feature `kdf`) with an empty salt. Pinning it
 //! in the crate that owns that KDF gives persist, edge and verify **one**
 //! implementation to call instead of three to keep identical. The golden vectors below were
 //! derived independently (a from-scratch RFC 5869 HKDF in Python), not by

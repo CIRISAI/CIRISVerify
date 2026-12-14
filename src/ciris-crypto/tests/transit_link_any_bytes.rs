@@ -353,7 +353,12 @@ fn an_offering_initiator_refuses_a_plain_msg2() {
     let (io, msg1) = start();
     let opened = Responder::open(&LINK, &sr.public_key(), RID, &msg1, decap(&sr)).unwrap();
     let (rs, msg2, _) = opened
-        .answer(NoSlot::holds_no_slot_for_peer(), None, &[5; 64], &[6; 64])
+        .answer(
+            NoSlot::for_a_build_with_no_slot_store(),
+            None,
+            &[5; 64],
+            &[6; 64],
+        )
         .unwrap();
     assert_eq!(rs.link_report(), LinkReport::OfferedNotAnswered);
     assert_eq!(

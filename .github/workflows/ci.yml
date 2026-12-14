@@ -457,8 +457,9 @@ jobs:
         # F_FULLFSYNC on macOS, FlushFileBuffers and a write-through
         # MoveFileExW on Windows. `--all` above builds default features, which
         # leave `link` off, so the slot tests run here on each runner's own
-        # file system.
-        run: cargo nextest run -p ciris-keyring --profile ci --features link
+        # file system. `--no-fail-fast`: Windows and macOS run these only in
+        # CI, so one run shows every failure there.
+        run: cargo nextest run -p ciris-keyring --profile ci --features link --no-fail-fast
 
       # Save the warmed cache (main only; PRs restore but never save).
       - uses: CIRISAI/CIRISCache/save@v1
