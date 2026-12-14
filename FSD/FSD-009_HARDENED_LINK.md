@@ -1,23 +1,27 @@
 # FSD-009 — The hardened link: Verify's part
 
-**Status:** Locked, 2026-12-14, as written here, on Eric's word to the constitution session.
-Nothing in it is implemented. The constitution session reviewed it against `LINK.md` and the
+**Status:** Locked, 2026-12-14, on Eric's word to the constitution session. Re-cut the same day
+against link version 10, with the constitution session: the naming rule (§5.7, caller rule 10),
+the order of names (§6.3), caller rules 2 and 7, the source and the known answers (§10), and §12.
+Nothing in it is released. The constitution session reviewed it against `LINK.md` and the
 reference on 2026-12-13. The CC text that goes with it is not yet written (§12.3).
 
-**It has not survived outside attack.** The design it ports was read blind seven times, each read
-made for it. The last three (`reports/LINK_REPORT_5.md` to `LINK_REPORT_7.md`) found one fault and
-one break, both outside the session part: the fault in what a round's confirmation marks, the
-break in the clear. No read has come from outside. The reference is a statement of the design that
-can be run. It is not hardened software. What this document adds to the design (the binding to the
-transit handshake, the stored slot, the calls) has had two reads, both by the constitution session
-on 2026-12-13: one of the first draft and one of its revision. The first recomputed §10.1 with the
-seventh read's own implementation (`reports/link7_claims_impl.py`) and found the same figures. The
-two changes the second asked for (§5.5 and §5.8) are in this text.
+**It has not survived outside attack.** The design it ports was read blind eight times, each read
+made for it. The fifth to the seventh (`reports/LINK_REPORT_5.md` to `LINK_REPORT_7.md`) found one
+fault and one break, both outside the session part: the fault in what a round's confirmation marks,
+the break in the clear. The eighth (`reports/LINK_REPORT_8.md`) found no break and no fault, and
+changed only wording in the session part. No read has come from outside. The reference is a
+statement of the design that can be run. It is not hardened software. What this document adds to
+the design (the binding to the transit handshake, the stored slot, the calls) has had two reads,
+both by the constitution session on 2026-12-13: one of the first draft and one of its revision. The
+first recomputed §10.1 with the seventh read's own implementation (`reports/link7_claims_impl.py`)
+and found the same figures. The two changes the second asked for (§5.5 and §5.8) are in this text.
 
-**Source:** `CIRISAI/CIRISLock`, branch `link/clear` (PR #4, unmerged), commit `deb8898`:
-`LINK.md` and `cirislink.rs`, link version 9. This document restates the session part of that
-design and no other part. Where the two differ on the session part, the reference is right and
-this document is at fault.
+**Source:** `CIRISAI/CIRISLock` main, commit `f3b78bf`: `LINK.md` and `cirislink.rs` (SHA-256
+`88ef530eee83d589b4afb9d939de55a76a6d38655c3685d7ace5d2284b7a2b75`), link version 10. The session
+part's code is the same as at link version 9 (`deb8898`). This document restates the session part
+of that design and no other part. Where the two differ on the session part, the reference is right
+and this document is at fault.
 
 **Builds on:** `docs/TRANSIT_HANDSHAKE_V2.md` (CC 5.3.3.10, `CTKX` v2, `ciris_crypto::transit`),
 `ciris-keyring`'s `SecureBlobStorage` tiers, and the RNG health latch (`ciris_crypto::random`).
@@ -420,9 +424,10 @@ secret; the slot reports that tier as not hardware-backed and the caller shows i
 A slot must never become unreachable from a name the true device still uses. Absence reads as
 "never traded", and admits a session without the link.
 
-- **A name is the id the handshake carries in `bound`.** Verify does not read it. In Edge (47.4.2)
-  those ids are the two nodes' identity references, not the ids of single keys, so a rotation of a
-  node's key moves no slot.
+- **A name is the id the handshake carries in `bound`.** Verify does not read it. It MUST be the
+  identity reference of the first key of the peer device's occurrence. Each identity reference
+  names the first key of a chain, and a key that rotates keeps signing under it (CC 2.6.1.7), so a
+  rotation of a device's key moves no slot.
 - **A store has one local name.** It is opened under this device's name and records that name at
   the first trade. Opened under any other name it refuses (`LocalNameChanged`). It does not answer
   "no slot".
@@ -518,8 +523,9 @@ move) changes nothing stored and needs no write.
 
 ### 6.3 Two ends that offer at once
 
-Both cannot go on. The end whose name sorts second, byte by byte, gives its own offer up and
-answers; a reply that then comes for the offer it gave up finds nothing to open. The end whose
+Both cannot go on. One name sorts before another by its bytes, compared from the first, and a
+name that is the start of a longer one sorts first. The end whose name sorts second gives its own
+offer up and answers; a reply that then comes for the offer it gave up finds nothing to open. The end whose
 name sorts first keeps its offer and refuses to answer (`Busy`). `hold_to_answer` applies this.
 
 ### 6.4 The trade, end to end
@@ -555,8 +561,9 @@ Verify cannot check these. Where a call keeps one, it says so.
 1. **Fresh bytes** are at least 16, drawn at random, and known to nobody before they are sent.
    The hold draws 32 for one use and hands them out once (§6.1).
 2. **An end answers a given offer's fresh bytes once.** `id_ct` opens only on the Reticulum link
-   it was made for. Edge answers one `msg1` on a link. The slot also refuses fresh bytes it
-   answered recently for that peer; a restart forgets those.
+   it was made for. Edge answers one `msg1` on a link. An end remembers the fresh bytes it has
+   answered for as long as an attempt may last, and need not store them; after that, or after a
+   stop, a repeated offer is answered again. The slot keeps that memory for each peer.
 3. **An initiator looks only at proofs made for the attempt its half was opened on:** the one in
    `msg2`, and a moved responder's `msg5`. Edge takes one `msg2` and at most one `msg5` in a
    handshake.
@@ -569,16 +576,17 @@ Verify cannot check these. Where a call keeps one, it says so.
 7. **No downgrade.** An end that holds a slot for a peer, in any state, refuses every session with
    that peer that did not confirm under it. The handshake applies this (§4.4, §4.7). Otherwise
    whoever forges the exchange removes the link from every handshake of a pair that has not yet
-   confirmed, and nothing shows it. The rule is stricter than condition 3 of link version 9,
-   which refuses once the secret is proven: every secret of this cut was traded at contact, and
-   has no share that could have been altered. The matching sentence is owed to `LINK.md` in link
-   version 10. Dropping a secret is an act of the two people, at both ends. A slot that cannot be
+   confirmed, and nothing shows it. This is condition 3 of `LINK.md` (link version 10): an end
+   whose secret was traded at contact holds no session without it from the trade on, proven or
+   not, and every secret of this cut was traded at contact, so no share of it could have been
+   altered. Dropping a secret is an act of the two people, at both ends. A slot that cannot be
    read is not a slot that is absent.
 8. **Attempts end.** A hold is dropped when the handshake budget runs out.
 9. **The trade's bytes** reach nobody else. How the two strings and the two names cross the room
    is the caller's. The trade ends with one session run in the room (§6.4).
-10. **One name, one device.** A device keeps the name its handshakes carry for as long as it
-    holds slots, and no second device answers to that name (§5.7, §9.3).
+10. **One name, one device:** the first-key reference of one device's occurrence, carried by
+    every handshake of that device. A device keeps that name for as long as it holds slots, and no
+    second device answers to it (§5.7, §9.3).
 
 ## 9. What this part makes plain
 
@@ -644,7 +652,7 @@ Verify cannot check these. Where a call keeps one, it says so.
 
 - **`ciris-crypto/tests/vectors/link/link_session_v1.json`**, from a generator beside it that uses
   only Python's `hashlib` and `hmac`. Every answer is also reproduced by the reference at
-  `deb8898`, through a driver kept beside the generator that is given the path of a checkout. The
+  `f3b78bf`, through a driver kept beside the generator that is given the path of a checkout. The
   file records that commit and the SHA-256 of `cirislink.rs`. It covers:
   - each derivation;
   - the trade, equal strings included;
@@ -663,8 +671,8 @@ Verify cannot check these. Where a call keeps one, it says so.
 
 ### 10.1 A first answer
 
-Written from §3 alone in Python, and reproduced by the reference at `deb8898` (`cirislink.rs`,
-SHA-256 `d232239e6186780171d33501e5def4a0a40ce3ae0a305de6c0a9498bbcafa3df`). The same run also
+Written from §3 alone in Python, and reproduced by the reference at `f3b78bf` (`cirislink.rs`,
+SHA-256 `88ef530eee83d589b4afb9d939de55a76a6d38655c3685d7ace5d2284b7a2b75`). The same run also
 matched a responder that moves, an initiator that moves, and the state after each.
 
 ```
@@ -710,10 +718,12 @@ hardware can erase.
   `remove_store` (§5.8).
 - **A responder whose hold is out refuses the handshake,** unless §6.3 has it give way (§4.4).
 
-### 12.2 Settled at the lock (2026-12-14), as drafted
+### 12.2 Settled at the lock and the re-cut (2026-12-14)
 
-- **The reference as a test oracle.** `cirislink.rs` is pinned by digest (§10) while its branch is
-  unmerged, and pinned again at the merge. It is not vendored.
+- **The reference as a test oracle.** `cirislink.rs` is pinned by digest (§10). Its branch merged
+  at `f3b78bf` (link version 10), and that is the pin. It is not vendored.
+- **What names a device,** with the Kernel session: the identity reference of the first key of the
+  device's occurrence (§5.7, caller rule 10). One device answers to one name.
 - **Storage that does not forget.** The limit of §9.2 stands for this cut. A wrapping key that
   hardware can erase is a later phase (§11).
 
@@ -721,22 +731,19 @@ hardware can erase.
 
 For the CC text, which waits on Eric's word:
 
-1. **What names a device.** The reading so far is the identity reference, which stays the same
-   when the signing key rotates (CC 2.6.1), and that is what Edge's handshake already carries
-   (§5.7). Still open: whether more than one device can answer to one node's identity reference,
-   and if so whether a slot is named by the occurrence instead. That is a function of rows (§2),
-   so it goes to the Kernel session before the CC text is written.
-2. **Attribution.** Whether a link counts as attributed on the fact of §4.7 when there is no
+1. **Attribution.** Whether a link counts as attributed on the fact of §4.7 when there is no
    `ss3`.
-3. **CC 5.3.3.10's count.** It says two messages and one flight of thirteen frames. With a link
+2. **CC 5.3.3.10's count.** It says two messages and one flight of thirteen frames. With a link
    there is a third handshake message, and a fourth when the responder moved.
 
 For Edge:
 
-4. **Which offer wins** while a responder's half is open: the first, or the latest? Safety does
+3. **Which offer wins** while a responder's half is open: the first, or the latest? Safety does
    not turn on it: a half that is given up leaves the two ends at most one step apart. The
    handshake budget and Edge's rate limit decide what a held slot costs.
-5. **The trade's surface.** Does the trade need an FFI or Python call, and who writes down how the
+4. **The trade's surface.** Does the trade need an FFI or Python call, and who writes down how the
    strings cross the room and how the session in the room is run?
-6. **The WASM node.** `seal.wrap` with a durable volume, or the value in the vault behind new
+5. **The WASM node.** `seal.wrap` with a durable volume, or the value in the vault behind new
    seal calls?
+6. **The handshake id.** Whether Edge's handshake id (`NodeIdentity.me`) is that first-key
+   reference, or the current key's, is Edge's to confirm.
