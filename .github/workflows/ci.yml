@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "macOS legs: all (every Apple job), test (the macOS test job alone, one runner), none"
+        type: choice
+        options: [all, test, none]
+        default: all
 
 # Auto-cancel superseded CI runs. Without this, every push to a PR branch starts
 # a fresh full matrix while the prior push's run keeps churning to completion —
@@ -42,9 +48,11 @@ jobs:
   # Plan: which runners this run asks for
   # --------------------------------------------------------------------------
   # macOS runners are scarce and shared across the org's repos. The macOS and
-  # iOS legs run only on request: a workflow_dispatch run, or a PR labelled
-  # `ci:full`. Pushes to main and unlabelled PRs ask for Linux and Windows
-  # only. The release workflow builds every Apple target at each tag.
+  # iOS legs run only on request: a workflow_dispatch run (input `macos`: `all`
+  # by default, `test` for the macOS test job alone on one runner, `none`), or
+  # a PR labelled `ci:full`. Pushes to main and unlabelled PRs ask for Linux
+  # and Windows only. The release workflow builds every Apple target at each
+  # tag.
   # ==========================================================================
   plan:
     name: Plan
@@ -57,14 +65,17 @@ jobs:
     steps:
       - id: m
         env:
-          MACOS: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          MACOS: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos == 'all') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          MACOS_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.macos == 'test' }}
         run: |
           test_os='"ubuntu-latest","windows-latest"'
           native='{"os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","artifact":"libciris_verify_ffi.so"}'
           native+=',{"os":"ubuntu-latest","target":"aarch64-unknown-linux-gnu","artifact":"libciris_verify_ffi.so","cross":true}'
           native+=',{"os":"windows-latest","target":"x86_64-pc-windows-msvc","artifact":"ciris_verify_ffi.dll"}'
-          if [ "$MACOS" = true ]; then
+          if [ "$MACOS" = true ] || [ "$MACOS_TEST" = true ]; then
             test_os+=',"macos-latest"'
+          fi
+          if [ "$MACOS" = true ]; then
             native+=',{"os":"macos-latest","target":"x86_64-apple-darwin","artifact":"libciris_verify_ffi.dylib"}'
             native+=',{"os":"macos-latest","target":"aarch64-apple-darwin","artifact":"libciris_verify_ffi.dylib"}'
           fi
@@ -73,7 +84,7 @@ jobs:
             echo "test_os=[$test_os]"
             echo "native=[$native]"
           } >> "$GITHUB_OUTPUT"
-          echo "macOS legs: $MACOS"
+          echo "macOS legs: all=$MACOS test=$MACOS_TEST"
 
   # ==========================================================================
   # Version Consistency Check
@@ -813,7 +824,8 @@ jobs:
   build-ios:
     name: Build (iOS ${{ matrix.target }})
     # macOS runners only on request (see `plan`).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full')
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -922,7 +934,8 @@ jobs:
   conformance-macos:
     name: Conformance (macOS)
     # macOS runners only on request (see `plan`).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full')
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
     runs-on: macos-latest
     # macOS runners are slow; a COLD `cargo build --release` (cache miss) plus the
     # conformance script routinely exceeded a 10-min job budget, which killed the
