@@ -402,6 +402,13 @@ jobs:
         run: cargo nextest run --all --profile ci
         env:
           PROPTEST_CASES: 64
+      - name: Keyring link slots on this OS (FSD-009 §5.2 durable store)
+        # The slot's durable write is platform code: fsync on Linux,
+        # F_FULLFSYNC on macOS, FlushFileBuffers and a write-through
+        # MoveFileExW on Windows. `--all` above builds default features, which
+        # leave `link` off, so the slot tests run here on each runner's own
+        # file system.
+        run: cargo nextest run -p ciris-keyring --profile ci --features link
 
       # Save the warmed cache (main only; PRs restore but never save).
       - uses: CIRISAI/CIRISCache/save@v1

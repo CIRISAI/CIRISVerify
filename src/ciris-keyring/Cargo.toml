@@ -45,6 +45,12 @@ keyring-storage = ["fs", "dep:keyring"]
 # Used by CIRISPersist's cold-path PQC fill-in flow (federation_keys etc.) so
 # downstream consumers don't reach into the ml-dsa crate directly.
 pqc-ml-dsa = ["ciris-crypto/pqc-ml-dsa", "ciris-crypto/ed25519", "ciris-crypto/composite", "ciris-crypto/self-enc", "ciris-crypto/hybrid-kex"]
+# FSD-009 §5–§6: the slot of the hardened link (`link_slot`): one stored state
+# for each pair of devices, written by the durable store call of the tier the
+# keyring selected, behind an exclusive lock on its directory. Draws every
+# fresh string and trade half from the health-latched RNG (`random`, already
+# on in the base ciris-crypto dependency).
+link = ["fs", "ciris-crypto/link", "dep:zeroize"]
 
 [dependencies]
 async-trait.workspace = true
@@ -86,6 +92,8 @@ dirs = { version = "6", optional = true }
 aes-gcm = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
+# Wipes a slot's stored state once loaded (`link` only).
+zeroize = { workspace = true, optional = true }
 
 # Hex encoding for fingerprints
 hex = "0.4"
@@ -122,6 +130,8 @@ jni = { version = "0.21", optional = true }
 tokio = { version = "1.41", features = ["rt"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+# fcntl(F_FULLFSYNC) for the durable store (FSD-009 §5.2).
+libc = "0.2"
 security-framework = "2.9"
 security-framework-sys = "2.9"
 core-foundation = "0.9"
@@ -137,6 +147,8 @@ block2 = "0.6"
 # (musl, the wheel, cross) with zero libtss2 DT_NEEDED.
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# fcntl(F_FULLFSYNC) for the durable store (FSD-009 §5.2).
+libc = "0.2"
 security-framework = "2.9"
 security-framework-sys = "2.9"
 core-foundation = "0.9"
@@ -146,7 +158,9 @@ core-foundation-sys = "0.8"
 secret-service = { version = "3.0", features = ["rt-tokio-crypto-rust"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-winapi = { version = "0.3", features = ["wincred"] }
+# `winbase`: MoveFileExW with MOVEFILE_WRITE_THROUGH for the durable store
+# (FSD-009 §5.2).
+winapi = { version = "0.3", features = ["wincred", "winbase"] }
 # Windows NCrypt API for TPM via Platform Crypto Provider (experimental)
 windows = { version = "0.58", features = [
     "Win32_Security_Cryptography",

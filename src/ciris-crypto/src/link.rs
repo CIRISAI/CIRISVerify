@@ -43,6 +43,18 @@
 //! secret in memory has one half at a time and an attempt finishes on no other
 //! secret. Dropping either gives the half up.
 //!
+//! ## The owning form
+//!
+//! A half that must outlive one call (a handshake holds it across messages)
+//! takes the owning form: [`Secret::into_offer`] and [`Secret::into_answer`]
+//! take a boxed secret, and [`OwnedOffer`] and [`OwnedAttempt`] own it. Each
+//! step is the borrowing form's step on the same state, so the two give the
+//! same proofs, keys and states. The rule is the same: the half owns its one
+//! secret, so a secret has one half at a time and an attempt finishes on no
+//! other secret. Where the borrowing form would drop the half, the owning form
+//! hands the secret back ([`OwnedOffer::give_up`], [`OwnedAttempt::give_up`],
+//! [`Refusal::into_secret`]), still in the one allocation it was boxed in.
+//!
 //! ## What the caller must do, and this module cannot check
 //!
 //! - `x` is an output the exchange derives for this use alone, at least
@@ -458,16 +470,33 @@ impl Secret {
     /// [`LinkError::Unsaved`] when the state has changed since `save` last
     /// handed it out.
     pub fn offer(&mut self, fresh: &[u8]) -> Result<Offer<'_>, LinkError> {
+        self.may_offer(fresh)?;
+        Ok(Offer {
+            s: self,
+            fresh: fresh.to_vec(),
+        })
+    }
+
+    /// The refusals of [`Self::offer`], in its order.
+    fn may_offer(&self, fresh: &[u8]) -> Result<(), LinkError> {
         if fresh.len() < MIN_FRESH {
             return Err(LinkError::Malformed);
         }
         if !self.saved.get() {
             return Err(LinkError::Unsaved);
         }
-        Ok(Offer {
-            s: self,
-            fresh: fresh.to_vec(),
-        })
+        Ok(())
+    }
+
+    /// The refusals of [`Self::answer`], in its order.
+    fn may_answer(&self, theirs: &[u8], mine: &[u8], x: &[u8]) -> Result<(), LinkError> {
+        if theirs.len() < MIN_FRESH || mine.len() < MIN_FRESH || x.len() < MIN_X {
+            return Err(LinkError::Malformed);
+        }
+        if !self.saved.get() {
+            return Err(LinkError::Unsaved);
+        }
+        Ok(())
     }
 
     /// The responder's half of a session: answer an offer. `theirs` is the
@@ -489,33 +518,15 @@ impl Secret {
         x: &[u8],
         rest: &[u8],
     ) -> Result<(Attempt<'_>, Proof), LinkError> {
-        if theirs.len() < MIN_FRESH || mine.len() < MIN_FRESH || x.len() < MIN_X {
-            return Err(LinkError::Malformed);
-        }
-        if !self.saved.get() {
-            return Err(LinkError::Unsaved);
-        }
+        self.may_answer(theirs, mine, x)?;
         let transcript = whole_transcript(theirs, mine, rest);
         Ok(self.start(Role::Responder, x, transcript))
     }
 
     /// Open an attempt under the current value and make this end's proof.
     fn start(&mut self, role: Role, x: &[u8], transcript: Vec<u8>) -> (Attempt<'_>, Proof) {
-        let prk = prk_under(&self.value, x, &transcript);
-        let proof = proof_of(&prk, role);
-        (
-            Attempt {
-                s: self,
-                role,
-                transcript,
-                x: Zeroizing::new(x.to_vec()),
-                prk,
-                confirmed: false,
-                tries: 0,
-                refused: [[0u8; VALUE_LEN]; MAX_TRIES as usize],
-            },
-            proof,
-        )
+        let (core, proof) = Core::start(self, role, x, transcript);
+        (Attempt { s: self, core }, proof)
     }
 
     /// The whole durable state, [`STATE`] bytes, and marks the state as
@@ -665,6 +676,20 @@ impl<'a> Offer<'a> {
 /// drop.
 pub struct Attempt<'a> {
     s: &'a mut Secret,
+    core: Core,
+}
+
+impl core::fmt::Debug for Attempt<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.core.debug("Attempt", f)
+    }
+}
+
+/// What an attempt holds beside its secret. The borrowing [`Attempt`] and the
+/// owning [`OwnedAttempt`] are each one of these with their secret, and every
+/// step of either is a step of this, so the two give the same proofs, keys
+/// and states.
+struct Core {
     role: Role,
     transcript: Vec<u8>,
     x: Zeroizing<Vec<u8>>,
@@ -675,13 +700,107 @@ pub struct Attempt<'a> {
     refused: [Proof; MAX_TRIES as usize],
 }
 
-impl core::fmt::Debug for Attempt<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Attempt")
+impl Core {
+    /// Open an attempt under `s`'s current value and make this end's proof.
+    fn start(s: &Secret, role: Role, x: &[u8], transcript: Vec<u8>) -> (Self, Proof) {
+        let prk = prk_under(&s.value, x, &transcript);
+        let proof = proof_of(&prk, role);
+        (
+            Self {
+                role,
+                transcript,
+                x: Zeroizing::new(x.to_vec()),
+                prk,
+                confirmed: false,
+                tries: 0,
+                refused: [[0u8; VALUE_LEN]; MAX_TRIES as usize],
+            },
+            proof,
+        )
+    }
+
+    const fn closed(&self) -> bool {
+        !self.confirmed && self.tries >= MAX_TRIES
+    }
+
+    fn debug(&self, name: &str, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct(name)
             .field("role", &self.role)
             .field("confirmed", &self.confirmed)
             .field("tries", &self.tries)
             .finish_non_exhaustive()
+    }
+
+    /// [`Attempt::accept`], on the secret `s` this attempt was opened on.
+    fn accept(&mut self, s: &mut Secret, theirs: &Proof) -> Result<Accepted, LinkError> {
+        if self.confirmed {
+            return Ok(Accepted::Confirmed);
+        }
+        if self.tries >= MAX_TRIES {
+            return Err(LinkError::Closed);
+        }
+        // Nothing this attempt holds changes until a proof matches, so a proof
+        // it refused once it refuses again, and its own proof sent back to it
+        // matches nothing. Proofs are public; these comparisons hide nothing.
+        let mut seen = Choice::from(0u8);
+        for refused in self.refused.iter().take(usize::from(self.tries)) {
+            seen |= refused.ct_eq(theirs);
+        }
+        seen |= proof_of(&self.prk, self.role).ct_eq(theirs);
+        if bool::from(seen) {
+            return Err(LinkError::Unconfirmed);
+        }
+
+        let want = self.role.other();
+        let own = proof_of(&self.prk, want).ct_eq(theirs);
+
+        // The SEARCH values that follow this end's own. All are computed and
+        // compared; the first that matched is kept by a constant-time select.
+        let mut found = Choice::from(0u8);
+        let mut hit_value = Zeroizing::new([0u8; VALUE_LEN]);
+        let mut hit_prk = Zeroizing::new([0u8; VALUE_LEN]);
+        let mut v = Zeroizing::new(*s.value);
+        for _ in 0..SEARCH {
+            let next = step(&v);
+            *v = *next;
+            let p = prk_under(&v, &self.x, &self.transcript);
+            let take = proof_of(&p, want).ct_eq(theirs) & !found;
+            select_into(&mut hit_value, &v, take);
+            select_into(&mut hit_prk, &p, take);
+            found |= take;
+        }
+
+        // Whether a proof matched, and whether this end moved, is shown by
+        // what this end sends next; which later value matched is not.
+        if bool::from(own) {
+            self.confirmed = true;
+            return Ok(Accepted::Confirmed);
+        }
+        if bool::from(found) {
+            *s.value = *hit_value;
+            *self.prk = *hit_prk;
+            self.confirmed = true;
+            s.saved.set(false);
+            return Ok(Accepted::Moved(proof_of(&self.prk, self.role)));
+        }
+        if let Some(slot) = self.refused.get_mut(usize::from(self.tries)) {
+            *slot = *theirs;
+        }
+        self.tries = self.tries.saturating_add(1);
+        Err(LinkError::Unconfirmed)
+    }
+
+    /// [`Attempt::finish`], on the secret `s` this attempt was opened on.
+    fn finish(&self, s: &mut Secret) -> Result<SessionKey, LinkError> {
+        if !self.confirmed {
+            return Err(LinkError::Unconfirmed);
+        }
+        let key = session_key(&self.prk);
+        let next = step(&s.value);
+        *s.value = *next;
+        s.proven = true;
+        s.saved.set(false);
+        Ok(SessionKey(key))
     }
 }
 
@@ -701,20 +820,20 @@ impl Attempt<'_> {
     /// This end's role in the attempt.
     #[must_use]
     pub const fn role(&self) -> Role {
-        self.role
+        self.core.role
     }
 
     /// A proof has matched.
     #[must_use]
     pub const fn confirmed(&self) -> bool {
-        self.confirmed
+        self.core.confirmed
     }
 
     /// The attempt has refused [`MAX_TRIES`] different proofs and is not
     /// confirmed: every later [`Self::accept`] is [`LinkError::Closed`].
     #[must_use]
     pub const fn closed(&self) -> bool {
-        !self.confirmed && self.tries >= MAX_TRIES
+        self.core.closed()
     }
 
     /// The secret's state as it stands now, for storing after
@@ -744,61 +863,7 @@ impl Attempt<'_> {
     /// - [`LinkError::Closed`]: the attempt had already refused [`MAX_TRIES`]
     ///   different proofs. It looks at nothing.
     pub fn accept(&mut self, theirs: &Proof) -> Result<Accepted, LinkError> {
-        if self.confirmed {
-            return Ok(Accepted::Confirmed);
-        }
-        if self.tries >= MAX_TRIES {
-            return Err(LinkError::Closed);
-        }
-        // Nothing this attempt holds changes until a proof matches, so a proof
-        // it refused once it refuses again, and its own proof sent back to it
-        // matches nothing. Proofs are public; these comparisons hide nothing.
-        let mut seen = Choice::from(0u8);
-        for refused in self.refused.iter().take(usize::from(self.tries)) {
-            seen |= refused.ct_eq(theirs);
-        }
-        seen |= proof_of(&self.prk, self.role).ct_eq(theirs);
-        if bool::from(seen) {
-            return Err(LinkError::Unconfirmed);
-        }
-
-        let want = self.role.other();
-        let own = proof_of(&self.prk, want).ct_eq(theirs);
-
-        // The SEARCH values that follow this end's own. All are computed and
-        // compared; the first that matched is kept by a constant-time select.
-        let mut found = Choice::from(0u8);
-        let mut hit_value = Zeroizing::new([0u8; VALUE_LEN]);
-        let mut hit_prk = Zeroizing::new([0u8; VALUE_LEN]);
-        let mut v = Zeroizing::new(*self.s.value);
-        for _ in 0..SEARCH {
-            let next = step(&v);
-            *v = *next;
-            let p = prk_under(&v, &self.x, &self.transcript);
-            let take = proof_of(&p, want).ct_eq(theirs) & !found;
-            select_into(&mut hit_value, &v, take);
-            select_into(&mut hit_prk, &p, take);
-            found |= take;
-        }
-
-        // Whether a proof matched, and whether this end moved, is shown by
-        // what this end sends next; which later value matched is not.
-        if bool::from(own) {
-            self.confirmed = true;
-            return Ok(Accepted::Confirmed);
-        }
-        if bool::from(found) {
-            *self.s.value = *hit_value;
-            *self.prk = *hit_prk;
-            self.confirmed = true;
-            self.s.saved.set(false);
-            return Ok(Accepted::Moved(proof_of(&self.prk, self.role)));
-        }
-        if let Some(slot) = self.refused.get_mut(usize::from(self.tries)) {
-            *slot = *theirs;
-        }
-        self.tries = self.tries.saturating_add(1);
-        Err(LinkError::Unconfirmed)
+        self.core.accept(self.s, theirs)
     }
 
     /// End a confirmed attempt and move the secret on by one step. Returns the
@@ -811,15 +876,7 @@ impl Attempt<'_> {
     /// nothing further than [`Self::accept`] already has, and the attempt is
     /// given up.
     pub fn finish(self) -> Result<SessionKey, LinkError> {
-        if !self.confirmed {
-            return Err(LinkError::Unconfirmed);
-        }
-        let key = session_key(&self.prk);
-        let next = step(&self.s.value);
-        *self.s.value = *next;
-        self.s.proven = true;
-        self.s.saved.set(false);
-        Ok(SessionKey(key))
+        self.core.finish(self.s)
     }
 }
 
@@ -827,6 +884,212 @@ impl Attempt<'_> {
 fn select_into(dst: &mut [u8; VALUE_LEN], src: &[u8; VALUE_LEN], take: Choice) {
     for (d, s) in dst.iter_mut().zip(src.iter()) {
         d.conditional_assign(s, take);
+    }
+}
+
+// ------------------------------------------------------------- the owning form
+
+/// A refusal of the owning form: what was refused, and the secret, handed
+/// back as it was before the call. `Debug` prints the refusal and nothing of
+/// the secret.
+pub struct Refusal {
+    error: LinkError,
+    secret: Box<Secret>,
+}
+
+impl Refusal {
+    /// What was refused.
+    #[must_use]
+    pub const fn error(&self) -> LinkError {
+        self.error
+    }
+
+    /// The secret, handed back.
+    #[must_use]
+    pub fn into_secret(self) -> Box<Secret> {
+        self.secret
+    }
+}
+
+impl core::fmt::Debug for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Refusal")
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Secret {
+    /// [`Self::offer`] in the owning form: the offer owns the secret, so it can
+    /// be kept across messages. The secret stays in one allocation while it is
+    /// held; [`OwnedOffer::give_up`] hands it back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::offer`], with the secret handed back unchanged.
+    pub fn into_offer(self: Box<Self>, fresh: &[u8]) -> Result<OwnedOffer, Refusal> {
+        if let Err(error) = self.may_offer(fresh) {
+            return Err(Refusal {
+                error,
+                secret: self,
+            });
+        }
+        Ok(OwnedOffer {
+            s: self,
+            fresh: fresh.to_vec(),
+        })
+    }
+
+    /// [`Self::answer`] in the owning form: the attempt owns the secret.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::answer`], with the secret handed back unchanged.
+    pub fn into_answer(
+        self: Box<Self>,
+        theirs: &[u8],
+        mine: &[u8],
+        x: &[u8],
+        rest: &[u8],
+    ) -> Result<(OwnedAttempt, Proof), Refusal> {
+        if let Err(error) = self.may_answer(theirs, mine, x) {
+            return Err(Refusal {
+                error,
+                secret: self,
+            });
+        }
+        let transcript = whole_transcript(theirs, mine, rest);
+        let (core, proof) = Core::start(&self, Role::Responder, x, transcript);
+        Ok((OwnedAttempt { s: self, core }, proof))
+    }
+}
+
+/// [`Offer`] in the owning form: the initiator's half before the far end has
+/// answered, owning its secret. Opened once; [`Self::give_up`] ends it and
+/// hands the secret back, and its fresh bytes are never used again.
+///
+/// Not `Clone`; `Debug` prints nothing of the secret.
+pub struct OwnedOffer {
+    s: Box<Secret>,
+    fresh: Vec<u8>,
+}
+
+impl core::fmt::Debug for OwnedOffer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("OwnedOffer { .. }")
+    }
+}
+
+impl OwnedOffer {
+    /// The fresh bytes this offer was made with, to send to the far end.
+    #[must_use]
+    pub fn fresh(&self) -> &[u8] {
+        &self.fresh
+    }
+
+    /// [`Offer::open`] in the owning form.
+    ///
+    /// # Errors
+    ///
+    /// As [`Offer::open`]. A refusal ends the offer and hands the secret back
+    /// unchanged.
+    pub fn open(
+        self,
+        theirs: &[u8],
+        x: &[u8],
+        rest: &[u8],
+    ) -> Result<(OwnedAttempt, Proof), Refusal> {
+        let Self { s, fresh } = self;
+        if theirs.len() < MIN_FRESH || x.len() < MIN_X {
+            return Err(Refusal {
+                error: LinkError::Malformed,
+                secret: s,
+            });
+        }
+        let transcript = whole_transcript(&fresh, theirs, rest);
+        let (core, proof) = Core::start(&s, Role::Initiator, x, transcript);
+        Ok((OwnedAttempt { s, core }, proof))
+    }
+
+    /// End the offer unopened and hand the secret back. Nothing in it has
+    /// changed.
+    #[must_use]
+    pub fn give_up(self) -> Box<Secret> {
+        self.s
+    }
+}
+
+/// [`Attempt`] in the owning form: one try at a session that owns its secret,
+/// so it can be kept across messages and finishes on no other secret. Each
+/// step is the step of [`Attempt`] of the same name.
+///
+/// Not `Clone`; `Debug` prints nothing secret. `prk` and `x` are zeroized on
+/// drop.
+pub struct OwnedAttempt {
+    s: Box<Secret>,
+    core: Core,
+}
+
+impl core::fmt::Debug for OwnedAttempt {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.core.debug("OwnedAttempt", f)
+    }
+}
+
+impl OwnedAttempt {
+    /// This end's role in the attempt.
+    #[must_use]
+    pub const fn role(&self) -> Role {
+        self.core.role
+    }
+
+    /// A proof has matched.
+    #[must_use]
+    pub const fn confirmed(&self) -> bool {
+        self.core.confirmed
+    }
+
+    /// As [`Attempt::closed`].
+    #[must_use]
+    pub const fn closed(&self) -> bool {
+        self.core.closed()
+    }
+
+    /// As [`Attempt::save`].
+    #[must_use]
+    pub fn save(&self) -> SavedState {
+        self.s.save()
+    }
+
+    /// As [`Attempt::accept`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Attempt::accept`].
+    pub fn accept(&mut self, theirs: &Proof) -> Result<Accepted, LinkError> {
+        self.core.accept(&mut self.s, theirs)
+    }
+
+    /// As [`Attempt::finish`], handing the stepped secret back with the
+    /// session key. **Store the secret before using the key.**
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Unconfirmed`] when the attempt is not confirmed, with the
+    /// secret handed back as [`Self::accept`] left it.
+    pub fn finish(self) -> Result<(Box<Secret>, SessionKey), Refusal> {
+        let Self { mut s, core } = self;
+        match core.finish(&mut s) {
+            Ok(key) => Ok((s, key)),
+            Err(error) => Err(Refusal { error, secret: s }),
+        }
+    }
+
+    /// End the attempt and hand the secret back as [`Self::accept`] left it:
+    /// unchanged unless a proof moved it, and then not yet saved.
+    #[must_use]
+    pub fn give_up(self) -> Box<Secret> {
+        self.s
     }
 }
 
@@ -993,7 +1256,7 @@ mod tests {
         let shown = format!("{a:?}");
         assert!(shown.starts_with("Attempt {"), "{shown}");
         assert!(!shown.contains("prk"), "{shown}");
-        let far = proof_of(&a.prk, Role::Initiator);
+        let far = proof_of(&a.core.prk, Role::Initiator);
         assert_eq!(a.accept(&far), Ok(Accepted::Confirmed));
         let key = a.finish().expect("finish");
         assert_eq!(format!("{key:?}"), "SessionKey(..)");
@@ -1031,5 +1294,269 @@ mod tests {
         let _ = s.save();
         let offer = s.offer_random().expect("offer");
         assert_eq!(offer.fresh().len(), FRESH_RANDOM_LEN);
+    }
+
+    // ---------------------------------------------------------- the owning form
+
+    /// A saved secret `k` steps past the value `v0`.
+    fn at(v0: &[u8; 32], k: usize, proven: bool) -> Secret {
+        let mut v = Zeroizing::new(*v0);
+        for _ in 0..k {
+            let n = step(&v);
+            *v = *n;
+        }
+        Secret {
+            value: v,
+            proven,
+            saved: Cell::new(true),
+        }
+    }
+
+    fn enc(r: &Result<Accepted, LinkError>) -> Vec<u8> {
+        match r {
+            Ok(Accepted::Confirmed) => b"confirmed".to_vec(),
+            Ok(Accepted::Moved(p)) => [b"moved:".as_slice(), p.as_slice()].concat(),
+            Err(e) => e.code().as_bytes().to_vec(),
+        }
+    }
+
+    /// What one session in the order of FSD-009 §4.4 shows: every proof sent,
+    /// every answer of `accept`, both keys, and both stored states after.
+    type Trace = Vec<(&'static str, Vec<u8>)>;
+
+    const F_I: [u8; 32] = [0x40; 32];
+    const F_R: [u8; 32] = [0x80; 32];
+    const X: [u8; 32] = [0xc0; 32];
+    const REST: &[u8] = b"caller part";
+
+    fn run_borrowing(si: &mut Secret, sr: &mut Secret) -> Trace {
+        let mut t: Trace = Vec::new();
+        let mut init_key = None;
+        let mut resp_key = None;
+        {
+            let offer = si.offer(&F_I).expect("offer");
+            let (mut ar, proof_r) = sr.answer(&F_I, &F_R, &X, REST).expect("answer");
+            t.push(("msg2.proof_r", proof_r.to_vec()));
+            let (mut ai, proof_i) = offer.open(&F_R, &X, REST).expect("open");
+            t.push(("own proof_i", proof_i.to_vec()));
+            let ri = ai.accept(&proof_r);
+            t.push(("initiator looks at proof_r", enc(&ri)));
+            let msg4 = match ri {
+                Ok(Accepted::Moved(p)) => p,
+                _ => proof_i,
+            };
+            t.push(("msg4", msg4.to_vec()));
+            let rr = ar.accept(&msg4);
+            t.push(("responder looks at msg4", enc(&rr)));
+            let msg5 = match rr {
+                Ok(Accepted::Moved(p)) => Some(p),
+                _ => None,
+            };
+            if ar.confirmed() {
+                resp_key = Some(ar.finish().expect("finish").as_bytes().to_vec());
+            }
+            if !ai.confirmed() {
+                if let Some(p) = msg5 {
+                    let r5 = ai.accept(&p);
+                    t.push(("initiator looks at msg5", enc(&r5)));
+                }
+            }
+            if ai.confirmed() {
+                init_key = Some(ai.finish().expect("finish").as_bytes().to_vec());
+            }
+        }
+        t.push(("initiator key", init_key.unwrap_or_default()));
+        t.push(("responder key", resp_key.unwrap_or_default()));
+        t.push(("initiator state", si.save().as_bytes().to_vec()));
+        t.push(("responder state", sr.save().as_bytes().to_vec()));
+        t
+    }
+
+    fn run_owning(si: Box<Secret>, sr: Box<Secret>) -> Trace {
+        let mut t: Trace = Vec::new();
+        let offer = si.into_offer(&F_I).expect("offer");
+        let (mut ar, proof_r) = sr.into_answer(&F_I, &F_R, &X, REST).expect("answer");
+        t.push(("msg2.proof_r", proof_r.to_vec()));
+        let (mut ai, proof_i) = offer.open(&F_R, &X, REST).expect("open");
+        t.push(("own proof_i", proof_i.to_vec()));
+        let ri = ai.accept(&proof_r);
+        t.push(("initiator looks at proof_r", enc(&ri)));
+        let msg4 = match ri {
+            Ok(Accepted::Moved(p)) => p,
+            _ => proof_i,
+        };
+        t.push(("msg4", msg4.to_vec()));
+        let rr = ar.accept(&msg4);
+        t.push(("responder looks at msg4", enc(&rr)));
+        let msg5 = match rr {
+            Ok(Accepted::Moved(p)) => Some(p),
+            _ => None,
+        };
+        let (sr, resp_key) = if ar.confirmed() {
+            let (s, k) = ar.finish().expect("finish");
+            (s, k.as_bytes().to_vec())
+        } else {
+            (ar.give_up(), Vec::new())
+        };
+        if !ai.confirmed() {
+            if let Some(p) = msg5 {
+                let r5 = ai.accept(&p);
+                t.push(("initiator looks at msg5", enc(&r5)));
+            }
+        }
+        let (si, init_key) = if ai.confirmed() {
+            let (s, k) = ai.finish().expect("finish");
+            (s, k.as_bytes().to_vec())
+        } else {
+            (ai.give_up(), Vec::new())
+        };
+        t.push(("initiator key", init_key));
+        t.push(("responder key", resp_key));
+        t.push(("initiator state", si.save().as_bytes().to_vec()));
+        t.push(("responder state", sr.save().as_bytes().to_vec()));
+        t
+    }
+
+    /// The owning form gives the borrowing form's proofs, answers, keys and
+    /// states: in step, each end 1 to 4 behind, and 5 apart either way.
+    #[test]
+    fn the_owning_form_gives_the_same_proofs_and_keys() {
+        let v0 = [0x5au8; 32];
+        let mut cases = vec![(0usize, 0usize), (0, 5), (5, 0), (3, 3)];
+        for k in 1..=SEARCH {
+            cases.push((0, k)); // the initiator is k behind
+            cases.push((k, 0)); // the responder is k behind
+        }
+        for (ki, kr) in cases {
+            for proven in [false, true] {
+                let mut bi = at(&v0, ki, proven);
+                let mut br = at(&v0, kr, proven);
+                let borrowed = run_borrowing(&mut bi, &mut br);
+                let owned =
+                    run_owning(Box::new(at(&v0, ki, proven)), Box::new(at(&v0, kr, proven)));
+                assert_eq!(owned, borrowed, "initiator at {ki}, responder at {kr}");
+                let keys: Vec<_> = borrowed
+                    .iter()
+                    .filter(|(n, _)| n.ends_with("key"))
+                    .map(|(_, k)| k.clone())
+                    .collect();
+                if ki.abs_diff(kr) <= SEARCH {
+                    assert_eq!(keys[0], keys[1], "{ki}/{kr}: both ends hold one key");
+                    assert_eq!(keys[0].len(), VALUE_LEN);
+                } else {
+                    assert!(keys.iter().all(Vec::is_empty), "{ki}/{kr}: no key");
+                }
+            }
+        }
+    }
+
+    /// FSD-009 §10.1, run through the owning form.
+    #[test]
+    fn the_first_answer_through_the_owning_form() {
+        let run = |start: u8| -> [u8; 32] {
+            core::array::from_fn(|i| start + u8::try_from(i).expect("under 32"))
+        };
+        let mine = run(0x00);
+        let theirs = [0xa5u8; 32];
+        let (f_i, f_r, x) = (run(0x40), run(0x80), run(0xc0));
+        let rest = b"caller part";
+        let traded = "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba\
+                      0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954";
+        let after = "060100010100aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c00\
+                     0000000000000000000000000000000000000000000000000000000000000000236c96bed0fa26e0";
+
+        let si = Box::new(Secret::trade(&mine, &theirs).expect("trade"));
+        let sr = Box::new(Secret::trade(&theirs, &mine).expect("trade"));
+        assert_eq!(hex::encode(si.save().as_bytes()), traded);
+        assert_eq!(hex::encode(sr.save().as_bytes()), traded);
+
+        let offer = si.into_offer(&f_i).expect("offer");
+        assert_eq!(offer.fresh(), f_i.as_slice());
+        let (mut ar, proof_r) = sr.into_answer(&f_i, &f_r, &x, rest).expect("answer");
+        assert_eq!(
+            hex::encode(proof_r),
+            "62ef136955ad56aa794159330d2f394b02787d1e1b7b8eba9609fe7b98e84d5b"
+        );
+        let (mut ai, proof_i) = offer.open(&f_r, &x, rest).expect("open");
+        assert_eq!(
+            hex::encode(proof_i),
+            "86d7b25c48cd33b774c54dbf1d79e24d702f59ad8190e0ff4624edc01970486c"
+        );
+        assert_eq!(ai.accept(&proof_r), Ok(Accepted::Confirmed));
+        assert_eq!(ar.accept(&proof_i), Ok(Accepted::Confirmed));
+        let k_l = "cef656ca028f70ab196d0e70551c7e49b26d773aa6cccb47e5db0067799f6956";
+        for a in [ai, ar] {
+            let (s, key) = a.finish().expect("finish");
+            assert_eq!(hex::encode(key.as_bytes()), k_l);
+            assert_eq!(hex::encode(s.save().as_bytes()), after);
+        }
+    }
+
+    /// Every refusal and every give-up hands the secret back as it was.
+    #[test]
+    fn the_owning_form_hands_the_secret_back() {
+        let v0 = [0x33u8; 32];
+        let before = at(&v0, 0, false).save();
+        let same = |s: &Secret| assert_eq!(s.save().as_bytes(), before.as_bytes());
+
+        // offer: fresh too short, then a state not saved
+        let r = Box::new(at(&v0, 0, false))
+            .into_offer(&[1u8; 15])
+            .expect_err("short");
+        assert_eq!(r.error(), LinkError::Malformed);
+        same(&r.into_secret());
+        let unsaved = Box::new(at(&v0, 0, false));
+        unsaved.saved.set(false);
+        let r = unsaved.into_offer(&F_I).expect_err("unsaved");
+        assert_eq!(r.error(), LinkError::Unsaved);
+        assert!(format!("{r:?}").starts_with("Refusal { error: Unsaved"));
+
+        // answer: x too short
+        let r = Box::new(at(&v0, 0, false))
+            .into_answer(&F_I, &F_R, &[0u8; 31], REST)
+            .expect_err("short x");
+        assert_eq!(r.error(), LinkError::Malformed);
+        same(&r.into_secret());
+
+        // open: their fresh bytes too short; give up an offer unopened
+        let offer = Box::new(at(&v0, 0, false)).into_offer(&F_I).expect("offer");
+        assert_eq!(format!("{offer:?}"), "OwnedOffer { .. }");
+        let r = offer.open(&[0u8; 15], &X, REST).expect_err("short");
+        same(&r.into_secret());
+        same(
+            &Box::new(at(&v0, 0, false))
+                .into_offer(&F_I)
+                .expect("offer")
+                .give_up(),
+        );
+
+        // an attempt that refuses: give it up, or finish it unconfirmed
+        let (mut a, own) = Box::new(at(&v0, 0, false))
+            .into_answer(&F_I, &F_R, &X, REST)
+            .expect("answer");
+        let shown = format!("{a:?}");
+        assert!(shown.starts_with("OwnedAttempt {"), "{shown}");
+        assert!(!shown.contains("prk"), "{shown}");
+        assert_eq!(a.accept(&own), Err(LinkError::Unconfirmed));
+        assert_eq!(a.accept(&[9u8; 32]), Err(LinkError::Unconfirmed));
+        same(&a.give_up());
+        let (a, _) = Box::new(at(&v0, 0, false))
+            .into_answer(&F_I, &F_R, &X, REST)
+            .expect("answer");
+        let r = a.finish().expect_err("unconfirmed");
+        assert_eq!(r.error(), LinkError::Unconfirmed);
+        same(&r.into_secret());
+
+        // MAX_TRIES different bad proofs close it, as the borrowing form does
+        let (mut a, _) = Box::new(at(&v0, 0, false))
+            .into_answer(&F_I, &F_R, &X, REST)
+            .expect("answer");
+        for i in 0..MAX_TRIES {
+            assert!(!a.closed());
+            assert_eq!(a.accept(&[i; 32]), Err(LinkError::Unconfirmed));
+        }
+        assert!(a.closed());
+        assert_eq!(a.accept(&[0xee; 32]), Err(LinkError::Closed));
+        same(&a.give_up());
     }
 }

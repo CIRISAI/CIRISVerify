@@ -1,0 +1,1674 @@
+//! FSD-009 §5 and §6: the **slot** of the hardened link.
+//!
+//! One stored state of [`ciris_crypto::link`] (78 bytes, FSD-009 §3.4) for
+//! each pair of devices, sealed by the storage tier the keyring selects for
+//! the store's directory (TPM plugin, Secure Enclave, Android Keystore or
+//! software) and written by that tier's durable store call
+//! ([`SecureBlobStorage::store_durable`], FSD-009 §5.2).
+//! `FSD/FSD-009_HARDENED_LINK.md` is normative. **It has not survived outside
+//! attack.**
+//!
+//! ## The calls (FSD-009 §6.1; the names are provisional)
+//!
+//! ```text
+//! let slots = LinkSlots::open(alias, dir, local_name)?;  // exclusive; durable storage or a refusal
+//!
+//! let half = slots.trade_begin()?;                   // 32 bytes to show the far device
+//! slots.trade_complete(peer, half, &theirs)?;        // stored before it returns; never replaces a slot
+//! slots.remove(peer)?;                               // only on the person's act
+//! LinkSlots::remove_store(alias, dir)?;              // only on the person's act; needs no open store
+//!
+//! // initiator
+//! let hold = slots.hold(peer)?;                      // None: no slot.  Busy: a hold is out
+//! let offer = hold.offer()?;                         // draws f_i; offer.fresh() goes into msg1
+//! let (attempt, proof_i) = offer.open(&f_r, &x, &caller_part)?;
+//! match attempt.settle(&proof_r)? { … }
+//!
+//! // responder
+//! let mut hold = slots.hold_to_answer(peer)?;        // applies FSD-009 §6.3
+//! let f_r = hold.fresh()?;                           // drawn once
+//! let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
+//! match attempt.settle(&proof_i)? { … }
+//! ```
+//!
+//! [`LinkAttempt::settle`] is `accept`, then `finish`, then the durable
+//! write, as one call ([`Settled`]). The session key and a reply leave the
+//! keyring only after the write has returned. If the write fails nothing is
+//! released, the live secret is discarded, and the slot's state is loaded
+//! again from the store (FSD-009 §6.2).
+//!
+//! ## What the slot keeps
+//!
+//! - **One live secret for each stored state** (§5.4): [`LinkSlots::open`]
+//!   takes an exclusive, non-blocking lock on the directory and holds it, and
+//!   a slot gives out one hold at a time ([`LinkSlotError::Busy`]).
+//! - **Newest only** (§5.3): one file for each slot; a state is loaded when
+//!   the slot is first held, and from then on the live secret is the only
+//!   source, except after a write that failed.
+//! - **Never exported** (§5.5): no call returns the stored state or the value,
+//!   and `Debug` prints none of it. A slot that is damaged, malformed,
+//!   unsupported or unreadable is reported as that ([`SlotRefusal`]), never as
+//!   absent, and a store that holds slots or may is never opened as empty
+//!   ([`OpenRefused`]).
+//! - **Names** (§5.7): a slot is named `SHA-256("ciris-link-slot/1" ‖
+//!   u16_be(len) ‖ peer name)` in lowercase hex, the length big-endian as in
+//!   `ciris_crypto::transit`'s `bound`. A store records its local name at the
+//!   first trade and refuses to open under another.
+//! - **Caller rules** (§8): fresh bytes are drawn by the keyring from the
+//!   health-latched RNG and handed out once (rule 1); fresh bytes answered are
+//!   remembered for each peer, in memory, for [`DEFAULT_ANSWER_MEMORY`] unless
+//!   set (rule 2); one hold at a time and §6.3 (rule 4); the write inside
+//!   `settle` (rule 5); the lock and newest-only (rule 6); a slot in any state
+//!   is reported, so the handshake can refuse a session without the link
+//!   (rule 7).
+//!
+//! ## What it cannot keep
+//!
+//! The directory's place is the caller's: it must be in no backup and no
+//! sync. An older state put back whole is not seen. Storage that keeps what
+//! was overwritten, and the copies an operating system makes, are FSD-009
+//! §9.2's.
+
+use std::collections::{HashMap, VecDeque};
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use ciris_crypto::link::{
+    self, Accepted, LinkError, OwnedAttempt, OwnedOffer, Proof, Role, Secret, SessionKey,
+    TradeHalf, FRESH_RANDOM_LEN, VALUE_LEN,
+};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+use crate::storage::{self, durable, SecureBlobStorage};
+
+/// The domain of a slot's name (FSD-009 §5.7).
+const SLOT_NAME_DOMAIN: &[u8] = b"ciris-link-slot/1";
+/// The key id under which a store records its local name.
+const LOCAL_NAME_ID: &str = "local_name";
+/// The file in the store's directory whose lock is the store's.
+pub const LOCK_FILE: &str = "ciris-link-slots.lock";
+/// The longest alias a store takes.
+pub const MAX_ALIAS_LEN: usize = 64;
+/// How long a slot remembers the fresh bytes it answered (caller rule 2),
+/// unless [`LinkSlots::set_answer_memory`] sets another.
+pub const DEFAULT_ANSWER_MEMORY: Duration = Duration::from_secs(600);
+/// The most answered fresh strings a slot remembers; past it the oldest is
+/// forgotten first.
+pub const MAX_ANSWERS_REMEMBERED: usize = 1024;
+
+// ------------------------------------------------------------------- refusals
+
+/// Why [`LinkSlots::open`] refused. Apart from [`Self::InvalidName`], every
+/// refusal is a store that holds slots, or that may (FSD-009 §5.5). While
+/// `open` refuses, the caller runs no session with any peer;
+/// [`LinkSlots::remove_store`] is the person's way out (§5.8).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum OpenRefused {
+    /// Another process (or another open store) holds the directory's lock,
+    /// and may complete a trade at any moment.
+    #[error("link slots: another holder has the store")]
+    Locked,
+    /// The store was opened under another local name.
+    #[error("link slots: the store was opened under another local name")]
+    LocalNameChanged,
+    /// The store holds a slot or a recorded name, and its storage does not
+    /// keep the promise of FSD-009 §5.2.
+    #[error("link slots: the store holds slots and its storage is not durable")]
+    NotDurable,
+    /// The directory cannot be listed.
+    #[error("link slots: the directory cannot be listed: {reason}")]
+    Unlistable {
+        /// What the system said.
+        reason: String,
+    },
+    /// The directory cannot be locked.
+    #[error("link slots: the directory cannot be locked: {reason}")]
+    Unlockable {
+        /// What the system said.
+        reason: String,
+    },
+    /// The storage tier the directory's keys live in cannot be opened.
+    #[error("link slots: the storage tier cannot be opened: {reason}")]
+    StorageUnavailable {
+        /// What the tier said.
+        reason: String,
+    },
+    /// The recorded local name is there and cannot be read.
+    #[error("link slots: the recorded local name cannot be read: {reason}")]
+    NameUnreadable {
+        /// What the tier said.
+        reason: String,
+    },
+    /// The store holds slots and no recorded local name.
+    #[error("link slots: the store holds slots and no recorded local name")]
+    NameMissing,
+    /// The alias or the local name is out of bounds: an alias of 1 to
+    /// [`MAX_ALIAS_LEN`] ASCII letters, digits, `_` or `-`; a name of 1 to
+    /// 65,535 bytes. Not a state of the store.
+    #[error("link slots: alias or name out of bounds")]
+    InvalidName,
+}
+
+impl OpenRefused {
+    /// The stable name of the refusal.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Locked => "locked",
+            Self::LocalNameChanged => "local_name_changed",
+            Self::NotDurable => "not_durable",
+            Self::Unlistable { .. } => "unlistable",
+            Self::Unlockable { .. } => "unlockable",
+            Self::StorageUnavailable { .. } => "storage_unavailable",
+            Self::NameUnreadable { .. } => "name_unreadable",
+            Self::NameMissing => "name_missing",
+            Self::InvalidName => "invalid_name",
+        }
+    }
+}
+
+/// How a slot's stored state was refused when it was loaded. A slot refused
+/// is never absent: sessions with that peer are refused until the two people
+/// remove it and trade again (FSD-009 §5.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SlotRefusal {
+    /// [`LinkError::Damaged`]: storage damaged the state or wrote it in part.
+    Damaged,
+    /// [`LinkError::Malformed`]: a shape no `save` gives.
+    Malformed,
+    /// [`LinkError::Unsupported`]: a well-formed state this cut does not run.
+    Unsupported,
+    /// The slot's file is there and cannot be read or unsealed.
+    Unreadable,
+}
+
+impl SlotRefusal {
+    /// The stable name of the refusal.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Damaged => "damaged",
+            Self::Malformed => "malformed",
+            Self::Unsupported => "unsupported",
+            Self::Unreadable => "unreadable",
+        }
+    }
+
+    fn of(e: LinkError) -> Self {
+        match e {
+            LinkError::Malformed => Self::Malformed,
+            LinkError::Unsupported => Self::Unsupported,
+            _ => Self::Damaged,
+        }
+    }
+}
+
+/// Every refusal of an open store and its holds.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum LinkSlotError {
+    /// The slot's hold is out, or (FSD-009 §6.3) this end keeps its own offer
+    /// and refuses to answer. A removal is refused while a hold is out.
+    #[error("link slot: busy")]
+    Busy,
+    /// The slot's stored state was refused when loaded.
+    #[error("link slot: refused ({})", .0.code())]
+    Refused(SlotRefusal),
+    /// `trade_complete` never replaces a slot.
+    #[error("link slot: a slot exists for this peer")]
+    SlotExists,
+    /// The store's storage does not keep the promise of FSD-009 §5.2, so the
+    /// store does not trade.
+    #[error("link slot: the storage is not durable")]
+    NotDurable,
+    /// A peer name out of bounds (1 to 65,535 bytes), or the local name
+    /// itself; or an alias out of bounds.
+    #[error("link slot: name out of bounds")]
+    InvalidName,
+    /// The hold is no longer this handle's: its offer gave way to the peer's
+    /// (FSD-009 §6.3), so a reply for it finds nothing to open.
+    #[error("link slot: the hold was given up")]
+    GaveWay,
+    /// The responder's fresh bytes were already handed out.
+    #[error("link slot: fresh bytes already handed out")]
+    FreshTaken,
+    /// `answer` before `fresh`: the responder's fresh bytes come first.
+    #[error("link slot: fresh bytes not yet drawn")]
+    FreshNotDrawn,
+    /// These fresh bytes were already answered (caller rule 2).
+    #[error("link slot: offer already answered")]
+    AlreadyAnswered,
+    /// A refusal of the session part.
+    #[error("link slot: {}", .0.code())]
+    Link(LinkError),
+    /// A durable write failed. Nothing was released; the slot's state was
+    /// loaded again from the store.
+    #[error("link slot: durable write failed: {reason}")]
+    WriteFailed {
+        /// What the tier said.
+        reason: String,
+    },
+    /// Another storage error (listing, removal).
+    #[error("link slot: storage: {reason}")]
+    Storage {
+        /// What the system said.
+        reason: String,
+    },
+    /// `remove_store` found the store held by another.
+    #[error("link slot: another holder has the store")]
+    Locked,
+    /// A lock was poisoned by a panic.
+    #[error("link slot: poisoned")]
+    Poisoned,
+}
+
+impl LinkSlotError {
+    /// The stable name of the refusal.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Refused(_) => "refused",
+            Self::SlotExists => "slot_exists",
+            Self::NotDurable => "not_durable",
+            Self::InvalidName => "invalid_name",
+            Self::GaveWay => "gave_way",
+            Self::FreshTaken => "fresh_taken",
+            Self::FreshNotDrawn => "fresh_not_drawn",
+            Self::AlreadyAnswered => "already_answered",
+            Self::Link(_) => "link",
+            Self::WriteFailed { .. } => "write_failed",
+            Self::Storage { .. } => "storage",
+            Self::Locked => "locked",
+            Self::Poisoned => "poisoned",
+        }
+    }
+}
+
+fn storage_error(e: &impl core::fmt::Display) -> LinkSlotError {
+    LinkSlotError::Storage {
+        reason: e.to_string(),
+    }
+}
+
+// ----------------------------------------------------------------- measurements
+
+/// What a store reports (FSD-009 §5.6): flat measurements, no tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StoreReport {
+    /// The storage tier is hardware-backed. The software tier is not: it
+    /// keeps its master key in a file beside the slots, so a copy of the
+    /// directory is a copy of every secret in it.
+    pub hardware_backed: bool,
+    /// The storage keeps the promise of FSD-009 §5.2. A store whose storage
+    /// does not opens only empty, and does not trade.
+    pub durable: bool,
+    /// Slots the store holds, in any state.
+    pub slots: usize,
+    /// The local name is recorded.
+    pub local_name_recorded: bool,
+}
+
+/// What a slot reports (FSD-009 §5.6): flat measurements, no tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SlotReport {
+    /// A slot exists for the peer, in any state.
+    pub exists: bool,
+    /// An attempt has confirmed and finished under the slot's secret. `None`
+    /// when there is no slot or its state was refused.
+    pub proven: Option<bool>,
+    /// The secret was traded at contact. `None` as for `proven`.
+    pub strong: Option<bool>,
+    /// A hold is out.
+    pub held: bool,
+    /// The last load of the slot was refused, and how.
+    pub load_refused: Option<SlotRefusal>,
+}
+
+// ---------------------------------------------------------------------- names
+
+fn name_len(name: &str) -> Option<u16> {
+    if name.is_empty() {
+        return None;
+    }
+    u16::try_from(name.len()).ok()
+}
+
+fn valid_alias(alias: &str) -> bool {
+    !alias.is_empty()
+        && alias.len() <= MAX_ALIAS_LEN
+        && alias
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A slot's name: `SHA-256("ciris-link-slot/1" ‖ u16_be(len) ‖ peer name)` in
+/// lowercase hex (FSD-009 §5.7). `None` for a name out of bounds.
+#[must_use]
+pub fn slot_name(peer: &str) -> Option<String> {
+    let len = name_len(peer)?;
+    let mut h = Sha256::new();
+    h.update(SLOT_NAME_DOMAIN);
+    h.update(len.to_be_bytes());
+    h.update(peer.as_bytes());
+    Some(hex::encode(h.finalize()))
+}
+
+fn is_slot_name(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// FSD-009 §6.3: names compare by their bytes from the first, and a name that
+/// is the start of a longer one sorts first. The end whose name sorts second
+/// gives its own offer up.
+fn gives_way(local: &str, peer: &str) -> bool {
+    local.as_bytes() > peer.as_bytes()
+}
+
+// -------------------------------------------------------------- the directory
+
+/// What a file in the store's directory is to the store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum StoreFile {
+    /// A slot's file (the tier's, under any suffix but the temporary one).
+    Slot(String),
+    /// A temporary file a stopped write of a slot left.
+    SlotTemp(String),
+    /// The recorded local name.
+    Name,
+    /// A temporary file a stopped write of the name left.
+    NameTemp,
+    /// A file a stopped durability probe left.
+    Probe,
+}
+
+fn classify(alias: &str, file_name: &str) -> Option<StoreFile> {
+    if file_name.starts_with(durable::PROBE_PREFIX) {
+        return Some(StoreFile::Probe);
+    }
+    let rest = file_name.strip_prefix(alias)?.strip_prefix('.')?;
+    let id = rest.split('.').next().unwrap_or(rest);
+    let temp = file_name.ends_with(durable::TEMP_SUFFIX);
+    if is_slot_name(id) {
+        Some(if temp {
+            StoreFile::SlotTemp(id.to_string())
+        } else {
+            StoreFile::Slot(id.to_string())
+        })
+    } else if id == LOCAL_NAME_ID {
+        Some(if temp {
+            StoreFile::NameTemp
+        } else {
+            StoreFile::Name
+        })
+    } else {
+        None
+    }
+}
+
+/// The store's files in its directory. Listing fails on any entry the system
+/// cannot read, so nothing that could be a slot is passed over.
+#[derive(Default)]
+struct Listing {
+    files: Vec<(StoreFile, PathBuf)>,
+}
+
+impl Listing {
+    fn read(alias: &str, dir: &Path) -> io::Result<Self> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                // No tier writes a name that is not UTF-8.
+                continue;
+            };
+            if let Some(kind) = classify(alias, name) {
+                files.push((kind, entry.path()));
+            }
+        }
+        Ok(Self { files })
+    }
+
+    fn slot_names(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .files
+            .iter()
+            .filter_map(|(k, _)| match k {
+                StoreFile::Slot(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    fn has_name(&self) -> bool {
+        self.files.iter().any(|(k, _)| *k == StoreFile::Name)
+    }
+
+    /// The paths of the files `which` picks.
+    fn paths(&self, which: impl Fn(&StoreFile) -> bool) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|(k, _)| which(k))
+            .map(|(_, p)| p.clone())
+            .collect()
+    }
+
+    /// The files a write or a probe that was cut short left: never a state.
+    fn leftovers(&self) -> Vec<PathBuf> {
+        self.paths(|k| {
+            matches!(
+                k,
+                StoreFile::SlotTemp(_) | StoreFile::NameTemp | StoreFile::Probe
+            )
+        })
+    }
+
+    /// Every file of the slot `id`, its temporary files included.
+    fn files_of(&self, id: &str) -> Vec<PathBuf> {
+        self.paths(|k| matches!(k, StoreFile::Slot(i) | StoreFile::SlotTemp(i) if i == id))
+    }
+
+    /// Whether the slot `id` has a file that is not a temporary one.
+    fn holds(&self, id: &str) -> bool {
+        self.files
+            .iter()
+            .any(|(k, _)| matches!(k, StoreFile::Slot(i) if i == id))
+    }
+
+    fn every_slot_file(&self) -> Vec<PathBuf> {
+        self.paths(|k| matches!(k, StoreFile::Slot(_) | StoreFile::SlotTemp(_)))
+    }
+
+    fn every_name_file(&self) -> Vec<PathBuf> {
+        self.paths(|k| matches!(k, StoreFile::Name | StoreFile::NameTemp | StoreFile::Probe))
+    }
+}
+
+/// Remove `files`, then flush `dir`. A file already gone is not an error.
+fn remove_files(dir: &Path, files: &[PathBuf]) -> io::Result<()> {
+    for f in files {
+        match std::fs::remove_file(f) {
+            Ok(()) => {},
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+    }
+    durable::flush_dir(dir)
+}
+
+fn parent_of(dir: &Path) -> Option<&Path> {
+    match dir.parent() {
+        Some(p) if p.as_os_str().is_empty() => Some(Path::new(".")),
+        other => other,
+    }
+}
+
+enum LockRefused {
+    Locked,
+    Other(io::Error),
+}
+
+/// Take the directory's exclusive lock without waiting.
+fn lock_dir(dir: &Path) -> Result<File, LockRefused> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(LOCK_FILE))
+        .map_err(LockRefused::Other)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(LockRefused::Locked),
+        Err(std::fs::TryLockError::Error(e)) => Err(LockRefused::Other(e)),
+    }
+}
+
+/// The directory, created when it is absent. Absent is the one case where
+/// `open` may answer an empty store without listing.
+fn prepare_dir(dir: &Path) -> Result<(), OpenRefused> {
+    match std::fs::metadata(dir) {
+        Ok(m) if m.is_dir() => Ok(()),
+        Ok(_) => Err(OpenRefused::Unlistable {
+            reason: "not a directory".to_string(),
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(dir).map_err(|e| OpenRefused::Unlistable {
+                reason: e.to_string(),
+            })
+        },
+        Err(e) => Err(OpenRefused::Unlistable {
+            reason: e.to_string(),
+        }),
+    }
+}
+
+// ------------------------------------------------------------------ the state
+
+/// Where a slot's live secret is.
+enum Live {
+    /// Listed, not yet loaded.
+    Unloaded,
+    /// Loaded and refused.
+    Refused(SlotRefusal),
+    /// Loaded, and no hold is out.
+    Idle(Box<Secret>),
+    /// A hold is out: its number, its end, and its half.
+    Held { hold: u64, role: Role, half: Half },
+    /// Removed.
+    Gone,
+    /// Taken for the length of one call, under the slot's lock.
+    Vacant,
+}
+
+/// What a hold has made of the secret so far.
+enum Half {
+    Secret(Box<Secret>),
+    Offer(OwnedOffer),
+    /// Boxed: an attempt is far larger than the other halves.
+    Attempt(Box<OwnedAttempt>),
+}
+
+impl Half {
+    fn give_up(self) -> Box<Secret> {
+        match self {
+            Self::Secret(s) => s,
+            Self::Offer(o) => o.give_up(),
+            Self::Attempt(a) => a.give_up(),
+        }
+    }
+}
+
+struct Entry {
+    name: String,
+    live: Live,
+    proven: Option<bool>,
+    strong: Option<bool>,
+    load_refused: Option<SlotRefusal>,
+    /// Fresh bytes answered, oldest first (caller rule 2). Not secret, never
+    /// stored.
+    answered: VecDeque<(Instant, Vec<u8>)>,
+}
+
+impl Entry {
+    fn new(name: String, live: Live) -> Self {
+        Self {
+            name,
+            live,
+            proven: None,
+            strong: None,
+            load_refused: None,
+            answered: VecDeque::new(),
+        }
+    }
+
+    fn held_by(&self, hold: u64) -> bool {
+        matches!(self.live, Live::Held { hold: h, .. } if h == hold)
+    }
+
+    /// Take the half out if `hold` is still this slot's hold. The caller puts
+    /// a state back on every path.
+    fn take_half(&mut self, hold: u64) -> Result<(Role, Half), LinkSlotError> {
+        match std::mem::replace(&mut self.live, Live::Vacant) {
+            Live::Held {
+                hold: h,
+                role,
+                half,
+            } if h == hold => Ok((role, half)),
+            other => {
+                self.live = other;
+                Err(LinkSlotError::GaveWay)
+            },
+        }
+    }
+
+    fn forget_answers(&mut self, now: Instant, memory: Duration) {
+        while let Some((at, _)) = self.answered.front() {
+            if now.saturating_duration_since(*at) >= memory {
+                self.answered.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn remember_answer(&mut self, now: Instant, fresh: &[u8]) {
+        if self.answered.len() >= MAX_ANSWERS_REMEMBERED {
+            self.answered.pop_front();
+        }
+        self.answered.push_back((now, fresh.to_vec()));
+    }
+}
+
+struct Index {
+    name_recorded: bool,
+    slots: HashMap<String, Arc<Mutex<Entry>>>,
+}
+
+struct Inner {
+    alias: String,
+    dir: PathBuf,
+    local_name: String,
+    storage: Box<dyn SecureBlobStorage>,
+    durable: bool,
+    hardware_backed: bool,
+    index: Mutex<Index>,
+    next_hold: AtomicU64,
+    answer_memory_ms: AtomicU64,
+    /// The directory's lock, held while the store is open.
+    _lock: File,
+}
+
+fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>, LinkSlotError> {
+    m.lock().map_err(|_| LinkSlotError::Poisoned)
+}
+
+impl Inner {
+    /// Load the slot's stored state into its entry: idle, or refused.
+    fn load_into(&self, e: &mut Entry) {
+        let loaded = match self.storage.load(&e.name) {
+            Ok(bytes) => {
+                let bytes = Zeroizing::new(bytes);
+                Secret::load(&bytes).map_err(SlotRefusal::of)
+            },
+            Err(err) => {
+                tracing::warn!(error = %err, "link slot: stored state cannot be read");
+                Err(SlotRefusal::Unreadable)
+            },
+        };
+        match loaded {
+            Ok(s) => {
+                e.proven = Some(s.proven());
+                e.strong = Some(s.strong());
+                e.load_refused = None;
+                e.live = Live::Idle(Box::new(s));
+            },
+            Err(r) => {
+                tracing::warn!(refusal = r.code(), "link slot: stored state refused");
+                e.proven = None;
+                e.strong = None;
+                e.load_refused = Some(r);
+                e.live = Live::Refused(r);
+            },
+        }
+    }
+
+    fn ensure_loaded(&self, e: &mut Entry) {
+        if matches!(e.live, Live::Unloaded) {
+            self.load_into(e);
+        }
+    }
+
+    /// Put a secret back as the slot's idle secret. One that is not as stored
+    /// is discarded, and the stored state loaded again.
+    fn put_back(&self, e: &mut Entry, s: Box<Secret>) {
+        if s.saved() {
+            e.live = Live::Idle(s);
+        } else {
+            drop(s);
+            self.load_into(e);
+        }
+    }
+
+    /// FSD-009 §6.2: finish, then the one durable write, then release. If the
+    /// write fails nothing is released, and the stored state is loaded again.
+    fn finish_and_store(
+        &self,
+        e: &mut Entry,
+        a: OwnedAttempt,
+    ) -> Result<SessionKey, LinkSlotError> {
+        let (s, key) = match a.finish() {
+            Ok(done) => done,
+            Err(refusal) => {
+                let error = refusal.error();
+                drop(refusal);
+                self.load_into(e);
+                return Err(LinkSlotError::Link(error));
+            },
+        };
+        let state = s.save();
+        match self.storage.store_durable(&e.name, state.as_bytes()) {
+            Ok(()) => {
+                drop(state);
+                e.proven = Some(s.proven());
+                e.strong = Some(s.strong());
+                e.live = Live::Idle(s);
+                Ok(key)
+            },
+            Err(err) => {
+                drop(state);
+                drop(key);
+                drop(s);
+                tracing::warn!(
+                    error = %err,
+                    "link slot: durable write failed; nothing released, the stored state is loaded again"
+                );
+                self.load_into(e);
+                Err(LinkSlotError::WriteFailed {
+                    reason: err.to_string(),
+                })
+            },
+        }
+    }
+
+    fn new_hold(&self) -> u64 {
+        self.next_hold.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn answer_memory(&self) -> Duration {
+        Duration::from_millis(self.answer_memory_ms.load(Ordering::Relaxed))
+    }
+}
+
+// --------------------------------------------------------------------- slots
+
+/// The slots of one store: one directory, one alias, one local name, held
+/// exclusively while this value lives. Cheap to share across threads behind a
+/// reference; holds are `Send`.
+pub struct LinkSlots {
+    inner: Arc<Inner>,
+}
+
+impl core::fmt::Debug for LinkSlots {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LinkSlots")
+            .field("durable", &self.inner.durable)
+            .field("hardware_backed", &self.inner.hardware_backed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LinkSlots {
+    /// Open the store in `dir` under `alias`, as the device named
+    /// `local_name` (FSD-009 §5.5, §5.7).
+    ///
+    /// Takes an exclusive, non-blocking lock on the directory and holds it
+    /// while the store is open; the storage tier is the one the alias's keys
+    /// already live in, else the best available now
+    /// ([`storage::create_platform_storage`]). An absent directory is created
+    /// and opens empty. A directory that is listed and holds no slot and no
+    /// recorded name opens empty. Every other case either opens the slots it
+    /// holds or refuses.
+    ///
+    /// An empty store whose storage does not keep the promise of FSD-009 §5.2
+    /// opens, reports it, and refuses to trade.
+    ///
+    /// # Errors
+    ///
+    /// [`OpenRefused`].
+    pub fn open(alias: &str, dir: impl AsRef<Path>, local_name: &str) -> Result<Self, OpenRefused> {
+        let dir = dir.as_ref();
+        if !valid_alias(alias) || name_len(local_name).is_none() {
+            return Err(OpenRefused::InvalidName);
+        }
+        prepare_dir(dir)?;
+        let lock = lock_for_open(dir)?;
+        let storage = storage::create_platform_storage(alias, dir).map_err(|e| {
+            OpenRefused::StorageUnavailable {
+                reason: e.to_string(),
+            }
+        })?;
+        Self::open_locked(alias, dir, local_name, lock, storage)
+    }
+
+    /// [`Self::open`] over a storage the test supplies.
+    #[cfg(test)]
+    pub(crate) fn open_with_storage(
+        alias: &str,
+        dir: impl AsRef<Path>,
+        local_name: &str,
+        storage: Box<dyn SecureBlobStorage>,
+    ) -> Result<Self, OpenRefused> {
+        let dir = dir.as_ref();
+        if !valid_alias(alias) || name_len(local_name).is_none() {
+            return Err(OpenRefused::InvalidName);
+        }
+        prepare_dir(dir)?;
+        let lock = lock_for_open(dir)?;
+        Self::open_locked(alias, dir, local_name, lock, storage)
+    }
+
+    fn open_locked(
+        alias: &str,
+        dir: &Path,
+        local_name: &str,
+        lock: File,
+        storage: Box<dyn SecureBlobStorage>,
+    ) -> Result<Self, OpenRefused> {
+        let listing = Listing::read(alias, dir).map_err(|e| OpenRefused::Unlistable {
+            reason: e.to_string(),
+        })?;
+        // A temporary file is a write a stop cut short: never a state.
+        for leftover in listing.leftovers() {
+            let _ = std::fs::remove_file(&leftover);
+        }
+        let names = listing.slot_names();
+        let name_recorded = listing.has_name();
+        if name_recorded {
+            match storage.load(LOCAL_NAME_ID) {
+                Ok(recorded) if recorded == local_name.as_bytes() => {},
+                Ok(_) => return Err(OpenRefused::LocalNameChanged),
+                Err(e) => {
+                    return Err(OpenRefused::NameUnreadable {
+                        reason: e.to_string(),
+                    })
+                },
+            }
+        } else if !names.is_empty() {
+            return Err(OpenRefused::NameMissing);
+        }
+        let durable = storage.check_durable().is_ok();
+        if (name_recorded || !names.is_empty()) && !durable {
+            return Err(OpenRefused::NotDurable);
+        }
+        let slots = names
+            .into_iter()
+            .map(|n| {
+                let entry = Entry::new(n.clone(), Live::Unloaded);
+                (n, Arc::new(Mutex::new(entry)))
+            })
+            .collect();
+        let hardware_backed = storage.is_hardware_backed();
+        Ok(Self {
+            inner: Arc::new(Inner {
+                alias: alias.to_string(),
+                dir: dir.to_path_buf(),
+                local_name: local_name.to_string(),
+                storage,
+                durable,
+                hardware_backed,
+                index: Mutex::new(Index {
+                    name_recorded,
+                    slots,
+                }),
+                next_hold: AtomicU64::new(1),
+                answer_memory_ms: AtomicU64::new(
+                    u64::try_from(DEFAULT_ANSWER_MEMORY.as_millis()).unwrap_or(u64::MAX),
+                ),
+                _lock: lock,
+            }),
+        })
+    }
+
+    /// Remove a whole store (FSD-009 §5.8): every slot, then the recorded
+    /// local name, each followed by a flush of the directory. Needs no open
+    /// store, so it is the way out of a store that refuses to open. Takes the
+    /// store's lock first. Made only on the person's act.
+    ///
+    /// A removal a stop cut short leaves a store that still holds a slot or a
+    /// name, never an empty one, and is run again. The tier's own files (its
+    /// master key or seal file) are left. Removal deletes files; what the
+    /// medium keeps of them is FSD-009 §9.2's.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::Locked`] while another holds the store;
+    /// [`LinkSlotError::InvalidName`] for an alias out of bounds;
+    /// [`LinkSlotError::Storage`] when a file cannot be listed or removed.
+    pub fn remove_store(alias: &str, dir: impl AsRef<Path>) -> Result<(), LinkSlotError> {
+        if !valid_alias(alias) {
+            return Err(LinkSlotError::InvalidName);
+        }
+        let dir = dir.as_ref();
+        match std::fs::metadata(dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(storage_error(&e)),
+            Ok(m) if !m.is_dir() => {
+                return Err(LinkSlotError::Storage {
+                    reason: "not a directory".to_string(),
+                })
+            },
+            Ok(_) => {},
+        }
+        let _lock = lock_dir(dir).map_err(|e| match e {
+            LockRefused::Locked => LinkSlotError::Locked,
+            LockRefused::Other(e) => storage_error(&e),
+        })?;
+        let listing = Listing::read(alias, dir).map_err(|e| storage_error(&e))?;
+        remove_files(dir, &listing.every_slot_file()).map_err(|e| storage_error(&e))?;
+        remove_files(dir, &listing.every_name_file()).map_err(|e| storage_error(&e))?;
+        Ok(())
+    }
+
+    /// Set how long each slot remembers the fresh bytes it answered (caller
+    /// rule 2): at least as long as an attempt may last.
+    pub fn set_answer_memory(&self, memory: Duration) {
+        let ms = u64::try_from(memory.as_millis()).unwrap_or(u64::MAX);
+        self.inner.answer_memory_ms.store(ms, Ordering::Relaxed);
+    }
+
+    /// What the store reports (FSD-009 §5.6).
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::Poisoned`].
+    pub fn report(&self) -> Result<StoreReport, LinkSlotError> {
+        let index = lock(&self.inner.index)?;
+        Ok(StoreReport {
+            hardware_backed: self.inner.hardware_backed,
+            durable: self.inner.durable,
+            slots: index.slots.len(),
+            local_name_recorded: index.name_recorded,
+        })
+    }
+
+    /// Whether a slot exists for `peer`, in any state: readable, refused or
+    /// held. An end that holds a slot for a peer refuses every session with
+    /// that peer that did not confirm under it (caller rule 7).
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::InvalidName`], [`LinkSlotError::Poisoned`].
+    pub fn has_slot(&self, peer: &str) -> Result<bool, LinkSlotError> {
+        let name = self.peer_slot(peer)?;
+        Ok(lock(&self.inner.index)?.slots.contains_key(&name))
+    }
+
+    /// What the slot for `peer` reports (FSD-009 §5.6). Loads its stored
+    /// state if no hold has yet, so `proven` can be shown.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::InvalidName`], [`LinkSlotError::Poisoned`].
+    pub fn slot_report(&self, peer: &str) -> Result<SlotReport, LinkSlotError> {
+        let Some(entry) = self.entry(peer)? else {
+            return Ok(SlotReport {
+                exists: false,
+                proven: None,
+                strong: None,
+                held: false,
+                load_refused: None,
+            });
+        };
+        let mut e = lock(&entry)?;
+        self.inner.ensure_loaded(&mut e);
+        Ok(SlotReport {
+            exists: !matches!(e.live, Live::Gone),
+            proven: e.proven,
+            strong: e.strong,
+            held: matches!(e.live, Live::Held { .. }),
+            load_refused: e.load_refused,
+        })
+    }
+
+    /// The first half of a trade (FSD-009 §6.4): 32 bytes from the
+    /// health-latched RNG, to show the far device and to give back to
+    /// [`Self::trade_complete`].
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::NotDurable`] on storage that does not keep the
+    /// promise of FSD-009 §5.2; `Link(RngUnavailable)` when the RNG refuses.
+    pub fn trade_begin(&self) -> Result<TradeHalf, LinkSlotError> {
+        if !self.inner.durable {
+            return Err(LinkSlotError::NotDurable);
+        }
+        crate::ensure_rng_health_checked()
+            .map_err(|_| LinkSlotError::Link(LinkError::RngUnavailable))?;
+        link::trade_half_random().map_err(LinkSlotError::Link)
+    }
+
+    /// Complete a trade with `peer` (FSD-009 §6.4): the secret is the XOR of
+    /// this device's half and the far device's, stored durably before this
+    /// returns. Records the local name at the store's first trade. Never
+    /// replaces a slot that exists.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::SlotExists`]; [`LinkSlotError::NotDurable`];
+    /// [`LinkSlotError::InvalidName`] (also for the local name itself);
+    /// `Link(Malformed)` for two equal strings; [`LinkSlotError::WriteFailed`],
+    /// after which [`Self::has_slot`] says whether the slot's file was left.
+    pub fn trade_complete(
+        &self,
+        peer: &str,
+        half: TradeHalf,
+        theirs: &[u8; VALUE_LEN],
+    ) -> Result<(), LinkSlotError> {
+        let name = self.peer_slot(peer)?;
+        if !self.inner.durable {
+            return Err(LinkSlotError::NotDurable);
+        }
+        let mut index = lock(&self.inner.index)?;
+        if index.slots.contains_key(&name) {
+            return Err(LinkSlotError::SlotExists);
+        }
+        if self.slot_on_disk(&name) {
+            index.slots.insert(
+                name.clone(),
+                Arc::new(Mutex::new(Entry::new(name, Live::Unloaded))),
+            );
+            return Err(LinkSlotError::SlotExists);
+        }
+        let secret = Secret::trade(half.as_bytes(), theirs).map_err(LinkSlotError::Link)?;
+        drop(half);
+        if !index.name_recorded {
+            // The directory's own entry, then the name.
+            if let Some(parent) = parent_of(&self.inner.dir) {
+                durable::flush_dir(parent).map_err(|e| LinkSlotError::WriteFailed {
+                    reason: e.to_string(),
+                })?;
+            }
+            self.inner
+                .storage
+                .store_durable(LOCAL_NAME_ID, self.inner.local_name.as_bytes())
+                .map_err(|e| LinkSlotError::WriteFailed {
+                    reason: e.to_string(),
+                })?;
+            index.name_recorded = true;
+        }
+        let state = secret.save();
+        let stored = self.inner.storage.store_durable(&name, state.as_bytes());
+        drop(state);
+        match stored {
+            Ok(()) => {
+                let mut entry = Entry::new(name.clone(), Live::Unloaded);
+                entry.proven = Some(secret.proven());
+                entry.strong = Some(secret.strong());
+                entry.live = Live::Idle(Box::new(secret));
+                index.slots.insert(name, Arc::new(Mutex::new(entry)));
+                Ok(())
+            },
+            Err(err) => {
+                drop(secret);
+                if self.slot_on_disk(&name) {
+                    index.slots.insert(
+                        name.clone(),
+                        Arc::new(Mutex::new(Entry::new(name, Live::Unloaded))),
+                    );
+                }
+                Err(LinkSlotError::WriteFailed {
+                    reason: err.to_string(),
+                })
+            },
+        }
+    }
+
+    /// Remove the slot for `peer` (FSD-009 §5.8), only on the person's act.
+    /// Every file of the slot is deleted and the directory flushed. Returns
+    /// whether there was one. A slot refused when loaded is removed like any
+    /// other: removal is the way out of it.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::Busy`] while a hold is out; [`LinkSlotError::Storage`]
+    /// when a file cannot be removed (the slot then reads again from the disk
+    /// at its next hold); [`LinkSlotError::InvalidName`].
+    pub fn remove(&self, peer: &str) -> Result<bool, LinkSlotError> {
+        let name = self.peer_slot(peer)?;
+        let mut index = lock(&self.inner.index)?;
+        let listing =
+            Listing::read(&self.inner.alias, &self.inner.dir).map_err(|e| storage_error(&e))?;
+        let files = listing.files_of(&name);
+        let Some(entry) = index.slots.get(&name).cloned() else {
+            // Not listed at open: a temporary file at most, unless a file
+            // came since.
+            remove_files(&self.inner.dir, &files).map_err(|e| storage_error(&e))?;
+            return Ok(listing.holds(&name));
+        };
+        let mut e = lock(&entry)?;
+        if matches!(e.live, Live::Held { .. }) {
+            return Err(LinkSlotError::Busy);
+        }
+        match remove_files(&self.inner.dir, &files) {
+            Ok(()) => {
+                e.live = Live::Gone;
+                e.proven = None;
+                e.strong = None;
+                e.load_refused = None;
+                e.answered.clear();
+                drop(e);
+                index.slots.remove(&name);
+                Ok(true)
+            },
+            Err(err) => {
+                e.live = Live::Unloaded;
+                Err(storage_error(&err))
+            },
+        }
+    }
+
+    /// The initiator's hold on the slot for `peer` (FSD-009 §4.4 step 1).
+    ///
+    /// `None`: no slot; dial without an offer. A slot whose state was refused
+    /// is not dialled ([`LinkSlotError::Refused`]); a slot whose hold is out is
+    /// not dialled now ([`LinkSlotError::Busy`]).
+    ///
+    /// # Errors
+    ///
+    /// As listed, and [`LinkSlotError::InvalidName`].
+    pub fn hold(&self, peer: &str) -> Result<Option<Hold>, LinkSlotError> {
+        let Some(entry) = self.entry(peer)? else {
+            return Ok(None);
+        };
+        let mut e = lock(&entry)?;
+        self.inner.ensure_loaded(&mut e);
+        match std::mem::replace(&mut e.live, Live::Vacant) {
+            Live::Idle(s) => {
+                let hold = self.inner.new_hold();
+                e.live = Live::Held {
+                    hold,
+                    role: Role::Initiator,
+                    half: Half::Secret(s),
+                };
+                drop(e);
+                Ok(Some(Hold {
+                    h: self.handle(entry, hold),
+                }))
+            },
+            Live::Refused(r) => {
+                e.live = Live::Refused(r);
+                Err(LinkSlotError::Refused(r))
+            },
+            Live::Gone => {
+                e.live = Live::Gone;
+                Ok(None)
+            },
+            other => {
+                e.live = other;
+                Err(LinkSlotError::Busy)
+            },
+        }
+    }
+
+    /// The responder's hold on the slot for `peer`, made after `id_ct` opened
+    /// and showed an offer (FSD-009 §4.4 step 2).
+    ///
+    /// `None`: no slot; answer without the link flag. When this end's own
+    /// offer to `peer` is out (an initiator's hold not yet opened), FSD-009
+    /// §6.3 applies: if this end's name sorts second it gives its offer up
+    /// (that offer then finds nothing to open, [`LinkSlotError::GaveWay`]) and
+    /// answers; if it sorts first it keeps its offer and refuses
+    /// ([`LinkSlotError::Busy`]). Any other hold out is
+    /// [`LinkSlotError::Busy`].
+    ///
+    /// # Errors
+    ///
+    /// As listed, [`LinkSlotError::Refused`] and [`LinkSlotError::InvalidName`].
+    pub fn hold_to_answer(&self, peer: &str) -> Result<Option<AnswerHold>, LinkSlotError> {
+        let Some(entry) = self.entry(peer)? else {
+            return Ok(None);
+        };
+        let mut e = lock(&entry)?;
+        self.inner.ensure_loaded(&mut e);
+        let secret = match std::mem::replace(&mut e.live, Live::Vacant) {
+            Live::Idle(s) => s,
+            Live::Held {
+                hold,
+                role: Role::Initiator,
+                half: half @ (Half::Secret(_) | Half::Offer(_)),
+            } => {
+                if gives_way(&self.inner.local_name, peer) {
+                    half.give_up()
+                } else {
+                    e.live = Live::Held {
+                        hold,
+                        role: Role::Initiator,
+                        half,
+                    };
+                    return Err(LinkSlotError::Busy);
+                }
+            },
+            Live::Refused(r) => {
+                e.live = Live::Refused(r);
+                return Err(LinkSlotError::Refused(r));
+            },
+            Live::Gone => {
+                e.live = Live::Gone;
+                return Ok(None);
+            },
+            other => {
+                e.live = other;
+                return Err(LinkSlotError::Busy);
+            },
+        };
+        if !secret.saved() {
+            // Not reachable: a hold that has not settled leaves the secret as
+            // stored. Kept so that no unsaved state is ever answered from.
+            drop(secret);
+            self.inner.load_into(&mut e);
+            return Err(LinkSlotError::Busy);
+        }
+        let hold = self.inner.new_hold();
+        e.live = Live::Held {
+            hold,
+            role: Role::Responder,
+            half: Half::Secret(secret),
+        };
+        drop(e);
+        Ok(Some(AnswerHold {
+            h: self.handle(entry, hold),
+            fresh: None,
+        }))
+    }
+
+    fn peer_slot(&self, peer: &str) -> Result<String, LinkSlotError> {
+        if peer == self.inner.local_name {
+            return Err(LinkSlotError::InvalidName);
+        }
+        slot_name(peer).ok_or(LinkSlotError::InvalidName)
+    }
+
+    fn entry(&self, peer: &str) -> Result<Option<Arc<Mutex<Entry>>>, LinkSlotError> {
+        let name = self.peer_slot(peer)?;
+        Ok(lock(&self.inner.index)?.slots.get(&name).cloned())
+    }
+
+    /// Whether a file of the slot, other than a temporary one, is in the
+    /// directory. A listing that fails counts as one that found it.
+    fn slot_on_disk(&self, name: &str) -> bool {
+        Listing::read(&self.inner.alias, &self.inner.dir).map_or(true, |l| l.holds(name))
+    }
+
+    fn handle(&self, entry: Arc<Mutex<Entry>>, hold: u64) -> Handle {
+        Handle {
+            inner: Arc::clone(&self.inner),
+            entry,
+            hold,
+        }
+    }
+}
+
+fn lock_for_open(dir: &Path) -> Result<File, OpenRefused> {
+    lock_dir(dir).map_err(|e| match e {
+        LockRefused::Locked => OpenRefused::Locked,
+        LockRefused::Other(e) => OpenRefused::Unlockable {
+            reason: e.to_string(),
+        },
+    })
+}
+
+fn draw_fresh() -> Result<[u8; FRESH_RANDOM_LEN], LinkSlotError> {
+    crate::ensure_rng_health_checked()
+        .map_err(|_| LinkSlotError::Link(LinkError::RngUnavailable))?;
+    link::fresh_random().map_err(LinkSlotError::Link)
+}
+
+// ---------------------------------------------------------------------- holds
+
+/// A slot's hold, behind every public hold type. Dropping it gives the half
+/// up: the secret returns to the slot unchanged, and fresh bytes drawn for it
+/// are never used again.
+struct Handle {
+    inner: Arc<Inner>,
+    entry: Arc<Mutex<Entry>>,
+    hold: u64,
+}
+
+impl Handle {
+    fn lock(&self) -> Result<MutexGuard<'_, Entry>, LinkSlotError> {
+        lock(&self.entry)
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        let Ok(mut e) = self.entry.lock() else {
+            return;
+        };
+        if !e.held_by(self.hold) {
+            return;
+        }
+        match std::mem::replace(&mut e.live, Live::Vacant) {
+            Live::Held { half, .. } => {
+                let s = half.give_up();
+                self.inner.put_back(&mut e, s);
+            },
+            other => e.live = other,
+        }
+    }
+}
+
+/// The initiator's hold on a slot ([`LinkSlots::hold`]).
+pub struct Hold {
+    h: Handle,
+}
+
+impl core::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Hold { .. }")
+    }
+}
+
+impl Hold {
+    /// Make the offer: draws this end's fresh bytes ([`LinkOffer::fresh`],
+    /// for `msg1`) from the health-latched RNG.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::GaveWay`] if the hold was given up (§6.3);
+    /// `Link(RngUnavailable)`. A refusal gives the hold up.
+    pub fn offer(self) -> Result<LinkOffer, LinkSlotError> {
+        let fresh = draw_fresh()?;
+        {
+            let mut e = self.h.lock()?;
+            let (role, half) = e.take_half(self.h.hold)?;
+            match half {
+                Half::Secret(s) => match s.into_offer(&fresh) {
+                    Ok(o) => {
+                        e.live = Live::Held {
+                            hold: self.h.hold,
+                            role,
+                            half: Half::Offer(o),
+                        };
+                    },
+                    Err(r) => {
+                        let error = r.error();
+                        self.h.inner.put_back(&mut e, r.into_secret());
+                        return Err(LinkSlotError::Link(error));
+                    },
+                },
+                other => {
+                    e.live = Live::Held {
+                        hold: self.h.hold,
+                        role,
+                        half: other,
+                    };
+                    return Err(LinkSlotError::GaveWay);
+                },
+            }
+        }
+        Ok(LinkOffer { h: self.h, fresh })
+    }
+}
+
+/// The initiator's offer: its fresh bytes are drawn and the far end has not
+/// answered. Dropping it gives the offer up.
+pub struct LinkOffer {
+    h: Handle,
+    fresh: [u8; FRESH_RANDOM_LEN],
+}
+
+impl core::fmt::Debug for LinkOffer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("LinkOffer { .. }")
+    }
+}
+
+impl LinkOffer {
+    /// This end's fresh bytes, for `msg1`. Not secret.
+    #[must_use]
+    pub fn fresh(&self) -> &[u8; FRESH_RANDOM_LEN] {
+        &self.fresh
+    }
+
+    /// The far end answered with `theirs` (its fresh bytes); `x` and
+    /// `caller_part` are the handshake's (FSD-009 §4.1). Opens the attempt
+    /// and returns it with this end's proof under its current value. Opened
+    /// once; a refusal ends the offer.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::GaveWay`] when the offer gave way to the peer's
+    /// (§6.3): the reply finds nothing to open. `Link(Malformed)` for fresh
+    /// bytes or `x` too short.
+    pub fn open(
+        self,
+        theirs: &[u8],
+        x: &[u8],
+        caller_part: &[u8],
+    ) -> Result<(LinkAttempt, Proof), LinkSlotError> {
+        let proof = {
+            let mut e = self.h.lock()?;
+            let (role, half) = e.take_half(self.h.hold)?;
+            match half {
+                Half::Offer(o) => match o.open(theirs, x, caller_part) {
+                    Ok((a, proof)) => {
+                        e.live = Live::Held {
+                            hold: self.h.hold,
+                            role,
+                            half: Half::Attempt(Box::new(a)),
+                        };
+                        proof
+                    },
+                    Err(r) => {
+                        let error = r.error();
+                        self.h.inner.put_back(&mut e, r.into_secret());
+                        return Err(LinkSlotError::Link(error));
+                    },
+                },
+                other => {
+                    e.live = Live::Held {
+                        hold: self.h.hold,
+                        role,
+                        half: other,
+                    };
+                    return Err(LinkSlotError::GaveWay);
+                },
+            }
+        };
+        Ok((
+            LinkAttempt {
+                h: self.h,
+                role: Role::Initiator,
+            },
+            proof,
+        ))
+    }
+}
+
+/// The responder's hold on a slot ([`LinkSlots::hold_to_answer`]).
+pub struct AnswerHold {
+    h: Handle,
+    fresh: Option<[u8; FRESH_RANDOM_LEN]>,
+}
+
+impl core::fmt::Debug for AnswerHold {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("AnswerHold { .. }")
+    }
+}
+
+impl AnswerHold {
+    /// Draw this end's fresh bytes, once: `h3` covers them, so they come
+    /// before the answer (FSD-009 §6.1).
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::FreshTaken`] on a second call; `Link(RngUnavailable)`.
+    pub fn fresh(&mut self) -> Result<[u8; FRESH_RANDOM_LEN], LinkSlotError> {
+        if self.fresh.is_some() {
+            return Err(LinkSlotError::FreshTaken);
+        }
+        if !self.h.lock()?.held_by(self.h.hold) {
+            return Err(LinkSlotError::GaveWay);
+        }
+        let fresh = draw_fresh()?;
+        self.fresh = Some(fresh);
+        Ok(fresh)
+    }
+
+    /// Answer the offer whose fresh bytes are `theirs`, with the fresh bytes
+    /// [`Self::fresh`] drew; `x` and `caller_part` are the handshake's.
+    /// Returns the attempt and this end's proof under its current value, for
+    /// `msg2`. Nothing in the stored state changes.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::FreshNotDrawn`]; [`LinkSlotError::AlreadyAnswered`]
+    /// for fresh bytes this slot answered within its memory (caller rule 2);
+    /// `Link(Malformed)` for fresh bytes or `x` too short. A refusal gives the
+    /// hold up.
+    pub fn answer(
+        self,
+        theirs: &[u8],
+        x: &[u8],
+        caller_part: &[u8],
+    ) -> Result<(LinkAttempt, Proof), LinkSlotError> {
+        let Some(mine) = self.fresh else {
+            return Err(LinkSlotError::FreshNotDrawn);
+        };
+        let proof = {
+            let mut e = self.h.lock()?;
+            let now = Instant::now();
+            e.forget_answers(now, self.h.inner.answer_memory());
+            if e.answered.iter().any(|(_, f)| f.as_slice() == theirs) {
+                return Err(LinkSlotError::AlreadyAnswered);
+            }
+            let (role, half) = e.take_half(self.h.hold)?;
+            match half {
+                Half::Secret(s) => match s.into_answer(theirs, &mine, x, caller_part) {
+                    Ok((a, proof)) => {
+                        e.remember_answer(now, theirs);
+                        e.live = Live::Held {
+                            hold: self.h.hold,
+                            role,
+                            half: Half::Attempt(Box::new(a)),
+                        };
+                        proof
+                    },
+                    Err(r) => {
+                        let error = r.error();
+                        self.h.inner.put_back(&mut e, r.into_secret());
+                        return Err(LinkSlotError::Link(error));
+                    },
+                },
+                other => {
+                    e.live = Live::Held {
+                        hold: self.h.hold,
+                        role,
+                        half: other,
+                    };
+                    return Err(LinkSlotError::GaveWay);
+                },
+            }
+        };
+        Ok((
+            LinkAttempt {
+                h: self.h,
+                role: Role::Responder,
+            },
+            proof,
+        ))
+    }
+}
+
+/// One try at a session, holding the slot's live secret until it settles or
+/// is dropped.
+pub struct LinkAttempt {
+    h: Handle,
+    role: Role,
+}
+
+impl core::fmt::Debug for LinkAttempt {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LinkAttempt")
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What [`LinkAttempt::settle`] did (FSD-009 §6.1).
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Settled {
+    /// The proof matched this end's value. Finished and stored. Take `K_L`.
+    Done {
+        /// `K_L`, released after the write.
+        key: SessionKey,
+    },
+    /// The far end was ahead. Moved, finished and stored. Send `reply` as
+    /// this end's proof, and take `K_L`.
+    Moved {
+        /// `K_L`, released after the write.
+        key: SessionKey,
+        /// This end's proof under the value it moved to.
+        reply: Proof,
+    },
+    /// No match. Nothing changed, and the attempt is handed back. An
+    /// initiator sends its own proof and waits for one more; a responder
+    /// closes the link.
+    Wait(LinkAttempt),
+    /// The fourth different proof was refused. Close the link. The hold is
+    /// given up.
+    Closed,
+}
+
+impl LinkAttempt {
+    /// This end's role.
+    #[must_use]
+    pub const fn role(&self) -> Role {
+        self.role
+    }
+
+    /// `accept`, then `finish`, then the durable write, as one call (FSD-009
+    /// §6.1, §6.2). The session key and a reply leave only after the write
+    /// has returned.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkSlotError::WriteFailed`]: the write failed; nothing is released,
+    /// the live secret was discarded and the stored state loaded again, and
+    /// the handshake fails. [`LinkSlotError::GaveWay`] if the hold is no
+    /// longer this attempt's.
+    pub fn settle(self, theirs: &Proof) -> Result<Settled, LinkSlotError> {
+        enum Step {
+            Done(SessionKey, Option<Proof>),
+            Wait,
+            Closed,
+        }
+        let step = {
+            let mut e = self.h.lock()?;
+            let (role, half) = e.take_half(self.h.hold)?;
+            let mut a = match half {
+                Half::Attempt(a) => a,
+                other => {
+                    e.live = Live::Held {
+                        hold: self.h.hold,
+                        role,
+                        half: other,
+                    };
+                    return Err(LinkSlotError::GaveWay);
+                },
+            };
+            match a.accept(theirs) {
+                Ok(accepted) => {
+                    let reply = match accepted {
+                        Accepted::Moved(p) => Some(p),
+                        _ => None,
+                    };
+                    let key = self.h.inner.finish_and_store(&mut e, *a)?;
+                    Step::Done(key, reply)
+                },
+                Err(LinkError::Unconfirmed) if !a.closed() => {
+                    e.live = Live::Held {
+                        hold: self.h.hold,
+                        role,
+                        half: Half::Attempt(a),
+                    };
+                    Step::Wait
+                },
+                Err(LinkError::Unconfirmed | LinkError::Closed) => {
+                    self.h.inner.put_back(&mut e, a.give_up());
+                    Step::Closed
+                },
+                Err(other) => {
+                    self.h.inner.put_back(&mut e, a.give_up());
+                    return Err(LinkSlotError::Link(other));
+                },
+            }
+        };
+        Ok(match step {
+            Step::Done(key, None) => Settled::Done { key },
+            Step::Done(key, Some(reply)) => Settled::Moved { key, reply },
+            Step::Wait => Settled::Wait(self),
+            Step::Closed => Settled::Closed,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

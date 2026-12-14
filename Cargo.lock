@@ -746,6 +746,7 @@ dependencies = [
  "hkdf",
  "jni",
  "keyring",
+ "libc",
  "libloading",
  "objc2",
  "objc2-foundation",
@@ -764,6 +765,7 @@ dependencies = [
  "tracing-subscriber",
  "winapi",
  "windows",
+ "zeroize",
 ]
 
 [[package]]
