@@ -33,10 +33,10 @@ test is a loud signal the audit trail no longer verifies.
   **2-of-3 founder cosignatures** (`founder_signatures`, 3 collected) over the
   family envelope. This is the seed for `humanity_accord_genesis()` /
   `HUMANITY_ACCORD_GENESIS_JSON` (accord_genesis.rs): the full founder-signed
-  `SignedCegObject` (`kind: accord_family_genesis`, `key_id: humanity-accord`,
-  3 founder cosignatures).
+  object (`kind: accord_family_genesis`, `key_id: humanity-accord`,
+  3 founder cosignatures), read as `accord_genesis::AccordFamilyGenesis`.
 - `holders/{A1,A2,B1,B2,C1,C2}.json` — per-key bundles: `{ key_id, holder_record
-  (SignedKeyRecord), custody_attestation (SignedCegObject) }`.
+  (a signed key record), custody_attestation (a signed CEG object) }`.
 - `custody_attestations/{A1,A2,B1,B2,C1,C2}.json` — the `portable_2fa` custody
   attestations as standalone CEG objects (the FIPS-YubiKey PIV chain proofs).
 - `yubico-attestation-root-1.pem` — the pinned Yubico trust anchor

@@ -87,7 +87,6 @@ pub mod cache;
 pub mod canonical_subject;
 /// CBOR Common Deterministic Encoding, the edition-2 wire encoding (CC 2.6.1, #326).
 pub mod cde;
-pub mod ceg_outbox;
 /// Does a shipped classification carry policy force? (#238 follow-up) —
 /// every classification states, in the type, whether a consumer may gate on it.
 pub mod classification;
@@ -104,10 +103,7 @@ pub mod edition2;
 pub mod engine;
 pub mod error;
 pub mod fedcode;
-#[cfg(feature = "host")]
-pub mod federation_identity;
 pub mod federation_provenance;
-pub mod federation_self_record;
 pub mod genesis_bundle;
 #[cfg(feature = "host")]
 pub mod hardware_info;
@@ -128,15 +124,10 @@ pub mod namespace_match;
 #[cfg(feature = "host")]
 pub mod parallel_race;
 pub mod play_integrity;
-/// Presentation-surface identifier scope (CIRISConstitution#80) — keeps the
-/// reserved unlinkable-presentation slot reachable.
-pub mod presentation;
 #[cfg(feature = "host")]
 pub mod registry;
 #[cfg(feature = "std")]
 pub mod security;
-pub mod self_at_login;
-pub mod subject_binding;
 /// §19 Holonomic substrate verifiers (CEG 1.0-RC11, CIRISVerify#78) — ALM
 /// capacity authenticity, durable-storage holding claims, WholenessWitness
 /// divergence detection + equivocation, recursive trust bootstrap, A/V chunk

@@ -65,7 +65,6 @@ from ._self_enc import (
     self_enc_pubkeys,
     self_enc_respond,
 )
-from ._federation_identity import create_federation_identity
 from ._evm_tx import keccak256, checksum_address
 from ._raw_verify import verify_ed25519, verify_p256
 from ._accord_invocation import accord_latch_status
@@ -188,7 +187,6 @@ __all__ = [
     "EncryptionPubkeys",
     "self_enc_pubkeys",
     "self_enc_respond",
-    "create_federation_identity",
     "accord_latch_status",
     "test_anchor_compiled_in",
     "canonical_subject",

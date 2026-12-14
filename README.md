@@ -113,7 +113,6 @@ It proves an agent is **authentic** — necessary, not sufficient. Ethical
 
 ```bash
 ciris-verify fedcode new --kind user --label eric-moore     # software keys, with a QR
-ciris-verify identity create --module libykcs11.so --label eric-moore --provision --pin
 ```
 
 ## Documentation
@@ -130,7 +129,6 @@ ciris-verify identity create --module libykcs11.so --label eric-moore --provisio
 | [`docs/CRYPTO_AGILITY.md`](docs/CRYPTO_AGILITY.md) | Algorithm migration posture |
 | [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Benchmark suite, recorded numbers, leak gate |
 | [`docs/SUBSTRATE.md`](docs/SUBSTRATE.md) | Substrate verifiers (CC 6.1): wholeness witness, noise floor, replication |
-| [`docs/FEDERATION_IDENTITY.md`](docs/FEDERATION_IDENTITY.md) | Operator runbook: YubiKey → federation ID |
 | [`FSD/FSD-001`](FSD/FSD-001_CIRISVERIFY_PROTOCOL.md) | Full protocol specification (authoritative) |
 | [`protocol/ciris_verify.proto`](protocol/ciris_verify.proto) | Public gRPC/protobuf API contract |
 

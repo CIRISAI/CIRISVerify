@@ -118,11 +118,13 @@ coordinator assembles the genesis after the quorum verifies
 producers that ran that 2026 ceremony (`produce_accord_holder_record`,
 `co_sign_accord_family`, `assemble_accord_family_genesis`, the `ciris-verify accord`
 CLI), the envelope builder, the public roster and quorum readers and the fixed
-`quorum:2/3` constants were removed in 23.3.3; `accord_family_signing_bytes`
-remains, and the next ceremony is edition 2 (`edition2::genesis`).
+`quorum:2/3` constants were removed in 23.3.3, and `verify_founder_quorum` after
+them (the count over the baked roster is `threshold::verify_threshold_signatures`);
+`accord_family_signing_bytes` remains, and the next ceremony is edition 2
+(`edition2::genesis`).
 
 That genesis object is then **baked** into the verify binary
-(`humanity_accord_genesis() -> Option<&'static SignedCegObject>`), which returns the
+(`humanity_accord_genesis() -> Option<&'static AccordFamilyGenesis>`), which returns the
 ceremony genesis. A build without a pinned genesis returns `None` (no-TOFU: absence
 means "not pinned", **never** "fetch it from a peer" — fetching would be
 trust-on-first-use). The roster is resolved from this **pinned** object only
@@ -202,8 +204,8 @@ The Accord's defensibility depends on using **exact** terms. Two layers, with
 *different* post-quantum properties:
 
 - **Authority layer (the genesis cosign + invocations): fully post-quantum.**
-  `verify_founder_quorum` checks **both halves — Ed25519 *and* ML-DSA-65 — of
-  every founder signature** (hybrid-required). So *who can fire* and
+  `threshold::verify_threshold_signatures` checks **both halves — Ed25519 *and*
+  ML-DSA-65 — of every founder signature** (hybrid-required). So *who can fire* and
   *the act of firing* survive a CRQC.
 - **Custody proof (the hardware-rootedness): classical-strength.** The YubiKey 9c
   attestation chains an **Ed25519** key to genuine FIPS hardware. **No shipping

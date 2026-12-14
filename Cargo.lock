@@ -810,7 +810,6 @@ name = "ciris-verify-core"
 version = "23.16.1"
 dependencies = [
  "android_system_properties",
- "async-trait",
  "base64 0.21.7",
  "chacha20poly1305",
  "ciborium",

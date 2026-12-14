@@ -6,7 +6,7 @@
 > file. Methodology: `~/CIRISAgent/FSD/MISSION_DRIVEN_DEVELOPMENT.md`
 > and the overview at [ciris.ai/mdd](https://ciris.ai/mdd).
 
-**Version**: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
+**Version**: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed; `QuorumPolicy`, `verify_quorum_policy` and `verify_founder_quorum` are removed, so the threshold verifier has one evaluator). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
 **Status**: Active — tracking `main` at v6.11.0. v1.2 adds the HUMANITY_ACCORD
 kill-switch as a first-class mission pillar (§1.7) — the most direct realization
 of the Accord's halt mandate, which had grown from a one-line M-of-N use to a
@@ -411,9 +411,10 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   `src/ciris-verify-core/src/threshold.rs`) — generic hybrid M-of-N
   primitive, built for federation-keyset rotation (#31, since removed) and
   constitutional shutdown (#32 Ask 3). Mitigates single-steward compromise. The federation's
-  *one* quorum rule is **strict majority** (`QuorumPolicy::validate`, `2M > N`,
-  no `M==1` escape); `verify_quorum_policy` (founder-only) and
-  `verify_threshold_signatures` (role-agnostic) are its two evaluators.
+  *one* quorum rule is **strict majority** (`2M > N`, no `M==1` escape):
+  `edition2::strict_majority` on edition 2, and `max(carried M, strict majority
+  of the baked roster)` for the v4 GenesisBundle. `verify_threshold_signatures`
+  (role-agnostic) is the verifier's one evaluator.
 - **The HUMANITY_ACCORD kill-switch surface** (v6.x, §1.7) — the Accord's halt
   mandate as logic, on the threshold primitive:
   - `accord_custody_attestation.rs` — hardware-unforgeable holder custody

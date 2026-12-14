@@ -264,11 +264,10 @@ alters no signed byte, so the producer's signature still verifies.
 **Where verify is behind: unlinkability.** Presenting twice is correlatable via
 stable key identifiers. BBS+ and AnonCreds deliver unlinkable presentation
 today; verify does not. Its position is explicit rather than aspirational —
-unlinkability is a **property commitment with a staged adoption path**,
-ZK-wrapped *unmodified* ML-DSA is the designated candidate, and one
-constraint is enforced in code: identity must stay separable from presentation
-format, so the upgrade is a format addition rather than a re-issuance event
-([`presentation.rs`](../src/ciris-verify-core/src/presentation.rs)).
+unlinkability is a **property commitment with a staged adoption path**, and
+ZK-wrapped *unmodified* ML-DSA is the designated candidate. The intent is that
+identity stays separable from presentation format, so the upgrade is a format
+addition rather than a re-issuance event; no code in verify enforces that today.
 
 ### 12. WebAuthn / passkeys
 

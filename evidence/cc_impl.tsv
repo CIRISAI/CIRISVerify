@@ -32,10 +32,6 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 6.1.2.5	CLM-noise-ejection	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#EjectionVerdict	ciris-verify-core@v12.5.0	b7356b3e70203e07a6423d3aead20cc713cd9fa2e07a805cb5fada154a9b9d9f
 6.1.5	CLM-noise-N5	CIRISVerify	src/ciris-verify-core/src/substrate/durable_storage.rs#retention_decision	ciris-verify-core@v12.5.0	f914367c6f17acd6586f8aba7cbaa228e11fa14d1c014ce74fa8b523c2ef1da7
 6.1.8	CLM-trust	CIRISVerify	src/ciris-verify-core/src/substrate/bootstrap.rs#recursive_trust_bootstrap	ciris-verify-core@v12.5.0	1c0808ad03c00bb712ee48fb4262cbd6272f08442dfba1e79c29cd35a75bbd52
-# 6.1.8 N1 infrastructure admission (CIRISVerify#337): verify_founder_quorum counts
-# M-of-N founders over a caller-supplied roster; head binding absent (it does not
-# check that the roster is the one at the lineage head the row names).
-6.1.8	CLM-trust-infrastructure-founder-quorum	CIRISVerify	src/ciris-verify-core/src/threshold.rs#verify_founder_quorum	ciris-verify-core@v23.0.0	04d29ccc80095dab4b02add412cb79b0348eabf6028b46f9c6b7e088c20abdde
 6.1.2.3	CLM-neff-dominance-gate	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#passes_dominance_gate	ciris-verify-core@v12.5.0	841b2740c83f4d51f62d9fe360b12396e6d42247d16c36f84e88d5c3e953f039
 #
 # ── Known decimal, cited only here ───────────────────────────────────────────
@@ -62,12 +58,10 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 4.2.2.1	CLM-tpm-vendor-anchors	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#TPM_VENDOR_ROOTS	ciris-verify-core@v13.0.0	cb18ccdda7984ae2085a51f8e18da43ce1b7e4d9f8919a6abbc715872bc2ffd1
 3.4.5	CLM-classification-frame	CIRISVerify	src/ciris-verify-core/src/classification.rs#Arity	ciris-verify-core@v13.0.0	b9e5512b354464f31c3c28567f661c5a637ae95297ce70c0963828bbe4349901
 3.4.5	CLM-binding-disposition-split	CIRISVerify	src/ciris-verify-core/src/classification.rs#Gating	ciris-verify-core@v13.0.0	7c10f85d6876603dd0e94f24509989c716e0aafd4d6cc8651ecbd97e2f1b9464
-5.1	CLM-presentation-identifier-scope	CIRISVerify	src/ciris-verify-core/src/presentation.rs#IdentifierScope	ciris-verify-core@v13.0.0	e57ef3645130ebf7add3bad6e376404f5a9e39ee84e70f800439b2ddddc305e8
-2.3.2.1	CLM-subject-binding	CIRISVerify	src/ciris-verify-core/src/subject_binding.rs#SubjectBinding	ciris-verify-core@v13.1.0	652c6849b1fde18c8ae874be3cd6914e3d586b3a0aa9036ec2f31f8d3e3b5abe
-3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/federation_self_record.rs#check_subject_binding	ciris-verify-core@v13.1.0	660a0115fa04445a5e4b9e6766cd2bd4712e35277fd91b3272f154bc366b319a
+3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::resolve	ciris-verify-core@v24.0.0	59da2c68e975276f3e9b5e3a5c0b7dba43919c632d7498b04fc14a3efd478e95
 5.4.6	CLM-scope-destination	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_destination	ciris-crypto@v13.4.0	03bf980fb4e553c7e8051fdaa6de0eda0f53b5cb058633cd6059c29e3f146a9d
 5.4.6	CLM-announce-suppress	CIRISVerify	src/ciris-verify-core/src/announce_policy.rs#may_announce	ciris-verify-core@v13.6.0	569aa21d308a3c9aaa397e116f31cfe6dc078d0467f90720a4757c82cf7f120a
-2.1	CLM-key-validity-window	CIRISVerify	src/ciris-verify-core/src/federation_self_record.rs#valid_until_in_envelope	ciris-verify-core@v14.0.0	2b0338184d5f9c4ccdfed8c0fb1d4598498cf87647369e7eae594d9cc77afc74
+2.1	CLM-key-validity-window	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#check_key_record	ciris-verify-core@v24.0.0	6a322bdb5dda4e2329d292d9b44e39f332fdaa6ffe6a836d0fc948620c6d0429
 2.6.8	CLM-fedcode-owned-nodes	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#OwnedNode	ciris-verify-core@v14.1.0	ef0649dc97464b3f4e896fc93d1b3498c0f70d94ef578363e139a55d07728584
 4.2.2	CLM-keyring-rng-latch	CIRISVerify	src/ciris-keyring/src/lib.rs#mint_p256_signing_key	ciris-keyring@v14.1.0	eb666fdb05f5c12faa0ed4ad5e1aa1a2c5387721b6a801ab46d4e3e2c07945cb
 2.6.8	CLM-fedcode-pqc-commitment	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#verify_pulled_ml_dsa_65_pubkey	ciris-verify-core@v14.2.0	bb004f7a086053f357baef9d00410e00f8fd3a6869038abf053bb9e4fa9875b4

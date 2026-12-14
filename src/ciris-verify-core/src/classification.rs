@@ -443,10 +443,9 @@ mod shipped_classifications {
     /// classification means adding a row, which is the visible act.
     #[test]
     fn every_shipped_classification_asserts_its_disposition() {
-        use crate::presentation::IdentifierScope;
         use crate::trust_anchor_store::AnchorProvenance;
 
-        let all: [(&str, Gating); 6] = [
+        let all: [(&str, Gating); 5] = [
             (
                 "ConsentDisposition",
                 Gating::Normative {
@@ -469,18 +468,14 @@ mod shipped_classifications {
             // consumer policy — gating on it here would make the sourcing
             // story into an admission rule verify has no standing to impose.
             ("AnchorProvenance", Gating::Measurement),
-            // An identifier's correlation reach. What reach is acceptable is
-            // CC/consumer policy.
-            ("IdentifierScope", Gating::Measurement),
         ];
 
-        let actual: [(&str, Gating); 6] = [
+        let actual: [(&str, Gating); 5] = [
             ("ConsentDisposition", ConsentDisposition::gating()),
             ("Purpose", Purpose::gating()),
             ("AndroidSecurityLevel", AndroidSecurityLevel::gating()),
             ("AppAttestEnvironment", AppAttestEnvironment::gating()),
             ("AnchorProvenance", AnchorProvenance::gating()),
-            ("IdentifierScope", IdentifierScope::gating()),
         ];
 
         for ((name, expected), (name2, got)) in all.into_iter().zip(actual) {
@@ -498,7 +493,6 @@ mod shipped_classifications {
     /// park an opinion.
     #[test]
     fn nothing_ships_as_an_unresolved_proposal() {
-        use crate::presentation::IdentifierScope;
         use crate::trust_anchor_store::AnchorProvenance;
 
         for (what, g) in [
@@ -507,7 +501,6 @@ mod shipped_classifications {
             ("AndroidSecurityLevel", AndroidSecurityLevel::gating()),
             ("AppAttestEnvironment", AppAttestEnvironment::gating()),
             ("AnchorProvenance", AnchorProvenance::gating()),
-            ("IdentifierScope", IdentifierScope::gating()),
         ] {
             assert!(
                 !matches!(g, Gating::Proposal { .. }),

@@ -311,7 +311,7 @@ object (CEG §9.1):
   2-of-3 is a trusted quorum under the accord's own model. Having all three sign
   at the ceremony is **recommended** (clean record of all-founder consent) but
   not required.
-- Verify before publishing: `threshold::verify_founder_quorum(bytes, members, sigs, 2)`
+- Verify before publishing: `threshold::verify_threshold_signatures(bytes, members, sigs, 2)`
   must return `Ok(n)` with `n ≥ 2`. The roster (`members`) is the full 3 founders;
   2-of-3 *of them* must validly sign. `consensus_protocol_entrenched: true` means
   the substrate will reject any future `supersedes` that weakens the protocol or
@@ -399,7 +399,8 @@ accord_genesis::verify_membership_change(&standing, &draft.next, &draft.change_e
 ## 11. What's tooled vs. manual
 
 - **Tooled (as of the 2026-06 ceremony; the producers and the `accord` CLI were removed in
-  23.3.3):** hybrid sign/verify (`ciris_crypto`),
+  23.3.3, and `verify_founder_quorum` after them: the count over the founders is
+  `threshold::verify_threshold_signatures`):** hybrid sign/verify (`ciris_crypto`),
   `jcs::canonicalize` for the Contribution
   signing bytes, `threshold::verify_founder_quorum`, `humanity_accord::{Invocation,
   verify_invocation, InvocationDedup}` for §9.2.1, the `boundary_degraded` /

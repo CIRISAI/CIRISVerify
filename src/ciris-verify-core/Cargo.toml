@@ -114,7 +114,6 @@ ciris-crypto = { workspace = true, default-features = false, features = ["ed2551
 
 # Async
 tokio = { workspace = true, optional = true }
-async-trait.workspace = true
 futures = { workspace = true, optional = true }
 
 # CLI

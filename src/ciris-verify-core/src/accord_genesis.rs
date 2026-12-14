@@ -27,9 +27,9 @@
 use crate::prelude::*;
 
 use base64::Engine;
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::ceg_outbox::SignedCegObject;
 use crate::error::VerifyError;
 use crate::jcs;
 use crate::threshold::ThresholdMember;
@@ -39,6 +39,19 @@ pub const HUMANITY_ACCORD_FAMILY_KEY_ID: &str = "humanity-accord";
 
 /// CEG `kind` of the entrenched-family genesis object.
 const ACCORD_FAMILY_GENESIS_KIND: &str = "accord_family_genesis";
+
+/// The baked family-genesis object, as much of it as this module reads: the
+/// `kind` and `key_id` it was filed under and its `body`. The baked file's
+/// other members (`schema`, `created_at`) are not read.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AccordFamilyGenesis {
+    /// The object kind, `accord_family_genesis`.
+    pub kind: String,
+    /// The accord's `family_key_id`.
+    pub key_id: String,
+    /// `family` (the envelope the founders signed) and `founder_signatures`.
+    pub body: Value,
+}
 
 /// The accord quorum threshold for an `n`-member roster: a **strict majority**,
 /// `⌊n/2⌋ + 1` (3→2, 5→3, 7→4), [`crate::edition2::strict_majority`].
@@ -93,7 +106,7 @@ fn envelope_member_key_ids(envelope: &Value) -> Result<Vec<String>, AccordGenesi
 }
 
 /// Reject a roster where any two members share an Ed25519 or ML-DSA-65 public
-/// key — one key occupying two seats. `verify_founder_quorum` dedups by
+/// key — one key occupying two seats. The threshold verifier dedups by
 /// `member_id` *string*, so without this a single key relabeled under two
 /// member_ids (or one human's primary+spare both seated) meets the quorum by
 /// itself.
@@ -124,7 +137,7 @@ fn reject_duplicate_member_keys(members: &[ThresholdMember]) -> Result<(), Accor
 /// object's `founder_signatures`. The baked genesis is checked by
 /// `humanity_accord_genesis_is_baked_and_quorum_valid`.
 fn accord_roster_from_family(
-    family_genesis: &SignedCegObject,
+    family_genesis: &AccordFamilyGenesis,
     directory: &[ThresholdMember],
 ) -> Result<Vec<ThresholdMember>, AccordGenesisError> {
     if family_genesis.kind != ACCORD_FAMILY_GENESIS_KIND {
@@ -187,8 +200,8 @@ const FOUNDER_PUBKEYS_JSON: &str = include_str!("genesis/founder_pubkeys.json");
 /// fetching it from a peer.** Parses to an `accord_family_genesis` object or
 /// stays `None` (a malformed bake is treated as not-baked, fail-closed).
 #[must_use]
-pub fn humanity_accord_genesis() -> Option<&'static SignedCegObject> {
-    static PARSED: once_cell::race::OnceBox<Option<SignedCegObject>> =
+pub fn humanity_accord_genesis() -> Option<&'static AccordFamilyGenesis> {
+    static PARSED: once_cell::race::OnceBox<Option<AccordFamilyGenesis>> =
         once_cell::race::OnceBox::new();
     PARSED
         .get_or_init(|| {
@@ -197,7 +210,7 @@ pub fn humanity_accord_genesis() -> Option<&'static SignedCegObject> {
                 return Box::new(None);
             }
             Box::new(
-                serde_json::from_str::<SignedCegObject>(trimmed)
+                serde_json::from_str::<AccordFamilyGenesis>(trimmed)
                     .ok()
                     .filter(|o| o.kind == ACCORD_FAMILY_GENESIS_KIND),
             )
@@ -285,30 +298,35 @@ pub fn accord_holder_bootstrap_anchor() -> Vec<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::self_at_login::HybridSigningIdentity;
+    use ciris_crypto::{ClassicalSigner, Ed25519Signer, MlDsa65Signer, PqcSigner};
     use serde_json::json;
 
+    /// Directory entries for fresh hybrid keys, one per id.
     fn members(ids: &[&str]) -> Vec<ThresholdMember> {
+        let b64 = base64::engine::general_purpose::STANDARD;
         ids.iter()
             .map(|k| {
-                HybridSigningIdentity::generate(*k)
-                    .unwrap()
-                    .directory_member()
-                    .unwrap()
+                let ed = Ed25519Signer::random().unwrap();
+                let mldsa = MlDsa65Signer::new().unwrap();
+                ThresholdMember {
+                    member_id: (*k).to_string(),
+                    ed25519_public_key_base64: b64.encode(ed.public_key().unwrap()),
+                    mldsa65_public_key_base64: Some(b64.encode(mldsa.public_key().unwrap())),
+                    role: None,
+                }
             })
             .collect()
     }
 
     /// A family-genesis object naming `ids`. The roster reader does not
     /// verify its signatures (its trust boundary), so it carries none.
-    fn genesis_of(ids: &[&str]) -> SignedCegObject {
+    fn genesis_of(ids: &[&str]) -> AccordFamilyGenesis {
         let members: Vec<Value> = ids.iter().map(|k| json!({ "key_id": k })).collect();
-        SignedCegObject::new(
-            ACCORD_FAMILY_GENESIS_KIND,
-            HUMANITY_ACCORD_FAMILY_KEY_ID,
-            "2026-06-19T00:00:00Z",
-            json!({ "family": { "members": members }, "founder_signatures": [] }),
-        )
+        AccordFamilyGenesis {
+            kind: ACCORD_FAMILY_GENESIS_KIND.to_string(),
+            key_id: HUMANITY_ACCORD_FAMILY_KEY_ID.to_string(),
+            body: json!({ "family": { "members": members }, "founder_signatures": [] }),
+        }
     }
 
     #[test]
@@ -372,7 +390,7 @@ mod tests {
 
     #[test]
     fn humanity_accord_genesis_is_baked_and_quorum_valid() {
-        use crate::threshold::{verify_founder_quorum, ThresholdMember, ThresholdSignature};
+        use crate::threshold::{verify_threshold_signatures, ThresholdSignature};
         // #107 BAKED from the #118 six-key ceremony (was empty/no-TOFU until the
         // real genesis was in hand). Prove (a) the pinned recognition root parses
         // + is the right kind/key_id/protocol, and (b) its founder quorum
@@ -411,7 +429,7 @@ mod tests {
         let bytes = accord_family_signing_bytes(family).unwrap();
         let threshold = strict_majority(founders.len());
         assert_eq!(threshold, 2, "a strict majority of three holders");
-        let count = verify_founder_quorum(&bytes, &founders, &sigs, threshold)
+        let count = verify_threshold_signatures(&bytes, &founders, &sigs, threshold)
             .expect("the 2-of-3 hybrid founder quorum MUST verify");
         assert_eq!(
             count, 3,
