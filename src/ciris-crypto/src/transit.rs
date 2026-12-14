@@ -81,6 +81,64 @@
 //! without which it is the fixsliced software path. GHASH (`polyval`) likewise
 //! uses CLMUL when detected and a constant-time software multiply otherwise.
 //! MAC and commitment comparisons are constant-time (`subtle`).
+//!
+//! ## The hardened link (FSD-009 §4)
+//!
+//! Two devices that traded a secret (`ciris_crypto::link`) also run the
+//! link's attempt inside the handshake, and the link's session key `K_L` is
+//! mixed into the transit keys. A session whose initiator does not offer is
+//! `CTKX` v2 above, byte for byte. **It has not survived outside attack.**
+//!
+//! ```text
+//! id_block = u16 len ‖ initiator_key_id ‖ u8 caps ‖ [H(pk(S_i))] ‖ [f_i[32]]
+//!            caps bit 0: has_static     bit 1: offers a link     other bits refused
+//! msg2     = 0x02 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r[32] ‖ proof_r[32]] ‖ confirm_r
+//!            flags bit 0: mutual        bit 1: link              other bits refused
+//! msg4     = 0x04 ‖ proof_i[32]          initiator to responder, only with a link
+//! msg5     = 0x05 ‖ proof_r'[32]         responder to initiator, only when it moved
+//!
+//! h3        = H(h2 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r])
+//! prk       = HKDF-Extract(salt = h3, ikm = ss1 ‖ ss2 ‖ [ss3])
+//! k_conf    = HKDF-Expand(prk, "ciris-transit/v2/confirm" ‖ bound, 32)      (confirm_r)
+//! x         = HKDF-Expand(prk, "ciris-transit/v2/link/x"    ‖ bound, 32)
+//! k_base    = HKDF-Expand(prk, "ciris-transit/v2/link/base" ‖ bound, 32)
+//! the link's attempt:  x, caller's part = h3 ‖ bound   →   proof_i, proof_r, K_L
+//! prk_l     = HKDF-Extract(salt = K_L, ikm = k_base)
+//! k_i2r / k_r2i / k_conf_l / k_next = HKDF-Expand(prk_l, "ciris-transit/v2/link/…" ‖ bound, 32)
+//! CTKC      = "CTKC" ‖ HMAC(k_conf_l, "initiator" ‖ h3)
+//! ```
+//!
+//! With a link, `k_i2r` and `k_r2i` are never derived from `prk`, and no key
+//! that seals a frame exists before [`InitiatorLinkPending::complete`] /
+//! [`ResponderLinkPending::complete`] is given `K_L`. Promotion of a link is
+//! keyed by `k_next` ([`link_promotion_rekey`]).
+//!
+//! This module holds no secret of the link and no storage: it gives `x` and
+//! the caller's part, takes the fresh bytes and the proofs as plain bytes,
+//! and takes `K_L`. The caller runs the attempt (`ciris_crypto::link`, through
+//! the keyring's slot) between these calls:
+//!
+//! ```text
+//! initiator                                     responder
+//! Initiator::start_link(.., f_i, ..)  msg1 →
+//!                                               Responder::open(msg1)
+//!                                               (only now: look for the slot)
+//!                                               require_link() → f_i
+//!                                               answer_link(.., f_r, ..) → x, part
+//!                                               attempt: answer(f_i, f_r, x, part) → proof_r
+//!                                    ← msg2     msg2(proof_r)
+//! InitiatorOffer::finish(msg2)  (confirm_r, then LinkRequired)
+//! attempt: open(f_r, x, part) → proof_i; accept(proof_r)
+//! msg4(proof)                        msg4 →     read_msg4 → accept(proof_i)
+//!                                    ← msg5     complete(K_L, moved proof) → state, [msg5]
+//! [read_msg5 → accept]
+//! complete(K_L) → CTKC               CTKC →     confirm(CTKC)
+//! ```
+//!
+//! An end that holds a slot for its peer refuses every session that did not
+//! confirm under it ([`TransitError::LinkRequired`]); each end reports
+//! [`LinkReport`]. Not given here: the copies a compiler leaves in registers
+//! and on the stack, and the state the hash functions keep while they run.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -88,11 +146,12 @@ use crate::prelude::*;
 use aes_gcm_soft::aead::{Aead, KeyInit, Payload};
 use aes_gcm_soft::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
+use hmac::digest::Key;
 use hmac::{Hmac, Mac};
 use rand_core::CryptoRngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::CryptoError;
 use crate::xwing::{
@@ -132,8 +191,22 @@ pub const MSG1_TYPE: u8 = 0x01;
 pub const MSG2_TYPE: u8 = 0x02;
 /// Message type of `msg3` (promotion).
 pub const MSG3_TYPE: u8 = 0x03;
-/// `flags` bit 0: mutual, `ct3` present. Every other bit is refused.
+/// `flags` bit 0: mutual, `ct3` present. Bit 1 is [`FLAG_LINK`], known only
+/// to an initiator that offered a link; every other bit is refused.
 pub const FLAG_MUTUAL: u8 = 0x01;
+/// `flags` bit 1: the responder answered the link, `f_r ‖ proof_r` present
+/// (FSD-009 §4.2). An initiator that did not offer refuses it as an unknown
+/// bit ([`TransitError::FlagsUnknown`]), as `CTKX` v2 always has.
+pub const FLAG_LINK: u8 = 0x02;
+/// `caps` bit 0 in `id_block`: the initiator commits to a static (`has_static`).
+pub const CAP_STATIC: u8 = 0x01;
+/// `caps` bit 1 in `id_block`: the initiator offers a link, `f_i` present
+/// (FSD-009 §4.2). Every other bit is refused.
+pub const CAP_LINK: u8 = 0x02;
+/// Message type of `msg4` (the initiator's link proof).
+pub const MSG4_TYPE: u8 = 0x04;
+/// Message type of `msg5` (the responder's link proof after it moved).
+pub const MSG5_TYPE: u8 = 0x05;
 
 /// `msg2` length in first-contact mode: `1 + 1 + 1120 + 32`.
 pub const MSG2_FIRST_CONTACT_LEN: usize = 2 + XWING_CIPHERTEXT_LEN + 32;
@@ -141,6 +214,39 @@ pub const MSG2_FIRST_CONTACT_LEN: usize = 2 + XWING_CIPHERTEXT_LEN + 32;
 pub const MSG2_MUTUAL_LEN: usize = MSG2_FIRST_CONTACT_LEN + XWING_CIPHERTEXT_LEN;
 /// `msg3` length: `1 + 1120`.
 pub const MSG3_LEN: usize = 1 + XWING_CIPHERTEXT_LEN;
+
+/// Bytes of each end's fresh bytes for the link, `f_i` and `f_r`.
+pub const LINK_FRESH_LEN: usize = 32;
+/// Bytes of a link proof.
+pub const LINK_PROOF_LEN: usize = 32;
+/// Bytes of `x`, the exchange's output for the link.
+pub const LINK_X_LEN: usize = 32;
+/// Bytes of `K_L`, the link's session key.
+pub const LINK_KEY_LEN: usize = 32;
+/// `msg2` length with a link, first contact: 1,218 bytes.
+pub const MSG2_LINK_FIRST_CONTACT_LEN: usize =
+    MSG2_FIRST_CONTACT_LEN + LINK_FRESH_LEN + LINK_PROOF_LEN;
+/// `msg2` length with a link, mutual: 2,338 bytes.
+pub const MSG2_LINK_MUTUAL_LEN: usize = MSG2_MUTUAL_LEN + LINK_FRESH_LEN + LINK_PROOF_LEN;
+/// `msg4` length: `1 + 32`.
+pub const MSG4_LEN: usize = 1 + LINK_PROOF_LEN;
+/// `msg5` length: `1 + 32`.
+pub const MSG5_LEN: usize = 1 + LINK_PROOF_LEN;
+
+/// HKDF info label (followed by `bound`) of `x`, the link's input from the exchange.
+pub const LABEL_LINK_X: &[u8] = b"ciris-transit/v2/link/x";
+/// HKDF info label (followed by `bound`) of `k_base`.
+pub const LABEL_LINK_BASE: &[u8] = b"ciris-transit/v2/link/base";
+/// HKDF info label (followed by `bound`) of `k_i2r` with a link.
+pub const LABEL_LINK_INITIATOR_TO_RESPONDER: &[u8] =
+    b"ciris-transit/v2/link/initiator-to-responder";
+/// HKDF info label (followed by `bound`) of `k_r2i` with a link.
+pub const LABEL_LINK_RESPONDER_TO_INITIATOR: &[u8] =
+    b"ciris-transit/v2/link/responder-to-initiator";
+/// HKDF info label (followed by `bound`) of `k_conf_l`, the `CTKC` key with a link.
+pub const LABEL_LINK_CONFIRM: &[u8] = b"ciris-transit/v2/link/confirm";
+/// HKDF info label (followed by `bound`) of `k_next`, the promotion key with a link.
+pub const LABEL_LINK_NEXT: &[u8] = b"ciris-transit/v2/link/next";
 
 /// RNS `LinkId` length. Callers pass the wire link id (the hash of the
 /// LINKREQUEST that established the link), as in v1.
@@ -266,6 +372,12 @@ pub enum TransitError {
     /// message completed.
     #[error("transit: CTKX part out of order")]
     FramingOutOfOrder,
+    /// FSD-009 §4.4, §4.7: an end that holds a link slot for its peer refuses
+    /// a session that does not run the link. At the responder: `msg1` carried
+    /// no offer. At the initiator: it offered and `msg2` carried no link (the
+    /// report "offered, not answered"). No keys are made; the link closes.
+    #[error("transit: the link is required")]
+    LinkRequired,
 }
 
 impl TransitError {
@@ -300,6 +412,7 @@ impl TransitError {
             Self::FramingPartKind => "framing_part_kind",
             Self::FramingTooLarge => "framing_too_large",
             Self::FramingOutOfOrder => "framing_out_of_order",
+            Self::LinkRequired => "link_required",
         }
     }
 }
@@ -329,6 +442,24 @@ pub enum Confirmation {
     Attributed,
     /// First contact: the initiator holds `E_i`; it is not attributed.
     FirstContactConfirmed,
+}
+
+/// What a handshake reports of the link (FSD-009 §4.7), beside the static
+/// key's [`Confirmation`] and never folded into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkReport {
+    /// No link was asked for: `msg1` carried no offer.
+    NotOffered,
+    /// The initiator offered and `msg2` carried no link: a responder with no
+    /// slot for the initiator answered as `CTKX` v2. At the initiator, which
+    /// offers only when it holds a slot, this is the refusal
+    /// [`TransitError::LinkRequired`].
+    OfferedNotAnswered,
+    /// The attempt confirmed, and the keys are made from `K_L`. It also says
+    /// one flat fact: the far end holds the secret this end traded with the
+    /// device the slot names. It is not proof that the far end holds its
+    /// static key, and whoever holds a copy of the secret passes it.
+    Mixed,
 }
 
 /// The two direction keys. Zeroized on drop.
@@ -530,6 +661,126 @@ pub fn promotion_rekey(
     (h3p, keys, conf)
 }
 
+/// HMAC-SHA256 under a 32-byte key, over `parts` joined end to end. This is
+/// also `HKDF-Extract(salt = key, ikm = parts)`.
+///
+/// A 32-byte key is shorter than SHA-256's block, and HMAC pads it with
+/// zeros. The padded block is built here and wiped once the MAC is keyed, so
+/// no copy of the key is left in it.
+fn hmac32(key: &[u8; 32], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+    let mut block = Key::<HmacSha256>::default();
+    for (b, k) in block.iter_mut().zip(key.iter()) {
+        *b = *k;
+    }
+    let mut mac = <HmacSha256 as Mac>::new(&block);
+    block.as_mut_slice().zeroize();
+    for p in parts {
+        mac.update(p);
+    }
+    let mut tag = mac.finalize().into_bytes();
+    let mut out = Zeroizing::new([0u8; 32]);
+    out.copy_from_slice(&tag);
+    tag.as_mut_slice().zeroize();
+    out
+}
+
+/// `HKDF-Expand(prk, info parts joined, 32)`.
+fn expand_prk(prk: &[u8; 32], info: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+    let hk = Hkdf::<Sha256>::from_prk(prk).expect("a 32-byte PRK is HKDF-SHA256's length");
+    let mut out = Zeroizing::new([0u8; 32]);
+    hk.expand_multi_info(info, out.as_mut())
+        .expect("32 bytes is within HKDF-SHA256's output bound");
+    out
+}
+
+/// `k_i2r`, `k_r2i` and `k_conf` from `prk` under the labels of `msg2`: the
+/// schedule without a link.
+fn keys_from_prk(prk: &[u8; 32], bound: &[u8]) -> (SessionKeys, ConfirmKey) {
+    let keys = SessionKeys {
+        k_i2r: expand_prk(prk, &[LABEL_INITIATOR_TO_RESPONDER, bound]),
+        k_r2i: expand_prk(prk, &[LABEL_RESPONDER_TO_INITIATOR, bound]),
+    };
+    (keys, ConfirmKey(expand_prk(prk, &[LABEL_CONFIRM, bound])))
+}
+
+/// FSD-009 §4.3, the keys with a link: `prk_l = HKDF-Extract(salt = K_L, ikm =
+/// k_base)`, then `k_i2r`, `k_r2i`, `k_conf_l` and `k_next` as
+/// `HKDF-Expand(prk_l, "ciris-transit/v2/link/…" ‖ bound, 32)`. `prk_l` is
+/// zeroized before this returns; this function keeps no copy of `K_L`.
+#[must_use]
+pub fn derive_link_keys(
+    k_l: &[u8; LINK_KEY_LEN],
+    k_base: &[u8; 32],
+    bound: &[u8],
+) -> (SessionKeys, ConfirmKey, Zeroizing<[u8; SESSION_KEY_LEN]>) {
+    let prk_l = hmac32(k_l, &[k_base]);
+    let keys = SessionKeys {
+        k_i2r: expand_prk(&prk_l, &[LABEL_LINK_INITIATOR_TO_RESPONDER, bound]),
+        k_r2i: expand_prk(&prk_l, &[LABEL_LINK_RESPONDER_TO_INITIATOR, bound]),
+    };
+    let conf = ConfirmKey(expand_prk(&prk_l, &[LABEL_LINK_CONFIRM, bound]));
+    let k_next = expand_prk(&prk_l, &[LABEL_LINK_NEXT, bound]);
+    (keys, conf, k_next)
+}
+
+/// FSD-009 §4.5, the promotion of a link: `h3' = H(h3 ‖ "promote" ‖ ct3')`,
+/// `prk_l' = HKDF-Extract(salt = k_next, ikm = ss3')`, and the new `k_i2r'`,
+/// `k_r2i'` and `k_conf_l'` as `HKDF-Expand(prk_l', "ciris-transit/v2/link/…"
+/// ‖ bound ‖ h3', 32)` under the labels of [`derive_link_keys`] (no new
+/// `k_next`: a link is promoted at most once). Returns `h3'`, the new keys
+/// and `k_conf_l'`.
+#[must_use]
+pub fn link_promotion_rekey(
+    h3: &[u8; 32],
+    ct3_prime: &[u8; XWING_CIPHERTEXT_LEN],
+    k_next: &[u8; SESSION_KEY_LEN],
+    ss3_prime: &[u8; XWING_SHARED_SECRET_LEN],
+    bound: &[u8],
+) -> ([u8; 32], SessionKeys, ConfirmKey) {
+    let h3p = sha256(&[h3, LABEL_PROMOTE, ct3_prime]);
+    let prk = hmac32(k_next, &[ss3_prime]);
+    let keys = SessionKeys {
+        k_i2r: expand_prk(&prk, &[LABEL_LINK_INITIATOR_TO_RESPONDER, bound, &h3p]),
+        k_r2i: expand_prk(&prk, &[LABEL_LINK_RESPONDER_TO_INITIATOR, bound, &h3p]),
+    };
+    let conf = ConfirmKey(expand_prk(&prk, &[LABEL_LINK_CONFIRM, bound, &h3p]));
+    (h3p, keys, conf)
+}
+
+fn parse_proof_message(msg: &[u8], ty: u8) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
+    let mut r = Reader(msg);
+    if r.u8()? != ty {
+        return Err(TransitError::MessageType);
+    }
+    let proof = r.array::<LINK_PROOF_LEN>()?;
+    r.end()?;
+    Ok(proof)
+}
+
+fn proof_message(ty: u8, proof: &[u8; LINK_PROOF_LEN]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(1 + LINK_PROOF_LEN);
+    out.push(ty);
+    out.extend_from_slice(proof);
+    out
+}
+
+/// Read `msg4 = 0x04 ‖ proof_i[32]` and return the proof.
+///
+/// # Errors
+/// [`TransitError::Truncated`] (an empty or short message),
+/// [`TransitError::MessageType`], [`TransitError::TrailingBytes`].
+pub fn parse_msg4(msg4: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
+    parse_proof_message(msg4, MSG4_TYPE)
+}
+
+/// Read `msg5 = 0x05 ‖ proof_r'[32]` and return the proof.
+///
+/// # Errors
+/// As [`parse_msg4`].
+pub fn parse_msg5(msg5: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
+    parse_proof_message(msg5, MSG5_TYPE)
+}
+
 fn k_id(h1: &[u8; 32], ss1: &[u8; 32]) -> Zeroizing<[u8; 32]> {
     let hk = Hkdf::<Sha256>::new(Some(&h1[..]), &ss1[..]);
     let mut out = Zeroizing::new([0u8; 32]);
@@ -623,6 +874,117 @@ impl Initiator {
         e_seed: &[u8; XWING_SEED_LEN],
         encaps_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
     ) -> Result<(InitiatorState, Vec<u8>), TransitError> {
+        Self::start_inner(
+            link_id,
+            responder_static_pk,
+            responder_key_id,
+            initiator_key_id,
+            initiator_static_pk,
+            None,
+            e_seed,
+            encaps_rand,
+        )
+    }
+
+    /// Build `msg1` with a link offer (FSD-009 §4.4 step 1): `caps` bit 1 set
+    /// and `f_i` after the commitment in `id_block`, so `id_ct` is 32 bytes
+    /// longer. Call it only while holding the responder's slot; `f_i` is the
+    /// offer's fresh bytes, drawn for this offer and used once. The rest is
+    /// as [`Self::start`].
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_link(
+        link_id: &[u8; LINK_ID_LEN],
+        responder_static_pk: &XWingPublicKey,
+        responder_key_id: &str,
+        initiator_key_id: &str,
+        initiator_static_pk: Option<&XWingPublicKey>,
+        f_i: &[u8; LINK_FRESH_LEN],
+        e_seed: &[u8; XWING_SEED_LEN],
+        encaps_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+    ) -> Result<(InitiatorOffer, Vec<u8>), TransitError> {
+        let (state, msg1) = Self::start_inner(
+            link_id,
+            responder_static_pk,
+            responder_key_id,
+            initiator_key_id,
+            initiator_static_pk,
+            Some(f_i),
+            e_seed,
+            encaps_rand,
+        )?;
+        Ok((InitiatorOffer { state, f_i: *f_i }, msg1))
+    }
+
+    /// [`Self::start_link`] with `E_i`'s seed then `ct1`'s randomness drawn
+    /// from `rng`. `f_i` is the caller's (the slot draws it).
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_link_with_rng(
+        link_id: &[u8; LINK_ID_LEN],
+        responder_static_pk: &XWingPublicKey,
+        responder_key_id: &str,
+        initiator_key_id: &str,
+        initiator_static_pk: Option<&XWingPublicKey>,
+        f_i: &[u8; LINK_FRESH_LEN],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<(InitiatorOffer, Vec<u8>), TransitError> {
+        let e_seed = draw::<XWING_SEED_LEN>(rng);
+        let rand = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
+        Self::start_link(
+            link_id,
+            responder_static_pk,
+            responder_key_id,
+            initiator_key_id,
+            initiator_static_pk,
+            f_i,
+            &e_seed,
+            &rand,
+        )
+    }
+
+    /// [`Self::start_link`] with randomness from the health-latched RNG facade.
+    ///
+    /// # Errors
+    /// As [`Self::start`]; [`TransitError::RngUnavailable`] if the RNG latch
+    /// has failed.
+    #[cfg(feature = "random")]
+    pub fn start_link_random(
+        link_id: &[u8; LINK_ID_LEN],
+        responder_static_pk: &XWingPublicKey,
+        responder_key_id: &str,
+        initiator_key_id: &str,
+        initiator_static_pk: Option<&XWingPublicKey>,
+        f_i: &[u8; LINK_FRESH_LEN],
+    ) -> Result<(InitiatorOffer, Vec<u8>), TransitError> {
+        let e_seed = draw_random::<XWING_SEED_LEN>()?;
+        let rand = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
+        Self::start_link(
+            link_id,
+            responder_static_pk,
+            responder_key_id,
+            initiator_key_id,
+            initiator_static_pk,
+            f_i,
+            &e_seed,
+            &rand,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_inner(
+        link_id: &[u8; LINK_ID_LEN],
+        responder_static_pk: &XWingPublicKey,
+        responder_key_id: &str,
+        initiator_key_id: &str,
+        initiator_static_pk: Option<&XWingPublicKey>,
+        f_i: Option<&[u8; LINK_FRESH_LEN]>,
+        e_seed: &[u8; XWING_SEED_LEN],
+        encaps_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+    ) -> Result<(InitiatorState, Vec<u8>), TransitError> {
         check_key_id(initiator_key_id)?;
         check_key_id(responder_key_id)?;
         let e_i = XWingSecretKey::from_seed(*e_seed);
@@ -632,14 +994,23 @@ impl Initiator {
         let h1 = sha256(&[&h0, pk_e.as_bytes(), &ct1]);
         let k_id = k_id(&h1, &ss1);
 
-        let mut id_block = Zeroizing::new(Vec::with_capacity(2 + initiator_key_id.len() + 33));
+        let mut id_block = Zeroizing::new(Vec::with_capacity(
+            2 + initiator_key_id.len() + 1 + 32 + LINK_FRESH_LEN,
+        ));
         push_key_id(&mut id_block, initiator_key_id);
-        match initiator_static_pk {
-            None => id_block.push(0),
-            Some(pk) => {
-                id_block.push(1);
-                id_block.extend_from_slice(&static_commitment(pk));
-            },
+        let mut caps = 0u8;
+        if initiator_static_pk.is_some() {
+            caps |= CAP_STATIC;
+        }
+        if f_i.is_some() {
+            caps |= CAP_LINK;
+        }
+        id_block.push(caps);
+        if let Some(pk) = initiator_static_pk {
+            id_block.extend_from_slice(&static_commitment(pk));
+        }
+        if let Some(f_i) = f_i {
+            id_block.extend_from_slice(f_i);
         }
         let id_ct = aead(&k_id)
             .encrypt(
@@ -773,17 +1144,67 @@ impl InitiatorState {
     where
         D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
     {
+        let m = self.read_msg2(msg2, decap3, false)?;
+        let (keys, k_conf) = keys_from_prk(&m.prk, &m.bound);
+        let ctkc = k_conf.ctkc(&m.h3);
+        Ok(InitiatorLink {
+            keys,
+            k_conf,
+            h3: m.h3,
+            mode: m.mode,
+            has_static: self.has_static,
+            bound: m.bound,
+            ctkc,
+            key_phase: 0,
+            previous: None,
+            link: LinkReport::NotOffered,
+            k_next: None,
+        })
+        // `self` (E_i, ss1) and `prk` drop here and are zeroized.
+    }
+
+    /// Whether `msg1` committed to an initiator static.
+    #[must_use]
+    pub fn has_static(&self) -> bool {
+        self.has_static
+    }
+
+    /// Parse `msg2`, decapsulate, derive `h3` and `prk`, and verify
+    /// `confirm_r` (constant-time). `offered`: this initiator's `msg1` offered
+    /// a link, so `flags` bit 1 is known. The order is parse, mode, the
+    /// decapsulations, then `confirm_r`.
+    fn read_msg2<D>(
+        &self,
+        msg2: &[u8],
+        decap3: Option<D>,
+        offered: bool,
+    ) -> Result<Msg2Read, TransitError>
+    where
+        D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
+    {
         let mut r = Reader(msg2);
         if r.u8()? != MSG2_TYPE {
             return Err(TransitError::MessageType);
         }
         let flags = r.u8()?;
-        if flags & !FLAG_MUTUAL != 0 {
+        let known = if offered {
+            FLAG_MUTUAL | FLAG_LINK
+        } else {
+            FLAG_MUTUAL
+        };
+        if flags & !known != 0 {
             return Err(TransitError::FlagsUnknown);
         }
         let mutual = flags & FLAG_MUTUAL != 0;
         let ct2: [u8; XWING_CIPHERTEXT_LEN] = r.array()?;
         let ct3: Option<[u8; XWING_CIPHERTEXT_LEN]> = if mutual { Some(r.array()?) } else { None };
+        let link = if flags & FLAG_LINK != 0 {
+            let f_r = r.array::<LINK_FRESH_LEN>()?;
+            let proof_r = r.array::<LINK_PROOF_LEN>()?;
+            Some((f_r, proof_r))
+        } else {
+            None
+        };
         let confirm_r: [u8; 32] = r.array()?;
         r.end()?;
 
@@ -800,43 +1221,279 @@ impl InitiatorState {
         let mut ikm = Zeroizing::new(Vec::with_capacity(96));
         ikm.extend_from_slice(self.ss1.as_ref());
         ikm.extend_from_slice(ss2.as_ref());
-        let h3 = match (&ct3, decap3) {
-            (Some(ct3), Some(d)) => {
-                let ss3 = d(ct3).map_err(|_| TransitError::DecapsulationFailed)?;
-                ikm.extend_from_slice(ss3.as_ref());
-                sha256(&[&self.h2, &[flags], &ct2, ct3])
-            },
-            _ => sha256(&[&self.h2, &[flags], &ct2]),
-        };
+        let mut th = Sha256::new();
+        th.update(self.h2);
+        th.update([flags]);
+        th.update(ct2);
+        if let (Some(ct3), Some(d)) = (&ct3, decap3) {
+            let ss3 = d(ct3).map_err(|_| TransitError::DecapsulationFailed)?;
+            ikm.extend_from_slice(ss3.as_ref());
+            th.update(ct3);
+        }
+        if let Some((f_r, _)) = &link {
+            th.update(f_r);
+        }
+        let h3: [u8; 32] = th.finalize().into();
         let bound = bound(&self.initiator_key_id, &self.responder_key_id)?;
-        let (keys, k_conf) = derive_session_keys(&h3, &ikm, &bound);
+        let prk = hmac32(&h3, &[&ikm]);
+        let k_conf = ConfirmKey(expand_prk(&prk, &[LABEL_CONFIRM, &bound]));
         let expected = k_conf.mac(MAC_RESPONDER, &h3);
         if !bool::from(expected.ct_eq(&confirm_r)) {
             return Err(TransitError::ConfirmMismatch);
         }
-        let ctkc = k_conf.ctkc(&h3);
-        Ok(InitiatorLink {
-            keys,
-            k_conf,
+        Ok(Msg2Read {
             h3,
+            prk,
+            bound,
             mode: if mutual {
                 Mode::Mutual
             } else {
                 Mode::FirstContact
             },
-            has_static: self.has_static,
-            bound,
-            ctkc,
-            key_phase: 0,
-            previous: None,
+            link,
         })
-        // `self` (E_i, ss1) drops here and is zeroized.
+    }
+}
+
+/// What the initiator read from a `msg2` whose `confirm_r` verified.
+struct Msg2Read {
+    h3: [u8; 32],
+    prk: Zeroizing<[u8; 32]>,
+    bound: Vec<u8>,
+    mode: Mode,
+    /// `f_r` and `proof_r`, when `flags` bit 1 is set.
+    link: Option<([u8; LINK_FRESH_LEN], [u8; LINK_PROOF_LEN])>,
+}
+
+/// The initiator between `msg1` and `msg2`, having offered a link
+/// ([`Initiator::start_link`]). Holds `E_i` and `ss1`, zeroized when the
+/// state is consumed or dropped.
+pub struct InitiatorOffer {
+    state: InitiatorState,
+    f_i: [u8; LINK_FRESH_LEN],
+}
+
+impl core::fmt::Debug for InitiatorOffer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("InitiatorOffer")
+            .field("initiator_key_id", &self.state.initiator_key_id)
+            .field("responder_key_id", &self.state.responder_key_id)
+            .field("has_static", &self.state.has_static)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InitiatorOffer {
+    /// The offer's fresh bytes `f_i`, as `id_ct` carries them.
+    #[must_use]
+    pub fn fresh(&self) -> &[u8; LINK_FRESH_LEN] {
+        &self.f_i
     }
 
     /// Whether `msg1` committed to an initiator static.
     #[must_use]
     pub fn has_static(&self) -> bool {
-        self.has_static
+        self.state.has_static
+    }
+
+    /// Process `msg2` (FSD-009 §4.4 step 3). `confirm_r` is verified first;
+    /// then a `msg2` that carries no link is refused
+    /// ([`TransitError::LinkRequired`]: this initiator offered because it
+    /// holds a slot). On success no session key exists yet: the caller opens
+    /// its offer on [`InitiatorLinkPending::responder_fresh`],
+    /// [`InitiatorLinkPending::x`] and [`InitiatorLinkPending::caller_part`],
+    /// and looks at [`InitiatorLinkPending::responder_proof`]. `prk` and
+    /// `E_i` are zeroized before this returns.
+    ///
+    /// # Errors
+    /// As [`InitiatorState::finish`], with `flags` bit 1 known, and
+    /// [`TransitError::LinkRequired`]. Any refusal closes the link and gives
+    /// the offer up; it changes nothing in the secret.
+    pub fn finish<D>(
+        self,
+        msg2: &[u8],
+        decap3: Option<D>,
+    ) -> Result<InitiatorLinkPending, TransitError>
+    where
+        D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
+    {
+        let m = self.state.read_msg2(msg2, decap3, true)?;
+        let Some((f_r, proof_r)) = m.link else {
+            return Err(TransitError::LinkRequired);
+        };
+        let x = expand_prk(&m.prk, &[LABEL_LINK_X, &m.bound]);
+        let k_base = expand_prk(&m.prk, &[LABEL_LINK_BASE, &m.bound]);
+        let mut caller_part = Vec::with_capacity(32 + m.bound.len());
+        caller_part.extend_from_slice(&m.h3);
+        caller_part.extend_from_slice(&m.bound);
+        Ok(InitiatorLinkPending {
+            x,
+            k_base,
+            h3: m.h3,
+            bound: m.bound,
+            caller_part,
+            f_i: self.f_i,
+            f_r,
+            proof_r,
+            mode: m.mode,
+            has_static: self.state.has_static,
+            stage: InitiatorLinkStage::Settling,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InitiatorLinkStage {
+    /// `msg2` read; `msg4` not yet made.
+    Settling,
+    /// `msg4` made; waiting for `msg5` or for `K_L`.
+    SentMsg4,
+    /// `msg5` read.
+    ReadMsg5,
+    /// A refused `msg5`: the link closes.
+    Closed,
+}
+
+/// The initiator after a `msg2` with a link, before `K_L` (FSD-009 §4.4
+/// steps 3 and 5). It holds `x` and `k_base`, zeroized when it is completed
+/// or dropped, and no key that seals a frame.
+///
+/// The order it keeps: [`Self::msg4`] once; [`Self::read_msg5`] at most once,
+/// after `msg4`; [`Self::complete`] after `msg4`. Any other order is
+/// [`TransitError::OutOfOrder`].
+pub struct InitiatorLinkPending {
+    x: Zeroizing<[u8; LINK_X_LEN]>,
+    k_base: Zeroizing<[u8; 32]>,
+    h3: [u8; 32],
+    bound: Vec<u8>,
+    caller_part: Vec<u8>,
+    f_i: [u8; LINK_FRESH_LEN],
+    f_r: [u8; LINK_FRESH_LEN],
+    proof_r: [u8; LINK_PROOF_LEN],
+    mode: Mode,
+    has_static: bool,
+    stage: InitiatorLinkStage,
+}
+
+impl core::fmt::Debug for InitiatorLinkPending {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("InitiatorLinkPending")
+            .field("mode", &self.mode)
+            .field("stage", &self.stage)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InitiatorLinkPending {
+    /// `x = HKDF-Expand(prk, "ciris-transit/v2/link/x" ‖ bound, 32)`, the
+    /// whole message the link takes from the exchange.
+    #[must_use]
+    pub fn x(&self) -> &[u8; LINK_X_LEN] {
+        &self.x
+    }
+
+    /// The caller's part of the link's transcript: `h3 ‖ bound`.
+    #[must_use]
+    pub fn caller_part(&self) -> &[u8] {
+        &self.caller_part
+    }
+
+    /// This end's fresh bytes `f_i`.
+    #[must_use]
+    pub fn initiator_fresh(&self) -> &[u8; LINK_FRESH_LEN] {
+        &self.f_i
+    }
+
+    /// The responder's fresh bytes `f_r`, from `msg2`.
+    #[must_use]
+    pub fn responder_fresh(&self) -> &[u8; LINK_FRESH_LEN] {
+        &self.f_r
+    }
+
+    /// The responder's proof `proof_r`, from `msg2`.
+    #[must_use]
+    pub fn responder_proof(&self) -> &[u8; LINK_PROOF_LEN] {
+        &self.proof_r
+    }
+
+    /// The handshake's mode, from `msg2`'s `flags` bit 0.
+    #[must_use]
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// `h3`, which covers `f_r`.
+    #[must_use]
+    pub fn transcript_hash(&self) -> &[u8; 32] {
+        &self.h3
+    }
+
+    /// `msg4 = 0x04 ‖ proof`: the proof this end's attempt gave when it was
+    /// opened, or the new one when it moved. Made once. With a match the
+    /// attempt has finished and its state is stored before this is sent.
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] after the first call.
+    pub fn msg4(&mut self, proof: &[u8; LINK_PROOF_LEN]) -> Result<Vec<u8>, TransitError> {
+        if self.stage != InitiatorLinkStage::Settling {
+            return Err(TransitError::OutOfOrder);
+        }
+        self.stage = InitiatorLinkStage::SentMsg4;
+        Ok(proof_message(MSG4_TYPE, proof))
+    }
+
+    /// Read `msg5`, the moved responder's new proof, once, after `msg4`.
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] before `msg4` or for a second `msg5`;
+    /// otherwise as [`parse_msg5`], after which the link closes.
+    pub fn read_msg5(&mut self, msg5: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
+        if self.stage != InitiatorLinkStage::SentMsg4 {
+            return Err(TransitError::OutOfOrder);
+        }
+        match parse_msg5(msg5) {
+            Ok(p) => {
+                self.stage = InitiatorLinkStage::ReadMsg5;
+                Ok(p)
+            },
+            Err(e) => {
+                self.stage = InitiatorLinkStage::Closed;
+                Err(e)
+            },
+        }
+    }
+
+    /// Derive the link's keys from `K_L` (FSD-009 §4.3) once the attempt has
+    /// finished and its state is stored. Returns the keyed link, whose
+    /// [`InitiatorLink::ctkc`] is the first frame to seal. `x`, `k_base` and
+    /// `prk_l` are zeroized; this keeps no copy of `K_L`. `k_next` is kept
+    /// only while the link can be promoted (first contact with a static).
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] before `msg4`, or after a refused `msg5`.
+    pub fn complete(self, k_l: &[u8; LINK_KEY_LEN]) -> Result<InitiatorLink, TransitError> {
+        if !matches!(
+            self.stage,
+            InitiatorLinkStage::SentMsg4 | InitiatorLinkStage::ReadMsg5
+        ) {
+            return Err(TransitError::OutOfOrder);
+        }
+        let (keys, k_conf, k_next) = derive_link_keys(k_l, &self.k_base, &self.bound);
+        let ctkc = k_conf.ctkc(&self.h3);
+        let promotable = self.mode == Mode::FirstContact && self.has_static;
+        Ok(InitiatorLink {
+            keys,
+            k_conf,
+            h3: self.h3,
+            mode: self.mode,
+            has_static: self.has_static,
+            bound: self.bound,
+            ctkc,
+            key_phase: 0,
+            previous: None,
+            link: LinkReport::Mixed,
+            k_next: promotable.then_some(k_next),
+        })
     }
 }
 
@@ -851,6 +1508,9 @@ pub struct InitiatorLink {
     ctkc: [u8; CTKC_LEN],
     key_phase: u8,
     previous: Option<SessionKeys>,
+    link: LinkReport,
+    /// With a link, the promotion key, held while the link can be promoted.
+    k_next: Option<Zeroizing<[u8; SESSION_KEY_LEN]>>,
 }
 
 impl core::fmt::Debug for InitiatorLink {
@@ -858,6 +1518,7 @@ impl core::fmt::Debug for InitiatorLink {
         f.debug_struct("InitiatorLink")
             .field("mode", &self.mode)
             .field("key_phase", &self.key_phase)
+            .field("link", &self.link)
             .finish_non_exhaustive()
     }
 }
@@ -912,9 +1573,17 @@ impl InitiatorLink {
         &self.ctkc
     }
 
+    /// What this handshake reports of the link (FSD-009 §4.7):
+    /// [`LinkReport::NotOffered`] or [`LinkReport::Mixed`].
+    #[must_use]
+    pub fn link_report(&self) -> LinkReport {
+        self.link
+    }
+
     /// Process `msg3`: decapsulate `ct3'` with the initiator's static (`decap`,
     /// in the vault), rekey, and return `CTKC'` to seal under the new `k_i2r`.
-    /// The old keys stay in [`Self::previous_keys`].
+    /// The old keys stay in [`Self::previous_keys`]. With a link the rekey is
+    /// [`link_promotion_rekey`], keyed by `k_next`, which is then zeroized.
     ///
     /// # Errors
     /// [`TransitError::NotPromotable`] if the link is mutual or has no static;
@@ -924,7 +1593,10 @@ impl InitiatorLink {
     where
         D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
     {
-        if self.mode != Mode::FirstContact || !self.has_static {
+        if self.mode != Mode::FirstContact
+            || !self.has_static
+            || (self.link == LinkReport::Mixed && self.k_next.is_none())
+        {
             return Err(TransitError::NotPromotable);
         }
         let mut r = Reader(msg3);
@@ -934,7 +1606,10 @@ impl InitiatorLink {
         let ct3p: [u8; XWING_CIPHERTEXT_LEN] = r.array()?;
         r.end()?;
         let ss3p = decap(&ct3p).map_err(|_| TransitError::DecapsulationFailed)?;
-        let (h3p, keys, conf) = promotion_rekey(&self.h3, &ct3p, &self.keys, &ss3p, &self.bound);
+        let (h3p, keys, conf) = match self.k_next.take() {
+            Some(k_next) => link_promotion_rekey(&self.h3, &ct3p, &k_next, &ss3p, &self.bound),
+            None => promotion_rekey(&self.h3, &ct3p, &self.keys, &ss3p, &self.bound),
+        };
         self.previous = Some(core::mem::replace(&mut self.keys, keys));
         self.k_conf = conf;
         self.h3 = h3p;
@@ -949,14 +1624,20 @@ impl InitiatorLink {
 pub struct Responder;
 
 impl Responder {
-    /// Answer `msg1`. `responder_static_pk` is this node's transit key and
-    /// `responder_key_id` the id it answers as; `decap1` decapsulates `ct1`
-    /// with the static (in the vault). `lookup(initiator_key_id, commitment)`
-    /// returns the initiator's bound transit key if this node holds its
-    /// binding; it is called only after `id_ct` opens and only when the
-    /// initiator committed to a static, and the mode is mutual only when the
-    /// key hashes to the commitment. `ct2_rand` and `ct3_rand` are fresh
-    /// encapsulation randomness (`ct3_rand` is unused at first contact).
+    /// Answer `msg1`, for a responder that holds no link slots: [`Self::open`],
+    /// then [`ResponderOpened::answer`]. `responder_static_pk` is this node's
+    /// transit key and `responder_key_id` the id it answers as; `decap1`
+    /// decapsulates `ct1` with the static (in the vault).
+    /// `lookup(initiator_key_id, commitment)` returns the initiator's bound
+    /// transit key if this node holds its binding; it is called only after
+    /// `id_ct` opens and only when the initiator committed to a static, and
+    /// the mode is mutual only when the key hashes to the commitment.
+    /// `ct2_rand` and `ct3_rand` are fresh encapsulation randomness
+    /// (`ct3_rand` is unused at first contact).
+    ///
+    /// A `msg1` that offers a link is answered without it
+    /// ([`LinkReport::OfferedNotAnswered`]). A responder that holds slots
+    /// calls [`Self::open`] and looks for its slot only then (FSD-009 §4.4).
     ///
     /// Sending `msg2` attributes nothing: the link serves the first-contact
     /// plane until [`ResponderState::confirm`] verifies `CTKC`.
@@ -983,6 +1664,34 @@ impl Responder {
     where
         D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
         L: FnOnce(&str, &[u8; 32]) -> Option<XWingPublicKey>,
+    {
+        let opened = Self::open(link_id, responder_static_pk, responder_key_id, msg1, decap1)?;
+        // Only now, with id_ct open, may the store be consulted.
+        let pk_s = opened
+            .commitment
+            .and_then(|c| lookup(&opened.initiator_key_id, &c));
+        opened.answer(pk_s.as_ref(), ct2_rand, ct3_rand)
+    }
+
+    /// Read `msg1` and open `id_ct` (FSD-009 §4.4 step 2). Nothing is
+    /// answered yet: with `id_ct` open, and only then, the caller looks up the
+    /// initiator's binding and its link slot for
+    /// [`ResponderOpened::initiator_key_id`], then answers with
+    /// [`ResponderOpened::answer`] or [`ResponderOpened::answer_link`].
+    ///
+    /// # Errors
+    /// As [`Self::accept`]. `id_block`'s `caps` with a bit other than
+    /// [`CAP_STATIC`] and [`CAP_LINK`], or with a field missing or extra, is
+    /// [`TransitError::IdentityBlockMalformed`].
+    pub fn open<D>(
+        link_id: &[u8; LINK_ID_LEN],
+        responder_static_pk: &XWingPublicKey,
+        responder_key_id: &str,
+        msg1: &[u8],
+        decap1: D,
+    ) -> Result<ResponderOpened, TransitError>
+    where
+        D: FnOnce(&[u8; XWING_CIPHERTEXT_LEN]) -> Result<SharedSecret, CryptoError>,
     {
         let mut r = Reader(msg1);
         if r.u8()? != MSG1_TYPE {
@@ -1026,52 +1735,17 @@ impl Responder {
                 )
                 .map_err(|_| TransitError::IdentityOpenFailed)?,
         );
-        let (iid, commitment) = parse_id_block(&id_block)?;
+        let (iid, commitment, offer) = parse_id_block(&id_block)?;
         let h2 = sha256(&[&h1, id_ct]);
-
-        // Only now, with id_ct open, may the store be consulted.
-        let pk_s = commitment.and_then(|c| {
-            lookup(&iid, &c).filter(|pk| bool::from(static_commitment(pk).ct_eq(&c)))
-        });
-
-        let (ct2, ss2) = pk_e.encapsulate_derand(ct2_rand);
-        let mut ikm = Zeroizing::new(Vec::with_capacity(96));
-        ikm.extend_from_slice(ss1.as_ref());
-        ikm.extend_from_slice(ss2.as_ref());
-        let mut msg2 = Vec::with_capacity(MSG2_MUTUAL_LEN);
-        msg2.push(MSG2_TYPE);
-        let (mode, h3) = if let Some(pk_s) = &pk_s {
-            let (ct3, ss3) = pk_s.encapsulate_derand(ct3_rand);
-            ikm.extend_from_slice(ss3.as_ref());
-            msg2.push(FLAG_MUTUAL);
-            msg2.extend_from_slice(&ct2);
-            msg2.extend_from_slice(&ct3);
-            (Mode::Mutual, sha256(&[&h2, &[FLAG_MUTUAL], &ct2, &ct3]))
-        } else {
-            msg2.push(0);
-            msg2.extend_from_slice(&ct2);
-            (Mode::FirstContact, sha256(&[&h2, &[0], &ct2]))
-        };
-        let bound = bound(&iid, &rid)?;
-        let (keys, k_conf) = derive_session_keys(&h3, &ikm, &bound);
-        msg2.extend_from_slice(&k_conf.mac(MAC_RESPONDER, &h3));
-
-        Ok((
-            ResponderState {
-                keys,
-                k_conf,
-                h3,
-                mode,
-                initiator_key_id: iid,
-                commitment,
-                bound,
-                phase: ResponderPhase::AwaitingCtkc,
-                key_phase: 0,
-                previous: None,
-            },
-            msg2,
-            mode,
-        ))
+        Ok(ResponderOpened {
+            ss1,
+            h2,
+            pk_e,
+            initiator_key_id: iid,
+            responder_key_id: rid,
+            commitment,
+            offer,
+        })
     }
 
     /// [`Self::accept`] with `ct2`'s then `ct3`'s randomness drawn from `rng`
@@ -1140,20 +1814,483 @@ impl Responder {
     }
 }
 
-fn parse_id_block(block: &[u8]) -> Result<(String, Option<[u8; 32]>), TransitError> {
+/// `id_block = u16 len ‖ initiator_key_id ‖ u8 caps ‖ [H(pk(S_i))] ‖ [f_i]`.
+/// A `caps` bit other than [`CAP_STATIC`] and [`CAP_LINK`] is refused, as a
+/// `has_static` byte above 1 was refused before the link.
+#[allow(clippy::type_complexity)]
+fn parse_id_block(
+    block: &[u8],
+) -> Result<(String, Option<[u8; 32]>, Option<[u8; LINK_FRESH_LEN]>), TransitError> {
     let malformed = |_| TransitError::IdentityBlockMalformed;
     let mut r = Reader(block);
     let len = r.u16().map_err(malformed)?;
     let raw = r.take(len).map_err(malformed)?;
-    let commitment = match r.u8().map_err(malformed)? {
-        0 => None,
-        1 => Some(r.array::<32>().map_err(malformed)?),
-        _ => return Err(TransitError::IdentityBlockMalformed),
+    let caps = r.u8().map_err(malformed)?;
+    if caps & !(CAP_STATIC | CAP_LINK) != 0 {
+        return Err(TransitError::IdentityBlockMalformed);
+    }
+    let commitment = if caps & CAP_STATIC != 0 {
+        Some(r.array::<32>().map_err(malformed)?)
+    } else {
+        None
+    };
+    let offer = if caps & CAP_LINK != 0 {
+        Some(r.array::<LINK_FRESH_LEN>().map_err(malformed)?)
+    } else {
+        None
     };
     r.end().map_err(malformed)?;
     let iid = core::str::from_utf8(raw).map_err(|_| TransitError::KeyIdInvalid)?;
     check_key_id(iid)?;
-    Ok((iid.to_owned(), commitment))
+    Ok((iid.to_owned(), commitment, offer))
+}
+
+/// The responder with `msg1` read and `id_ct` open, before it answers
+/// (FSD-009 §4.4 step 2). Holds `ss1`, zeroized when consumed or dropped.
+///
+/// The caller looks for its link slot for [`Self::initiator_key_id`] now, and
+/// answers:
+///
+/// - **no slot:** [`Self::answer`], as `CTKX` v2 (an offer is answered
+///   without the link, and the initiator then refuses);
+/// - **a slot, readable or not, and no offer:** refuse
+///   ([`Self::require_link`] gives [`TransitError::LinkRequired`]);
+/// - **a slot that load refuses, or whose hold is out, and an offer:** refuse
+///   (the keyring's refusal);
+/// - **a slot it can hold, and an offer:** hold it, draw `f_r`, then
+///   [`Self::answer_link`].
+pub struct ResponderOpened {
+    ss1: SharedSecret,
+    h2: [u8; 32],
+    pk_e: XWingPublicKey,
+    initiator_key_id: String,
+    responder_key_id: String,
+    commitment: Option<[u8; 32]>,
+    offer: Option<[u8; LINK_FRESH_LEN]>,
+}
+
+impl core::fmt::Debug for ResponderOpened {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ResponderOpened")
+            .field("initiator_key_id", &self.initiator_key_id)
+            .field("has_static", &self.commitment.is_some())
+            .field("offers_link", &self.offer.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What [`ResponderOpened::respond`] made, before keys are chosen.
+struct Responded {
+    /// `0x02 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r]`.
+    head: Vec<u8>,
+    h3: [u8; 32],
+    prk: Zeroizing<[u8; 32]>,
+    bound: Vec<u8>,
+    mode: Mode,
+    confirm_r: [u8; 32],
+}
+
+impl ResponderOpened {
+    /// The initiator key id sealed in `id_ct` (claimed until attributed). The
+    /// link slot is looked up under this name.
+    #[must_use]
+    pub fn initiator_key_id(&self) -> &str {
+        &self.initiator_key_id
+    }
+
+    /// `msg1`'s commitment `H(pk(S_i))`, `None` for `has_static = 0`.
+    #[must_use]
+    pub fn commitment(&self) -> Option<&[u8; 32]> {
+        self.commitment.as_ref()
+    }
+
+    /// The offer's fresh bytes `f_i`, when `msg1` offers a link.
+    #[must_use]
+    pub fn link_offer(&self) -> Option<&[u8; LINK_FRESH_LEN]> {
+        self.offer.as_ref()
+    }
+
+    /// For a responder that holds a slot for this initiator, in any state:
+    /// the offer's `f_i`, or [`TransitError::LinkRequired`] when `msg1`
+    /// carried no offer (FSD-009 §4.4, caller rule 7). Ask before holding the
+    /// slot.
+    ///
+    /// # Errors
+    /// [`TransitError::LinkRequired`]; the link closes before `msg2`.
+    pub fn require_link(&self) -> Result<&[u8; LINK_FRESH_LEN], TransitError> {
+        self.offer.as_ref().ok_or(TransitError::LinkRequired)
+    }
+
+    /// Answer as `CTKX` v2, for a responder with no slot for this initiator.
+    /// `initiator_static` is the transit key of the initiator's binding if
+    /// this node holds it; the mode is mutual only when it hashes to `msg1`'s
+    /// commitment. A `msg1` that offered a link is answered without it, and
+    /// reports [`LinkReport::OfferedNotAnswered`]; the initiator then refuses
+    /// ([`TransitError::LinkRequired`]).
+    ///
+    /// # Errors
+    /// None in practice; the `Result` keeps [`Responder::accept`]'s shape.
+    pub fn answer(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+        ct2_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+        ct3_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+    ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
+        let d = self.respond(initiator_static, None, ct2_rand, ct3_rand)?;
+        let (keys, k_conf) = keys_from_prk(&d.prk, &d.bound);
+        let mut msg2 = d.head;
+        msg2.extend_from_slice(&d.confirm_r);
+        let link = if self.offer.is_some() {
+            LinkReport::OfferedNotAnswered
+        } else {
+            LinkReport::NotOffered
+        };
+        Ok((
+            ResponderState {
+                keys,
+                k_conf,
+                h3: d.h3,
+                mode: d.mode,
+                initiator_key_id: self.initiator_key_id,
+                commitment: self.commitment,
+                bound: d.bound,
+                phase: ResponderPhase::AwaitingCtkc,
+                key_phase: 0,
+                previous: None,
+                link,
+                k_next: None,
+            },
+            msg2,
+            d.mode,
+        ))
+    }
+
+    /// [`Self::answer`] with `ct2`'s then `ct3`'s randomness drawn from `rng`.
+    ///
+    /// # Errors
+    /// As [`Self::answer`].
+    pub fn answer_with_rng(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
+        let r2 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
+        let r3 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
+        self.answer(initiator_static, &r2, &r3)
+    }
+
+    /// [`Self::answer`] with randomness from the health-latched RNG facade.
+    ///
+    /// # Errors
+    /// [`TransitError::RngUnavailable`] if the RNG latch has failed.
+    #[cfg(feature = "random")]
+    pub fn answer_random(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+    ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
+        let r2 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
+        let r3 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
+        self.answer(initiator_static, &r2, &r3)
+    }
+
+    /// Answer an offer with the link (FSD-009 §4.4 step 2, last case): this
+    /// end holds the initiator's slot and `f_r` is the fresh bytes the hold
+    /// drew. Runs the exchange, sets the link flag, and derives `h3` (which
+    /// covers `f_r`), `prk`, `confirm_r`, `x` and `k_base`; `prk` is zeroized
+    /// before this returns. The caller answers the offer with
+    /// [`ResponderLinkPending::x`] and [`ResponderLinkPending::caller_part`],
+    /// and sends [`ResponderLinkPending::msg2`] with its proof. Nothing has
+    /// changed in the secret.
+    ///
+    /// # Errors
+    /// [`TransitError::LinkRequired`] when `msg1` carried no offer.
+    pub fn answer_link(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+        f_r: &[u8; LINK_FRESH_LEN],
+        ct2_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+        ct3_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+    ) -> Result<ResponderLinkPending, TransitError> {
+        let Some(f_i) = self.offer else {
+            return Err(TransitError::LinkRequired);
+        };
+        let d = self.respond(initiator_static, Some(f_r), ct2_rand, ct3_rand)?;
+        let x = expand_prk(&d.prk, &[LABEL_LINK_X, &d.bound]);
+        let k_base = expand_prk(&d.prk, &[LABEL_LINK_BASE, &d.bound]);
+        let mut caller_part = Vec::with_capacity(32 + d.bound.len());
+        caller_part.extend_from_slice(&d.h3);
+        caller_part.extend_from_slice(&d.bound);
+        Ok(ResponderLinkPending {
+            head: d.head,
+            confirm_r: d.confirm_r,
+            x,
+            k_base,
+            h3: d.h3,
+            bound: d.bound,
+            caller_part,
+            f_i,
+            f_r: *f_r,
+            mode: d.mode,
+            initiator_key_id: self.initiator_key_id,
+            commitment: self.commitment,
+            stage: ResponderLinkStage::Answering,
+        })
+    }
+
+    /// [`Self::answer_link`] with `ct2`'s then `ct3`'s randomness drawn from
+    /// `rng`. `f_r` is the caller's (the slot draws it).
+    ///
+    /// # Errors
+    /// As [`Self::answer_link`].
+    pub fn answer_link_with_rng(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+        f_r: &[u8; LINK_FRESH_LEN],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<ResponderLinkPending, TransitError> {
+        let r2 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
+        let r3 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
+        self.answer_link(initiator_static, f_r, &r2, &r3)
+    }
+
+    /// [`Self::answer_link`] with randomness from the health-latched RNG facade.
+    ///
+    /// # Errors
+    /// As [`Self::answer_link`]; [`TransitError::RngUnavailable`] if the RNG
+    /// latch has failed.
+    #[cfg(feature = "random")]
+    pub fn answer_link_random(
+        self,
+        initiator_static: Option<&XWingPublicKey>,
+        f_r: &[u8; LINK_FRESH_LEN],
+    ) -> Result<ResponderLinkPending, TransitError> {
+        let r2 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
+        let r3 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
+        self.answer_link(initiator_static, f_r, &r2, &r3)
+    }
+
+    /// The exchange and the schedule up to `msg2`, with or without `f_r`.
+    fn respond(
+        &self,
+        initiator_static: Option<&XWingPublicKey>,
+        f_r: Option<&[u8; LINK_FRESH_LEN]>,
+        ct2_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+        ct3_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
+    ) -> Result<Responded, TransitError> {
+        let pk_s = self.commitment.and_then(|c| {
+            initiator_static.filter(|pk| bool::from(static_commitment(pk).ct_eq(&c)))
+        });
+        let (ct2, ss2) = self.pk_e.encapsulate_derand(ct2_rand);
+        let mut ikm = Zeroizing::new(Vec::with_capacity(96));
+        ikm.extend_from_slice(self.ss1.as_ref());
+        ikm.extend_from_slice(ss2.as_ref());
+        let mut flags = 0u8;
+        if pk_s.is_some() {
+            flags |= FLAG_MUTUAL;
+        }
+        if f_r.is_some() {
+            flags |= FLAG_LINK;
+        }
+        let mut head = Vec::with_capacity(MSG2_LINK_MUTUAL_LEN);
+        head.push(MSG2_TYPE);
+        head.push(flags);
+        head.extend_from_slice(&ct2);
+        let mode = if let Some(pk_s) = pk_s {
+            let (ct3, ss3) = pk_s.encapsulate_derand(ct3_rand);
+            ikm.extend_from_slice(ss3.as_ref());
+            head.extend_from_slice(&ct3);
+            Mode::Mutual
+        } else {
+            Mode::FirstContact
+        };
+        if let Some(f_r) = f_r {
+            head.extend_from_slice(f_r);
+        }
+        // h3 = H(h2 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r]): the head after its type byte.
+        let h3 = sha256(&[&self.h2, &head[1..]]);
+        let bound = bound(&self.initiator_key_id, &self.responder_key_id)?;
+        let prk = hmac32(&h3, &[&ikm]);
+        let k_conf = ConfirmKey(expand_prk(&prk, &[LABEL_CONFIRM, &bound]));
+        let confirm_r = k_conf.mac(MAC_RESPONDER, &h3);
+        Ok(Responded {
+            head,
+            h3,
+            prk,
+            bound,
+            mode,
+            confirm_r,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponderLinkStage {
+    /// The proof for `msg2` not yet given.
+    Answering,
+    /// `msg2` made; waiting for `msg4`.
+    SentMsg2,
+    /// `msg4` read; waiting for `K_L`.
+    ReadMsg4,
+    /// A refused `msg4`: the link closes.
+    Closed,
+}
+
+/// The responder answering a link, before `K_L` (FSD-009 §4.4 steps 2 and 4).
+/// It holds `x` and `k_base`, zeroized when it is completed or dropped, and
+/// no key that seals a frame.
+///
+/// The order it keeps: [`Self::msg2`] once; [`Self::read_msg4`] once, after
+/// `msg2`; [`Self::complete`] after `msg4`. Any other order is
+/// [`TransitError::OutOfOrder`].
+pub struct ResponderLinkPending {
+    head: Vec<u8>,
+    confirm_r: [u8; 32],
+    x: Zeroizing<[u8; LINK_X_LEN]>,
+    k_base: Zeroizing<[u8; 32]>,
+    h3: [u8; 32],
+    bound: Vec<u8>,
+    caller_part: Vec<u8>,
+    f_i: [u8; LINK_FRESH_LEN],
+    f_r: [u8; LINK_FRESH_LEN],
+    mode: Mode,
+    initiator_key_id: String,
+    commitment: Option<[u8; 32]>,
+    stage: ResponderLinkStage,
+}
+
+impl core::fmt::Debug for ResponderLinkPending {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ResponderLinkPending")
+            .field("mode", &self.mode)
+            .field("initiator_key_id", &self.initiator_key_id)
+            .field("stage", &self.stage)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ResponderLinkPending {
+    /// `x = HKDF-Expand(prk, "ciris-transit/v2/link/x" ‖ bound, 32)`, the
+    /// whole message the link takes from the exchange.
+    #[must_use]
+    pub fn x(&self) -> &[u8; LINK_X_LEN] {
+        &self.x
+    }
+
+    /// The caller's part of the link's transcript: `h3 ‖ bound`.
+    #[must_use]
+    pub fn caller_part(&self) -> &[u8] {
+        &self.caller_part
+    }
+
+    /// The offer's fresh bytes `f_i`, from `id_ct`.
+    #[must_use]
+    pub fn initiator_fresh(&self) -> &[u8; LINK_FRESH_LEN] {
+        &self.f_i
+    }
+
+    /// This end's fresh bytes `f_r`.
+    #[must_use]
+    pub fn responder_fresh(&self) -> &[u8; LINK_FRESH_LEN] {
+        &self.f_r
+    }
+
+    /// The handshake's mode.
+    #[must_use]
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// The initiator key id sealed in `id_ct`.
+    #[must_use]
+    pub fn initiator_key_id(&self) -> &str {
+        &self.initiator_key_id
+    }
+
+    /// `h3`, which covers `f_r`.
+    #[must_use]
+    pub fn transcript_hash(&self) -> &[u8; 32] {
+        &self.h3
+    }
+
+    /// `msg2 = 0x02 ‖ flags ‖ ct2 ‖ [ct3] ‖ f_r ‖ proof_r ‖ confirm_r`, with
+    /// `proof_r` the proof the attempt gave when it answered the offer under
+    /// this end's current value. Made once.
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] after the first call.
+    pub fn msg2(&mut self, proof_r: &[u8; LINK_PROOF_LEN]) -> Result<Vec<u8>, TransitError> {
+        if self.stage != ResponderLinkStage::Answering {
+            return Err(TransitError::OutOfOrder);
+        }
+        self.stage = ResponderLinkStage::SentMsg2;
+        let mut msg2 = Vec::with_capacity(self.head.len() + LINK_PROOF_LEN + 32);
+        msg2.extend_from_slice(&self.head);
+        msg2.extend_from_slice(proof_r);
+        msg2.extend_from_slice(&self.confirm_r);
+        Ok(msg2)
+    }
+
+    /// Read `msg4`, the initiator's proof, once, after `msg2`. No match for it
+    /// closes the link (the caller's attempt says so); nothing has changed.
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] before `msg2` or for a second `msg4`;
+    /// otherwise as [`parse_msg4`], after which the link closes.
+    pub fn read_msg4(&mut self, msg4: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
+        if self.stage != ResponderLinkStage::SentMsg2 {
+            return Err(TransitError::OutOfOrder);
+        }
+        match parse_msg4(msg4) {
+            Ok(p) => {
+                self.stage = ResponderLinkStage::ReadMsg4;
+                Ok(p)
+            },
+            Err(e) => {
+                self.stage = ResponderLinkStage::Closed;
+                Err(e)
+            },
+        }
+    }
+
+    /// Derive the link's keys from `K_L` (FSD-009 §4.3) once the attempt has
+    /// finished and its state is stored. `moved` is the attempt's new proof
+    /// when this end was behind and moved: `msg5` is then returned, to send
+    /// before anything else. The responder seals nothing before
+    /// [`ResponderState::confirm`] verifies `CTKC`. `x`, `k_base` and `prk_l`
+    /// are zeroized; this keeps no copy of `K_L`. `k_next` is kept only while
+    /// the link can be promoted (first contact with a commitment).
+    ///
+    /// # Errors
+    /// [`TransitError::OutOfOrder`] before `msg4` has been read.
+    pub fn complete(
+        self,
+        k_l: &[u8; LINK_KEY_LEN],
+        moved: Option<&[u8; LINK_PROOF_LEN]>,
+    ) -> Result<(ResponderState, Option<Vec<u8>>), TransitError> {
+        if self.stage != ResponderLinkStage::ReadMsg4 {
+            return Err(TransitError::OutOfOrder);
+        }
+        let (keys, k_conf, k_next) = derive_link_keys(k_l, &self.k_base, &self.bound);
+        let promotable = self.mode == Mode::FirstContact && self.commitment.is_some();
+        let msg5 = moved.map(|p| proof_message(MSG5_TYPE, p));
+        Ok((
+            ResponderState {
+                keys,
+                k_conf,
+                h3: self.h3,
+                mode: self.mode,
+                initiator_key_id: self.initiator_key_id,
+                commitment: self.commitment,
+                bound: self.bound,
+                phase: ResponderPhase::AwaitingCtkc,
+                key_phase: 0,
+                previous: None,
+                link: LinkReport::Mixed,
+                k_next: promotable.then_some(k_next),
+            },
+            msg5,
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1175,6 +2312,9 @@ pub struct ResponderState {
     phase: ResponderPhase,
     key_phase: u8,
     previous: Option<SessionKeys>,
+    link: LinkReport,
+    /// With a link, the promotion key, held while the link can be promoted.
+    k_next: Option<Zeroizing<[u8; SESSION_KEY_LEN]>>,
 }
 
 impl core::fmt::Debug for ResponderState {
@@ -1184,6 +2324,7 @@ impl core::fmt::Debug for ResponderState {
             .field("initiator_key_id", &self.initiator_key_id)
             .field("phase", &self.phase)
             .field("key_phase", &self.key_phase)
+            .field("link", &self.link)
             .finish_non_exhaustive()
     }
 }
@@ -1213,7 +2354,9 @@ impl ResponderState {
     /// transit key of the binding now held, which MUST hash to msg1's
     /// commitment. Returns `msg3`, to send on the sealed link. The responder
     /// switches its keys to the new phase (frames it sends after `msg3` use
-    /// them) and keeps the old keys in [`Self::previous_keys`].
+    /// them) and keeps the old keys in [`Self::previous_keys`]. With a link
+    /// the rekey is [`link_promotion_rekey`], keyed by `k_next`, which is then
+    /// zeroized.
     ///
     /// # Errors
     /// [`TransitError::NotPromotable`], [`TransitError::PromotionCommitmentMismatch`]
@@ -1224,14 +2367,21 @@ impl ResponderState {
         encaps_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
     ) -> Result<Vec<u8>, TransitError> {
         let commitment = match (self.mode, self.phase, self.commitment) {
-            (Mode::FirstContact, ResponderPhase::Confirmed, Some(c)) => c,
+            (Mode::FirstContact, ResponderPhase::Confirmed, Some(c))
+                if self.link != LinkReport::Mixed || self.k_next.is_some() =>
+            {
+                c
+            },
             _ => return Err(TransitError::NotPromotable),
         };
         if !bool::from(static_commitment(initiator_static_pk).ct_eq(&commitment)) {
             return Err(TransitError::PromotionCommitmentMismatch);
         }
         let (ct3p, ss3p) = initiator_static_pk.encapsulate_derand(encaps_rand);
-        let (h3p, keys, conf) = promotion_rekey(&self.h3, &ct3p, &self.keys, &ss3p, &self.bound);
+        let (h3p, keys, conf) = match self.k_next.take() {
+            Some(k_next) => link_promotion_rekey(&self.h3, &ct3p, &k_next, &ss3p, &self.bound),
+            None => promotion_rekey(&self.h3, &ct3p, &self.keys, &ss3p, &self.bound),
+        };
         self.previous = Some(core::mem::replace(&mut self.keys, keys));
         self.k_conf = conf;
         self.h3 = h3p;
@@ -1276,6 +2426,15 @@ impl ResponderState {
     #[must_use]
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// What this handshake reports of the link (FSD-009 §4.7):
+    /// [`LinkReport::NotOffered`], [`LinkReport::OfferedNotAnswered`] (a
+    /// responder with no slot answered an offer without the link) or
+    /// [`LinkReport::Mixed`].
+    #[must_use]
+    pub fn link_report(&self) -> LinkReport {
+        self.link
     }
 
     /// Whether the initiator is attributed: mutual and `CTKC` (or `CTKC'`)
