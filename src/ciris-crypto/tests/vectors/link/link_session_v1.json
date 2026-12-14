@@ -1,0 +1,4699 @@
+{
+ "description": "Known answers for the session part of the hardened link, ciris_crypto::link (FSD-009 §3). Written by gen.py from the FSD with Python's hashlib and hmac alone, and reproduced by the reference through check_reference.py.",
+ "spec": "FSD/FSD-009_HARDENED_LINK.md §3",
+ "reference": {
+  "repository": "CIRISAI/CIRISLock",
+  "commit": "f3b78bf",
+  "file": "cirislink.rs",
+  "link_version": 10,
+  "sha256": "88ef530eee83d589b4afb9d939de55a76a6d38655c3685d7ace5d2284b7a2b75"
+ },
+ "constants": {
+  "SEARCH": 4,
+  "MAX_TRIES": 4,
+  "MIN_X": 32,
+  "MIN_FRESH": 16,
+  "STATE": 78,
+  "LAYOUT": 6
+ },
+ "derivations": [
+  {
+   "name": "first_answer",
+   "v": "a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba",
+   "x": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "f_i": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+   "f_r": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+   "rest": "63616c6c65722070617274",
+   "step": "aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c00",
+   "kx": "f8d5c08d389b80d7c5c137da6bcb5c70ada6e67b8528c732652be5343d244190",
+   "mid": "b985ce120b15b8f6e40fc91e228e6bb5963f86eb2a436949d4d959e6d0fc6e82",
+   "transcript": "0000000000000020404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f0000000000000020808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f63616c6c65722070617274",
+   "prk": "1a7171a9ce40721d157cd8af2943c907f6a394435f75005e0ec43eeb387543e3",
+   "proof_initiator": "86d7b25c48cd33b774c54dbf1d79e24d702f59ad8190e0ff4624edc01970486c",
+   "proof_responder": "62ef136955ad56aa794159330d2f394b02787d1e1b7b8eba9609fe7b98e84d5b",
+   "session_key": "cef656ca028f70ab196d0e70551c7e49b26d773aa6cccb47e5db0067799f6956",
+   "state_body": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000",
+   "state_check": "b79354bd45d73954"
+  },
+  {
+   "name": "shortest_inputs",
+   "v": "f440615fb0ef5517c236d60f6aff9e471799ad2ff1509a6662b00c611ad1c883",
+   "x": "4f5fa940c1b3b4c20ea13b799cb4e2cad62baaf40041192464c4eed51c1d720b",
+   "f_i": "b40950c673199fc9fc665ab875aefa2b",
+   "f_r": "ba35e1c6726975df7be00ed3b4fa68d8",
+   "rest": "",
+   "step": "372cb69b77818e8e4d71cf4049171ae6d842537b5544ce594490fb7b17a131a5",
+   "kx": "357e0da1902817b6380782216aee7b945fb7cfc69f0ccd6662f3730923d95da3",
+   "mid": "b58c05542c3608010600c3f9f90b1b155e98ba4c21fbeaebff17286dc537938a",
+   "transcript": "0000000000000010b40950c673199fc9fc665ab875aefa2b0000000000000010ba35e1c6726975df7be00ed3b4fa68d8",
+   "prk": "c14e0d865b59a9f6950ab03bd41f07307804bd3593e03e93d883ef8e9670f4af",
+   "proof_initiator": "b3de9579fb493e519df8a840cb362e86d59bdd1553d185507337b1a5e464baa1",
+   "proof_responder": "dd0a3da44a5d5256d4eb1743f9cde7b04ecd0aac89a06f65bd0964d566b047aa",
+   "session_key": "679d64e37ed62ba83ac9665ab3933905d0f8b0e1ba0285bca44f433ebe6d0b4f",
+   "state_body": "060100010100f440615fb0ef5517c236d60f6aff9e471799ad2ff1509a6662b00c611ad1c8830000000000000000000000000000000000000000000000000000000000000000",
+   "state_check": "6e667021cf895927"
+  },
+  {
+   "name": "uneven_lengths",
+   "v": "03279c3ccad2f1766ffc7b5121bff8a4c8ce17eab186e8474f996e11f0c8e685",
+   "x": "4ca4f87ba75bc02759fdac0e5199f45bc3a8a2efba4bb0ba1ff8f9e5a6bc633ac1a4a4d998c8ab3deb974055760c4f995326db6d31dc01b49f2b6047575a08ed",
+   "f_i": "50af31a8ddf519ef1e253fcc18c9662020",
+   "f_r": "b795963e820f2ac61c0b1b049f5dcb940454fb7e4f809b85d016687816a742c6bdc8ec7e64e151e0",
+   "rest": "7c86a58071ee59bba22e22db131c3d6d2fe4d13cb01697ccb8d9755c9db61927c2aa46bfc0b28a15d32e50f7b6b02f37d7cedd26b153db4b74d3e466b59006cd293852e71d2ae09d1d5f960bb6deab9677ae9288bcadf53f3b8aafdfa9314ff881",
+   "step": "a17adc4e756365f6fb8a2213fca3b0711f14e7432e7263051bbed21754155682",
+   "kx": "18b8480c7f98ce95c5bb3a89a9d057de46f85d7f1324a3e0bd004ff2c3e70a42",
+   "mid": "3e457d37f9a6da98c082bc0e72a4e72ef2482621c8c89826b13c2d1651bbe022",
+   "transcript": "000000000000001150af31a8ddf519ef1e253fcc18c96620200000000000000028b795963e820f2ac61c0b1b049f5dcb940454fb7e4f809b85d016687816a742c6bdc8ec7e64e151e07c86a58071ee59bba22e22db131c3d6d2fe4d13cb01697ccb8d9755c9db61927c2aa46bfc0b28a15d32e50f7b6b02f37d7cedd26b153db4b74d3e466b59006cd293852e71d2ae09d1d5f960bb6deab9677ae9288bcadf53f3b8aafdfa9314ff881",
+   "prk": "bf45aaff89652245d250c3d9e98232f1ff0a0ccd2821f322a8862312b467c460",
+   "proof_initiator": "20edc4138acb2d4005c435d8bb9dcfe05d32fd9debdab9f156eed18fff251e0f",
+   "proof_responder": "3cd9df65c99e43bcab8b58f3d20737abf880cd902fff822a49a88df6f68101b8",
+   "session_key": "ee838764febc8361ce57a27af18f491978262c78dd819b328fc3802821e4239c",
+   "state_body": "06000001010003279c3ccad2f1766ffc7b5121bff8a4c8ce17eab186e8474f996e11f0c8e6850000000000000000000000000000000000000000000000000000000000000000",
+   "state_check": "48cdb0a2652b0797"
+  },
+  {
+   "name": "long_caller_part",
+   "v": "3b95dedcda90c4310a945db2645e07a8519db471e55a12b810f93e392c0e21e4",
+   "x": "171ad52748067a6549f4a40b3d6ee79284f8461b61673c7cfa78082b6ee0ca7713f5184fe0326e49c72a3f2fcc915a3f",
+   "f_i": "edc71cf4335df6f798a1ea181c1fdb6294fc2005bfafce47836f07bb59d16ef5",
+   "f_r": "f260c3c2459d7c88cc3546068502ba5827bd0ab10267d896c74a66d9c2320747",
+   "rest": "0f32699c1393246affab43b10d2f862abc337b98e0d52bff2642dfad9824e09dee0d700adf15187faaf93e2fcbed05d87f132ab1f52539bd6347a4152917805dcc80f2917c1c9bf8b98c40db110387269ee57ba3f7327596e8423d01602d1f56af41deb36b48a12261a89d7755df440c73f5d29a874cfbf84912b2d4db7f8dfe7a75d113636ef3e5cdd27474f08f1738adbfe3685c79abadee3f87f4169c7b16079e2946e8dde39bce7961c37becc383ed880a98b03d8461a5c3479a202a51d66a35bfb8f0dedc5908c8d6f6bd35417e5682f89a252ac12a187a1532e4ac3930afb52ba4005f02314f09cdb4ab0880e8fdd84105acd2182814eb7c60ba293c07bcd4da752f622a679628bd47119bf0bc3c9e81220f81888dd08b2b0c4b7dc8986126da7d3ef9cb5bafe9c47c",
+   "step": "5ec3a73f2ebc93bb53bfad37844052be05dd3cc9d30ae8b1f83a6492cf0e5a06",
+   "kx": "50c7d5771b987d4a0eb6d16661e6db501fe034f90ff872158ba41fc8908ae267",
+   "mid": "859c1271bbdee0a14ae5c06a17bd8adeff65fefe49c2fbc019b93603090669d8",
+   "transcript": "0000000000000020edc71cf4335df6f798a1ea181c1fdb6294fc2005bfafce47836f07bb59d16ef50000000000000020f260c3c2459d7c88cc3546068502ba5827bd0ab10267d896c74a66d9c23207470f32699c1393246affab43b10d2f862abc337b98e0d52bff2642dfad9824e09dee0d700adf15187faaf93e2fcbed05d87f132ab1f52539bd6347a4152917805dcc80f2917c1c9bf8b98c40db110387269ee57ba3f7327596e8423d01602d1f56af41deb36b48a12261a89d7755df440c73f5d29a874cfbf84912b2d4db7f8dfe7a75d113636ef3e5cdd27474f08f1738adbfe3685c79abadee3f87f4169c7b16079e2946e8dde39bce7961c37becc383ed880a98b03d8461a5c3479a202a51d66a35bfb8f0dedc5908c8d6f6bd35417e5682f89a252ac12a187a1532e4ac3930afb52ba4005f02314f09cdb4ab0880e8fdd84105acd2182814eb7c60ba293c07bcd4da752f622a679628bd47119bf0bc3c9e81220f81888dd08b2b0c4b7dc8986126da7d3ef9cb5bafe9c47c",
+   "prk": "2c24f4f3630a5765aa82787232b11e4ef5ff924e380b498f951ed2956d542980",
+   "proof_initiator": "0d9929c89fd321382490eb6673dea84c84a24af36f432b6dc0f4c0143409a472",
+   "proof_responder": "0660ea55026d0ac269d8e4fe47b8e1700800ff500c426ecd7a5d7b4160a3ae94",
+   "session_key": "fa61b34ca4fca714affae62f6b038f5a828ff089bf983f4b1346f13b22efb532",
+   "state_body": "0601000101003b95dedcda90c4310a945db2645e07a8519db471e55a12b810f93e392c0e21e40000000000000000000000000000000000000000000000000000000000000000",
+   "state_check": "d332f7c823c9208f"
+  }
+ ],
+ "trade": [
+  {
+   "name": "first_answer",
+   "mine": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "theirs": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+   "expect": "ok",
+   "state": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954"
+  },
+  {
+   "name": "first_answer_far_end",
+   "mine": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+   "theirs": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "expect": "ok",
+   "state": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954"
+  },
+  {
+   "name": "two_labelled_strings",
+   "mine": "a986498f005450804ceeb7528fbb7bc060cf1fa31418993cbff65324a82a0879",
+   "theirs": "5b68bae363ee190114e530054ac9b99ee73594d508a074312086a4569621ba55",
+   "expect": "ok",
+   "state": "060000010100f2eef36c63ba4981580b8757c572c25e87fa8b761cb8ed0d9f70f7723e0bb22c00000000000000000000000000000000000000000000000000000000000000005833d0f802042b9e"
+  },
+  {
+   "name": "one_string_all_zero",
+   "mine": "0000000000000000000000000000000000000000000000000000000000000000",
+   "theirs": "bc26907d774c2ff4e0d032aba69947ca22ccf1b48af843750efe763f4fd3532e",
+   "expect": "ok",
+   "state": "060000010100bc26907d774c2ff4e0d032aba69947ca22ccf1b48af843750efe763f4fd3532e00000000000000000000000000000000000000000000000000000000000000001b1bcd5f0aea4972"
+  },
+  {
+   "name": "strings_differ_in_one_bit",
+   "mine": "b9b3cc9a69e1a843cc5ea38b70fa3ecf6bce866dddf807503d28ab2fa24ca6ac",
+   "theirs": "b8b3cc9a69e1a843cc5ea38b70fa3ecf6bce866dddf807503d28ab2fa24ca6ac",
+   "expect": "ok",
+   "state": "06000001010001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c7ebd457cfe7df08"
+  },
+  {
+   "name": "equal_strings",
+   "mine": "7afc142e5c86b505f8719bed2309c8aa64984da356768fe086a15b21e8eba5d4",
+   "theirs": "7afc142e5c86b505f8719bed2309c8aa64984da356768fe086a15b21e8eba5d4",
+   "expect": "malformed"
+  },
+  {
+   "name": "equal_strings_all_zero",
+   "mine": "0000000000000000000000000000000000000000000000000000000000000000",
+   "theirs": "0000000000000000000000000000000000000000000000000000000000000000",
+   "expect": "malformed"
+  },
+  {
+   "name": "equal_strings_all_ff",
+   "mine": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "theirs": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "expect": "malformed"
+  }
+ ],
+ "stored_states": [
+  {
+   "name": "first_answer_after_the_trade",
+   "state": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954",
+   "proven": false,
+   "value": "a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba"
+  },
+  {
+   "name": "first_answer_after_the_session",
+   "state": "060100010100aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c000000000000000000000000000000000000000000000000000000000000000000236c96bed0fa26e0",
+   "proven": true,
+   "value": "aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c00"
+  },
+  {
+   "name": "labelled_not_proven",
+   "state": "0600000101005daa94310cbab6d2d5560569247df12b6db751bb5513b4308083cde52d3bdfc10000000000000000000000000000000000000000000000000000000000000000d320998bd64018d7",
+   "proven": false,
+   "value": "5daa94310cbab6d2d5560569247df12b6db751bb5513b4308083cde52d3bdfc1"
+  },
+  {
+   "name": "labelled_proven",
+   "state": "060100010100191e62bff16efe31a5d3ebc3b2d75b48d2355899e3e9f02e76f675f4a378dac60000000000000000000000000000000000000000000000000000000000000000e576ff0d77081aef",
+   "proven": true,
+   "value": "191e62bff16efe31a5d3ebc3b2d75b48d2355899e3e9f02e76f675f4a378dac6"
+  },
+  {
+   "name": "value_with_a_zero_half",
+   "state": "06010001010000000000000000000000000000000000391bb9a41e052c36cb25a714aae7f8bf00000000000000000000000000000000000000000000000000000000000000004127ddf11e108736",
+   "proven": true,
+   "value": "00000000000000000000000000000000391bb9a41e052c36cb25a714aae7f8bf"
+  },
+  {
+   "name": "value_of_one_set_bit",
+   "state": "060000010100000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000006e936b7915213f85",
+   "proven": false,
+   "value": "0000000000000000000000000000000000000000000000000000000000000001"
+  }
+ ],
+ "load_refusals": [
+  {
+   "name": "empty",
+   "state": "",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "one_byte_short",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f33",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "one_byte_long",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f334900",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "only_the_body",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "two_states_end_to_end",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f33490601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "all_zero",
+   "state": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "value_bit_flipped",
+   "state": "0601000101002e6e903f1913c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "check_bit_flipped",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f33c9",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "round_byte_set_check_stale",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000010000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "layout_changed_check_stale",
+   "state": "0501000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "flag_above_one_check_stale",
+   "state": "0602000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "frozen_set_check_stale",
+   "state": "0601000101012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "value_wiped_check_stale",
+   "state": "0601000101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000088ec30b3101f3349",
+   "expect": "damaged",
+   "reference": "damaged"
+  },
+  {
+   "name": "layout_five",
+   "state": "0501000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000000e0f6411476a5364",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "layout_seven",
+   "state": "0701000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000006b2dc5aeeec6b355",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "layout_zero",
+   "state": "0001000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000007fc8c9bcc709c974",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "proven_flag_two",
+   "state": "0602000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000055270060914d7941",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_flag_two",
+   "state": "0601020101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f585d7241bc4b7d482c",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "settled_flag_two",
+   "state": "0601000201002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000cde619bca77a57f4",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "strong_flag_two",
+   "state": "0601000102002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000006c0a532585236a60",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "frozen_flag_two",
+   "state": "0600000100022e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000e2a65dd336b1880e",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "flag_ff",
+   "state": "06ff000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000084084df168902c20",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_held_not_settled",
+   "state": "0601010001002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58ff58f2aa9e7fc1b3",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "frozen_and_proven",
+   "state": "0601000100012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000ed1a52632927469f",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "frozen_and_strong",
+   "state": "0600000101012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000a6b68a44170f8aaf",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "frozen_proven_and_strong",
+   "state": "0601000101012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000007021e55df0b9fe25",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "value_all_zero",
+   "state": "06010001010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b9fec498a4bfca91",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "value_all_zero_not_proven",
+   "state": "0600000101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000081c96ca132b9b169",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_flag_without_round_bytes",
+   "state": "0601010101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000a446241b72d04457",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_bytes_without_round_flag",
+   "state": "0601000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58dde6b718809841b2",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_bytes_one_bit_without_flag",
+   "state": "0600000101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000001dce426ed67c01218",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "not_strong_and_value_all_zero",
+   "state": "0600000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022846413cdbfb1cc",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "not_settled_and_round_bytes_without_flag",
+   "state": "0601000001002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58f5509de95077f71f",
+   "expect": "malformed",
+   "reference": "malformed"
+  },
+  {
+   "name": "round_held",
+   "state": "0601010101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58e6c6e5273577991f",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "round_held_not_proven",
+   "state": "0600010101002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58ff1c31e29aaae735",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "round_held_not_strong",
+   "state": "0601010100002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f58651dc3ad5d8516bb",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "frozen",
+   "state": "0600000100012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000005801f881c8b72849",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "frozen_not_settled",
+   "state": "0600000000012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000002a1adefd12cc752c",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "frozen_with_a_round",
+   "state": "0600010100012e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4bb03ac142643c4398c77a935838119d30b9c6867c8286825b0a05ba6e562e3f586e9d9e4b6ed264b2",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "not_strong",
+   "state": "0600000100002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b000000000000000000000000000000000000000000000000000000000000000013080cff91baf3b8",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "not_strong_proven",
+   "state": "0601000100002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000008054bda42d671e93",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "not_settled",
+   "state": "0601000001002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b0000000000000000000000000000000000000000000000000000000000000000fb3d05497bd5bfd4",
+   "expect": "unsupported",
+   "reference": "ok"
+  },
+  {
+   "name": "not_settled_not_strong",
+   "state": "0601000000002e6e903f1813c098880de0a83549ac188071a0b5d6bd4fcaf85d800175d2fa4b00000000000000000000000000000000000000000000000000000000000000000b6360c13bc1a9bd",
+   "expect": "unsupported",
+   "reference": "ok"
+  }
+ ],
+ "sequences": [
+  {
+   "name": "first_answer",
+   "about": "FSD-009 §10.1: the trade, one session in step, and the state after it.",
+   "ops": [
+    {
+     "op": "trade",
+     "end": "a",
+     "mine": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "theirs": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+     "expect": "ok"
+    },
+    {
+     "op": "trade",
+     "end": "b",
+     "mine": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+     "theirs": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "expect": "ok"
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100a5a4a7a6a1a0a3a2adacafaea9a8abaab5b4b7b6b1b0b3b2bdbcbfbeb9b8bbba0000000000000000000000000000000000000000000000000000000000000000b79354bd45d73954"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "62ef136955ad56aa794159330d2f394b02787d1e1b7b8eba9609fe7b98e84d5b",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "86d7b25c48cd33b774c54dbf1d79e24d702f59ad8190e0ff4624edc01970486c",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "cef656ca028f70ab196d0e70551c7e49b26d773aa6cccb47e5db0067799f6956"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "cef656ca028f70ab196d0e70551c7e49b26d773aa6cccb47e5db0067799f6956"
+      }
+     ],
+     "offer": {
+      "fresh": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "mine": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "x": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+      "rest": "63616c6c65722070617274",
+      "expect": "ok",
+      "proof": "62ef136955ad56aa794159330d2f394b02787d1e1b7b8eba9609fe7b98e84d5b"
+     },
+     "open": {
+      "theirs": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "x": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+      "rest": "63616c6c65722070617274",
+      "expect": "ok",
+      "proof": "86d7b25c48cd33b774c54dbf1d79e24d702f59ad8190e0ff4624edc01970486c"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c000000000000000000000000000000000000000000000000000000000000000000236c96bed0fa26e0"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100aba1a31dbb33673a46f8a7b5026bb688474b16167d2cfb7a111156b6ddb26c000000000000000000000000000000000000000000000000000000000000000000236c96bed0fa26e0"
+    }
+   ]
+  },
+  {
+   "name": "in_step_three_sessions_roles_swapped",
+   "about": "Three sessions in step. The second is offered by the other end.",
+   "ops": [
+    {
+     "op": "trade",
+     "end": "a",
+     "mine": "cc9ef8422dd968c7bdc6e8301d4848ef4284417fc6c8c3d86d6d21613db22225",
+     "theirs": "b4e0f39e35974c615031102f5d4ac4624a18879a0a1b4ef010fa96e263901746",
+     "expect": "ok"
+    },
+    {
+     "op": "trade",
+     "end": "b",
+     "mine": "b4e0f39e35974c615031102f5d4ac4624a18879a0a1b4ef010fa96e263901746",
+     "theirs": "cc9ef8422dd968c7bdc6e8301d4848ef4284417fc6c8c3d86d6d21613db22225",
+     "expect": "ok"
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060000010100787e0bdc184e24a6edf7f81f40028c8d089cc6e5ccd38d287d97b7835e223563000000000000000000000000000000000000000000000000000000000000000076312647f350e174"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100787e0bdc184e24a6edf7f81f40028c8d089cc6e5ccd38d287d97b7835e223563000000000000000000000000000000000000000000000000000000000000000076312647f350e174"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "ce4e09ddc3f1f3fcedbe83ac5c11419237861f9a24e2ecd8a432b13506dc7775",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "901cf09f42ad9e60d8d728c8b9430ead07eb847c409f8c644c74e134c8a1cb52"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "91252c5b9d0eecb599721a8df8762f0959e0367fdae49a0825fe39fc74d04db4",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "901cf09f42ad9e60d8d728c8b9430ead07eb847c409f8c644c74e134c8a1cb52"
+      }
+     ],
+     "offer": {
+      "fresh": "91b9d8cfa3a7a481b971d711b50230535d0f5369c8acd7581d9d3d937f08dd31",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "91b9d8cfa3a7a481b971d711b50230535d0f5369c8acd7581d9d3d937f08dd31",
+      "mine": "e60a1ccf77b2eab30f309404abfc28aa302681080c45d8e7be2e0138f90979a4",
+      "x": "32a765699991bc57c200035e6d0b94b8d1840365e1a74fcab7bfbd897720e3f0",
+      "rest": "bd800f0c6df123fffc01223f350fa72ce112679accd915c3",
+      "expect": "ok",
+      "proof": "ce4e09ddc3f1f3fcedbe83ac5c11419237861f9a24e2ecd8a432b13506dc7775"
+     },
+     "open": {
+      "theirs": "e60a1ccf77b2eab30f309404abfc28aa302681080c45d8e7be2e0138f90979a4",
+      "x": "32a765699991bc57c200035e6d0b94b8d1840365e1a74fcab7bfbd897720e3f0",
+      "rest": "bd800f0c6df123fffc01223f350fa72ce112679accd915c3",
+      "expect": "ok",
+      "proof": "91252c5b9d0eecb599721a8df8762f0959e0367fdae49a0825fe39fc74d04db4"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100a7a0cc206d8a919369b82a2171ea0542e26ed17e4881eb4c21c2a6171717beb200000000000000000000000000000000000000000000000000000000000000007be0046e28f94e2c"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100a7a0cc206d8a919369b82a2171ea0542e26ed17e4881eb4c21c2a6171717beb200000000000000000000000000000000000000000000000000000000000000007be0046e28f94e2c"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "0e283b2c1c48a8a981ba56978b910870db2dffa2fde8942ac19bfaddae0b65fc",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75b49dfab2974c5eb9dac46c8b86bb24fc47abd3e054fa24516c4a703c6ee038"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "3112e8b2f1d075e92965100d014989f27e9520d6ffa396051fe70b31c3542bcf",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75b49dfab2974c5eb9dac46c8b86bb24fc47abd3e054fa24516c4a703c6ee038"
+      }
+     ],
+     "offer": {
+      "fresh": "9c604eca188e954dc8a3957e768154b0e7196c50d9ba0c50e95c1d557a6f5028",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "9c604eca188e954dc8a3957e768154b0e7196c50d9ba0c50e95c1d557a6f5028",
+      "mine": "cfd1c65584254868d56b6662516d351d109cd6b6d75f6efd77d0148570f0b15c",
+      "x": "d07110b1c76a0137cfa6a5959457806cd4c06c542991067c16420ec24f0b9576",
+      "rest": "0e72cd8904eb9a97e256d8a646fccddd564e017cde7206fa",
+      "expect": "ok",
+      "proof": "0e283b2c1c48a8a981ba56978b910870db2dffa2fde8942ac19bfaddae0b65fc"
+     },
+     "open": {
+      "theirs": "cfd1c65584254868d56b6662516d351d109cd6b6d75f6efd77d0148570f0b15c",
+      "x": "d07110b1c76a0137cfa6a5959457806cd4c06c542991067c16420ec24f0b9576",
+      "rest": "0e72cd8904eb9a97e256d8a646fccddd564e017cde7206fa",
+      "expect": "ok",
+      "proof": "3112e8b2f1d075e92965100d014989f27e9520d6ffa396051fe70b31c3542bcf"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100670f267507797557c2dbf45b924b6a3e15e6f65bc8a98b5df4141d39a1fab7d200000000000000000000000000000000000000000000000000000000000000000c74e8009767a8a2"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100670f267507797557c2dbf45b924b6a3e15e6f65bc8a98b5df4141d39a1fab7d200000000000000000000000000000000000000000000000000000000000000000c74e8009767a8a2"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b4b67c323ee916d872642d0e7f9f9b39721387294e712ee975a5f21b047c8269",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e9c893a9b2c4debb33905d1fc53a88a1102c73dd88d9d40c8c06bbd8266ddeb2"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "41933f744c695d659e4d81a5956a6171e9dd54e65cb6df11b289df5ba1bac5d2",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e9c893a9b2c4debb33905d1fc53a88a1102c73dd88d9d40c8c06bbd8266ddeb2"
+      }
+     ],
+     "offer": {
+      "fresh": "b244b8a795db84b7a1a7f0088a06af602cb8058404d9f861b726086a9e8cb4a5",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "b244b8a795db84b7a1a7f0088a06af602cb8058404d9f861b726086a9e8cb4a5",
+      "mine": "eedb2004867adfc04182b7afff0e1cb2d2aed5e8a9a5dc8434cb9f7fd34504e0",
+      "x": "33d76e0886bd14812d43bb64138493542989c72ee4a861bf749384bcb87e6869",
+      "rest": "e7990c3fb7e1e2d27ca21a1c95ada4037c4e94e2852f1a37",
+      "expect": "ok",
+      "proof": "b4b67c323ee916d872642d0e7f9f9b39721387294e712ee975a5f21b047c8269"
+     },
+     "open": {
+      "theirs": "eedb2004867adfc04182b7afff0e1cb2d2aed5e8a9a5dc8434cb9f7fd34504e0",
+      "x": "33d76e0886bd14812d43bb64138493542989c72ee4a861bf749384bcb87e6869",
+      "rest": "e7990c3fb7e1e2d27ca21a1c95ada4037c4e94e2852f1a37",
+      "expect": "ok",
+      "proof": "41933f744c695d659e4d81a5956a6171e9dd54e65cb6df11b289df5ba1bac5d2"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100234c5e771aaf0b4b13dc8d200cfadf191a99fc7c7ddc0a064ce8e1916c4f9cf200000000000000000000000000000000000000000000000000000000000000007727be6b46e98b63"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100234c5e771aaf0b4b13dc8d200cfadf191a99fc7c7ddc0a064ce8e1916c4f9cf200000000000000000000000000000000000000000000000000000000000000007727be6b46e98b63"
+    }
+   ]
+  },
+  {
+   "name": "in_step_shortest_and_longer_inputs",
+   "about": "Fresh bytes of 16 and of 40 and 48, an x of 32 and of 64, an empty caller's part.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0600000101000d52be76350fca0ad466bfd127a029382b1bf6c2df3656c64456b0beda4a048c0000000000000000000000000000000000000000000000000000000000000000cfdc16c8bc387cdb",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "0600000101000d52be76350fca0ad466bfd127a029382b1bf6c2df3656c64456b0beda4a048c0000000000000000000000000000000000000000000000000000000000000000cfdc16c8bc387cdb",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "36f5fcec0aa9c453e466ce28d850b3886ce3c41adceebcb6e51761a2fe0b9ba7",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "f6a61fe2831a1a4a23c53f1f3d31e39189d39cbe720e4638e78952080f64e7c6",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "40b0e633c27dd4341f1f6b2b33f9126ffb735683d3e10b07b8a905abb3da6ed9"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "40b0e633c27dd4341f1f6b2b33f9126ffb735683d3e10b07b8a905abb3da6ed9"
+      }
+     ],
+     "offer": {
+      "fresh": "7dabe5b291f78ac21aefd6d541decf0b",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "7dabe5b291f78ac21aefd6d541decf0b",
+      "mine": "6f933a865bfe7832600a77dee20d921d",
+      "x": "6432bfc47ddf046559382877af5332227c8e9af70753329b4ba494ae0128a3b2",
+      "rest": "",
+      "expect": "ok",
+      "proof": "f6a61fe2831a1a4a23c53f1f3d31e39189d39cbe720e4638e78952080f64e7c6"
+     },
+     "open": {
+      "theirs": "6f933a865bfe7832600a77dee20d921d",
+      "x": "6432bfc47ddf046559382877af5332227c8e9af70753329b4ba494ae0128a3b2",
+      "rest": "",
+      "expect": "ok",
+      "proof": "36f5fcec0aa9c453e466ce28d850b3886ce3c41adceebcb6e51761a2fe0b9ba7"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100c1d41c8f625aa0eb1ec1a8b1e72a5dbeb206a5d2ac5bc440bb2570558b9b63450000000000000000000000000000000000000000000000000000000000000000f1c65427aa7806f4"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100c1d41c8f625aa0eb1ec1a8b1e72a5dbeb206a5d2ac5bc440bb2570558b9b63450000000000000000000000000000000000000000000000000000000000000000f1c65427aa7806f4"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "7b750fbfa7fbe4bfe67c5519fe6ac8b81bcf4dffa55676a18b75b00dc7a47bc4",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "15f3a266bf739bce286dd44f3d4232006e18258263b55f4e8c32edf6af6e5bec",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "daa1be48c09380dc2b77144799760cac586aad85a8ddeea4f258376763d76076"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "daa1be48c09380dc2b77144799760cac586aad85a8ddeea4f258376763d76076"
+      }
+     ],
+     "offer": {
+      "fresh": "97e06c6098e8cc8a95bfea2777fef402cca47362818a05a5d347ed079f5bb5cbb039583a7019156b",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "97e06c6098e8cc8a95bfea2777fef402cca47362818a05a5d347ed079f5bb5cbb039583a7019156b",
+      "mine": "635a188614700b880b2ad301386f7f018c94cd389e5975504d9016b9c6ae20eaa76abc1fdf25fc8c673ba5bfaa19bc31",
+      "x": "4b30a1a1d16f982db5ddb28f69677eb6525f0104a2d8342537c7981c058b144349f95f92af5e115b3958d2a20d26135c8e9c5d1e0e0563947bfb763285711681",
+      "rest": "",
+      "expect": "ok",
+      "proof": "15f3a266bf739bce286dd44f3d4232006e18258263b55f4e8c32edf6af6e5bec"
+     },
+     "open": {
+      "theirs": "635a188614700b880b2ad301386f7f018c94cd389e5975504d9016b9c6ae20eaa76abc1fdf25fc8c673ba5bfaa19bc31",
+      "x": "4b30a1a1d16f982db5ddb28f69677eb6525f0104a2d8342537c7981c058b144349f95f92af5e115b3958d2a20d26135c8e9c5d1e0e0563947bfb763285711681",
+      "rest": "",
+      "expect": "ok",
+      "proof": "7b750fbfa7fbe4bfe67c5519fe6ac8b81bcf4dffa55676a18b75b00dc7a47bc4"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101002dc9950fd1b2434531613c0ff950acd69f6f32a40e6f17ce4b9c48dc77fb4ff500000000000000000000000000000000000000000000000000000000000000003c5886b820403542"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101002dc9950fd1b2434531613c0ff950acd69f6f32a40e6f17ce4b9c48dc77fb4ff500000000000000000000000000000000000000000000000000000000000000003c5886b820403542"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "40e856377be7c39e328d0b1bb8b87478873006d2c73acb4b6cd5afa38bce9975",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "bd672f720716dbcefef9054cdb7b78799b5ba9750ff175b77e3c6f02ba6c8749",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "31d29dd0477caa3bc910de7cd6c743bf34dd207411fb5b08522d7714969c57a9"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "31d29dd0477caa3bc910de7cd6c743bf34dd207411fb5b08522d7714969c57a9"
+      }
+     ],
+     "offer": {
+      "fresh": "046f6cf8b35ec0d9b148a2d233cd03e1",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "046f6cf8b35ec0d9b148a2d233cd03e1",
+      "mine": "5efd8da3e79ce9506269ebdbedd2117958cc3e6b2af06440d55b0e6133e948faf0",
+      "x": "1d848825002574f706abce7f8d1a50ece188f401f51ff345e125ab1bbdc927cea9",
+      "rest": "02d55c348b",
+      "expect": "ok",
+      "proof": "bd672f720716dbcefef9054cdb7b78799b5ba9750ff175b77e3c6f02ba6c8749"
+     },
+     "open": {
+      "theirs": "5efd8da3e79ce9506269ebdbedd2117958cc3e6b2af06440d55b0e6133e948faf0",
+      "x": "1d848825002574f706abce7f8d1a50ece188f401f51ff345e125ab1bbdc927cea9",
+      "rest": "02d55c348b",
+      "expect": "ok",
+      "proof": "40e856377be7c39e328d0b1bb8b87478873006d2c73acb4b6cd5afa38bce9975"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101006317bdb54ccd0daf90241189555d3be69186cdea56b939c5e6f5c8d770d040940000000000000000000000000000000000000000000000000000000000000000dbde90a77a86eef9"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101006317bdb54ccd0daf90241189555d3be69186cdea56b939c5e6f5c8d770d040940000000000000000000000000000000000000000000000000000000000000000dbde90a77a86eef9"
+    }
+   ]
+  },
+  {
+   "name": "last_frame_lost_then_repaired",
+   "about": "The initiator finishes and the responder never sees its proof. In the next session the responder is one behind and moves.",
+   "ops": [
+    {
+     "op": "trade",
+     "end": "a",
+     "mine": "6080776c43ac64d7b9d0fbc84d501d177cd8affa383633dc5c3359865d77e329",
+     "theirs": "5267b13d587a13d96e44660300d3451d6e0202045a311ae826d2a7b2c3c90167",
+     "expect": "ok"
+    },
+    {
+     "op": "trade",
+     "end": "b",
+     "mine": "5267b13d587a13d96e44660300d3451d6e0202045a311ae826d2a7b2c3c90167",
+     "theirs": "6080776c43ac64d7b9d0fbc84d501d177cd8affa383633dc5c3359865d77e329",
+     "expect": "ok"
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06000001010032e7c6511bd6770ed7949dcb4d83580a12daadfe620729347ae1fe349ebee24e00000000000000000000000000000000000000000000000000000000000000004f026e222f550d23"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06000001010032e7c6511bd6770ed7949dcb4d83580a12daadfe620729347ae1fe349ebee24e00000000000000000000000000000000000000000000000000000000000000004f026e222f550d23"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6628bbe087545e648a48a1e31e903dd9c9f515032eb0e5bc6c94292a4ceabbda",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "913f543edf30d68d172c681035c1732dcf74a4115e62b4023509cf2842ff4e9e"
+      },
+      {
+       "end": "responder",
+       "op": "drop"
+      }
+     ],
+     "offer": {
+      "fresh": "80c856476d59de4ce22738cd5fdb71b034c625f91e489441b3f12224f1347691",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "80c856476d59de4ce22738cd5fdb71b034c625f91e489441b3f12224f1347691",
+      "mine": "e312258bd9590dc8bac6df825b71ef6fe047c9d8f689f2b583f2642c84742005",
+      "x": "c9d5a4c8db2eb10aad314eeb169eb4199b774cb64047a1c9978685b5f2b1a5bc",
+      "rest": "6f6e65",
+      "expect": "ok",
+      "proof": "6628bbe087545e648a48a1e31e903dd9c9f515032eb0e5bc6c94292a4ceabbda"
+     },
+     "open": {
+      "theirs": "e312258bd9590dc8bac6df825b71ef6fe047c9d8f689f2b583f2642c84742005",
+      "x": "c9d5a4c8db2eb10aad314eeb169eb4199b774cb64047a1c9978685b5f2b1a5bc",
+      "rest": "6f6e65",
+      "expect": "ok",
+      "proof": "2fa35633a6bd67d444eb0fa0f49ccfbeb4d4eb15859e49696b9aa99eccd23f65"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101000e95113c46ceacceb83370a5a66875d7dcf1c930c41a85731887b549fbbf619c0000000000000000000000000000000000000000000000000000000000000000afdd7571f4700499"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06000001010032e7c6511bd6770ed7949dcb4d83580a12daadfe620729347ae1fe349ebee24e00000000000000000000000000000000000000000000000000000000000000004f026e222f550d23"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "06546fd08a677791cac43824e89c48f62f6f9659cd76edfd90c2cd747b17a3ad",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "261bd0bbc9ea98d615e43ede53ed422fdf4de2a1707e4a0a8e084143b1ee8c13",
+       "expect": "moved",
+       "reply": "ffa72f353a9918c97dcab863b03ac0f327d15a018ccebc6f11577e7fa313188c"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0600000101000e95113c46ceacceb83370a5a66875d7dcf1c930c41a85731887b549fbbf619c0000000000000000000000000000000000000000000000000000000000000000a252e6ab1004038d"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "ffa72f353a9918c97dcab863b03ac0f327d15a018ccebc6f11577e7fa313188c",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "59e2aafe7450bc413f866106a590fd48818087781c125699511a3b497a915fa6"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "59e2aafe7450bc413f866106a590fd48818087781c125699511a3b497a915fa6"
+      }
+     ],
+     "offer": {
+      "fresh": "7aa48f8e7e4e062a13503ccb26a9ac6a7fb98377999fcea0af8c11636727c48e",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "7aa48f8e7e4e062a13503ccb26a9ac6a7fb98377999fcea0af8c11636727c48e",
+      "mine": "b863d0da35d29fadf219796faf48b1a264de293f7ebf40af6593573dd437af8d",
+      "x": "6d4d6344b249f66b5887ea2c7617b2cf4b91bf13383bb0e674d8d00ba993f95f",
+      "rest": "74776f",
+      "expect": "ok",
+      "proof": "06546fd08a677791cac43824e89c48f62f6f9659cd76edfd90c2cd747b17a3ad"
+     },
+     "open": {
+      "theirs": "b863d0da35d29fadf219796faf48b1a264de293f7ebf40af6593573dd437af8d",
+      "x": "6d4d6344b249f66b5887ea2c7617b2cf4b91bf13383bb0e674d8d00ba993f95f",
+      "rest": "74776f",
+      "expect": "ok",
+      "proof": "261bd0bbc9ea98d615e43ede53ed422fdf4de2a1707e4a0a8e084143b1ee8c13"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100993e7127d6c1f729f0ab61ffec8f351990f487619cbf2a0e4081768fbb4175b200000000000000000000000000000000000000000000000000000000000000001039b8ac8ae374e7"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100993e7127d6c1f729f0ab61ffec8f351990f487619cbf2a0e4081768fbb4175b200000000000000000000000000000000000000000000000000000000000000001039b8ac8ae374e7"
+    }
+   ]
+  },
+  {
+   "name": "responder_1_behind",
+   "about": "The responder is 1 behind. It moves on the initiator's proof and replies; the initiator waited.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101002ccde181ca994f6bfbb61954f462aa9a918be85a893eb64fa99bb9eb236b6de70000000000000000000000000000000000000000000000000000000000000000f41787c00591ddf1",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100f6afe6de7f98a862ee857c61deb1760391eb2959c01d170327ce8d9ec1bf67c80000000000000000000000000000000000000000000000000000000000000000b2c159ac81bf9fd8",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "eb231f0ade839905db38e0742a4f2f8bacb9b122947c1ccf9e9244dc4350b7cd",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "75c7df6eb88c34e0d34e8656bde449ca66dfd73eb2d0d3d69c77cbbd4cb89a05",
+       "expect": "moved",
+       "reply": "bcd8a8054ab45d6bbe842081c092a23bb0987282390655d095a98c8930816f5b"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0601000101002ccde181ca994f6bfbb61954f462aa9a918be85a893eb64fa99bb9eb236b6de70000000000000000000000000000000000000000000000000000000000000000f41787c00591ddf1"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75e2cd89cc04568e3c80a8ec2b110f86c2f6ae5a61c6f1fc939b6d381bef5234"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "bcd8a8054ab45d6bbe842081c092a23bb0987282390655d095a98c8930816f5b",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75e2cd89cc04568e3c80a8ec2b110f86c2f6ae5a61c6f1fc939b6d381bef5234"
+      }
+     ],
+     "offer": {
+      "fresh": "b92cae521254b9e01e347e9203c63eb19574abdd5e0a053fbec89252984f1c29",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "b92cae521254b9e01e347e9203c63eb19574abdd5e0a053fbec89252984f1c29",
+      "mine": "3bdc39fded6ad913636ee1d896c3004186998f771b823c1575b18f5417799481",
+      "x": "85f9f751bb07ac0dd768c92d1836d013c0733083991d8bf03cf9a22d5c01e2bb",
+      "rest": "b14d12a925b919348023304f56621bd81b3e940a6498f119",
+      "expect": "ok",
+      "proof": "eb231f0ade839905db38e0742a4f2f8bacb9b122947c1ccf9e9244dc4350b7cd"
+     },
+     "open": {
+      "theirs": "3bdc39fded6ad913636ee1d896c3004186998f771b823c1575b18f5417799481",
+      "x": "85f9f751bb07ac0dd768c92d1836d013c0733083991d8bf03cf9a22d5c01e2bb",
+      "rest": "b14d12a925b919348023304f56621bd81b3e940a6498f119",
+      "expect": "ok",
+      "proof": "75c7df6eb88c34e0d34e8656bde449ca66dfd73eb2d0d3d69c77cbbd4cb89a05"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101000510809b66371e58f79d4fdc4f36179bd01d43b2ce55a02bde7aef3442cef2f30000000000000000000000000000000000000000000000000000000000000000fcd912ae102eb0e7"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101000510809b66371e58f79d4fdc4f36179bd01d43b2ce55a02bde7aef3442cef2f30000000000000000000000000000000000000000000000000000000000000000fcd912ae102eb0e7"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "244d4897a771c04dd8e1779fe59b4d0eb1d2a2ccb7bcaf49a97bae02b7c83792",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "111ebcf9b15f3de0cd975cb48f52ea977539bb8edd9afc2e2287c3be7a899477"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "3a231992cf986083a58a19f056cbdb16375d908d5ac7379c22d40513e76a158d",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "111ebcf9b15f3de0cd975cb48f52ea977539bb8edd9afc2e2287c3be7a899477"
+      }
+     ],
+     "offer": {
+      "fresh": "42916d2b78c103513e4e5c11330289f599a539f2169410cafef90e42325e8042",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "42916d2b78c103513e4e5c11330289f599a539f2169410cafef90e42325e8042",
+      "mine": "7ed3231d908aded14691b00f40415989c0511554f3d6161aedf8401bee1447b0",
+      "x": "f6cf52483f741face82fa79ae3243faf6e1c0a0e2b787d68a70b80807be6d5c3",
+      "rest": "16726da656b5c9848d6176999dc94e587b9cc88b085dcfd8",
+      "expect": "ok",
+      "proof": "244d4897a771c04dd8e1779fe59b4d0eb1d2a2ccb7bcaf49a97bae02b7c83792"
+     },
+     "open": {
+      "theirs": "7ed3231d908aded14691b00f40415989c0511554f3d6161aedf8401bee1447b0",
+      "x": "f6cf52483f741face82fa79ae3243faf6e1c0a0e2b787d68a70b80807be6d5c3",
+      "rest": "16726da656b5c9848d6176999dc94e587b9cc88b085dcfd8",
+      "expect": "ok",
+      "proof": "3a231992cf986083a58a19f056cbdb16375d908d5ac7379c22d40513e76a158d"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100a8de6abc05178979c88f7c1671d45d19506e9e5d0b4430e3b56018c1885d495d00000000000000000000000000000000000000000000000000000000000000003e20cc54b8a952d3"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100a8de6abc05178979c88f7c1671d45d19506e9e5d0b4430e3b56018c1885d495d00000000000000000000000000000000000000000000000000000000000000003e20cc54b8a952d3"
+    }
+   ]
+  },
+  {
+   "name": "responder_2_behind",
+   "about": "The responder is 2 behind. It moves on the initiator's proof and replies; the initiator waited.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101006d5451b70085f2648eafc66106a0ded38f59bbfb41e2c1c4a69b319bd1dabe8600000000000000000000000000000000000000000000000000000000000000001bcd7c2acd310a07",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060000010100dfca853df5c93782c0f50940ef2cfb5fac832bb9101a6a0db375c9ebffeb04eb0000000000000000000000000000000000000000000000000000000000000000e100a953c5d38f11",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "341f2687de56412d70d2528f62a964e7938f53cfe83bccefacdb5c30607c2979",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "f16f5a1d9910f94fa8a50b16fabde79edfecbd069e711c7f4e8631aee3f1431a",
+       "expect": "moved",
+       "reply": "00777f655b5a01a4b7c9c7c60c672eb1d8f12f1a6c0c9af90ff8b5422975d3f5"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0600000101006d5451b70085f2648eafc66106a0ded38f59bbfb41e2c1c4a69b319bd1dabe860000000000000000000000000000000000000000000000000000000000000000927fa054ceb59042"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "68c72096e4c6f03ad91d4c22398b374d7c53b52d3e4e03102afc174f99756f45"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "00777f655b5a01a4b7c9c7c60c672eb1d8f12f1a6c0c9af90ff8b5422975d3f5",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "68c72096e4c6f03ad91d4c22398b374d7c53b52d3e4e03102afc174f99756f45"
+      }
+     ],
+     "offer": {
+      "fresh": "527f4e28f433a075689e8d9b3aa3be276b3bc56f6e6ccedcabc0d6ae5dc3f734",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "527f4e28f433a075689e8d9b3aa3be276b3bc56f6e6ccedcabc0d6ae5dc3f734",
+      "mine": "e25e858c531035955ff7dc5ff19c23479841f72e27635764b2c29d641f9b54db",
+      "x": "c40e4a2d1202dc27fa1e4fd4a2e235bd72413cf3da1b0f46aa4c8089d1c0bd25",
+      "rest": "b57f27c329ecc896636d473c1b3d5b5261362a98276da307",
+      "expect": "ok",
+      "proof": "341f2687de56412d70d2528f62a964e7938f53cfe83bccefacdb5c30607c2979"
+     },
+     "open": {
+      "theirs": "e25e858c531035955ff7dc5ff19c23479841f72e27635764b2c29d641f9b54db",
+      "x": "c40e4a2d1202dc27fa1e4fd4a2e235bd72413cf3da1b0f46aa4c8089d1c0bd25",
+      "rest": "b57f27c329ecc896636d473c1b3d5b5261362a98276da307",
+      "expect": "ok",
+      "proof": "f16f5a1d9910f94fa8a50b16fabde79edfecbd069e711c7f4e8631aee3f1431a"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100d051ebe0b067c1689d175360cc616e2baf9de8136bda75fcd08d178fc2177a830000000000000000000000000000000000000000000000000000000000000000ec6198b8576d4fda"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100d051ebe0b067c1689d175360cc616e2baf9de8136bda75fcd08d178fc2177a830000000000000000000000000000000000000000000000000000000000000000ec6198b8576d4fda"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "240d7eabc08ea73c3c7823700cb7956c29316cf1fbc6c2508e710e810571e7dd",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "7e3b01b42f6c36d2c59249f7d0670f999d219f02fa831c62727dc8d774895b87"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "155fbbc81e69b4155ab610a251938feff1c4c838768cd8aa2a576de6f6c5cff9",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "7e3b01b42f6c36d2c59249f7d0670f999d219f02fa831c62727dc8d774895b87"
+      }
+     ],
+     "offer": {
+      "fresh": "a9a65942b8089bb9aa0a1fadfe270226be16bbf666f8ec5d8d8115e0ac0d5b6b",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "a9a65942b8089bb9aa0a1fadfe270226be16bbf666f8ec5d8d8115e0ac0d5b6b",
+      "mine": "2c6bcd3316f293d58d4595213905c02dc2f6142e04e41d52dbec328320ef80b3",
+      "x": "7f6db9eac3b6d2243acdf9e9e5ce68df67f8bc5c1bc9644857d2013a0c3baa3d",
+      "rest": "79a54faa2f94f104854c1856163113345c081bf4f20a4c11",
+      "expect": "ok",
+      "proof": "240d7eabc08ea73c3c7823700cb7956c29316cf1fbc6c2508e710e810571e7dd"
+     },
+     "open": {
+      "theirs": "2c6bcd3316f293d58d4595213905c02dc2f6142e04e41d52dbec328320ef80b3",
+      "x": "7f6db9eac3b6d2243acdf9e9e5ce68df67f8bc5c1bc9644857d2013a0c3baa3d",
+      "rest": "79a54faa2f94f104854c1856163113345c081bf4f20a4c11",
+      "expect": "ok",
+      "proof": "155fbbc81e69b4155ab610a251938feff1c4c838768cd8aa2a576de6f6c5cff9"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010084ffe98c01cd0e4502c99a730723db4079b48d9c8fe50c3b9b57e4abe48fd271000000000000000000000000000000000000000000000000000000000000000052a989dce6ef4ec6"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010084ffe98c01cd0e4502c99a730723db4079b48d9c8fe50c3b9b57e4abe48fd271000000000000000000000000000000000000000000000000000000000000000052a989dce6ef4ec6"
+    }
+   ]
+  },
+  {
+   "name": "responder_3_behind",
+   "about": "The responder is 3 behind. It moves on the initiator's proof and replies; the initiator waited.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101001f4d375949f3a101c2d2f819b929f2ae11cb4c3c563688cfe2c4682e7eaf009c00000000000000000000000000000000000000000000000000000000000000008ae19b8fa0b5b2fd",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100ab016c4a02bea080bf72456b0d6c6342dfa12da559f262c25dbf3503da8c390c0000000000000000000000000000000000000000000000000000000000000000df03a425bfdff6d6",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "3cbaaa98861d8e4f6f4bc54afd296b49f789dd1c7dc0138d12e1b8ea57c4ca1d",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "6d93b990b9ba4c74016ff9cd5c6dde92c46c5c568af74302ddbf074588b084ef",
+       "expect": "moved",
+       "reply": "75e8425d9edf5d2e51c87d1eb63c8b1d73cd1a90d0eec058f0fedc0a5b4ee389"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0601000101001f4d375949f3a101c2d2f819b929f2ae11cb4c3c563688cfe2c4682e7eaf009c00000000000000000000000000000000000000000000000000000000000000008ae19b8fa0b5b2fd"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "b6c51c87058452b5166aec7e36c26f9517a90701212114475643525cf3d661cb"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "75e8425d9edf5d2e51c87d1eb63c8b1d73cd1a90d0eec058f0fedc0a5b4ee389",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "b6c51c87058452b5166aec7e36c26f9517a90701212114475643525cf3d661cb"
+      }
+     ],
+     "offer": {
+      "fresh": "e9e11ea7cf2fd465f2f12639099836b8c95001c8e11412d63b9a89665f208f60",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "e9e11ea7cf2fd465f2f12639099836b8c95001c8e11412d63b9a89665f208f60",
+      "mine": "9f01106f65f2bc033f1159f75ea049387f5db93b8c1e7b41e885f830dd62878f",
+      "x": "47139889f60518d89c5f52500ba2bfe5a8bd1e637b8ae16ce92905f8ed5db310",
+      "rest": "5310aa45401a6979ef8903fa8830caeb409d6af5fd5c0b11",
+      "expect": "ok",
+      "proof": "3cbaaa98861d8e4f6f4bc54afd296b49f789dd1c7dc0138d12e1b8ea57c4ca1d"
+     },
+     "open": {
+      "theirs": "9f01106f65f2bc033f1159f75ea049387f5db93b8c1e7b41e885f830dd62878f",
+      "x": "47139889f60518d89c5f52500ba2bfe5a8bd1e637b8ae16ce92905f8ed5db310",
+      "rest": "5310aa45401a6979ef8903fa8830caeb409d6af5fd5c0b11",
+      "expect": "ok",
+      "proof": "6d93b990b9ba4c74016ff9cd5c6dde92c46c5c568af74302ddbf074588b084ef"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b2682e025e889aa81b1553b4adac37aeb07f73e4771af630041642901cc2763800000000000000000000000000000000000000000000000000000000000000001615b2b81f889eaf"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100b2682e025e889aa81b1553b4adac37aeb07f73e4771af630041642901cc2763800000000000000000000000000000000000000000000000000000000000000001615b2b81f889eaf"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "daa2f930e69f4d82a19036dfb57a140557adc7287827503363a4be58a64c8924",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "9612a179826186c8e2220789d2d9ee284381492aad702a379ade481174d8ee1c"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "eaeab3f289254c1503ff67a5635b77bc20c67c7927de6218d625f09ee163cd7f",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "9612a179826186c8e2220789d2d9ee284381492aad702a379ade481174d8ee1c"
+      }
+     ],
+     "offer": {
+      "fresh": "74ebf6b83b48b553735fb29d9402383d52c988b1be7642842408ff126f70d27d",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "74ebf6b83b48b553735fb29d9402383d52c988b1be7642842408ff126f70d27d",
+      "mine": "456f47147a476b8d317d2186023f689790a023a98ec2f879b39f728fd4be82c8",
+      "x": "873c27629fa92f0a14ae8fd565865e39926b73fd0399204299f75f9be4103434",
+      "rest": "45e9774369990e34a5fa67a9404ca188a872830ef40f8e41",
+      "expect": "ok",
+      "proof": "daa2f930e69f4d82a19036dfb57a140557adc7287827503363a4be58a64c8924"
+     },
+     "open": {
+      "theirs": "456f47147a476b8d317d2186023f689790a023a98ec2f879b39f728fd4be82c8",
+      "x": "873c27629fa92f0a14ae8fd565865e39926b73fd0399204299f75f9be4103434",
+      "rest": "45e9774369990e34a5fa67a9404ca188a872830ef40f8e41",
+      "expect": "ok",
+      "proof": "eaeab3f289254c1503ff67a5635b77bc20c67c7927de6218d625f09ee163cd7f"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010053bd9cbef5a3262fde9fe393a6ee8d069e0fb5de6dc750b49bbbbe5be13021cf0000000000000000000000000000000000000000000000000000000000000000323b0e3599992327"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010053bd9cbef5a3262fde9fe393a6ee8d069e0fb5de6dc750b49bbbbe5be13021cf0000000000000000000000000000000000000000000000000000000000000000323b0e3599992327"
+    }
+   ]
+  },
+  {
+   "name": "responder_4_behind",
+   "about": "The responder is 4 behind. It moves on the initiator's proof and replies; the initiator waited.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100e7f8320a77ef910640634e3f2cb54d2ec6d0441fee7dffb03cdc21aa7ff0cf0a0000000000000000000000000000000000000000000000000000000000000000cd7bc223d8abaa8c",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060000010100db5ea239254c4ca82b93ba402b75d368472fba8e8df01755764eed471618fed40000000000000000000000000000000000000000000000000000000000000000eb4515e70c80a115",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "199feb2104aef465e62e3740d7c5eec3723255c2ecafa034adbd2acde870bf27",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "fc86d135ce4142b836a3b76be308414f4afd73079d35ff0c012b8cfcb69bfa08",
+       "expect": "moved",
+       "reply": "0a210fb59acb3c30b63611d272fcad3ada8cc926980927f173101480f0624e56"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "060000010100e7f8320a77ef910640634e3f2cb54d2ec6d0441fee7dffb03cdc21aa7ff0cf0a00000000000000000000000000000000000000000000000000000000000000007c0de7a1181bc3f2"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bbc87a5800c640dbe10c2e236db62ec05b8610a811514b28d84aa3d51361428a"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "0a210fb59acb3c30b63611d272fcad3ada8cc926980927f173101480f0624e56",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bbc87a5800c640dbe10c2e236db62ec05b8610a811514b28d84aa3d51361428a"
+      }
+     ],
+     "offer": {
+      "fresh": "6d6f2c9ec5e8052112ec240cfe1093f13c9ec35c93d77eaef11a7f602aea0130",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "6d6f2c9ec5e8052112ec240cfe1093f13c9ec35c93d77eaef11a7f602aea0130",
+      "mine": "f20a6638c6b23a0910974e09267641cc14011f441493cf63a1bc28070b3e7f91",
+      "x": "5071c95cef127ce2b7de18dfd23ba4603f73a6a1d842b3a9fea76a11c5621bc3",
+      "rest": "c7c70defc12f008d0eec56ea490bd77104e93a3502102b73",
+      "expect": "ok",
+      "proof": "199feb2104aef465e62e3740d7c5eec3723255c2ecafa034adbd2acde870bf27"
+     },
+     "open": {
+      "theirs": "f20a6638c6b23a0910974e09267641cc14011f441493cf63a1bc28070b3e7f91",
+      "x": "5071c95cef127ce2b7de18dfd23ba4603f73a6a1d842b3a9fea76a11c5621bc3",
+      "rest": "c7c70defc12f008d0eec56ea490bd77104e93a3502102b73",
+      "expect": "ok",
+      "proof": "fc86d135ce4142b836a3b76be308414f4afd73079d35ff0c012b8cfcb69bfa08"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101001a560b2010c229402512733a85532a3c7102469e5e4ca848e47d0b704743d36f000000000000000000000000000000000000000000000000000000000000000063027caf4b117fd8"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101001a560b2010c229402512733a85532a3c7102469e5e4ca848e47d0b704743d36f000000000000000000000000000000000000000000000000000000000000000063027caf4b117fd8"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "aa89ba3da2bae3812040c478dcd91e72dc854b326c37b289bca7c530232eabbb",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "f6f6e6bcd31d70a919bfc46d4ef25ba8043afbfcf2e41a7915301820f26db375"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "e76e814f3cc8bee479f3bcb3c9c30dbd3773654d9eaaa6f7d30a115625d4074a",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "f6f6e6bcd31d70a919bfc46d4ef25ba8043afbfcf2e41a7915301820f26db375"
+      }
+     ],
+     "offer": {
+      "fresh": "79b2c31b9ce391e01df92844fc942c7c2ded5584e0a59caf688c67638b0baefe",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "79b2c31b9ce391e01df92844fc942c7c2ded5584e0a59caf688c67638b0baefe",
+      "mine": "25602979c7b394ee32d225302c43ae04207920861bd284c17e1a4b48a3ad2f81",
+      "x": "eaff0a539f43ef77959037c2521d7f882a74207f9387a293ae894ffc47280f36",
+      "rest": "43fe58dcf9bb8ae2e905f09f3fb67b2fbd190531366123d1",
+      "expect": "ok",
+      "proof": "aa89ba3da2bae3812040c478dcd91e72dc854b326c37b289bca7c530232eabbb"
+     },
+     "open": {
+      "theirs": "25602979c7b394ee32d225302c43ae04207920861bd284c17e1a4b48a3ad2f81",
+      "x": "eaff0a539f43ef77959037c2521d7f882a74207f9387a293ae894ffc47280f36",
+      "rest": "43fe58dcf9bb8ae2e905f09f3fb67b2fbd190531366123d1",
+      "expect": "ok",
+      "proof": "e76e814f3cc8bee479f3bcb3c9c30dbd3773654d9eaaa6f7d30a115625d4074a"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100cae24b8cab4ccca3803e206850a4142c5aa689a1d85d2b21dbcc9f7b7ed642f500000000000000000000000000000000000000000000000000000000000000007f49424e766d1e5c"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100cae24b8cab4ccca3803e206850a4142c5aa689a1d85d2b21dbcc9f7b7ed642f500000000000000000000000000000000000000000000000000000000000000007f49424e766d1e5c"
+    }
+   ]
+  },
+  {
+   "name": "initiator_1_behind",
+   "about": "The initiator is 1 behind. It moves on the reply. The responder is shown its proof under the old value first.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060000010100d2bf8808301bd81eaea821e429a70f5134a74312ffc9f74d2a3958c726e7373c0000000000000000000000000000000000000000000000000000000000000000c6b156f9e0ced30b",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "0601000101001fc72fe0ad659e2293b04c5ac0154438b7e5c8c4d7b3dfaf335ae583795290150000000000000000000000000000000000000000000000000000000000000000558795f7afa7f290",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "8077a18cd5403fc04d4cf718cf16d97e8078a48cfd4129cdfc7c28cbc9d126b2",
+       "expect": "moved",
+       "reply": "e2301e0975e31dd400a9848820325dee04d81ddebd5e980a86531125e1c935e3"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "0600000101001fc72fe0ad659e2293b04c5ac0154438b7e5c8c4d7b3dfaf335ae583795290150000000000000000000000000000000000000000000000000000000000000000da823efa25e237ed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "85df68f638c9331221f0c6b7c8bff30ef144ba637bef672b626f7fa83479b56a"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "4407eb93a96062a0575fbb7962c836435e624408cea5d05038c5c2f7053e4a4c",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "e2301e0975e31dd400a9848820325dee04d81ddebd5e980a86531125e1c935e3",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "85df68f638c9331221f0c6b7c8bff30ef144ba637bef672b626f7fa83479b56a"
+      }
+     ],
+     "offer": {
+      "fresh": "bb5afbcec80124512dd4ed33cd7eb8025010b62a52346d01b85d6f3a4309f160",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "bb5afbcec80124512dd4ed33cd7eb8025010b62a52346d01b85d6f3a4309f160",
+      "mine": "7e589f032a79b90a0f5d6d8215a4cd9f054d84967849034634a408460bb626c7",
+      "x": "b3ab5fc884561d8fd856a8309ce3d08614dafe9b2b841fc660f68146543afe1e",
+      "rest": "4d9768ca769ec8dd8cb8e76884b2899a141df479fdc4deff",
+      "expect": "ok",
+      "proof": "8077a18cd5403fc04d4cf718cf16d97e8078a48cfd4129cdfc7c28cbc9d126b2"
+     },
+     "open": {
+      "theirs": "7e589f032a79b90a0f5d6d8215a4cd9f054d84967849034634a408460bb626c7",
+      "x": "b3ab5fc884561d8fd856a8309ce3d08614dafe9b2b841fc660f68146543afe1e",
+      "rest": "4d9768ca769ec8dd8cb8e76884b2899a141df479fdc4deff",
+      "expect": "ok",
+      "proof": "4407eb93a96062a0575fbb7962c836435e624408cea5d05038c5c2f7053e4a4c"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100670761c4f00e0235c674b1e2581f879620a699409d5f3a764f8fb935cbbaf6c20000000000000000000000000000000000000000000000000000000000000000b1698728e36b08ab"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100670761c4f00e0235c674b1e2581f879620a699409d5f3a764f8fb935cbbaf6c20000000000000000000000000000000000000000000000000000000000000000b1698728e36b08ab"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1d62fc3d0bd8d832f16c9870282f5c0c55d1db9bbe26ceb696ef9ebf020b18f5",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e39b287e01878f4ba600384d5195f9bd2d7a9d79a54ebe320024d26e7742b763"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "cfe9bf36f2fe3a05bfacc7b270c9e292bd40123d5905030c11cbef190ac54cab",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e39b287e01878f4ba600384d5195f9bd2d7a9d79a54ebe320024d26e7742b763"
+      }
+     ],
+     "offer": {
+      "fresh": "fe25020ac221f864d4cf2c351671c718e1514317bef09ec9fa7bc2631090719f",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "fe25020ac221f864d4cf2c351671c718e1514317bef09ec9fa7bc2631090719f",
+      "mine": "45b2db60110f5b367a15c28fb8bf8d43c12086ec3951b7e055d30d604bc0924e",
+      "x": "b07a0cfe52b1ec68bd5d4bab243b3e2151f0ecae1527846df146d4a3edb4d92b",
+      "rest": "127202894ff895f2fcee70f2f1fa7c5ee98821f726c41c78",
+      "expect": "ok",
+      "proof": "1d62fc3d0bd8d832f16c9870282f5c0c55d1db9bbe26ceb696ef9ebf020b18f5"
+     },
+     "open": {
+      "theirs": "45b2db60110f5b367a15c28fb8bf8d43c12086ec3951b7e055d30d604bc0924e",
+      "x": "b07a0cfe52b1ec68bd5d4bab243b3e2151f0ecae1527846df146d4a3edb4d92b",
+      "rest": "127202894ff895f2fcee70f2f1fa7c5ee98821f726c41c78",
+      "expect": "ok",
+      "proof": "cfe9bf36f2fe3a05bfacc7b270c9e292bd40123d5905030c11cbef190ac54cab"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101004011e6e664c4384593ba0045c36cf0ffb41979b89bf3c2ae4821fe1aa93c5b0d0000000000000000000000000000000000000000000000000000000000000000086286583b1e2f1e"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101004011e6e664c4384593ba0045c36cf0ffb41979b89bf3c2ae4821fe1aa93c5b0d0000000000000000000000000000000000000000000000000000000000000000086286583b1e2f1e"
+    }
+   ]
+  },
+  {
+   "name": "initiator_2_behind",
+   "about": "The initiator is 2 behind. It moves on the reply.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101002277b496b0650f23e8272e4b10ef348e9e34e2193c168c8ac4be9f42a110162700000000000000000000000000000000000000000000000000000000000000007d81f03785edb7be",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100d206cc812e44a460a12e2c09a48d224c0771358f332c571cb5e4b838218e97f40000000000000000000000000000000000000000000000000000000000000000cc470ff7be6d5326",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "c9b0c0f5c034a55660d4cc5b74b36a58f449160caf5bf84a8b53149725d34fa2",
+       "expect": "moved",
+       "reply": "4ab20a46dac0c565e7a33920f4855b44bfb23e545dfa38a6a2006baca4e824cf"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "060100010100d206cc812e44a460a12e2c09a48d224c0771358f332c571cb5e4b838218e97f40000000000000000000000000000000000000000000000000000000000000000cc470ff7be6d5326"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bebfa55c652c5f5b8bfe2ae6eb7d36685b6faea37b31a833c72edf106bfeb2de"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "4ab20a46dac0c565e7a33920f4855b44bfb23e545dfa38a6a2006baca4e824cf",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bebfa55c652c5f5b8bfe2ae6eb7d36685b6faea37b31a833c72edf106bfeb2de"
+      }
+     ],
+     "offer": {
+      "fresh": "239200b5fe820c0f679b37d27f4ee23d28099d17497d65a2e9d371140c9d6cbe",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "239200b5fe820c0f679b37d27f4ee23d28099d17497d65a2e9d371140c9d6cbe",
+      "mine": "12e11e16d9e4f24a9e7f193922dfc40287ac5888e73c2a2c2df716b98d03fe24",
+      "x": "2b6e1b6a9f17d2fb992e68927cc7775b83dc38badb7a97994e169437671f6118",
+      "rest": "ce8de55217150b6fc493a8c00e001518e6132dcc5feeaaf2",
+      "expect": "ok",
+      "proof": "c9b0c0f5c034a55660d4cc5b74b36a58f449160caf5bf84a8b53149725d34fa2"
+     },
+     "open": {
+      "theirs": "12e11e16d9e4f24a9e7f193922dfc40287ac5888e73c2a2c2df716b98d03fe24",
+      "x": "2b6e1b6a9f17d2fb992e68927cc7775b83dc38badb7a97994e169437671f6118",
+      "rest": "ce8de55217150b6fc493a8c00e001518e6132dcc5feeaaf2",
+      "expect": "ok",
+      "proof": "b4e301be630fc4d2ff3d6234ff835b0ee067135e4fb4e7feadcdb320b960457c"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100c76cf74f16d3e881e4f2a5180531b7087bff41955cfc44d6b8f4a1aeb4052e050000000000000000000000000000000000000000000000000000000000000000db024c4d7d71045a"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100c76cf74f16d3e881e4f2a5180531b7087bff41955cfc44d6b8f4a1aeb4052e050000000000000000000000000000000000000000000000000000000000000000db024c4d7d71045a"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b8de0439b1b4fee736235b5dd97cdc2bb48aec07d1e0612433dd12956b67d80e",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "22ef8061203994d99a6d5c461f3df1e75676b602a1356a6e62ec01ce1a989185"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "88af598aa51e116479058d977917bc301a9c78f9bd6a1e7459707a6a5a231018",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "22ef8061203994d99a6d5c461f3df1e75676b602a1356a6e62ec01ce1a989185"
+      }
+     ],
+     "offer": {
+      "fresh": "55bc4035f7e45b7a226bb5bff1692dcac176520bed575713acaab0aa63b9bf49",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "55bc4035f7e45b7a226bb5bff1692dcac176520bed575713acaab0aa63b9bf49",
+      "mine": "29a1d4825f700e497a86977df63975cdf1e315ed98a56bbe1f1fc815f40d8e5c",
+      "x": "ce3872c727753fdea5d5041257f26d902573b6d124efe746008b0ef2c00ad41d",
+      "rest": "e9aaea008f2483ca33dd5b270443886d133c722eede2df51",
+      "expect": "ok",
+      "proof": "b8de0439b1b4fee736235b5dd97cdc2bb48aec07d1e0612433dd12956b67d80e"
+     },
+     "open": {
+      "theirs": "29a1d4825f700e497a86977df63975cdf1e315ed98a56bbe1f1fc815f40d8e5c",
+      "x": "ce3872c727753fdea5d5041257f26d902573b6d124efe746008b0ef2c00ad41d",
+      "rest": "e9aaea008f2483ca33dd5b270443886d133c722eede2df51",
+      "expect": "ok",
+      "proof": "88af598aa51e116479058d977917bc301a9c78f9bd6a1e7459707a6a5a231018"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100f4246b2dfe463f32a52536a7dabf6da75821d7cefab1fd39d02a0be1d55174150000000000000000000000000000000000000000000000000000000000000000fcbf4c5e01386e8e"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100f4246b2dfe463f32a52536a7dabf6da75821d7cefab1fd39d02a0be1d55174150000000000000000000000000000000000000000000000000000000000000000fcbf4c5e01386e8e"
+    }
+   ]
+  },
+  {
+   "name": "initiator_3_behind",
+   "about": "The initiator is 3 behind. It moves on the reply. The responder is shown its proof under the old value first.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "06000001010096f5e9f3b12e6aea2e00d8e4487b75e8dead21b418c30079bcd069b68a77b1af000000000000000000000000000000000000000000000000000000000000000089e0b9df2528f6db",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100589ada885441982a4c2276b349850dd955568f6b190fbfc9ce31f139cefd69740000000000000000000000000000000000000000000000000000000000000000d87fcd9686ca2ece",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b20372474fff6673535794a1d14b85bdbe33e79046d185c23f0b4090215453b5",
+       "expect": "moved",
+       "reply": "4e886c8b8bc98956d08c153d8bb4b218fe5a1722f605c34e849e7419f7e1696a"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "060000010100589ada885441982a4c2276b349850dd955568f6b190fbfc9ce31f139cefd69740000000000000000000000000000000000000000000000000000000000000000ee211e8dd773f374"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "603de71597fda81c596745a04f6b690402848b69f13f8f9f0fe8f3882cfa1395"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "0b95ac109b08cec61240361db331e4e023d57f30b8f9eadc7c77c6ded51c3327",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "4e886c8b8bc98956d08c153d8bb4b218fe5a1722f605c34e849e7419f7e1696a",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "603de71597fda81c596745a04f6b690402848b69f13f8f9f0fe8f3882cfa1395"
+      }
+     ],
+     "offer": {
+      "fresh": "240a442916be9ff172ff1177eda67037e3af4c5f24c250822493f7f8c07cfff0",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "240a442916be9ff172ff1177eda67037e3af4c5f24c250822493f7f8c07cfff0",
+      "mine": "7761364ca366a1f1e2a1a9c7cf9853e241f4e5afe5e3a650828c9dc9af57979d",
+      "x": "be46ca056983e5c3756c5a4c60f963b95146a5e3640ab89027874b680ed97923",
+      "rest": "964c9b59ac86ea06218846e833df274418cb93288fb51f2e",
+      "expect": "ok",
+      "proof": "b20372474fff6673535794a1d14b85bdbe33e79046d185c23f0b4090215453b5"
+     },
+     "open": {
+      "theirs": "7761364ca366a1f1e2a1a9c7cf9853e241f4e5afe5e3a650828c9dc9af57979d",
+      "x": "be46ca056983e5c3756c5a4c60f963b95146a5e3640ab89027874b680ed97923",
+      "rest": "964c9b59ac86ea06218846e833df274418cb93288fb51f2e",
+      "expect": "ok",
+      "proof": "0b95ac109b08cec61240361db331e4e023d57f30b8f9eadc7c77c6ded51c3327"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010055dc1709782ada1ecfb83fdeba09706f224ae9e011e2e762375dcf6ea5457d17000000000000000000000000000000000000000000000000000000000000000072769160c43adc79"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010055dc1709782ada1ecfb83fdeba09706f224ae9e011e2e762375dcf6ea5457d17000000000000000000000000000000000000000000000000000000000000000072769160c43adc79"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "5ec32b9af4fc9cb9c80dd0bbac116018f2150607e145a73305431f8a12f5c8ab",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bdba85ec51de2699a554d5275387974ce43944756f1724bfc8750e6939793920"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "cdb7afb9d437440f19873f524da8bf108198c11e2f06dc77d06dd386d6846a8a",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bdba85ec51de2699a554d5275387974ce43944756f1724bfc8750e6939793920"
+      }
+     ],
+     "offer": {
+      "fresh": "fefd4b95d1735131cfafc3b60ff4cbf98ea5c786befc30d0f1ea4736d41b2631",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "fefd4b95d1735131cfafc3b60ff4cbf98ea5c786befc30d0f1ea4736d41b2631",
+      "mine": "83af1ab92c6cbb91ce9f51c73942f18669c8df1da4a7ee04c49b7b3c36f09918",
+      "x": "7ad5eb20f69b56e8b5a6c32718239c72e7b818ce2cd4adb9049ec2f07213fdb2",
+      "rest": "f683dd17ea20f2766aee52343200b45865bb9ee0014df644",
+      "expect": "ok",
+      "proof": "5ec32b9af4fc9cb9c80dd0bbac116018f2150607e145a73305431f8a12f5c8ab"
+     },
+     "open": {
+      "theirs": "83af1ab92c6cbb91ce9f51c73942f18669c8df1da4a7ee04c49b7b3c36f09918",
+      "x": "7ad5eb20f69b56e8b5a6c32718239c72e7b818ce2cd4adb9049ec2f07213fdb2",
+      "rest": "f683dd17ea20f2766aee52343200b45865bb9ee0014df644",
+      "expect": "ok",
+      "proof": "cdb7afb9d437440f19873f524da8bf108198c11e2f06dc77d06dd386d6846a8a"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101002b81ff34328da8236159f8d933afe85e045074a10a25e02bb46921a34cd10c2600000000000000000000000000000000000000000000000000000000000000006cb111d3281a08e1"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101002b81ff34328da8236159f8d933afe85e045074a10a25e02bb46921a34cd10c2600000000000000000000000000000000000000000000000000000000000000006cb111d3281a08e1"
+    }
+   ]
+  },
+  {
+   "name": "initiator_4_behind",
+   "about": "The initiator is 4 behind. It moves on the reply.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100d03bef87fd1d1155cb95f9282f13d273bd8091283cedc338092a1a2c8fd5909f00000000000000000000000000000000000000000000000000000000000000003d5251a6e1eaae25",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100b8382e2edb9003611a9b7bc3cb76eea441f4a48acb03828360e6f7d4f4786d7c0000000000000000000000000000000000000000000000000000000000000000efe17af71b509c5f",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "2c9e0617b1ef1eb5fb656a473a75fd3887ef99760ea0247041898652428d8e32",
+       "expect": "moved",
+       "reply": "0f950a66ecbfe20cae9aebd6186de8da3465cfdbe2802f9f4e5fcf33ad834d65"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "060100010100b8382e2edb9003611a9b7bc3cb76eea441f4a48acb03828360e6f7d4f4786d7c0000000000000000000000000000000000000000000000000000000000000000efe17af71b509c5f"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "c4ca0974678dba2d021d025138e1e462e3ca5431db664b4fbcbe33a6ce4326a5"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "0f950a66ecbfe20cae9aebd6186de8da3465cfdbe2802f9f4e5fcf33ad834d65",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "c4ca0974678dba2d021d025138e1e462e3ca5431db664b4fbcbe33a6ce4326a5"
+      }
+     ],
+     "offer": {
+      "fresh": "e85312685a534703c6513c06d2b4b956e2f4fc2674234f18fac9a689eaa3a7e3",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "e85312685a534703c6513c06d2b4b956e2f4fc2674234f18fac9a689eaa3a7e3",
+      "mine": "9232da9b6379d5eb9a9a9cee5ab3b6a79d2d00e421d057f92f51071d4e867f7a",
+      "x": "1fa2042c289e9cd9d79499d4308791456fbd74f63f789386888963e2581bc7ae",
+      "rest": "5e596656bcb301646a9110420fba6c0841d7c96d4f78bf10",
+      "expect": "ok",
+      "proof": "2c9e0617b1ef1eb5fb656a473a75fd3887ef99760ea0247041898652428d8e32"
+     },
+     "open": {
+      "theirs": "9232da9b6379d5eb9a9a9cee5ab3b6a79d2d00e421d057f92f51071d4e867f7a",
+      "x": "1fa2042c289e9cd9d79499d4308791456fbd74f63f789386888963e2581bc7ae",
+      "rest": "5e596656bcb301646a9110420fba6c0841d7c96d4f78bf10",
+      "expect": "ok",
+      "proof": "58c3cc94f4e9cba5ee9bbd454ac8fdd74d08f9f44874fdc72936ce0c693a4d4d"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101006dafed60f0759a72da155667b55b86c93ae771f55a4038209b6a1218bfd7baa20000000000000000000000000000000000000000000000000000000000000000ed94d7d9499a3ec1"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101006dafed60f0759a72da155667b55b86c93ae771f55a4038209b6a1218bfd7baa20000000000000000000000000000000000000000000000000000000000000000ed94d7d9499a3ec1"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "cd9e803ec3501114622dfc8bedf15ef0e5bf5d9f8003eb829e23f36726b8a47e",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "f48ea83e37a865c0f01cebe5b751511d7fc676368219ec2eec1bc15f24febdb9"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "ef411a6415b31f93ac4b212320e48b4772775812796abf053ce80cd3527a52ab",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "f48ea83e37a865c0f01cebe5b751511d7fc676368219ec2eec1bc15f24febdb9"
+      }
+     ],
+     "offer": {
+      "fresh": "97a3fc87bb80726a70dcfddafeabe585120cb1f9d1b3d7ac7327714b0cbfb596",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "97a3fc87bb80726a70dcfddafeabe585120cb1f9d1b3d7ac7327714b0cbfb596",
+      "mine": "2f436bf8ecc496f29aa7845c8af435d0ce580d134a240a7648111fda69e5e5c2",
+      "x": "a138af4dc5195d75c7d28353d862b98ac65ca2d30017b1da6d3ac18de5892fff",
+      "rest": "6f6f6b8366ade2cb618a74daff88a9a76231d96534bbd0de",
+      "expect": "ok",
+      "proof": "cd9e803ec3501114622dfc8bedf15ef0e5bf5d9f8003eb829e23f36726b8a47e"
+     },
+     "open": {
+      "theirs": "2f436bf8ecc496f29aa7845c8af435d0ce580d134a240a7648111fda69e5e5c2",
+      "x": "a138af4dc5195d75c7d28353d862b98ac65ca2d30017b1da6d3ac18de5892fff",
+      "rest": "6f6f6b8366ade2cb618a74daff88a9a76231d96534bbd0de",
+      "expect": "ok",
+      "proof": "ef411a6415b31f93ac4b212320e48b4772775812796abf053ce80cd3527a52ab"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100e51924bd1aed37ddd55f829f1b698ab45f7038b16bf4aaf9a9c10c52d584df23000000000000000000000000000000000000000000000000000000000000000049640fb7ba332ed7"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100e51924bd1aed37ddd55f829f1b698ab45f7038b16bf4aaf9a9c10c52d584df23000000000000000000000000000000000000000000000000000000000000000049640fb7ba332ed7"
+    }
+   ]
+  },
+  {
+   "name": "initiator_5_behind_never_confirms",
+   "about": "Out of reach: neither end confirms, nothing changes, and no attempt finishes.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100b64f36885b80d98789c6328d71cf5a6ff5a1a85007eeb143fb406980159841ba0000000000000000000000000000000000000000000000000000000000000000b3f48c64e6cba513",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "0601000101005bad8eddca0f8d48c091368b622ae05c5175b94eeea89dc9fe191c8ef06bc53f000000000000000000000000000000000000000000000000000000000000000013c3b9f90856c850",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b64f36885b80d98789c6328d71cf5a6ff5a1a85007eeb143fb406980159841ba0000000000000000000000000000000000000000000000000000000000000000b3f48c64e6cba513"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101005bad8eddca0f8d48c091368b622ae05c5175b94eeea89dc9fe191c8ef06bc53f000000000000000000000000000000000000000000000000000000000000000013c3b9f90856c850"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "0e7fa84751443321e5721e37ca8a21def7033defa68c546a35038483ae18f36a",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "f17782921e42ce334c48d39135c2dda78d9bea773f171b5af8a37ec6d6628919",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "060100010100b64f36885b80d98789c6328d71cf5a6ff5a1a85007eeb143fb406980159841ba0000000000000000000000000000000000000000000000000000000000000000b3f48c64e6cba513"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0601000101005bad8eddca0f8d48c091368b622ae05c5175b94eeea89dc9fe191c8ef06bc53f000000000000000000000000000000000000000000000000000000000000000013c3b9f90856c850"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "b613ecd8c78f6be05428893356bbf784b194a3cb3e0a9bb85ee3d144b37fc9d4",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "b613ecd8c78f6be05428893356bbf784b194a3cb3e0a9bb85ee3d144b37fc9d4",
+      "mine": "ba25c8092179ab01a3127ab2639c6b9c85d6433ea5ff4eb1c689d77f6ed5eb1b",
+      "x": "0e365d40decc1b7c833c60b7d9c2ffadbcbff903028e04d589d402aa80eeecb8",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "0e7fa84751443321e5721e37ca8a21def7033defa68c546a35038483ae18f36a"
+     },
+     "open": {
+      "theirs": "ba25c8092179ab01a3127ab2639c6b9c85d6433ea5ff4eb1c689d77f6ed5eb1b",
+      "x": "0e365d40decc1b7c833c60b7d9c2ffadbcbff903028e04d589d402aa80eeecb8",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "f17782921e42ce334c48d39135c2dda78d9bea773f171b5af8a37ec6d6628919"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b64f36885b80d98789c6328d71cf5a6ff5a1a85007eeb143fb406980159841ba0000000000000000000000000000000000000000000000000000000000000000b3f48c64e6cba513"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101005bad8eddca0f8d48c091368b622ae05c5175b94eeea89dc9fe191c8ef06bc53f000000000000000000000000000000000000000000000000000000000000000013c3b9f90856c850"
+    }
+   ]
+  },
+  {
+   "name": "responder_5_behind_never_confirms",
+   "about": "Out of reach: neither end confirms, nothing changes, and no attempt finishes.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101003b67310ebadcbaf7960c028697616d48dc2387a1fd96df1d8230001015be980f000000000000000000000000000000000000000000000000000000000000000062e0d55c7a646e22",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "06010001010010d346863c0b988e842f0c0c43ba3d6c9fc7e7c525c2012b7ccb529dfbc7d10a00000000000000000000000000000000000000000000000000000000000000004e1dfc3927662cc6",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101003b67310ebadcbaf7960c028697616d48dc2387a1fd96df1d8230001015be980f000000000000000000000000000000000000000000000000000000000000000062e0d55c7a646e22"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010010d346863c0b988e842f0c0c43ba3d6c9fc7e7c525c2012b7ccb529dfbc7d10a00000000000000000000000000000000000000000000000000000000000000004e1dfc3927662cc6"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6a57f180c15c2ba1f7390433fab6cbd84157486a161c3fd116653b021d5fa603",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "16c4f14e423d10499e883d03ad44edfa602e40038f9a28125498f15dc1c4f648",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "0601000101003b67310ebadcbaf7960c028697616d48dc2387a1fd96df1d8230001015be980f000000000000000000000000000000000000000000000000000000000000000062e0d55c7a646e22"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "06010001010010d346863c0b988e842f0c0c43ba3d6c9fc7e7c525c2012b7ccb529dfbc7d10a00000000000000000000000000000000000000000000000000000000000000004e1dfc3927662cc6"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "363d1312010d2026cca1f2f692562a171e1e42e777f39e74fddc4d275bfa4d83",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "363d1312010d2026cca1f2f692562a171e1e42e777f39e74fddc4d275bfa4d83",
+      "mine": "b7aafb55fc6d094792a852120ba72dfdb288308495f922eca787274d3281f4a3",
+      "x": "09b32f9847bc3b9b52ba69a058d6261c307c782c8e44bf04735fa3eb72316e69",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "6a57f180c15c2ba1f7390433fab6cbd84157486a161c3fd116653b021d5fa603"
+     },
+     "open": {
+      "theirs": "b7aafb55fc6d094792a852120ba72dfdb288308495f922eca787274d3281f4a3",
+      "x": "09b32f9847bc3b9b52ba69a058d6261c307c782c8e44bf04735fa3eb72316e69",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "16c4f14e423d10499e883d03ad44edfa602e40038f9a28125498f15dc1c4f648"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101003b67310ebadcbaf7960c028697616d48dc2387a1fd96df1d8230001015be980f000000000000000000000000000000000000000000000000000000000000000062e0d55c7a646e22"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010010d346863c0b988e842f0c0c43ba3d6c9fc7e7c525c2012b7ccb529dfbc7d10a00000000000000000000000000000000000000000000000000000000000000004e1dfc3927662cc6"
+    }
+   ]
+  },
+  {
+   "name": "responder_9_behind_never_confirms",
+   "about": "Out of reach: neither end confirms, nothing changes, and no attempt finishes.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101006075da272bf2c4676cb13764472c77a4f621830aeb6bdf2595b033359ca86c3600000000000000000000000000000000000000000000000000000000000000001fb080f19614c23d",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100d97d24784d3114fe4d640d873e3f2e276cc7fc3e96601494ca8fe4d77e020f5b0000000000000000000000000000000000000000000000000000000000000000550e907ad43da35d",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101006075da272bf2c4676cb13764472c77a4f621830aeb6bdf2595b033359ca86c3600000000000000000000000000000000000000000000000000000000000000001fb080f19614c23d"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100d97d24784d3114fe4d640d873e3f2e276cc7fc3e96601494ca8fe4d77e020f5b0000000000000000000000000000000000000000000000000000000000000000550e907ad43da35d"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b08716b7761c155a35b6139c196b8a6017de16453d6b55cdc950c7335d780749",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "3c1db9e820920f401842e696b065711311b6752a5a655ce011df4c33743db1fe",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "0601000101006075da272bf2c4676cb13764472c77a4f621830aeb6bdf2595b033359ca86c3600000000000000000000000000000000000000000000000000000000000000001fb080f19614c23d"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "060100010100d97d24784d3114fe4d640d873e3f2e276cc7fc3e96601494ca8fe4d77e020f5b0000000000000000000000000000000000000000000000000000000000000000550e907ad43da35d"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "02f62a45155faf91425593f362fa74092615fc8520047d1f25bc08cdfc90c6fe",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "02f62a45155faf91425593f362fa74092615fc8520047d1f25bc08cdfc90c6fe",
+      "mine": "4bc8149f7e484bda1d469f7fddd1951215d86e67dea36faffa5b4e51db8b728a",
+      "x": "e6c440e4b5208f7bcfa94d6a657372c949f1a1afa52a47f117745030459fe695",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "b08716b7761c155a35b6139c196b8a6017de16453d6b55cdc950c7335d780749"
+     },
+     "open": {
+      "theirs": "4bc8149f7e484bda1d469f7fddd1951215d86e67dea36faffa5b4e51db8b728a",
+      "x": "e6c440e4b5208f7bcfa94d6a657372c949f1a1afa52a47f117745030459fe695",
+      "rest": "6170617274",
+      "expect": "ok",
+      "proof": "3c1db9e820920f401842e696b065711311b6752a5a655ce011df4c33743db1fe"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101006075da272bf2c4676cb13764472c77a4f621830aeb6bdf2595b033359ca86c3600000000000000000000000000000000000000000000000000000000000000001fb080f19614c23d"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100d97d24784d3114fe4d640d873e3f2e276cc7fc3e96601494ca8fe4d77e020f5b0000000000000000000000000000000000000000000000000000000000000000550e907ad43da35d"
+    }
+   ]
+  },
+  {
+   "name": "own_proof_sent_back",
+   "about": "An end's own proof sent back to it is refused and not counted: after five, the far end's proof still confirms.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100932bb28fdf4ebcb562a469dcd774172d869404843c27e40302c3835783c879b40000000000000000000000000000000000000000000000000000000000000000ec3b0bef9b5cf5f4",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100932bb28fdf4ebcb562a469dcd774172d869404843c27e40302c3835783c879b40000000000000000000000000000000000000000000000000000000000000000ec3b0bef9b5cf5f4",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e24dab0518fea9e7c687fc775c08f8f9a7975fac5ceeb9382e3b0727aaaca9d2"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "e24dab0518fea9e7c687fc775c08f8f9a7975fac5ceeb9382e3b0727aaaca9d2"
+      }
+     ],
+     "offer": {
+      "fresh": "363db060637646a59bfadf5baded28626282a45b2979060ceed9fb10d8494926",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "363db060637646a59bfadf5baded28626282a45b2979060ceed9fb10d8494926",
+      "mine": "397a20debdf1f74119461b0e04634389a77989c8fa7319b575ce9968651222f5",
+      "x": "27f373bb0ca773cb1c097c0cb47e11e2e63b38de7da94401ab0530813ccf23db",
+      "rest": "7265666c656374",
+      "expect": "ok",
+      "proof": "b5ed9d9da692734a437fd955227eb3bf3701a4c0e91ddce11c9959323d40fba1"
+     },
+     "open": {
+      "theirs": "397a20debdf1f74119461b0e04634389a77989c8fa7319b575ce9968651222f5",
+      "x": "27f373bb0ca773cb1c097c0cb47e11e2e63b38de7da94401ab0530813ccf23db",
+      "rest": "7265666c656374",
+      "expect": "ok",
+      "proof": "1df6301f2c03fd8f4458716d3a263199907179c0575c5dc2550737d1e41e4379"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101008f2eb3cff812b237ad6cbfd4834c37b44bb22323a1c457225d5a2fa27e8d705c0000000000000000000000000000000000000000000000000000000000000000ab8f8b614973a5c3"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101008f2eb3cff812b237ad6cbfd4834c37b44bb22323a1c457225d5a2fa27e8d705c0000000000000000000000000000000000000000000000000000000000000000ab8f8b614973a5c3"
+    }
+   ]
+  },
+  {
+   "name": "a_refused_proof_repeated_is_counted_once",
+   "about": "One bad proof given six times, then two more bad proofs: three are counted, and the far end's proof still confirms.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100453421c1d0abb72bdf5487903a575256d61fdcc9cf8014e95801911b11070ac200000000000000000000000000000000000000000000000000000000000000004441fd780c47860a",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100453421c1d0abb72bdf5487903a575256d61fdcc9cf8014e95801911b11070ac200000000000000000000000000000000000000000000000000000000000000004441fd780c47860a",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "540935abced1e75228686c7549e241fd24efd2a8db0a6e9d0e0690bee99937ec",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "540935abced1e75228686c7549e241fd24efd2a8db0a6e9d0e0690bee99937ec",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "7233fec8ea570f0abae8cd3705b62f84cf49163023c71522e144caf4f0c10b18",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "9dc7001a1e909e2c3876814cbe21ad6e587ef33e787291dd51fef77e7f028417",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "8cdcd441bca410be45be6e81b56f12a21c02ccfc12e61925824bd7e04cb53274"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "8cdcd441bca410be45be6e81b56f12a21c02ccfc12e61925824bd7e04cb53274"
+      }
+     ],
+     "offer": {
+      "fresh": "e97c5cf7acaade749f8d737df6fbb0273a9ffeda196938be20aadeafd9ac460a",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "e97c5cf7acaade749f8d737df6fbb0273a9ffeda196938be20aadeafd9ac460a",
+      "mine": "e61b0ce2f940aad34f63365079bc29c148275cb33ae5cca87495edffeffb2eab",
+      "x": "bf1365f7e2ff5d7bd0e536b4fb688f6008a8b73b994e0809c10906e25d8c33a2",
+      "rest": "726570656174",
+      "expect": "ok",
+      "proof": "7233fec8ea570f0abae8cd3705b62f84cf49163023c71522e144caf4f0c10b18"
+     },
+     "open": {
+      "theirs": "e61b0ce2f940aad34f63365079bc29c148275cb33ae5cca87495edffeffb2eab",
+      "x": "bf1365f7e2ff5d7bd0e536b4fb688f6008a8b73b994e0809c10906e25d8c33a2",
+      "rest": "726570656174",
+      "expect": "ok",
+      "proof": "9dc7001a1e909e2c3876814cbe21ad6e587ef33e787291dd51fef77e7f028417"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101000c82b8adaae1e90317b9b669a3157d4175751ff23183c7fb025d294aa1b0ca5c00000000000000000000000000000000000000000000000000000000000000003588732437333616"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101000c82b8adaae1e90317b9b669a3157d4175751ff23183c7fb025d294aa1b0ca5c00000000000000000000000000000000000000000000000000000000000000003588732437333616"
+    }
+   ]
+  },
+  {
+   "name": "four_different_bad_proofs_close_the_attempt",
+   "about": "The fourth different proof an attempt refuses closes it. After that it looks at nothing, the far end's proof included. Nothing in the secret has changed, and the next session repairs the pair.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "06010001010046bce74f5678a0c25fa15e8363bc49e5747c3ab692249aba83ecb2b9f1e81bec000000000000000000000000000000000000000000000000000000000000000023eb6273669ede16",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "06010001010046bce74f5678a0c25fa15e8363bc49e5747c3ab692249aba83ecb2b9f1e81bec000000000000000000000000000000000000000000000000000000000000000023eb6273669ede16",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010046bce74f5678a0c25fa15e8363bc49e5747c3ab692249aba83ecb2b9f1e81bec000000000000000000000000000000000000000000000000000000000000000023eb6273669ede16"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "540935abced1e75228686c7549e241fd24efd2a8db0a6e9d0e0690bee99937ec",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "4baa67f2c9d1d2bf521d9478e6f5f9aadcf5869106c3890af30803effa8698d9",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "54b5b203142d171c8fd64e42d657f6b369629a2a85986a3adb9b3d27d62e10c4",
+       "expect": "closed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "closed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "d36390dbfe9dda2dd9e77f30fc4e73d87ba7147cd0565670e761adaf1ad43c05",
+       "expect": "closed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b265a08e99453956da35990f58e89ae8e4632b1470e17234a4a7520799b0a5ef",
+       "expect": "closed"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "06010001010046bce74f5678a0c25fa15e8363bc49e5747c3ab692249aba83ecb2b9f1e81bec000000000000000000000000000000000000000000000000000000000000000023eb6273669ede16"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "d36390dbfe9dda2dd9e77f30fc4e73d87ba7147cd0565670e761adaf1ad43c05",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "4b4e75081223cc311f1c305cd437492fc4666ad164987f163de969049cbc52b3"
+      }
+     ],
+     "offer": {
+      "fresh": "069a6f224ec4796b71d511b7f47e0502996af2445b2dd2e8bea1f248cc183c41",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "069a6f224ec4796b71d511b7f47e0502996af2445b2dd2e8bea1f248cc183c41",
+      "mine": "b7a96c0c152660167addb7937f688ea96d5d0dc5fcbc1ebbc5e63fa46c7cf502",
+      "x": "1aa53512b4d5854317866e71eb8f2fa1dba29c8fc9247756c7cc72a43b5a070a",
+      "rest": "636c6f7365",
+      "expect": "ok",
+      "proof": "54b5b203142d171c8fd64e42d657f6b369629a2a85986a3adb9b3d27d62e10c4"
+     },
+     "open": {
+      "theirs": "b7a96c0c152660167addb7937f688ea96d5d0dc5fcbc1ebbc5e63fa46c7cf502",
+      "x": "1aa53512b4d5854317866e71eb8f2fa1dba29c8fc9247756c7cc72a43b5a070a",
+      "rest": "636c6f7365",
+      "expect": "ok",
+      "proof": "d36390dbfe9dda2dd9e77f30fc4e73d87ba7147cd0565670e761adaf1ad43c05"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010046bce74f5678a0c25fa15e8363bc49e5747c3ab692249aba83ecb2b9f1e81bec000000000000000000000000000000000000000000000000000000000000000023eb6273669ede16"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100d3f669bfc0698dbed810cc1434d8a41390f1d039f9ff6a44b8255681ebeb68fa000000000000000000000000000000000000000000000000000000000000000047ccf707373222f1"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "441d414d20b0004a15ad3e0f8480523ba2ea0cdc26124b8b32898282b5416679",
+       "expect": "moved",
+       "reply": "bff8cb4975d57fbebc882bd417450624744ca4bfba80c1b1327a7a9db98e0ee7"
+      },
+      {
+       "end": "initiator",
+       "op": "save",
+       "state": "060100010100d3f669bfc0698dbed810cc1434d8a41390f1d039f9ff6a44b8255681ebeb68fa000000000000000000000000000000000000000000000000000000000000000047ccf707373222f1"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "c1eb5b0e3c39e11c4b816676c9b60b51a046b4d63bec54018620e20be7b4d6dc"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "bff8cb4975d57fbebc882bd417450624744ca4bfba80c1b1327a7a9db98e0ee7",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "c1eb5b0e3c39e11c4b816676c9b60b51a046b4d63bec54018620e20be7b4d6dc"
+      }
+     ],
+     "offer": {
+      "fresh": "b6a00286585e7ffe50bad05999f2636ccd27046e8a564e368e8c29d5b7013d43",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "b6a00286585e7ffe50bad05999f2636ccd27046e8a564e368e8c29d5b7013d43",
+      "mine": "9256359dad07cb32ab3815c381b97649a0c60666ab27da4167f93681584a0193",
+      "x": "d550b33df3342a6640fb18d7fd182d0f6c78b459252f67a84dc56b1b7780a2ce",
+      "rest": "63b16987aca7c0239301dd152340b6b2fec320787705ce8b",
+      "expect": "ok",
+      "proof": "441d414d20b0004a15ad3e0f8480523ba2ea0cdc26124b8b32898282b5416679"
+     },
+     "open": {
+      "theirs": "9256359dad07cb32ab3815c381b97649a0c60666ab27da4167f93681584a0193",
+      "x": "d550b33df3342a6640fb18d7fd182d0f6c78b459252f67a84dc56b1b7780a2ce",
+      "rest": "63b16987aca7c0239301dd152340b6b2fec320787705ce8b",
+      "expect": "ok",
+      "proof": "75d947b44d1aa55c60681398635ba90372d90ff8245a7b2637943732092209e1"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101001a8ad7fcf64efdd3402640767ca97dc9cb7f9477e4f8ce8982e7044772a4071a0000000000000000000000000000000000000000000000000000000000000000cb349e931f483485"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101001a8ad7fcf64efdd3402640767ca97dc9cb7f9477e4f8ce8982e7044772a4071a0000000000000000000000000000000000000000000000000000000000000000cb349e931f483485"
+    }
+   ]
+  },
+  {
+   "name": "four_bad_proofs_at_the_responder",
+   "about": "The same at the responder, with a proof from the pair's own chain among the bad ones.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100d7311ef08183c4ede32398d73b5fb22cb192a3b8528374ab8f7ed6602a68a3680000000000000000000000000000000000000000000000000000000000000000f22fcb06e4ebd306",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100d7311ef08183c4ede32398d73b5fb22cb192a3b8528374ab8f7ed6602a68a3680000000000000000000000000000000000000000000000000000000000000000f22fcb06e4ebd306",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100d7311ef08183c4ede32398d73b5fb22cb192a3b8528374ab8f7ed6602a68a3680000000000000000000000000000000000000000000000000000000000000000f22fcb06e4ebd306"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "aa5e2a3e464fa981b3a255f823e94181ec376692e96d7611d3de44cc2be9c140",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "540935abced1e75228686c7549e241fd24efd2a8db0a6e9d0e0690bee99937ec",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "ebf13d37c0786686bfad36576e5c103ca7c1771d50e9012445b9b2a58487dd6c",
+       "expect": "closed"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "060100010100d7311ef08183c4ede32398d73b5fb22cb192a3b8528374ab8f7ed6602a68a3680000000000000000000000000000000000000000000000000000000000000000f22fcb06e4ebd306"
+      }
+     ],
+     "offer": {
+      "fresh": "19b6fdcb6f35f763441ad9a79536d462f45119977cd27ae8597a369c3a464cad",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "19b6fdcb6f35f763441ad9a79536d462f45119977cd27ae8597a369c3a464cad",
+      "mine": "a79149e8e759ad9eb9389588aa20b2ffba567b6735356e3484f90b0f2ac2b0a9",
+      "x": "7b5db2a2e941363fc342ba22324ed834a7fceb95745c7a23cb120f25d38854ec",
+      "rest": "636c6f7365",
+      "expect": "ok",
+      "proof": "f9ec04edf7c3ea58015a8446bf563c6a9e1921ccc1f979523419217fd06fb050"
+     },
+     "open": {
+      "theirs": "a79149e8e759ad9eb9389588aa20b2ffba567b6735356e3484f90b0f2ac2b0a9",
+      "x": "7b5db2a2e941363fc342ba22324ed834a7fceb95745c7a23cb120f25d38854ec",
+      "rest": "636c6f7365",
+      "expect": "ok",
+      "proof": "ebf13d37c0786686bfad36576e5c103ca7c1771d50e9012445b9b2a58487dd6c"
+     }
+    }
+   ]
+  },
+  {
+   "name": "an_unsaved_state_is_refused",
+   "about": "offer and answer refuse a state that save has not handed out since it changed: after the trade, after finish, and after a move.",
+   "ops": [
+    {
+     "op": "trade",
+     "end": "a",
+     "mine": "98533959956988a7dbf4f818207fac44bd0ff360505b644d8d2208eec0228306",
+     "theirs": "62b8ecfc62eae51694443ef64f359064b36a704d2b9969d8dfe26e0c3b16a24f",
+     "expect": "ok"
+    },
+    {
+     "op": "trade",
+     "end": "b",
+     "mine": "62b8ecfc62eae51694443ef64f359064b36a704d2b9969d8dfe26e0c3b16a24f",
+     "theirs": "98533959956988a7dbf4f818207fac44bd0ff360505b644d8d2208eec0228306",
+     "expect": "ok"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "43ebbefa250af15a562e35f565607d0cd13221ab91cb8cc649c363620254e4a6",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "43ebbefa250af15a562e35f565607d0cd13221ab91cb8cc649c363620254e4a6",
+      "mine": "17c7db43c990de7cf66a07ec7728c487426c513d1ef423d5b05934f8f2a1501b",
+      "x": "efb902dc0937b41c85a99a6eecd0bdee0c6d3030ef904c4ef5043ccd5d3b1d7c",
+      "rest": "",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060000010100faebd5a5f7836db14fb0c6ee6f4a3c200e65832d7bc20d9552c066e2fb342149000000000000000000000000000000000000000000000000000000000000000012a8dbaeab87c48c"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "0ba7d1bb691ff534952ecc741600ef6180f0e7ee17164d1f91e7d3a6f1eaf0db",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "0ba7d1bb691ff534952ecc741600ef6180f0e7ee17164d1f91e7d3a6f1eaf0db",
+      "mine": "a5570ac86b0de9f01919105032288bbc5fecc6fc14862a436145cb73a54860a2",
+      "x": "5b0ac30787bbec2343ecf325eee6feb8066f9016632df36a47b5ee187eb089a9",
+      "rest": "",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100faebd5a5f7836db14fb0c6ee6f4a3c200e65832d7bc20d9552c066e2fb342149000000000000000000000000000000000000000000000000000000000000000012a8dbaeab87c48c"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "1c536749295bb83619d213cde191f2de1daf8e241fdc25e07af67ab4e915e103",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "8f7b87ce5e8539802e05516660155d8e6661b30a7978f71251d494fc4f87496d"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "4ca587b06a924bf6e425560afaca3aa461e1dc56e2a87ada5beb44de18aff235",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "8f7b87ce5e8539802e05516660155d8e6661b30a7978f71251d494fc4f87496d"
+      }
+     ],
+     "offer": {
+      "fresh": "caa286d6793eb7b96862c5c757a4513c0c4b6dbbc6e993a1d800f802a6f3cbd9",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "caa286d6793eb7b96862c5c757a4513c0c4b6dbbc6e993a1d800f802a6f3cbd9",
+      "mine": "62d9c9852347f3324eda692c8d1abbb088e42e8accbd419d4a8aa18c7aa882fe",
+      "x": "2934242d88644aa605b552748534f70ba4351352c73373d4c219772247cb4849",
+      "rest": "9e58b67ef240b11f0e40733e89bb30652d776b115f8230f1",
+      "expect": "ok",
+      "proof": "1c536749295bb83619d213cde191f2de1daf8e241fdc25e07af67ab4e915e103"
+     },
+     "open": {
+      "theirs": "62d9c9852347f3324eda692c8d1abbb088e42e8accbd419d4a8aa18c7aa882fe",
+      "x": "2934242d88644aa605b552748534f70ba4351352c73373d4c219772247cb4849",
+      "rest": "9e58b67ef240b11f0e40733e89bb30652d776b115f8230f1",
+      "expect": "ok",
+      "proof": "4ca587b06a924bf6e425560afaca3aa461e1dc56e2a87ada5beb44de18aff235"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "9b149d9d7d5624c6bc3a4008549675bf208dea52a9d6a21b6d044a2ff97f824c",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [],
+     "offer": {
+      "fresh": "9b149d9d7d5624c6bc3a4008549675bf208dea52a9d6a21b6d044a2ff97f824c",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [],
+     "answer": {
+      "theirs": "9b149d9d7d5624c6bc3a4008549675bf208dea52a9d6a21b6d044a2ff97f824c",
+      "mine": "91ae8c339152448d959e82973e8a5357bb0c2ad27fb53129b30841bbc568c56a",
+      "x": "bd4226148060224533d023874ab5b4b98786e9de7d21cd5bed967df2ad010c50",
+      "rest": "",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100c28f78bc86ac510385a5ac8653ad906045287f712089517feea7f455060718c90000000000000000000000000000000000000000000000000000000000000000b694668ca84d9036"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100c28f78bc86ac510385a5ac8653ad906045287f712089517feea7f455060718c90000000000000000000000000000000000000000000000000000000000000000b694668ca84d9036"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "2a81af3fefcef5db94256b992a303f95b10d974077d7acd368f9c62dc1b8435c",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "70931b5ad64266c1e155d67d6c50f62125fac87d14de1721d82e8dc0b52288cc"
+      },
+      {
+       "end": "responder",
+       "op": "drop"
+      }
+     ],
+     "offer": {
+      "fresh": "9f47c6feafc53b701553dbe45a47168212dc4841c72d953488f06a1142607913",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "9f47c6feafc53b701553dbe45a47168212dc4841c72d953488f06a1142607913",
+      "mine": "718285331d6fa908b6c78f7aedec3c5c529258541dfc9eb2ce1fa42fb85ed636",
+      "x": "97db84c5f38514ccc95703259161c4bf66b2ef8aec83b37dea427a5832aea35f",
+      "rest": "",
+      "expect": "ok",
+      "proof": "2a81af3fefcef5db94256b992a303f95b10d974077d7acd368f9c62dc1b8435c"
+     },
+     "open": {
+      "theirs": "718285331d6fa908b6c78f7aedec3c5c529258541dfc9eb2ce1fa42fb85ed636",
+      "x": "97db84c5f38514ccc95703259161c4bf66b2ef8aec83b37dea427a5832aea35f",
+      "rest": "",
+      "expect": "ok",
+      "proof": "c59acda19b2a8afac3ab7718eacfd86a6f6d87431f05c1f25c784c39148179a6"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100a9c5ea92ccbf222f99339e9bad12b0fde2aac43cfe6124b25f217eed1e9bd7780000000000000000000000000000000000000000000000000000000000000000d32bbfd2969b587b"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "08532ce91acf15a55ed068e4527a19eaf6850d8d85c59ca4055e99a1e6684875",
+       "expect": "moved",
+       "reply": "3b5a2455b426f33c9a8b9b00b42eeec4050cd3a70e14b029ac5403f406935fa4"
+      },
+      {
+       "end": "responder",
+       "op": "drop"
+      },
+      {
+       "end": "initiator",
+       "op": "drop"
+      }
+     ],
+     "offer": {
+      "fresh": "b9bfccdfc23eb08f94387685aaa1bfd6eebe5d80c95a1e25804cb97ecc8e5ad6",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "b9bfccdfc23eb08f94387685aaa1bfd6eebe5d80c95a1e25804cb97ecc8e5ad6",
+      "mine": "a06bde145133c07766fda367dc9464e192fbbd4480a08fde6a0c349e156aa763",
+      "x": "d7da9457b5fbef149b09c6467578514d1ecac18e6f8a0a2a00e893ff27b75146",
+      "rest": "",
+      "expect": "ok",
+      "proof": "58e8bd3ee82a01c680136bc3b7d808e09bc4b63bcf0a5a0eb4c935377de2c8ec"
+     },
+     "open": {
+      "theirs": "a06bde145133c07766fda367dc9464e192fbbd4480a08fde6a0c349e156aa763",
+      "x": "d7da9457b5fbef149b09c6467578514d1ecac18e6f8a0a2a00e893ff27b75146",
+      "rest": "",
+      "expect": "ok",
+      "proof": "08532ce91acf15a55ed068e4527a19eaf6850d8d85c59ca4055e99a1e6684875"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [],
+     "offer": {
+      "fresh": "330f5a79fcf25790acba0672a1c0ce766500dd57522e42de36a0e36190f88640",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "330f5a79fcf25790acba0672a1c0ce766500dd57522e42de36a0e36190f88640",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "330f5a79fcf25790acba0672a1c0ce766500dd57522e42de36a0e36190f88640",
+      "mine": "08cce090ba7955827fecc048851c95d1a87e0819b3069a3d41ad511d1642e71e",
+      "x": "5bf6be4c315ad2adfa08d27f62245a0c3cb0907b4337f9b6515946b58858a99c",
+      "rest": "",
+      "expect": "unsaved"
+     }
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100a9c5ea92ccbf222f99339e9bad12b0fde2aac43cfe6124b25f217eed1e9bd7780000000000000000000000000000000000000000000000000000000000000000d32bbfd2969b587b"
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100a9c5ea92ccbf222f99339e9bad12b0fde2aac43cfe6124b25f217eed1e9bd7780000000000000000000000000000000000000000000000000000000000000000d32bbfd2969b587b"
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b1db940c63567a8802afb63a752ddc0e6fae92c48b3bf9fc761d2082046fdd8e",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bed599ebd5b8b0daf46d0214f85ccc7fbee2f32a9044bbdb9d5c559a3543e727"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "3dd72cfa0dbf6ae504c1f9eba953b32bef7068747752650eb046e9d3df6aa3b8",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "bed599ebd5b8b0daf46d0214f85ccc7fbee2f32a9044bbdb9d5c559a3543e727"
+      }
+     ],
+     "offer": {
+      "fresh": "0e2497f4c309da49c75645ad5e079a5443a41686ff9be313d2128ab9bd033092",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "0e2497f4c309da49c75645ad5e079a5443a41686ff9be313d2128ab9bd033092",
+      "mine": "1c89f8a1973e2f8214bbaa80dc4c700e962f6a345778945693a8f2fb3d286fb5",
+      "x": "06c1afed89207f0805a427bc1c48954464e57bd21ff47035720887b8fad01846",
+      "rest": "c22a3c79a18b33d369f28264319d5ff0f8ae95cbff955de2",
+      "expect": "ok",
+      "proof": "b1db940c63567a8802afb63a752ddc0e6fae92c48b3bf9fc761d2082046fdd8e"
+     },
+     "open": {
+      "theirs": "1c89f8a1973e2f8214bbaa80dc4c700e962f6a345778945693a8f2fb3d286fb5",
+      "x": "06c1afed89207f0805a427bc1c48954464e57bd21ff47035720887b8fad01846",
+      "rest": "c22a3c79a18b33d369f28264319d5ff0f8ae95cbff955de2",
+      "expect": "ok",
+      "proof": "3dd72cfa0dbf6ae504c1f9eba953b32bef7068747752650eb046e9d3df6aa3b8"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010041462e328d02e131605ccff7233ec72184dbe8397a4722bfc82f3f3bed8864f40000000000000000000000000000000000000000000000000000000000000000e121b5a013f20be6"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010041462e328d02e131605ccff7233ec72184dbe8397a4722bfc82f3f3bed8864f40000000000000000000000000000000000000000000000000000000000000000e121b5a013f20be6"
+    }
+   ]
+  },
+  {
+   "name": "short_inputs_are_malformed",
+   "about": "Fresh bytes under 16 and an x under 32 are refused, and that refusal comes before unsaved.",
+   "ops": [
+    {
+     "op": "trade",
+     "end": "a",
+     "mine": "811b378f6e92fcb3f9a65f687ada73a6a82059214f3e334d5719e4c228144139",
+     "theirs": "551b6eb83deb770813f9508e06c70e4695e962eef7d8a0a8f2c69363f4a247b4",
+     "expect": "ok"
+    },
+    {
+     "op": "trade",
+     "end": "b",
+     "mine": "551b6eb83deb770813f9508e06c70e4695e962eef7d8a0a8f2c69363f4a247b4",
+     "theirs": "811b378f6e92fcb3f9a65f687ada73a6a82059214f3e334d5719e4c228144139",
+     "expect": "ok"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "2c0302e2e911b10014032e6d50f7e9",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e95e",
+      "mine": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060000010100d400593753798bbbea5f0fe67c1d7de03dc93bcfb8e693e5a5df77a1dcb6068d00000000000000000000000000000000000000000000000000000000000000002e7c5d88c9ae9e61"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100d400593753798bbbea5f0fe67c1d7de03dc93bcfb8e693e5a5df77a1dcb6068d00000000000000000000000000000000000000000000000000000000000000002e7c5d88c9ae9e61"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "2c0302e2e911b10014032e6d50f7e9",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e9",
+      "mine": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd0e",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e95e",
+      "mine": "2c0302e2e911b10014032e6d50f7e9",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd0e",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e95e",
+      "mine": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "answer": {
+      "theirs": "",
+      "mine": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd0e",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "2c0302e2e911b10014032e6d50f7e95e",
+      "expect": "ok"
+     },
+     "open": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e9",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd0e",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "2c0302e2e911b10014032e6d50f7e95e",
+      "expect": "ok"
+     },
+     "open": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "573d92cb7db1a5f5430c7a5a09394c8aac732dcf5139f4eb2b4e0a20cc06bd",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "2c0302e2e911b10014032e6d50f7e95e",
+      "expect": "ok"
+     },
+     "open": {
+      "theirs": "2c0302e2e911b10014032e6d50f7e95e",
+      "x": "",
+      "rest": "",
+      "expect": "malformed"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "5ac8856ddf9cb00d447593a205d154e1b381f11f4347ebe821a0837b331905b7",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "47a27ff456a91035a665f7d0d2014fe89545ecc376e11d61613e420e5e35e3ac"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "ed236ab1c5633f8d5c5702ac7c984c645fb54bf28fdb2427ecd04f4db2973b92",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "47a27ff456a91035a665f7d0d2014fe89545ecc376e11d61613e420e5e35e3ac"
+      }
+     ],
+     "offer": {
+      "fresh": "0988aa133c589be5f2a9ac9da29f6e71e8c0851bff66a480777bc992b127c318",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "0988aa133c589be5f2a9ac9da29f6e71e8c0851bff66a480777bc992b127c318",
+      "mine": "229872cad464fc1e5ad525940d2fa4b4f8ce18ec9bdef1abe61480d98a18bfa9",
+      "x": "e822045efaec5949f134b3950c005439f84a6b161982e48c3e6a93b801286c15",
+      "rest": "bc51b00edab3fdd97e8f6a69c96e6da0260f50409099939e",
+      "expect": "ok",
+      "proof": "5ac8856ddf9cb00d447593a205d154e1b381f11f4347ebe821a0837b331905b7"
+     },
+     "open": {
+      "theirs": "229872cad464fc1e5ad525940d2fa4b4f8ce18ec9bdef1abe61480d98a18bfa9",
+      "x": "e822045efaec5949f134b3950c005439f84a6b161982e48c3e6a93b801286c15",
+      "rest": "bc51b00edab3fdd97e8f6a69c96e6da0260f50409099939e",
+      "expect": "ok",
+      "proof": "ed236ab1c5633f8d5c5702ac7c984c645fb54bf28fdb2427ecd04f4db2973b92"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "06010001010012f7dcf3364542c252e7b10b092b1d44bcd4f27193d74cc7fa94d782787c2a2300000000000000000000000000000000000000000000000000000000000000004d520a5fc09b3e76"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "06010001010012f7dcf3364542c252e7b10b092b1d44bcd4f27193d74cc7fa94d782787c2a2300000000000000000000000000000000000000000000000000000000000000004d520a5fc09b3e76"
+    }
+   ]
+  },
+  {
+   "name": "a_confirmed_attempt_looks_at_nothing",
+   "about": "Once a proof has matched, every later accept is confirmed, whatever it is given.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0601000101007f0f30007eb01562b6e38931425844d8af5a3f30cad1781446a3719bc7abca140000000000000000000000000000000000000000000000000000000000000000943cdbdcf89daea3",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100a756d1620233df1d059894a1bce5e80c0121f52dc2103af20cd9a3f92444ed250000000000000000000000000000000000000000000000000000000000000000cda306eabc743de7",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "70122310a2ed8a6e15484cd6bcf137792376528ca850fbc41f67c38b63e0da40",
+       "expect": "moved",
+       "reply": "85d92dd7bc927e7bd42009d11a3cd97939354d855b160dd35923557f90a43e58"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0601000101007f0f30007eb01562b6e38931425844d8af5a3f30cad1781446a3719bc7abca140000000000000000000000000000000000000000000000000000000000000000943cdbdcf89daea3"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "662d33e8d5840c891602d16b75c372fdbfbc224b11bccdb48e391d847e8dc6a9",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "70122310a2ed8a6e15484cd6bcf137792376528ca850fbc41f67c38b63e0da40",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "85d92dd7bc927e7bd42009d11a3cd97939354d855b160dd35923557f90a43e58",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "0000000000000000000000000000000000000000000000000000000000000000",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "0601000101007f0f30007eb01562b6e38931425844d8af5a3f30cad1781446a3719bc7abca140000000000000000000000000000000000000000000000000000000000000000943cdbdcf89daea3"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "85d92dd7bc927e7bd42009d11a3cd97939354d855b160dd35923557f90a43e58",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "a5c47c8b38470f57400842e04a80d99f1c14add1a9de068a63ea2cf2b5e98b02",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "6994b7dfe3924511b87b02ca96625aa1e15c2f6dc23414326d13a0d85ebca409",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "540935abced1e75228686c7549e241fd24efd2a8db0a6e9d0e0690bee99937ec",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "4baa67f2c9d1d2bf521d9478e6f5f9aadcf5869106c3890af30803effa8698d9",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "b265a08e99453956da35990f58e89ae8e4632b1470e17234a4a7520799b0a5ef",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "662d33e8d5840c891602d16b75c372fdbfbc224b11bccdb48e391d847e8dc6a9",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "70122310a2ed8a6e15484cd6bcf137792376528ca850fbc41f67c38b63e0da40",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "60e933d73d6344ee896f75831c0011ad09408bdfc50afde4b2e7227fa50494eb"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "60e933d73d6344ee896f75831c0011ad09408bdfc50afde4b2e7227fa50494eb"
+      }
+     ],
+     "offer": {
+      "fresh": "56d49bd95b1c9d82f26599940954436ed5ad3dc6d73299d9bfc29f7b210642f9",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "56d49bd95b1c9d82f26599940954436ed5ad3dc6d73299d9bfc29f7b210642f9",
+      "mine": "8f8b2ba59072f5f1b5c38e754463df29713e115412b2dfa5aac4b5c5ae55db73",
+      "x": "eb3afb5deec409cb3f8132d2b03e41cc6919a07a30e2360925d490fe95fd5baa",
+      "rest": "",
+      "expect": "ok",
+      "proof": "662d33e8d5840c891602d16b75c372fdbfbc224b11bccdb48e391d847e8dc6a9"
+     },
+     "open": {
+      "theirs": "8f8b2ba59072f5f1b5c38e754463df29713e115412b2dfa5aac4b5c5ae55db73",
+      "x": "eb3afb5deec409cb3f8132d2b03e41cc6919a07a30e2360925d490fe95fd5baa",
+      "rest": "",
+      "expect": "ok",
+      "proof": "70122310a2ed8a6e15484cd6bcf137792376528ca850fbc41f67c38b63e0da40"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "0601000101007693802202a5ae72743cd35d506a775595fcb6db257b19b4e061b6e7a8d2759a00000000000000000000000000000000000000000000000000000000000000005f9926dcb89d3630"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "0601000101007693802202a5ae72743cd35d506a775595fcb6db257b19b4e061b6e7a8d2759a00000000000000000000000000000000000000000000000000000000000000005f9926dcb89d3630"
+    }
+   ]
+  },
+  {
+   "name": "finish_before_a_proof_is_unconfirmed",
+   "about": "An attempt that is not confirmed does not finish. Nothing changes, and the state is still the saved one.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060000010100f5814a63933c95a3f695d23338f66360f11072574beec47867ed50492c4aac1f00000000000000000000000000000000000000000000000000000000000000009c0ded467b083dc3",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060000010100f5814a63933c95a3f695d23338f66360f11072574beec47867ed50492c4aac1f00000000000000000000000000000000000000000000000000000000000000009c0ded467b083dc3",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060000010100f5814a63933c95a3f695d23338f66360f11072574beec47867ed50492c4aac1f00000000000000000000000000000000000000000000000000000000000000009c0ded467b083dc3"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100f5814a63933c95a3f695d23338f66360f11072574beec47867ed50492c4aac1f00000000000000000000000000000000000000000000000000000000000000009c0ded467b083dc3"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "cd6544c8fc7aae57d4bab7c7830ebfbeff386de4bd0b9f297d3bfee5cad900ba",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "cd6544c8fc7aae57d4bab7c7830ebfbeff386de4bd0b9f297d3bfee5cad900ba",
+      "mine": "712fd7612d157c91eb574a14f1c936b2a8feb870a0b16e8adb000b187e86072c",
+      "x": "c1fd5f2c59c10758a09a864a763ab0e92c9001137e5db339d7da8b19b5266652",
+      "rest": "",
+      "expect": "ok",
+      "proof": "36027a4cc354614c07c96c1ec8fb930dd938c591eabf556a9aab233ce0557aa9"
+     },
+     "open": {
+      "theirs": "712fd7612d157c91eb574a14f1c936b2a8feb870a0b16e8adb000b187e86072c",
+      "x": "c1fd5f2c59c10758a09a864a763ab0e92c9001137e5db339d7da8b19b5266652",
+      "rest": "",
+      "expect": "ok",
+      "proof": "0ea195081dded3b44b9a2801ebf177bb1e56a037d98cec4fef6ef0111c7b098f"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "81bf307b344d1ec243d64c04abbc4c26ada86a5ce3d48f77cf3204ff0ec60bf7",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "da6720e333a4e6cd4a0e9658df968729f9ccdd7a9b94bd62fbd232417af4bf9e"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "6f4f26cdb82d316f6c3e4110de142c273a9639057fa2bcb11c902be972c66883",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "da6720e333a4e6cd4a0e9658df968729f9ccdd7a9b94bd62fbd232417af4bf9e"
+      }
+     ],
+     "offer": {
+      "fresh": "1ddb47d77630707d7138cdf4ceeee448bc2785fdec70da684a0aa02b76a13182",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "1ddb47d77630707d7138cdf4ceeee448bc2785fdec70da684a0aa02b76a13182",
+      "mine": "f68d738a71695efee5e407e2a1e1665ae2760f0d692d097428d3aea01d57fd43",
+      "x": "c6a2a0a8a01ef434fc2cdda002a2fc8610f433a7f63a7c46c599608e4fccda12",
+      "rest": "a78555f5ac3e8760678a26149b406d7c8b8d3bf558848c2b",
+      "expect": "ok",
+      "proof": "81bf307b344d1ec243d64c04abbc4c26ada86a5ce3d48f77cf3204ff0ec60bf7"
+     },
+     "open": {
+      "theirs": "f68d738a71695efee5e407e2a1e1665ae2760f0d692d097428d3aea01d57fd43",
+      "x": "c6a2a0a8a01ef434fc2cdda002a2fc8610f433a7f63a7c46c599608e4fccda12",
+      "rest": "a78555f5ac3e8760678a26149b406d7c8b8d3bf558848c2b",
+      "expect": "ok",
+      "proof": "6f4f26cdb82d316f6c3e4110de142c273a9639057fa2bcb11c902be972c66883"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b7958b5d501fd99c1dca917f0dc50a7d67f291d351d6cb935be6b412881924720000000000000000000000000000000000000000000000000000000000000000b574f34e7d5f32d6"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100b7958b5d501fd99c1dca917f0dc50a7d67f291d351d6cb935be6b412881924720000000000000000000000000000000000000000000000000000000000000000b574f34e7d5f32d6"
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b7958b5d501fd99c1dca917f0dc50a7d67f291d351d6cb935be6b412881924720000000000000000000000000000000000000000000000000000000000000000b574f34e7d5f32d6"
+    }
+   ]
+  },
+  {
+   "name": "proofs_of_another_attempt_do_not_confirm",
+   "about": "Proofs made for an attempt that was given up are refused in the next one, and counted.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100a9a4f5ff31878ae39dd288c0a3918e6d4771ef5b4b680263e90d88de4bba9c1500000000000000000000000000000000000000000000000000000000000000006fb4bf298124646b",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100a9a4f5ff31878ae39dd288c0a3918e6d4771ef5b4b680263e90d88de4bba9c1500000000000000000000000000000000000000000000000000000000000000006fb4bf298124646b",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [],
+     "offer": {
+      "fresh": "5ab2ac27a88e7699cfd69c1bfb7655831889be66caea1992f66ddbb76e11293b",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "5ab2ac27a88e7699cfd69c1bfb7655831889be66caea1992f66ddbb76e11293b",
+      "mine": "b70c08798c8a2e4eb3cf9b3c51e464f2393a905ddcd478ca230ad5f02038e489",
+      "x": "10f58b398f8a1f7b3a51020b015c98629d0767fe3c9aefabb70ca56e72c3808b",
+      "rest": "",
+      "expect": "ok",
+      "proof": "f7a38ff33aa32d7d6fabedb37d067d5757e4d83d6ac7e484d8230228adb9318c"
+     },
+     "open": {
+      "theirs": "b70c08798c8a2e4eb3cf9b3c51e464f2393a905ddcd478ca230ad5f02038e489",
+      "x": "10f58b398f8a1f7b3a51020b015c98629d0767fe3c9aefabb70ca56e72c3808b",
+      "rest": "",
+      "expect": "ok",
+      "proof": "e19ad9fe7b89ce07a13990fefb64d9fdbd2bee0b870ae851eb4e3750cb188725"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "f7a38ff33aa32d7d6fabedb37d067d5757e4d83d6ac7e484d8230228adb9318c",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "f7a38ff33aa32d7d6fabedb37d067d5757e4d83d6ac7e484d8230228adb9318c",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "e19ad9fe7b89ce07a13990fefb64d9fdbd2bee0b870ae851eb4e3750cb188725",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "e19ad9fe7b89ce07a13990fefb64d9fdbd2bee0b870ae851eb4e3750cb188725",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "df5759e561ff2f4ed247a89d5e5d8797932b9055988c84654ccb586321813922",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "ee6c2f5ac80a84ff2b34620dadf176e739ed026da259a46c1427b5671493dc8c",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "97b1ff61ba9adf289daede9bfeca3abca39ac8c1871c1719876b7e54eac75f66"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "97b1ff61ba9adf289daede9bfeca3abca39ac8c1871c1719876b7e54eac75f66"
+      }
+     ],
+     "offer": {
+      "fresh": "ba4f49b99526b9f47e42f5e61aa47f58edf2ecbe3df6fae256b5d7fddc69a26c",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "ba4f49b99526b9f47e42f5e61aa47f58edf2ecbe3df6fae256b5d7fddc69a26c",
+      "mine": "a0add12f1aed415be75f18848144c56e61c2a4c19962b6f34814f8e17b4e922e",
+      "x": "51a86081e1f7e7a0b66606abf008ccea49f7105d9d09fde3809e4877e210b577",
+      "rest": "",
+      "expect": "ok",
+      "proof": "df5759e561ff2f4ed247a89d5e5d8797932b9055988c84654ccb586321813922"
+     },
+     "open": {
+      "theirs": "a0add12f1aed415be75f18848144c56e61c2a4c19962b6f34814f8e17b4e922e",
+      "x": "51a86081e1f7e7a0b66606abf008ccea49f7105d9d09fde3809e4877e210b577",
+      "rest": "",
+      "expect": "ok",
+      "proof": "ee6c2f5ac80a84ff2b34620dadf176e739ed026da259a46c1427b5671493dc8c"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100efccfe92b0a715803c4280699770c60ac5f617e4a5ef2b0ae00559372fed530d0000000000000000000000000000000000000000000000000000000000000000f3b90e755bb9a199"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100efccfe92b0a715803c4280699770c60ac5f617e4a5ef2b0ae00559372fed530d0000000000000000000000000000000000000000000000000000000000000000f3b90e755bb9a199"
+    }
+   ]
+  },
+  {
+   "name": "different_inputs_do_not_confirm",
+   "about": "Two ends that were given a different x, a different caller's part, or different fresh bytes do not confirm.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100b240d35283b7dcefb3c9569ead964016435d80bebc97a094f03e3a3f1bf773a900000000000000000000000000000000000000000000000000000000000000008ddf385f842f078a",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100b240d35283b7dcefb3c9569ead964016435d80bebc97a094f03e3a3f1bf773a900000000000000000000000000000000000000000000000000000000000000008ddf385f842f078a",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b240d35283b7dcefb3c9569ead964016435d80bebc97a094f03e3a3f1bf773a900000000000000000000000000000000000000000000000000000000000000008ddf385f842f078a"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "7dd46020d85631966c8e870e21ba947419c2e3476f80642c56451e3fbcf46b3f",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "mine": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b"
+     },
+     "open": {
+      "theirs": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "cfba5a37d4ae34a8a530b2e50ff44066c3b34577e58d4e4ed188d6e896c7f44a",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "7dd46020d85631966c8e870e21ba947419c2e3476f80642c56451e3fbcf46b3f"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "9cf7b6965651497f6f157bace96480125235106a1c1039820710e97196feb355",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "mine": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b"
+     },
+     "open": {
+      "theirs": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "7061727420",
+      "expect": "ok",
+      "proof": "9cf7b6965651497f6f157bace96480125235106a1c1039820710e97196feb355"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "68e61aa8a2bba2bc30b61f911bc8580ab09fc45cdde1f0fa9480e833aa48af98",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "mine": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "276a3610a46da7a3d5d5227c62402ff2e1043e676854b101351d38f85c7d8c5b"
+     },
+     "open": {
+      "theirs": "c5ec97a99e0669ded3e077e531fa17eeda00fdc225e7c5e5166ac7a3017b9a2c",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "68e61aa8a2bba2bc30b61f911bc8580ab09fc45cdde1f0fa9480e833aa48af98"
+     }
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "21523a9eff59fc960b805dc3aeed8ad318360a5c32222dcad4a25c97f05c2276",
+       "expect": "unconfirmed"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "db13ec2b36904c6e366e0659f332a48725e082936a6fcc8e7ad88c5487a7c3ca",
+       "expect": "unconfirmed"
+      }
+     ],
+     "offer": {
+      "fresh": "113aae50027f6b91c8be5739987a2142394307973dedb4ff0600dafd1dbc66a3",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "e2587c0ddbf979b9267527afda449c0d18fe65a74d89566f3115346073fa3bb1",
+      "mine": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "21523a9eff59fc960b805dc3aeed8ad318360a5c32222dcad4a25c97f05c2276"
+     },
+     "open": {
+      "theirs": "89ade9eebb2b372586197e231ec5465a86bfe2084b3e0c9596d851f7e30d64ee",
+      "x": "b91aa9b6641b0761741a0c23c4e7c7493cf55d2b035f7ac809fe0eabf979cd05",
+      "rest": "70617274",
+      "expect": "ok",
+      "proof": "db13ec2b36904c6e366e0659f332a48725e082936a6fcc8e7ad88c5487a7c3ca"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100b240d35283b7dcefb3c9569ead964016435d80bebc97a094f03e3a3f1bf773a900000000000000000000000000000000000000000000000000000000000000008ddf385f842f078a"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100b240d35283b7dcefb3c9569ead964016435d80bebc97a094f03e3a3f1bf773a900000000000000000000000000000000000000000000000000000000000000008ddf385f842f078a"
+    }
+   ]
+  },
+  {
+   "name": "moved_and_never_finished",
+   "about": "An end that moved and gave the attempt up holds the far end's value and is not marked proven by it. The next session is in step.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100c74c1243ec716f5b1dcb932c19da033e71647aa4594962a61873687f914d2de9000000000000000000000000000000000000000000000000000000000000000042150414b4e995d0",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "06000001010055665dc64adceebbc0b51ac24e8bf2b24e7f845675f87cf725c46f08900f623700000000000000000000000000000000000000000000000000000000000000001b28dadd97c25986",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "788849c63b94d990f1f29590e29040478673706a77836f7999147af7f60b22cb",
+       "expect": "moved",
+       "reply": "5db10d06c474e4c767dc5fefbeb257fa7a10a3a291beb74542b49528b4922c75"
+      },
+      {
+       "end": "responder",
+       "op": "save",
+       "state": "060000010100c74c1243ec716f5b1dcb932c19da033e71647aa4594962a61873687f914d2de90000000000000000000000000000000000000000000000000000000000000000844906a17a69205e"
+      },
+      {
+       "end": "responder",
+       "op": "drop"
+      },
+      {
+       "end": "initiator",
+       "op": "drop"
+      }
+     ],
+     "offer": {
+      "fresh": "aada06be3634f65a6a2710e1a26f3af0c20e7cb595b31b13489fda8bcceea2e0",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "aada06be3634f65a6a2710e1a26f3af0c20e7cb595b31b13489fda8bcceea2e0",
+      "mine": "8aa28ddcc28ff7256d98a67c449cbef2cba5d184fed1e839e09a9017616faa97",
+      "x": "404a6b41ac35164deaae610f9bcdaff8e18b052a8e900ca35de7e35bd8af246e",
+      "rest": "",
+      "expect": "ok",
+      "proof": "32da49bf1c939d3fc22ddc3ba6ec49433f54b271d6fdd4942c72f9d3de26b293"
+     },
+     "open": {
+      "theirs": "8aa28ddcc28ff7256d98a67c449cbef2cba5d184fed1e839e09a9017616faa97",
+      "x": "404a6b41ac35164deaae610f9bcdaff8e18b052a8e900ca35de7e35bd8af246e",
+      "rest": "",
+      "expect": "ok",
+      "proof": "788849c63b94d990f1f29590e29040478673706a77836f7999147af7f60b22cb"
+     }
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060000010100c74c1243ec716f5b1dcb932c19da033e71647aa4594962a61873687f914d2de90000000000000000000000000000000000000000000000000000000000000000844906a17a69205e"
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "49a6d7a9cb823316b9dc338a0e4536dbf6a693494fe17eb649d9ae1e093cac4a",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "b8d040c94beeb1373a7ef36df3d2ad3211c5dcc7d81621daf546d9edd2aa7084"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "3b3efb926178b33efde9187d0ba6caa904f5521dbe6997b97991642de57f55d9",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "b8d040c94beeb1373a7ef36df3d2ad3211c5dcc7d81621daf546d9edd2aa7084"
+      }
+     ],
+     "offer": {
+      "fresh": "d51d7ea7413e24448094538be98c3a4e25fe1f30eee7f253a73e0b5f2517bfe7",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "d51d7ea7413e24448094538be98c3a4e25fe1f30eee7f253a73e0b5f2517bfe7",
+      "mine": "4805b05082b43955900c26a5d77aed541be26eb767595016fb2be3e0337df48f",
+      "x": "5fdb3e6f0ba4646b2dddccaf2be873184f90827847c31c06158834b727f13359",
+      "rest": "aa0cc0f45ec8cbf83734ddd954f842e3a9e468f09369cb25",
+      "expect": "ok",
+      "proof": "49a6d7a9cb823316b9dc338a0e4536dbf6a693494fe17eb649d9ae1e093cac4a"
+     },
+     "open": {
+      "theirs": "4805b05082b43955900c26a5d77aed541be26eb767595016fb2be3e0337df48f",
+      "x": "5fdb3e6f0ba4646b2dddccaf2be873184f90827847c31c06158834b727f13359",
+      "rest": "aa0cc0f45ec8cbf83734ddd954f842e3a9e468f09369cb25",
+      "expect": "ok",
+      "proof": "3b3efb926178b33efde9187d0ba6caa904f5521dbe6997b97991642de57f55d9"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100e9d4ce0cd55fb4bf4e6f6c84e38b84a77c06718d52fbea94cc992f91a9d4ccd30000000000000000000000000000000000000000000000000000000000000000db61da24b40572a1"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100e9d4ce0cd55fb4bf4e6f6c84e38b84a77c06718d52fbea94cc992f91a9d4ccd30000000000000000000000000000000000000000000000000000000000000000db61da24b40572a1"
+    }
+   ]
+  },
+  {
+   "name": "in_step_each_end_first",
+   "about": "In step, with the responder looking first, then with a load between sessions.",
+   "ops": [
+    {
+     "op": "load",
+     "end": "a",
+     "state": "0600000101004eaba7fbc8f14a472ef8653aa1789b92ed9335fea2fccbcf07d06bd40ba402670000000000000000000000000000000000000000000000000000000000000000a7a4bd2aa219a87a",
+     "expect": "ok",
+     "proven": false
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "0601000101004eaba7fbc8f14a472ef8653aa1789b92ed9335fea2fccbcf07d06bd40ba402670000000000000000000000000000000000000000000000000000000000000000011607f7635c109b",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "b",
+     "responder": "a",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "80c30e26deb903d75b544be5720ef56fc16c59e7eed99b0947ba7fa4c9838f3e",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "d227c208345376f4eb202e7d428a853309118e6da9785a54da2d9d82614c5364"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "f32d81d1183d086b257bc704ac984e2508113ae285eca9b691fe254ec40df5ae",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "d227c208345376f4eb202e7d428a853309118e6da9785a54da2d9d82614c5364"
+      }
+     ],
+     "offer": {
+      "fresh": "7f3acc8830890eb2dae02aea46f197f22dd19e3d1fa01dc6305ad0acf86316e4",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "7f3acc8830890eb2dae02aea46f197f22dd19e3d1fa01dc6305ad0acf86316e4",
+      "mine": "1a9a33b4d44cab9fceffd29e095b332939763d1dbc3d737a24c861a969484c62",
+      "x": "9de06420366c336e4f028edf25e17aeb641db996d3926135fd798f45d7a24dfb",
+      "rest": "f33433ca4d754f09435707cbccd736a0faca4901d43f54e4",
+      "expect": "ok",
+      "proof": "80c30e26deb903d75b544be5720ef56fc16c59e7eed99b0947ba7fa4c9838f3e"
+     },
+     "open": {
+      "theirs": "1a9a33b4d44cab9fceffd29e095b332939763d1dbc3d737a24c861a969484c62",
+      "x": "9de06420366c336e4f028edf25e17aeb641db996d3926135fd798f45d7a24dfb",
+      "rest": "f33433ca4d754f09435707cbccd736a0faca4901d43f54e4",
+      "expect": "ok",
+      "proof": "f32d81d1183d086b257bc704ac984e2508113ae285eca9b691fe254ec40df5ae"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100457da877dce2e0cf817bc0e27bd404ee48dce34b44c268a4a765cb48c1ddd12b0000000000000000000000000000000000000000000000000000000000000000c1e4620de10f6494"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100457da877dce2e0cf817bc0e27bd404ee48dce34b44c268a4a765cb48c1ddd12b0000000000000000000000000000000000000000000000000000000000000000c1e4620de10f6494"
+    },
+    {
+     "op": "load",
+     "end": "a",
+     "state": "060100010100457da877dce2e0cf817bc0e27bd404ee48dce34b44c268a4a765cb48c1ddd12b0000000000000000000000000000000000000000000000000000000000000000c1e4620de10f6494",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "load",
+     "end": "b",
+     "state": "060100010100457da877dce2e0cf817bc0e27bd404ee48dce34b44c268a4a765cb48c1ddd12b0000000000000000000000000000000000000000000000000000000000000000c1e4620de10f6494",
+     "expect": "ok",
+     "proven": true
+    },
+    {
+     "op": "session",
+     "initiator": "a",
+     "responder": "b",
+     "steps": [
+      {
+       "end": "initiator",
+       "op": "accept",
+       "proof": "840091ee620b3a9b2b802903766f0aefefad5bdff9edcc85b6abb75d7982a680",
+       "expect": "confirmed"
+      },
+      {
+       "end": "initiator",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75d738b30cc5beae3d8ba904ff7303c4439cb63c5a9d493932bde20ab96e094a"
+      },
+      {
+       "end": "responder",
+       "op": "accept",
+       "proof": "f43f782f13419500917e5bd00ffe332b677d09ec979349196e407b8488e7465e",
+       "expect": "confirmed"
+      },
+      {
+       "end": "responder",
+       "op": "finish",
+       "expect": "ok",
+       "key": "75d738b30cc5beae3d8ba904ff7303c4439cb63c5a9d493932bde20ab96e094a"
+      }
+     ],
+     "offer": {
+      "fresh": "ec5933f9025fd77f3ad30e97a6c59bde8ef14b56581f62842c6465b172b81a13",
+      "expect": "ok"
+     },
+     "answer": {
+      "theirs": "ec5933f9025fd77f3ad30e97a6c59bde8ef14b56581f62842c6465b172b81a13",
+      "mine": "18d0241b1fa148f979a3789c8900099b057b552cab5e097dd4fd05ffdda27281",
+      "x": "2d595b4b142eb3fbfe499e2a4ebe52dbf288c0bc615d8a05f596432c8681f307",
+      "rest": "33503016ff1c96aebcaa0561329777bdbc84d359efac68a6",
+      "expect": "ok",
+      "proof": "840091ee620b3a9b2b802903766f0aefefad5bdff9edcc85b6abb75d7982a680"
+     },
+     "open": {
+      "theirs": "18d0241b1fa148f979a3789c8900099b057b552cab5e097dd4fd05ffdda27281",
+      "x": "2d595b4b142eb3fbfe499e2a4ebe52dbf288c0bc615d8a05f596432c8681f307",
+      "rest": "33503016ff1c96aebcaa0561329777bdbc84d359efac68a6",
+      "expect": "ok",
+      "proof": "f43f782f13419500917e5bd00ffe332b677d09ec979349196e407b8488e7465e"
+     }
+    },
+    {
+     "op": "save",
+     "end": "a",
+     "state": "060100010100bc4af44a7db4e789757a9d4fd49df9638129422573a60df1ed589de7758cf35c000000000000000000000000000000000000000000000000000000000000000081c9400d24503262"
+    },
+    {
+     "op": "save",
+     "end": "b",
+     "state": "060100010100bc4af44a7db4e789757a9d4fd49df9638129422573a60df1ed589de7758cf35c000000000000000000000000000000000000000000000000000000000000000081c9400d24503262"
+    }
+   ]
+  }
+ ]
+}

@@ -68,6 +68,11 @@ hybrid-kex = ["x25519", "ml-kem", "kdf", "random"]
 # hard cut. no_std: HKDF and HMAC directly, and RustCrypto AES-256-GCM (the
 # `aes-gcm` feature is `ring`, which needs std).
 transit = ["xwing", "dep:hmac", "dep:aes-gcm-soft", "dep:zeroize"]
+# FSD-009 §3: the session part of the hardened link (`link`): the trade,
+# offer / answer / open / accept / finish, the step, save and load. no_std;
+# HMAC-SHA256 only. `random` adds the `*_random` wrappers over the
+# health-latched RNG.
+link = ["dep:hmac", "dep:zeroize"]
 # v23.0.0+ (CIRISVerify#308, CC 5.1): the per-stream call DEK under the MLS
 # group exporter. HKDF is non-optional; the feature pulls in `zeroize` for the
 # returned `Zeroizing` DEK.
