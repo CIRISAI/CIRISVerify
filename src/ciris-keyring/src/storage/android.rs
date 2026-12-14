@@ -921,6 +921,32 @@ impl SecureBlobStorage for AndroidKeystoreSecureBlobStorage {
         true // Android Keystore is hardware-backed (TEE or StrongBox)
     }
 
+    /// This tier's Keystore sealing, written durably (FSD-009 §5.2): a new
+    /// file beside the old one, `fsync`, rename, `fsync` of the directory.
+    /// [`Self::store`] still writes in place.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        #[cfg(target_os = "android")]
+        {
+            // Reentrancy-safe block (CIRISVerify#204).
+            let encrypted = crate::rt::keyring_block_on(self.encrypt(data))?;
+            crate::storage::durable::write(&self.blob_path(key_id), &encrypted)
+                .map_err(|e| crate::storage::durable_write_failed(key_id, &e))?;
+            debug!(key_id = %key_id, "Blob stored durably with hardware-backed encryption");
+            Ok(())
+        }
+
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (key_id, data);
+            Err(KeyringError::NoPlatformSupport)
+        }
+    }
+
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        crate::storage::durable::probe(&self.storage_dir)
+            .map_err(|e| crate::storage::not_durable(&self.storage_dir, &e))
+    }
+
     fn diagnostics(&self) -> String {
         let keys = self.list_keys().unwrap_or_default();
         format!(

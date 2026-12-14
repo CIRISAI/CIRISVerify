@@ -68,6 +68,10 @@
 #[cfg(feature = "tpm-plugin")]
 pub mod tpm_plugin_storage;
 
+/// The durable store of FSD-009 §5.2, shared by the file-backed tiers.
+#[cfg(feature = "fs")]
+pub(crate) mod durable;
+
 #[cfg(feature = "tpm-plugin")]
 pub use tpm_plugin_storage::PluginTpmSecureBlobStorage;
 
@@ -138,6 +142,58 @@ pub trait SecureBlobStorage: Send + Sync {
 
     /// Get diagnostics information about this storage.
     fn diagnostics(&self) -> String;
+
+    /// Store a secret blob **durably** (FSD-009 §5.2), sealed as [`Self::store`]
+    /// seals it. Returns only when the new blob is on stable storage: a new
+    /// file is written beside the old one and flushed, renamed over it, and
+    /// the directory flushed. After a stop the blob is the old one whole or
+    /// the new one whole.
+    ///
+    /// [`Self::store`] is unchanged and makes no such promise.
+    ///
+    /// # Errors
+    /// [`KeyringError::NotSupported`] from a storage with no durable store
+    /// (the default); [`KeyringError::StorageFailed`] when a step of the write
+    /// failed, after which the blob is the old one, or the new one when only
+    /// the directory's flush failed.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        let _ = (key_id, data);
+        Err(KeyringError::NotSupported {
+            operation: "durable store (FSD-009 §5.2)".to_string(),
+        })
+    }
+
+    /// Whether [`Self::store_durable`] keeps its promise where this storage
+    /// writes: a probe runs the same steps on a file of its own. A storage
+    /// that does not keep it must not be used where FSD-009 §5.2 is asked for.
+    ///
+    /// The probe finds flushes that the system refuses. It does not find a
+    /// medium that accepts a flush without making the bytes stable.
+    ///
+    /// # Errors
+    /// [`KeyringError::NotSupported`] when it does not keep the promise, and
+    /// from a storage with no durable store (the default).
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        Err(KeyringError::NotSupported {
+            operation: "durable store (FSD-009 §5.2)".to_string(),
+        })
+    }
+}
+
+/// The error of a durable write of `key_id`.
+#[cfg(feature = "fs")]
+pub(crate) fn durable_write_failed(key_id: &str, e: &std::io::Error) -> KeyringError {
+    KeyringError::StorageFailed {
+        reason: format!("durable write of {key_id}: {e}"),
+    }
+}
+
+/// The error of a durable probe that failed in `dir`.
+#[cfg(feature = "fs")]
+pub(crate) fn not_durable(dir: &std::path::Path, e: &std::io::Error) -> KeyringError {
+    KeyringError::NotSupported {
+        operation: format!("durable store (FSD-009 §5.2) in {}: {e}", dir.display()),
+    }
 }
 
 /// Storage backend type, determined at runtime based on platform capabilities.
@@ -507,6 +563,25 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
 
     fn is_hardware_backed(&self) -> bool {
         false
+    }
+
+    /// The software tier's sealing, written durably. The master key file is
+    /// flushed first: a durable blob is unreadable without it.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        let master_key = self.ensure_master_key()?;
+        let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
+        durable::flush_existing(&master_key_path)
+            .map_err(|e| durable_write_failed("the master key", &e))?;
+        let blob_key = self.derive_blob_key(&master_key, key_id);
+        let encrypted = self.encrypt(&blob_key, data)?;
+        durable::write(&self.blob_path(key_id), &encrypted)
+            .map_err(|e| durable_write_failed(key_id, &e))?;
+        tracing::debug!(key_id = %key_id, "Stored encrypted blob durably");
+        Ok(())
+    }
+
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        durable::probe(&self.storage_dir).map_err(|e| not_durable(&self.storage_dir, &e))
     }
 
     fn diagnostics(&self) -> String {
@@ -990,6 +1065,29 @@ pub(crate) mod contract {
         absent_key_is_key_not_found_named(storage, key_id);
     }
 
+    /// A durable store loads back as `store` does, overwrites, keeps its
+    /// promise here, and leaves no temporary file.
+    pub(crate) fn durable_store_round_trips(storage: &dyn SecureBlobStorage) {
+        storage
+            .check_durable()
+            .expect("a temp dir keeps the promise");
+        let key_id = "contract-durable";
+        storage
+            .store_durable(key_id, b"first")
+            .expect("store_durable");
+        storage
+            .store_durable(key_id, b"second")
+            .expect("store_durable");
+        assert!(storage.exists(key_id));
+        assert_eq!(storage.load(key_id).expect("load"), b"second");
+        assert!(storage
+            .list_keys()
+            .expect("list")
+            .contains(&key_id.to_string()));
+        storage.delete(key_id).expect("delete");
+        absent_key_is_key_not_found_named(storage, key_id);
+    }
+
     fn absent_key_is_key_not_found_named(storage: &dyn SecureBlobStorage, key_id: &str) {
         assert!(
             matches!(storage.load(key_id), Err(KeyringError::KeyNotFound { .. })),
@@ -1099,6 +1197,54 @@ mod tests {
         let storage = SoftwareSecureBlobStorage::new("contract", dir.path()).unwrap();
         contract::absent_key_is_key_not_found(&storage);
         contract::store_load_round_trips(&storage);
+    }
+
+    #[test]
+    fn software_storage_stores_durably() {
+        let dir = TempDir::new().unwrap();
+        let storage = SoftwareSecureBlobStorage::new("contract", dir.path()).unwrap();
+        contract::durable_store_round_trips(&storage);
+        // Only the master key is left; no temporary or probe file.
+        assert_eq!(names(dir.path()), vec!["contract.master.key".to_string()]);
+    }
+
+    /// A storage with no durable store of its own refuses it, and says so.
+    #[test]
+    fn a_storage_without_a_durable_store_refuses_it() {
+        struct Plain;
+        impl SecureBlobStorage for Plain {
+            fn store(&self, _: &str, _: &[u8]) -> Result<(), KeyringError> {
+                Ok(())
+            }
+            fn load(&self, k: &str) -> Result<Vec<u8>, KeyringError> {
+                Err(KeyringError::KeyNotFound {
+                    alias: k.to_string(),
+                })
+            }
+            fn exists(&self, _: &str) -> bool {
+                false
+            }
+            fn delete(&self, _: &str) -> Result<(), KeyringError> {
+                Ok(())
+            }
+            fn list_keys(&self) -> Result<Vec<String>, KeyringError> {
+                Ok(Vec::new())
+            }
+            fn is_hardware_backed(&self) -> bool {
+                false
+            }
+            fn diagnostics(&self) -> String {
+                String::new()
+            }
+        }
+        assert!(matches!(
+            Plain.store_durable("k", b"v"),
+            Err(KeyringError::NotSupported { .. })
+        ));
+        assert!(matches!(
+            Plain.check_durable(),
+            Err(KeyringError::NotSupported { .. })
+        ));
     }
 
     /// CIRISVerify#292: a backend that FELL BACK is not a higher tier, so it

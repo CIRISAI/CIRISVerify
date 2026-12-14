@@ -643,6 +643,35 @@ impl SecureBlobStorage for SecureEnclaveSecureBlobStorage {
         self.is_secure_enclave
     }
 
+    /// This tier's ECIES sealing, written durably (FSD-009 §5.2): the flush
+    /// is `fcntl(F_FULLFSYNC)`. The wrapper key is held by the keychain or the
+    /// Secure Enclave, whose own persistence this does not change.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        {
+            let encrypted = self.encrypt(data)?;
+            crate::storage::durable::write(&self.blob_path(key_id), &encrypted)
+                .map_err(|e| crate::storage::durable_write_failed(key_id, &e))?;
+            debug!(
+                key_id = %key_id,
+                hw_backed = self.is_secure_enclave,
+                "Stored ECIES-encrypted blob durably"
+            );
+            Ok(())
+        }
+
+        #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+        {
+            let _ = (key_id, data);
+            Err(KeyringError::NoPlatformSupport)
+        }
+    }
+
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        crate::storage::durable::probe(&self.storage_dir)
+            .map_err(|e| crate::storage::not_durable(&self.storage_dir, &e))
+    }
+
     fn diagnostics(&self) -> String {
         let keys = self.list_keys().unwrap_or_default();
         format!(
