@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2026-12-14 (the earlier-form cut, for 24.0.0): `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, and AV-42 is restated to what Verify still checks (the signed `transport_destination` of an `identity:occurrence` row and the RNS destination-hash recompute; no transport-epoch guard and no enforcement policy remain here, so its status moves from Mitigated to Partial in Verify); `ceg_error`, `holds_bytes` and the `FederationKeyset` rotation primitive are removed and §11.1 no longer lists them; the key-record producers (`federation_self_record`, `self_at_login`, `federation_identity`, the `identity create` command and its C export) and the file outbox (`ceg_outbox`) are removed, so §3.10 names no Verify producer, AV-43 is restated as the rule for a host that drains a file outbox (Verify writes none, and its status moves from Mitigated to Not in Verify), and AV-44 no longer cites `identity create`; `verify_founder_quorum` is removed and §11.1's threshold bullet names its one caller. Earlier (2026-11-20, v23.3.3): the earlier-form pair-signed verifiers and producers are removed — `provenance::verify_provenance_chain` (key-directory provenance is the admitting substrate's walk), `sign_occurrence_revocation` (AV-45 now names no verify producer) and the other self-at-login producers; the pair-signed `doc_integrity` primitive is removed (no caller; governance-doc integrity is the CODEOWNERS two-person rule plus the changelog gate, and doc signing is not implemented). Earlier (v23.1.0): the CC 5.3.3.10 link handshake is CTKX v2 (`ciris_crypto::transit`, mutual X-Wing, `docs/TRANSIT_HANDSHAKE_V2.md`); `transit_kex` (CTKX v1) is deleted, and the Signal row of the peer comparison now names `transit`. Earlier (v23.0.0): certificate pinning removed (#321); AV-5 states that Level 1 / Level 5 read an unsigned, unpinned registry manifest until the edition-2 signed build record; roster changes are a strict majority of the standing roster with holder recovery replacing the steward backstop (#302); transparency-log STHs, witness cosignatures and the CC Part 6 substrate objects are signed with the CC 2.6.1.7 composite ML-DSA-65-Ed25519, with no bound-hybrid form (#326). Earlier revisions are in git history.
+**Last updated:** 2026-12-14 (the earlier-form cut, for 24.0.0): `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, and AV-42 is restated to what Verify still checks (the signed `transport_destination` of an `identity:occurrence` row and the RNS destination-hash recompute; no transport-epoch guard and no enforcement policy remain here, so its status moves from Mitigated to Partial in Verify); `ceg_error`, `holds_bytes` and the `FederationKeyset` rotation primitive are removed and §11.1 no longer lists them; the key-record producers (`federation_self_record`, `self_at_login`, `federation_identity`, the `identity create` command and its C export) and the file outbox (`ceg_outbox`) are removed, so §3.10 names no Verify producer, AV-43 is restated as the rule for a host that drains a file outbox (Verify writes none, and its status moves from Mitigated to Not in Verify), and AV-44 no longer cites `identity create`; `verify_founder_quorum` is removed; the v4 JSON GenesisBundle trust root and what it was read with (`genesis_bundle`, `accord_genesis`, `threshold`, `jcs`) are removed, and the trust root is the edition-2 genesis bundle baked into the binary and read under the holders' composite-key thumbprints (AV-3, §6, §9, §11.1 restated: a host can no longer deny the root, a fork selects none, and a later bundle is not acted on, so moving the root needs a release until owner acknowledgement is read). Earlier (2026-11-20, v23.3.3): the earlier-form pair-signed verifiers and producers are removed — `provenance::verify_provenance_chain` (key-directory provenance is the admitting substrate's walk), `sign_occurrence_revocation` (AV-45 now names no verify producer) and the other self-at-login producers; the pair-signed `doc_integrity` primitive is removed (no caller; governance-doc integrity is the CODEOWNERS two-person rule plus the changelog gate, and doc signing is not implemented). Earlier (v23.1.0): the CC 5.3.3.10 link handshake is CTKX v2 (`ciris_crypto::transit`, mutual X-Wing, `docs/TRANSIT_HANDSHAKE_V2.md`); `transit_kex` (CTKX v1) is deleted, and the Signal row of the peer comparison now names `transit`. Earlier (v23.0.0): certificate pinning removed (#321); AV-5 states that Level 1 / Level 5 read an unsigned, unpinned registry manifest until the edition-2 signed build record; roster changes are a strict majority of the standing roster with holder recovery replacing the steward backstop (#302); transparency-log STHs, witness cosignatures and the CC Part 6 substrate objects are signed with the CC 2.6.1.7 composite ML-DSA-65-Ed25519, with no bound-hybrid form (#326). Earlier revisions are in git history.
 
 ## 1. Scope
 
@@ -17,7 +17,7 @@ It protects against:
 
 - **Identity fraud**: Unlicensed agents (CIRISCare) masquerading as licensed professional agents (CIRISMedical, CIRISLegal, CIRISFinancial)
 - **License forgery**: Fabrication of valid-looking license status without licensing authority
-- **Trust-root substitution**: Serving a forged, rolled-back or equivocating trust root (GenesisBundle) to a node
+- **Trust-root substitution**: Serving a forged, rolled-back or forked trust root (genesis bundle) to a node
 - **Capability escalation**: Agents claiming capabilities beyond their license tier
 - **Silent degradation**: Agents suppressing or modifying mandatory disclosure about their license status
 - **Verification tampering**: Modification of the verification binary to return false results
@@ -43,7 +43,7 @@ The adversary is assumed to have:
 - **Full source code access** (AGPL-3.0 licensed, publicly available)
 - **Ability to modify and rebuild** the verification binary
 - **Network interception** capability (passive and active MITM)
-- **Control of any trust-root host** (registry endpoint), including serving arbitrary bytes at `/v1/trust-root/bundle`
+- **Control of any trust-root host** (registry endpoint), including serving arbitrary bytes at `/v1/trust-root/statements`
 - **Ability to replay** previously captured valid responses
 - **Access to emulators and debuggers** for runtime analysis
 - **Unlimited computational resources** for classical cryptography attacks
@@ -52,7 +52,7 @@ The adversary is assumed to have:
 
 The adversary is assumed to NOT have:
 
-- **Keys of a strict majority of the baked accord holders** (the GenesisBundle authorization threshold, CC 5.3.4)
+- **Keys of a strict majority of the baked accord holders** (the count a later genesis bundle needs, CC 2.6.1.11; a first bundle needs every holder)
 - **Compromise of the hardware security module** (TPM 2.0, Secure Enclave, StrongBox)
 - **Ability to break both Ed25519 AND ML-DSA-65** simultaneously (hybrid crypto defense)
 - **Physical access** to the deployment hardware
@@ -105,17 +105,17 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Attack**: Intercept or replace responses from trust-root hosts, or operate a malicious host, to install a forged, rolled-back or split trust root.
 
-**Primary mitigation**: The trust root is a GenesisBundle authorized by the HUMANITY_ACCORD holders whose keys are baked into the binary (CC 5.3.4). Each host's bundle (`GET /v1/trust-root/bundle`; registry alias `/v1/steward-key`) is verified on its own: at least `max(carried M, strict majority of the baked roster)` distinct baked holders must have hybrid-signed the authorization digest (Ed25519 over the digest, ML-DSA-65 over `digest ‖ ed25519_sig`). A host can withhold a bundle but cannot forge one. The highest verified `version` is selected, so an older bundle cannot displace a newer one. Two verified bundles at the same version with different fingerprints are equivocation: nothing is selected and the status is `ERROR_SOURCES_DISAGREE`. One verified host suffices; DNS is not a source, and the unsigned response wrapper carries no authority.
+**Primary mitigation**: The trust root is the edition-2 genesis bundle (CC 2.6.1.11) the three HUMANITY_ACCORD holders signed. The binary carries it (`trust_root::BAKED_GENESIS`, pinned by SHA-256) and reads it under the holders' composite-key thumbprints baked beside it (`Anchor::Thumbprints`): each holder's ML-DSA-65-Ed25519 statement over the bundle, the count over every holder it seats, each named row by its family's rule, and each holder's custody chain to the baked Yubico root. So the root is read with no host, and no host can substitute, roll back or withhold it. Each host's answer (`GET /v1/trust-root/statements`) is read on its own under the same anchor; statements that do not verify take nothing away. A second Valid first bundle under the anchor is a fork: nothing is selected and the status is `ERROR_SOURCES_DISAGREE`. A later bundle of the lineage is reported and not acted on (acting on one needs the owner's acknowledgement, CC 3.2, which this reader does not hold). DNS is not a source, and the unsigned response body carries no authority.
 
 **Secondary**: TLS to each host. TLS is not the trust boundary — it protects availability and confidentiality of the fetch, not the authority of its content.
 
-**Residual**: An adversary controlling every host can deny service (no root → community mode) or withhold a newer bundle so nodes keep the highest version they can verify. Forging a root requires the keys of a strict majority of the baked accord holders.
+**Residual**: Hosts cannot deny the root, since it is baked. An adversary holding every holder's keys (both halves of each composite) can sign a second first bundle and serve it: every node that reads it selects no root (a denial, not a substitution). Fewer keys cannot make a first bundle read Valid; a holder majority can sign a later bundle, which is reported and not acted on. The cost of that last property: a legitimate later bundle (a holder recovery or roster change) does not reach nodes until a release bakes it or the reader reads owner acknowledgements.
 
 #### AV-4: Replay After Revocation
 
 **Attack**: Capture a valid response or object before it is revoked, replay it afterward.
 
-**Primary mitigation**: Challenge nonce (32+ bytes) binds each attestation response to the request, preventing simple response replay. Revocation is a quorum-signed `federation_revocations` row; there is no separate signed revocation list to roll back. The trust root cannot be rolled back because the highest verified GenesisBundle version is selected (AV-3). No licence is honoured until the licensure-row gate exists (CC 4.4.3.34), so there is no licence to replay; the local cache is never an authority for a licence.
+**Primary mitigation**: Challenge nonce (32+ bytes) binds each attestation response to the request, preventing simple response replay. Revocation is a quorum-signed `federation_revocations` row; there is no separate signed revocation list to roll back. The trust root cannot be rolled back: it is the genesis baked into the binary, and a host cannot replace it (AV-3). No licence is honoured until the licensure-row gate exists (CC 4.4.3.34), so there is no licence to replay; the local cache is never an authority for a licence.
 
 **Secondary**: Transparency log records verification events; `LicenseCache::check_and_update_revision` provides a monotonic highest-seen-revision guard (`RollbackDetected`).
 
@@ -127,7 +127,7 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Primary mitigation**: Hybrid cryptographic signatures (Ed25519 + ML-DSA-65) over all response data. PQC signature is bound to classical signature (covers `challenge_nonce || classical_sig`), preventing signature stripping. Remote attestation proof export allows third parties to independently verify hardware binding.
 
-**Secondary**: TLS with web-PKI roots protects the transport's privacy and availability. No certificate is pinned: the trust root rides on a content signature (the GenesisBundle's holder authorizations, CC 5.3.4), so a host presenting another certificate can withhold it but not forge it. Levels 1 and 5 do not yet have that property (below).
+**Secondary**: TLS with web-PKI roots protects the transport's privacy and availability. No certificate is pinned: the trust root rides on content signatures (the holders' composite statements over the baked genesis, CC 5.3.4), so a host presenting another certificate can neither forge nor withhold it. Levels 1 and 5 do not yet have that property (below).
 
 **Known limitation — Level 1 and Level 5 inputs are unsigned**: Level 1 compares the running binary's hash (constant time) with the registry's binary manifest (`GET /v1/verify/binary-manifest/{version}`), and Level 5 compares agent files with the registry's build record. Both are plain JSON over web-PKI TLS: not signed and not pinned. An attacker who controls a registry host, or can present a web-PKI certificate for one, can serve a manifest naming a replaced binary or file set, and Level 1 / Level 5 would pass. Trusted-channel provisioning (app stores, PyPI) is the mitigation today. The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this; until then the `attestation:self_verify` / `attestation:agent_integrity` entries do not name a build.
 
@@ -437,7 +437,7 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 
 **Attack surface (revocation authorization, not propagation)**: when a device (occurrence) is lost or stolen, the owner revokes it (CEG §11.7.1 Option-A forward-secrecy removal; verify's earlier producer `sign_occurrence_revocation` was removed in 23.3.3, so the producer is the client's). The §11.7.4 vouch is single — "the revoking occurrence OR the `identity_key_id`". If the owner's identity has **only one** enrolled key, that key is the stolen one, and there is no *surviving* key to authorize the revocation.
 
-**Primary mitigation**: revocation must be signed by a **surviving** key — a *different* enrolled occurrence or the identity root, never the compromised key. This is the concrete reason the OR-of-N multi-hardware-key redundancy (`UserIdentityKeyset`) is a **prerequisite**, not a nicety. The bound hybrid revocation signature verifies at threshold 1 against the *revoker's* directory-pinned pubkeys (the `threshold` primitive), so Registry/Server authenticate that the revocation came from a surviving key before writing the row through to Persist (whose merge logic never counts signatures, §5.6.8.13). A producer may permit `revoker == revoked` for a *voluntary* leave, but the stolen-device flow MUST use a different key.
+**Primary mitigation**: revocation must be signed by a **surviving** key — a *different* enrolled occurrence or the identity root, never the compromised key. This is the concrete reason the OR-of-N multi-hardware-key redundancy (`UserIdentityKeyset`) is a **prerequisite**, not a nicety. The revocation's composite signature verifies against the *revoker's* key (the edition-2 row reader), so Registry/Server authenticate that the revocation came from a surviving key before writing the row through to Persist (whose merge logic never counts signatures, §5.6.8.13). A producer may permit `revoker == revoked` for a *voluntary* leave, but the stolen-device flow MUST use a different key.
 
 **Secondary**: once authorized, the revocation propagates under the R1 timeliness contract and "most recent observed revocation wins" merge (the AV-4 anti-rollback discipline). AV-45 is the *authorization* half; R1 (FEDERATION_THREAT_MODEL §3.3 Gap A) is the *propagation* half.
 
@@ -451,7 +451,7 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 |---|---|---|---|---|
 | AV-1 | Code fork / license-check removal | Hardware-bound signing key | Binary integrity check | ✓ Mitigated |
 | AV-2 | Runtime modification | Binary self-integrity + anti-debug | Platform integrity checks | ✓ Mitigated |
-| AV-3 | Endpoint spoofing / trust-root substitution | GenesisBundle verified per host against the baked accord holders, threshold `max(carried M, strict majority)`; highest verified version selected; equal-version split = equivocation (CC 5.3.4) | TLS (availability/confidentiality only) | ✓ Mitigated; residual: all hosts can deny service |
+| AV-3 | Endpoint spoofing / trust-root substitution | Edition-2 genesis baked in the binary, read under the baked holder thumbprints; each host read on its own; a second Valid first bundle = fork, no root; later bundles reported, not acted on (CC 5.3.4, 2.6.1.11) | TLS (availability/confidentiality only) | ✓ Mitigated; residual: every holder key can force a fork (denial); a later bundle needs a release |
 | AV-4 | Replay after revocation | Challenge nonce; quorum-signed `federation_revocations` rows; trust root not rollbackable; no licence honoured until CC 4.4.3.34 gate | Transparency log; monotonic revision guard | ✓ Mitigated; residual: revocation propagation (R1) |
 | AV-5 | MITM attestation | Hybrid Ed25519 + ML-DSA-65 (bound), hybrid required at federation tier | Remote attestation proof export | ✓ Mitigated |
 | AV-6 | Emulator/debugger interception | Platform integrity checks | Timing anomaly detection | ✓ Mitigated |
@@ -563,8 +563,8 @@ CIRISVerify detects known hardware vulnerabilities that compromise TEE security.
 From FSD-001, the system depends on these assumptions:
 
 1. **HSM integrity**: Hardware security modules (TPM 2.0, Secure Enclave, Android Keystore/StrongBox, YubiKey) are not compromised at the hardware level
-2. **Accord-holder keys**: Fewer than a strict majority of the baked HUMANITY_ACCORD holders' keys are compromised (the GenesisBundle authorization threshold)
-3. **Trust-root reachability**: At least one trust-root host serving a verifiable GenesisBundle is reachable; otherwise the module stays in community mode
+2. **Accord-holder keys**: Not every baked HUMANITY_ACCORD holder's key is compromised (all of them can sign a second first bundle and force a fork); fewer than a strict majority, for the later bundles a reader will act on once acknowledgement is read
+3. **Trust-root reachability**: None: the root is baked. Hosts are reported beside it
 4. **Physical security**: Adversary does not have physical access to the deployment hardware (physical access can bypass most HSM protections)
 5. **Clock accuracy**: System clocks are reasonably synchronized (within 5 minutes of actual UTC time)
 
@@ -620,7 +620,7 @@ These don't belong to a single AV because the failure mode crosses surfaces:
 
 3. **Clock manipulation**: If system clock is skewed by more than 5 minutes, expiry-based protections (AV-4) and timestamp-based replay defenses weaken. Mitigation: multi-source timestamp cross-checking; NTP hardening guidance for deployments.
 
-4. **Accord-holder key compromise** (AV-3 worst case): an adversary holding the keys of a strict majority of the baked accord holders can authorize a GenesisBundle every node accepts. Mitigation: the holders' Ed25519 keys are on touch-required YubiKey 5 FIPS tokens with custody attestations; the ML-DSA-65 halves are sealed at rest (portable USB-wrapped mode requires the token, its PIN and touch to unwrap); the roster changes only by an entrenched-family `supersedes` the prior roster's majority authorizes (FSD-004, FSD-005).
+4. **Accord-holder key compromise** (AV-3 worst case): an adversary holding every holder's keys can sign a second genesis and so make every node that reads it select no root; one holding a strict majority can sign later bundles, which this reader does not act on. Mitigation: the holders' Ed25519 keys are on touch-required YubiKey 5 FIPS tokens with custody attestations; the ML-DSA-65 halves are sealed at rest (portable USB-wrapped mode requires the token, its PIN and touch to unwrap); the roster changes only by an entrenched-family `supersedes` the prior roster's majority authorizes (FSD-004, FSD-005).
 
 5. **Quantum computer capable of breaking both Ed25519 and ML-DSA-65** (AV-5 + AV-9 + AV-12 worst case): current quantum computers cannot break either. Hybrid approach means BOTH must fall. ML-DSA-65 provides NIST-standardized post-quantum resistance. Mitigation: algorithm agility allows future upgrades — see §10 gap #6 for the formal migration plan.
 
@@ -636,14 +636,14 @@ The build-manifest substrate (`BuildPrimitive`, `verify_build_manifest`, the `ci
 
 | Trust anchor | Held by | Used for |
 |---|---|---|
-| Baked HUMANITY_ACCORD holders (A1/B1/C1) | Every CIRISVerify binary (compile-time genesis) | Authorizing the GenesisBundle trust root (CC 5.3.4); the genesis-mesh rooting anchor for provenance chains |
-| GenesisBundle (selected trust root) | Fetched from trust-root hosts, verified against the baked holders | The node's trust root: genesis charter, serve nodes, and the roster the substrate roots to |
+| Baked HUMANITY_ACCORD holders (A1/B1/C1) | Every CIRISVerify binary (their composite-key thumbprints, the anchor) | Signing the genesis bundle trust root (CC 5.3.4, 2.6.1.11); the genesis-mesh rooting anchor for provenance chains |
+| Genesis bundle (the trust root) | Every CIRISVerify binary (`trust_root::BAKED_GENESIS`); hosts serve the same statements | The node's trust root: genesis charter, serve seat, and the roster the substrate roots to |
 | Per-primitive pipeline build-signing key | Each primitive's publishing CI; standing by delegation from an accord-rooted authority or the accord role on its key record | Signing the primitive's own `BuildManifest` / build-manifest Contribution |
 | Embedded `Verify` build-manifest pubkey | CIRISVerify binary (compile-time constant) | Self-check: validating CIRISVerify's own runtime against its signed manifest (recursive golden rule) |
 
 ### 9.2 Trust rotation requirements
 
-- **Trust-root rotation:** a new GenesisBundle `version` authorized by the accord quorum; every node selects the highest verified version without recompiling.
+- **Trust-root rotation:** a later genesis bundle of the lineage, counted at a strict majority of the holders the bundle in force seats (CC 2.6.1.11). This reader reports it and does not act on it: until owner acknowledgement (CC 3.2) is read, moving the root needs a release that bakes the later bundle.
 - **Accord roster change:** an entrenched-family `supersedes` authorized by the prior roster's strict majority (FSD-004, FSD-005). Changing the baked roster itself requires a binary release.
 - **Pipeline key rotation:** `supersedes` on the grant (past claims keep standing); compromise is `withdraws` (FSD-006).
 - **Algorithm rotation (PQC migration):** a successor algorithm is an enum variant plus a policy change (`HybridSignature::meets_federation_policy()`); the migration protocol is `docs/CRYPTO_AGILITY.md`.
@@ -750,7 +750,7 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 ### 11.1 Covered
 
 - ✅ **Hybrid signing** (Ed25519 + ML-DSA-65 with bound classical-inside-PQC signatures) — `HybridSigner`/`HybridVerifier`; PQC binding tested against signature-stripping attacks; Ed25519 verification strict by default.
-- ✅ **Accord-authorized trust root** (CC 5.3.4) — `genesis_bundle::verify_genesis_bundle` against the baked holders, `select_trust_root` (highest version, equivocation detection).
+- ✅ **Accord-authorized trust root** (CC 5.3.4) — the baked edition-2 genesis read by `edition2::genesis` under the baked holder thumbprints (`trust_root`), hosts read on their own, `validation::select_over` (fork detection).
 - ✅ **Hardware-bound identity** (TPM 2.0 via the runtime-loaded plugin, Android Keystore / StrongBox, iOS Secure Enclave, YubiKey PIV over PKCS#11, software fallback) — `HardwareSigner` trait, `StorageDescriptor` for transparency about identity material location.
 - ✅ **Build attestation** (BuildManifest validator, function-level integrity, file-tree integrity, multi-target sign + register, build-manifest Contributions, wheel identity check) — registry round-trip locked by post-release-verify CI; Sigstore + GitHub Actions OIDC for CI signing; `BuildManifest::to_attestation_entries` emits `provenance:build_manifest:{target}:v1`.
 - ✅ **Runtime integrity** (`verify_tree`, Algorithm A shared with `ciris-build-sign sign --tree`, missing/extra/mismatch verdicts) — Python FFI exposed; live-registry CI gate.
@@ -761,10 +761,10 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 - ✅ **Hardware vulnerability detection** (CVE-2026-20435 MediaTek, CVE-2026-21385 Qualcomm) — caps attestation to SOFTWARE_ONLY for known-bad chips.
 - ✅ **Device attestation** — Android Key Attestation, Apple App Attest, TPM 2.0 EK, YubiKey PIV, each to a pinned vendor root in a CoTS-shaped constrained store (AV-47..AV-49, AV-51).
 - 🟡 **Transport-identity binding (AV-42)** — shape check of the signed `transport_destination` (`edition2::check_identity_occurrence`), `transport_binding::verify_destination_hash`, deterministic `derive_transport_identity`. No envelope verifier, transport-epoch guard or enforcement policy.
-- ✅ **M-of-N threshold-signature verifier** — `verify_threshold_signatures` over hybrid signatures; its one caller is the v4 GenesisBundle reader.
+- ✅ **M-of-N count over composite statements** — the genesis reader counts holder statements (every holder for a first bundle, `edition2::strict_majority` after); the halt reader likewise (`edition2::count`).
 - ✅ **Scalar-attestation surface** — `federation_provenance` carries `AttestationEntry { dimension, score, attester, source_ref }` measurements; the response composes no verdict (the §1.4 authentication ≠ trust invariant). `AttestBundle` projects the same data into named measurement fields; tier mapping is consumer policy.
 - ✅ **Transparency-log witness cosigning receiver** — `SignedTreeHead::cosign`, `TrustedWitness`, `witness_quorum_met`; the STH and every cosignature are the CC 2.6.1.7 composite ML-DSA-65-Ed25519 signature, verified under the witness's pinned composite key; cosignatures count only with a verifying `WitnessConsistencyProof`.
-- ✅ **Canonicalization discipline** — RFC 8785 JCS (`jcs`), CBOR deterministic encoding (`cde`), `canonical_subject` (CC 2.3.2.1).
+- ✅ **Canonicalization discipline** — CBOR deterministic encoding (`cde`, CC 2.6.1), `canonical_subject` (CC 2.3.2.1). RFC 8785 JCS (`jcs`) is removed in 24.0.0.
 
 ### 11.2 Deferred / Roadmap (scheduled work, not blind spots)
 
@@ -782,7 +782,7 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 These are NOT gaps. They are deliberate boundary choices respecting adjacent primitives' domains:
 
 - ❌ **Ratcheted session protocols** (Double Ratchet, MLS) — verify supplies KEX and AEAD primitives and the STREAM chunk nonce (`stream_seal`); session and group protocols belong to CIRISEdge and the transport (CIRISEdge `FSD/CIRIS_EDGE.md` §AV-15).
-- ❌ **Aggregate signature schemes** (FROST, BLS aggregation) — not in scope. A **generic M-of-N over hybrid singletons** (`verify_threshold_signatures`, §11.1) meets the accord demand. True signature aggregation (one short signature standing in for N) requires either pairing-based BLS or schnorr-only FROST; neither maps cleanly onto the hybrid Ed25519 + ML-DSA-65 contract. Deferring matches the demand-driven principle — no consumer needs sub-linear signature size today.
+- ❌ **Aggregate signature schemes** (FROST, BLS aggregation) — not in scope. A **count of distinct composite statements** (the genesis and halt readers, §11.1) meets the accord demand. True signature aggregation (one short signature standing in for N) requires either pairing-based BLS or schnorr-only FROST; neither maps cleanly onto the hybrid Ed25519 + ML-DSA-65 contract. Deferring matches the demand-driven principle — no consumer needs sub-linear signature size today.
 - ❌ **Zero-knowledge proofs / homomorphic encryption** — speculative; no concrete privacy-preserving attestation use case in the federation today. HE is 100-1000× overhead at the state of the art; not federation-ready.
 - ❌ **Application-layer transport** — that's CIRISEdge's role over Reticulum (leviculum) and its other transports. We're substrate; they're transport. Different layer, different ownership.
 - ❌ **Operator UX for manual verification** — the client (KMP, `CIRISAgent/client`) and CIRISServer's routes. We expose machine-readable attestation.

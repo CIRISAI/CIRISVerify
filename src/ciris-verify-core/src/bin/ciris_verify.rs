@@ -418,9 +418,11 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
         println!("\nTRUST ROOT (Level 3, CC 5.3.4)");
         println!("==============================\n");
         println!(
-            "Each host's GenesisBundle is verified against the accord holders baked \
-             into this binary.\nOne verified host is enough; equal-version bundles \
-             that differ are equivocation.\n"
+            "The root is the genesis bundle this binary carries, read against the \
+             accord holders' keys baked beside it.\nEach host is then asked for its \
+             statements; a host that is down or does not serve them takes nothing \
+             away.\nA second genesis by the same holders is a fork, and selects no \
+             root.\n"
         );
         for h in &hosts {
             println!("  {}", h);
@@ -440,28 +442,20 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
                     "endpoint": s.endpoint,
                     "reachable": s.reachable(),
                     "verified": s.verified().is_some(),
-                    "bundle_fingerprint": s.verified().map(|b| b.bundle_fingerprint.clone()),
+                    "bundle_fingerprint": s.fingerprint(),
                     "error": s.error(),
+                    "error_category": s.error_category().0,
                 })
             })
             .collect();
-        let root = result.trust_root.as_ref().map(|r| {
-            serde_json::json!({
-                "version": r.version,
-                "family_key_id": r.family_key_id,
-                "charter_root_key_id": r.charter_root_key_id,
-                "authorized_by": r.authorized_by,
-                "threshold": r.threshold,
-                "bundle_fingerprint": r.bundle_fingerprint,
-                "authorization_digest": r.authorization_digest,
-                "serve_nodes": r.serve_nodes.iter().map(|n| n.key_id.clone()).collect::<Vec<_>>(),
-            })
-        });
         let output = serde_json::json!({
             "status": format!("{:?}", result.status),
             "is_security_alert": result.is_security_alert(),
             "sources": sources,
-            "trust_root": root,
+            "sources_agreeing": result.agreeing_count(),
+            "trust_root": result.summary(),
+            "trust_root_verified": result.has_trust_root(),
+            "forked_bundle_fingerprints": result.forked_fingerprints(),
         });
         println!(
             "{}",
@@ -471,20 +465,18 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
     }
 
     for s in &result.sources {
-        match s.verified() {
-            Some(b) => println!(
-                "  ✓ {}  {} (v{})",
-                s.endpoint, b.bundle_fingerprint, b.version
-            ),
+        match s.fingerprint() {
+            Some(fingerprint) => println!("  ✓ {}  {}", s.endpoint, fingerprint),
             None => println!(
-                "  ✗ {}  {}",
+                "  - {}  [{}] {}",
                 s.endpoint,
-                s.error().unwrap_or("no verified bundle")
+                s.error_category().0.as_deref().unwrap_or("unknown"),
+                s.error().unwrap_or("no verified genesis")
             ),
         }
     }
     println!();
-    match &result.trust_root {
+    match result.summary() {
         Some(r) => {
             println!("Trust root: {} v{}", r.bundle_fingerprint, r.version);
             println!(
@@ -492,12 +484,23 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
                 r.authorized_by.join(", "),
                 r.threshold
             );
-            println!("  Charter root: {}", r.charter_root_key_id);
-            for n in &r.serve_nodes {
-                println!("  Serve node: {}", n.key_id);
+            for seat in &r.serve_node_key_ids {
+                println!("  Serve seat: {seat}");
             }
+            println!(
+                "  Read from this binary's own genesis: {}",
+                if r.baked { "yes" } else { "no" }
+            );
+            println!(
+                "  Hosts serving it: {} of {}",
+                result.agreeing_count(),
+                result.sources.len()
+            );
         },
         None => println!("Trust root: NONE selected"),
+    }
+    for fingerprint in result.forked_fingerprints() {
+        println!("  Fork: {fingerprint}");
     }
     println!("Status: {:?}", result.status);
 }

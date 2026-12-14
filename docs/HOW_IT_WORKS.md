@@ -99,7 +99,7 @@ An unlicensed community agent is like an uninsured driver — it can still opera
 
 ### 4. The DMV — Trust-Root Validation
 
-The DMV's authority comes from the HUMANITY_ACCORD holders whose keys are baked into the binary. Each registry host serves a GenesisBundle; CIRISVerify verifies each one independently against those baked holders (a strict majority must have authorized it with hybrid Ed25519 + ML-DSA-65 signatures) and takes the highest verified version as the trust root (CC 5.3.4). One verified host is enough. Two verified bundles at the same version that differ are equivocation — a security alert, and the agent enters restricted mode.
+The DMV's authority comes from the HUMANITY_ACCORD holders. The binary carries the genesis bundle the three holders signed, and their key thumbprints; CIRISVerify reads that genesis against those thumbprints, checking each holder's ML-DSA-65-Ed25519 composite signature, so the trust root needs no network (CC 5.3.4). Each registry host is then asked for its copy of the statements, and each answer is read on its own: a host that is down or does not serve them takes nothing away. A second genesis signed by the same holders is a fork — a security alert, no trust root, and the agent enters restricted mode.
 
 A licence is a cosigned `licensure:{authority}:v1` row (CC 4.4.3.34). CIRISVerify does not yet evaluate licensure rows, so every agent currently operates in community mode.
 
@@ -126,8 +126,8 @@ Every verification returns a `LicenseStatusResponse` containing:
 │  api.registry.        us.registry.        eu.registry.       │
 │  ciris-services-1.ai  ciris-services-1.ai ciris-services-1.ai│
 │                                                              │
-│  GET /v1/trust-root/bundle on each, queried in parallel.     │
-│  Each bundle verified against the baked accord holders.      │
+│  GET /v1/trust-root/statements on each, in parallel.         │
+│  Each answer read on its own; the root is the baked genesis. │
 └──────────────────────────┬──────────────────────────────────┘
                            │
                            ▼
@@ -135,7 +135,7 @@ Every verification returns a `LicenseStatusResponse` containing:
 │              CIRISVerify Binary (Rust cdylib)                 │
 │                                                              │
 │  1. Binary integrity self-check                              │
-│  2. Trust-root validation (GenesisBundle, CC 5.3.4)          │
+│  2. Trust-root validation (baked genesis, CC 5.3.4)          │
 │  3. Licence gate (community until licensure rows, CC 4.4.3.34)│
 │  4. Hardware attestation (TPM/SE/Keystore/Software)          │
 │  5. Build LicenseStatusResponse with mandatory disclosure    │
@@ -172,7 +172,7 @@ CIRISVerify includes a standalone CLI (`ciris-verify`) for running inspections m
 | `ciris-verify` | Show help | Read the DMV handbook |
 | `ciris-verify info` | Show system capabilities | Check what your car supports |
 | `ciris-verify self-check` | Verify binary integrity | Is this inspection station certified? |
-| `ciris-verify sources` | Verify each host's GenesisBundle | Check the DMV's charter |
+| `ciris-verify sources` | Read the baked trust root; report each host | Check the DMV's charter |
 | `ciris-verify function-check` | Verify FFI functions | Check individual inspection equipment |
 | `ciris-verify agent-files` | Verify agent file integrity | Full vehicle inspection |
 | `ciris-verify audit-trail` | Verify audit log integrity | Review complete service history |
@@ -187,7 +187,7 @@ dimensions in `federation_provenance::dim` (FSD-002 §3.2):
 |-----------|-----------|-------------|-------------|
 | `attestation:self_verify` | Binary + functions match registry manifest | Is this a real inspection station? | `self-check` |
 | `attestation:hardware` | Hardware-rooted key valid | Genuine VIN-locked tools | (in attest flow) |
-| `attestation:registry_consensus` | A trust root was selected (a GenesisBundle verified against the baked accord holders) | The DMV's charter is genuine | `sources` |
+| `attestation:registry_consensus` | A trust root was selected (the baked genesis reads Valid under the baked holder thumbprints, and no source showed a fork) | The DMV's charter is genuine | `sources` |
 | `attestation:license_validity` | A licensure row is honoured (not emitted until the licensure gate exists) | Current driver's licence on file | (in attest flow) |
 | `attestation:agent_integrity` | Agent source-tree byte-equal vs manifest | Vehicle hasn't been modified since manufacture | `agent-files` |
 
@@ -209,7 +209,7 @@ to its own check first.
 # Show system info and capabilities
 ciris-verify info
 
-# Verify each trust-root host's GenesisBundle
+# Read the baked trust root and report what each trust-root host serves
 ciris-verify sources --timeout 15
 
 # Verify binary self-integrity
@@ -493,7 +493,7 @@ These capability prefixes are allowed in ANY mode (community, licensed, restrict
 
 ## Trust-Root Validation
 
-CIRISVerify fetches `GET /v1/trust-root/bundle` from every configured host (registries also serve it at `/v1/steward-key`):
+The trust root is the genesis bundle the three accord holders signed (CC 2.6.1.11). The binary carries it, with the holders' composite-key thumbprints as its anchor, so the root is read on the device with no host. CIRISVerify then asks every configured host for `GET /v1/trust-root/statements`:
 
 | Host | Endpoint |
 |------|----------|
@@ -501,14 +501,13 @@ CIRISVerify fetches `GET /v1/trust-root/bundle` from every configured host (regi
 | US | `https://us.registry.ciris-services-1.ai` |
 | EU | `https://eu.registry.ciris-services-1.ai` |
 
-Each bundle is verified on its own against the accord holders baked into the binary: at least `max(carried M, strict majority of the baked roster)` distinct holders must have authorized it with hybrid signatures over the authorization digest (CC 5.3.4). Hosts add availability, not trust; DNS is not a source.
+Each host's answer is read on its own, exactly as the baked genesis is: every statement's composite signature, the bundle counted over all its holders, every named row checked, and each holder's custody chain to the baked Yubico root. Hosts add availability, not trust; DNS is not a source.
 
 **Selection rules:**
-- Highest verified `version` is the root; every host served it → `ALL_SOURCES_AGREE`
-- Root selected, some hosts failed or served a lower version → `PARTIAL_AGREEMENT`
-- Two verified bundles at the same version with different fingerprints → `SOURCES_DISAGREE` (equivocation; no root)
-- Hosts answered, none verified → `VALIDATION_ERROR` (no root)
-- No host reachable → `NO_SOURCES_REACHABLE` (no root, community mode)
+- The first bundle the anchor names is the root, whoever supplied it; every host served it → `ALL_SOURCES_AGREE`
+- Root selected, some host down, not serving the format (`earlier_format`), holding no root (`no_trust_root`) or serving statements that do not verify (`verification_failed`) → `PARTIAL_AGREEMENT`
+- Two Valid first bundles under the anchor → `SOURCES_DISAGREE` (a fork; no root)
+- A later bundle of the lineage is reported, never acted on
 
 ---
 

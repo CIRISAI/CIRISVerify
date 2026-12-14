@@ -13,11 +13,12 @@ the spec wins.
 > CLI (incl. `--portable-usb`), `accord_genesis::{produce_accord_holder_record, co_sign_accord_family,
 > assemble_accord_family_genesis, build_membership_change, verify_membership_change}`,
 > `humanity_accord::{Invocation, verify_invocation}` and `accord_live_quorum::FamilyRecord`. All of
-> them were removed in 23.3.3. The ceremony's output (the baked genesis,
-> `humanity_accord_genesis()`, and the holders' pubkeys) is unchanged and still verified. The next
-> ceremony is edition 2: a `ceg-genesis-bundle/2` read by `edition2::genesis`, holder custody checked
-> by `verify_yubikey_piv_attestation`, the halt read by `edition2::accord_halt`; its tooling and
-> runbook are not written yet. The hardware and air-gap steps below (§1–§4, §8, §12) still apply;
+> them were removed in 23.3.3, and in 24.0.0 the rest of that form went too: the baked JSON genesis
+> (`humanity_accord_genesis()`, `accord_genesis`), `threshold` and `jcs`. The edition-2 ceremony ran on
+> 2026-11-21: its `ceg-genesis-bundle/2` is baked as `trust_root::BAKED_GENESIS` and read by
+> `edition2::genesis` under the holders' composite-key thumbprints, holder custody checked by
+> `verify_yubikey_piv_attestation`, the halt read by `edition2::accord_halt`. That ceremony's tooling
+> is not in Verify. The hardware and air-gap steps below (§1–§4, §8, §12) still apply;
 > the commands and verify calls named in §5–§11 are historical.
 
 ---

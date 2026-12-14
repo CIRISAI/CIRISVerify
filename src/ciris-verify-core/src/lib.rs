@@ -65,9 +65,6 @@ pub(crate) mod prelude {
 /// edition-2 genesis reader's custody gate runs (CIRISVerify#91, CC 4.2.2).
 #[cfg(feature = "std")]
 pub mod accord_custody_attestation;
-/// The baked HUMANITY_ACCORD family genesis and the roster read from it
-/// (CEG §9.1, CIRISVerify#107).
-pub mod accord_genesis;
 /// The constitutional halt latch: pause, fuse, confirm, resume
 /// (CIRISVerify#305, CIRISConstitution#146).
 pub mod accord_halt_latch;
@@ -104,14 +101,12 @@ pub mod engine;
 pub mod error;
 pub mod fedcode;
 pub mod federation_provenance;
-pub mod genesis_bundle;
 #[cfg(feature = "host")]
 pub mod hardware_info;
 #[cfg(feature = "host")]
 pub mod http_client;
 #[cfg(feature = "host")]
 pub mod https;
-pub mod jcs;
 #[cfg(feature = "host")]
 pub mod keys;
 pub mod license;
@@ -138,7 +133,6 @@ pub mod substrate;
 /// relaxation for the local mesh harness (never in a prod artifact).
 #[cfg(feature = "std")]
 pub mod test_anchor;
-pub mod threshold;
 pub mod tpm_attest;
 pub mod transparency;
 pub mod transport_binding;
@@ -148,6 +142,8 @@ pub mod tree_verify;
 /// (purpose, environment) instead of hand-pinned per call site.
 #[cfg(feature = "std")]
 pub mod trust_anchor_store;
+#[cfg(all(feature = "std", feature = "pqc"))]
+pub mod trust_root;
 pub mod types;
 #[cfg(feature = "host")]
 pub mod unified;
@@ -190,10 +186,6 @@ pub use security::file_integrity::{
 };
 #[cfg(feature = "host")]
 pub use security::{IntegrityChecker, IntegrityStatus};
-pub use threshold::{
-    verify_threshold_signatures, verify_threshold_signatures_with_policy, HybridPolicy,
-    ThresholdError, ThresholdMember, ThresholdSignature,
-};
 pub use transparency::{
     hash_leaf, hash_node, verify_consistency, verify_inclusion, ConsistencyProof, MerkleProof,
     ProofChain, SignedTreeHead, TransparencyEntry, TransparencyError, TransparencyLeaf,

@@ -45,6 +45,8 @@ std = [
 ]
 host = [
     "std",
+    # The trust root is read by the edition-2 reader (composite signatures).
+    "pqc",
     "dep:ciris-keyring",
     "dep:tokio",
     "dep:futures",
@@ -129,19 +131,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"], optio
 # Serialization
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
-# v4.11.0 (CIRISVerify#59): RFC 8785 JSON Canonicalization Scheme — the
-# cross-impl signing-bytes encoding CEG §0.9 mandates for federation
-# Contributions. Wrapped behind `ciris_verify_core::jcs`; the notorious
-# ECMAScript number-to-string algorithm (RFC 8785 §3.2.2.3) lives in this
-# crate's `ryu-js` backend rather than being hand-rolled. Behavior is
-# locked by RFC 8785 Appendix B KAT vectors in `jcs::tests`.
-# `jcs::canonicalize` is verify's own encoder (no_std, CIRISVerify#325);
-# `serde_jcs` stays as the dev-time oracle it is tested against, and
-# `ryu-js` 0.2 is the ECMAScript number formatter both use.
-ryu-js = { version = "0.2", default-features = false }
-
-# `humanity_accord_genesis()` parses the baked genesis once; `race::OnceBox`
-# needs only `alloc`, so the cache is the same with and without `std` (#325).
+# The vendored registries are parsed once; `race::OnceBox` needs only
+# `alloc`, so the cache is the same with and without `std` (#325).
 once_cell = { version = "1.21", default-features = false, features = ["race", "alloc"] }
 
 # `namespace_match` (CC 3.1.7 R3) applies the CC registry's segment patterns.
@@ -281,7 +272,6 @@ windows-sys = { version = "0.52", optional = true, features = [
 ] }
 
 [dev-dependencies]
-serde_jcs = "0.2"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 proptest = { workspace = true }
 pretty_assertions = { workspace = true }

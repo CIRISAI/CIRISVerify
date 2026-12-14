@@ -444,7 +444,7 @@ jobs:
       # anti-prod tripwire, the env AND-gate, the anchor swap, and the SW-only
       # holder path — so the bypass's guards are actually verified in CI.
       - name: Test ciris-verify-core with test-anchor
-        run: cargo nextest run -p ciris-verify-core --profile ci --features test-anchor test_anchor accord_custody accord_genesis
+        run: cargo nextest run -p ciris-verify-core --profile ci --features test-anchor test_anchor accord_custody
       # CIRISVerify#219: the `test_support` mock-custody machinery compiles under
       # cfg(test) (so its tests already run in the main job), but a DOWNSTREAM
       # builds it under `feature = "test-support"` WITHOUT `test`. Compile that

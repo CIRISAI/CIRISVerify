@@ -7,11 +7,11 @@ are read by `ciris_verify_core::edition2::genesis` (roster changes and holder re
 genesis bundles; `edition2::recovery::recovery_commitment`), `edition2::accord_halt` (invocation and
 lifecycle rows) and `accord_halt_latch` (the halt latch, `HaltLatch::apply_forward`). The
 earlier-form modules this FSD first specified (`accord_live_quorum`, `humanity_accord`, the
-`accord_genesis` roster-change producers) were removed in 23.3.3; §4.6 and §7 describe their shapes
-as history. Server-side authoritative recompute is CIRISServer's.
+`accord_genesis` roster-change producers) were removed in 23.3.3, and the rest of `accord_genesis`
+with `threshold` and `jcs` in 24.0.0; §4.6 and §7 describe their shapes as history. Server-side authoritative recompute is CIRISServer's.
 
-**Builds on:** FSD-001 (protocol), FSD-005 (the accord), the growable M-of-N accord family and
-membership-change `supersedes` in `ciris_verify_core::accord_genesis`.
+**Builds on:** FSD-001 (protocol), FSD-005 (the accord), and the edition-2 genesis lineage
+(`ciris_verify_core::edition2::genesis`; the baked genesis is `ciris_verify_core::trust_root`).
 
 **Summary of the rules.**
 

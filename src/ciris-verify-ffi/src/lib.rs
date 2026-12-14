@@ -1466,6 +1466,8 @@ fn build_timeout_response(_request: &LicenseStatusRequest) -> LicenseStatusRespo
                 .collect(),
             overall: ValidationStatus::NoSourcesReachable,
             trust_root: None,
+            trust_root_verified: false,
+            forked_bundle_fingerprints: Vec::new(),
         },
         metadata: ResponseMetadata {
             protocol_version: "2.0.0".to_string(),
@@ -10547,13 +10549,13 @@ mod tests {
                     "bundle_fingerprint": "sha256:00"
                 }],
                 "trust_root": {
-                    "version": 4,
+                    "version": 1,
                     "family_key_id": "humanity-accord",
-                    "charter_root_key_id": "humanity-accord",
-                    "authorized_by": ["A1", "B1"],
-                    "threshold": 2,
+                    "authorized_by": ["A1", "B1", "C1"],
+                    "threshold": 3,
                     "bundle_fingerprint": "sha256:00",
-                    "serve_node_key_ids": ["ciris-canonical-1"]
+                    "serve_node_key_ids": ["canonical-1"],
+                    "baked": true
                 },
                 "validation_status": "AllSourcesAgree"
             },

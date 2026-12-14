@@ -21,7 +21,7 @@ above is CIRIS-specific, and the four capability areas are usable standalone.
 |---|---|---|
 | 1 | **Device attestation** | Android Key Attestation, Apple App Attest, TPM 2.0 EK, YubiKey PIV — each walked to a pinned vendor root, with the attested key bound to the key you hold and the challenge bound to the one you issued |
 | 2 | **Constrained trust anchors** | `draft-ietf-rats-concise-ta-stores-02` realized in Rust. Anchors resolve on **(purpose, environment)** together, fail-closed on omission. 44 roots baked, each tagged with how it was sourced |
-| 3 | **Artifact integrity** | RFC 6962 Merkle log with hybrid-signed heads, RFC 8785 JCS canonicalization, per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
+| 3 | **Artifact integrity** | RFC 6962 Merkle log with composite-signed heads, deterministic CBOR (CC 2.6.1), per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
 | 4 | **Hybrid PQC crypto** | Ed25519 + ML-DSA-65 (FIPS 204) with *bound* signatures, X25519 + ML-KEM-768 KEX, HPKE over X-Wing, SP 800-90B fail-secure RNG |
 
 **The organizing stance: verify emits measurements, never verdicts.** It
@@ -102,9 +102,11 @@ Enclave / StrongBox / TPM, ML-DSA-65 seed sealed at rest) plus the signed
 objects and shareable identity codes (`fedcode`) the rest of the federation
 consumes.
 
-Its trust root is the GenesisBundle authorized by the HUMANITY_ACCORD holders
-whose keys are baked into the binary (CC 5.3.4), fetched over HTTPS from the
-registry hosts at `/v1/trust-root/bundle`. A licence is a cosigned
+Its trust root is the genesis bundle the HUMANITY_ACCORD holders signed (CC
+5.3.4, CC 2.6.1.11), carried in the binary and read against the holders' key
+thumbprints baked beside it; the registry hosts serve the same statements at
+`/v1/trust-root/statements`, and a second genesis by the same holders is a fork.
+A licence is a cosigned
 `licensure:{authority}:v1` row (CC 4.4.3.34); verify does not yet evaluate those
 rows, so every deployment currently reports community status.
 

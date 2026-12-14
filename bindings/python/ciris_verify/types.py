@@ -308,31 +308,47 @@ class SourceCheck(BaseModel):
 
 
 class TrustRoot(BaseModel):
-    """The trust root this node selected: what its verified GenesisBundle says."""
+    """The trust root this node selected: what its genesis bundle says.
+
+    ``bundle_fingerprint`` is ``sha256:`` and the bundle's object id. A host
+    that serves the root carries the same string in its own
+    ``bundle_fingerprint``. ``baked`` is true when the root is the genesis the
+    verify binary carries, read on the device with no host.
+    """
     model_config = ConfigDict(frozen=True)
 
     version: int
     family_key_id: str
-    charter_root_key_id: str
     authorized_by: List[str] = Field(default_factory=list)
     threshold: int
     bundle_fingerprint: str
     serve_node_key_ids: List[str] = Field(default_factory=list)
+    baked: bool = False
 
 
 class SourceDetails(BaseModel):
     """Trust-root validation (CC 5.3.4).
 
-    Each trust-root host's GenesisBundle is verified on its own against the
-    accord holders baked into the verify binary. One verified host is enough;
-    two different verified bundles at the same version is equivocation. DNS is
-    not a source (removed in 21.0.0).
+    The root is the genesis bundle the verify binary carries, read against
+    the accord holders' keys baked beside it; no host is needed. Each
+    trust-root host is then asked for its statements, and each answer is read
+    on its own. A host that is down or does not serve them takes nothing
+    away; a second genesis by the same holders is a fork and selects no root.
+    A host's ``error_category`` says why it served no root: ``earlier_format``,
+    ``no_trust_root``, ``verification_failed``, ``response_malformed``, or a
+    network category.
     """
     model_config = ConfigDict(frozen=True)
 
     sources: List[SourceCheck] = Field(default_factory=list)
     validation_status: ValidationStatus = ValidationStatus.NO_SOURCES_REACHABLE
     trust_root: Optional[TrustRoot] = None
+    trust_root_verified: bool = False
+    """A trust root was selected. True exactly when ``trust_root`` is present;
+    it does not depend on any other attestation level."""
+    forked_bundle_fingerprints: List[str] = Field(default_factory=list)
+    """Set when two genesis bundles by the same holders both read Valid (a
+    fork: no root is selected and the status is SOURCES_DISAGREE)."""
     sources_agreeing: int = 0
     """How many hosts served the selected trust root."""
 

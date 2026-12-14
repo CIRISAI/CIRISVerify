@@ -2,40 +2,19 @@
 //! (CC 5.3.4).
 //!
 //! Those paths cannot run tokio, so they fetch with `ureq` on plain threads.
-//! Everything after the fetch is the core's: each host's response is turned
-//! into a report by [`source_report_from_response`] (which verifies the
-//! GenesisBundle against the baked accord holders) and the root is chosen by
-//! [`select_trust_root`], exactly as on desktop. This replaces the two copies
-//! of the retired DNS + steward-key check these paths used to carry.
+//! Everything after the fetch is the core's: each host's answer is read by
+//! [`source_report_from_answer`] under the build's anchor, and the root is
+//! chosen by [`select_trust_root`] over the build's own genesis and the
+//! hosts' reports, exactly as on desktop.
 
 use std::time::Duration;
 
 use ciris_verify_core::config::VerifyConfig;
-use ciris_verify_core::https::{STEWARD_KEY_ALIAS_PATH, TRUST_ROOT_BUNDLE_PATH};
+use ciris_verify_core::https::fetch_trust_root_blocking;
 use ciris_verify_core::validation::{
-    select_trust_root, source_report_from_response, SourceOutcome, SourceReport, ValidationResult,
+    select_trust_root, source_report_from_answer, SourceOutcome, SourceReport, ValidationResult,
 };
 use tracing::{info, warn};
-
-/// Fetch one host's trust-root response: the primary path, then the registry
-/// alias when the primary is not routed (404).
-fn fetch(agent: &ureq::Agent, base_url: &str) -> Result<serde_json::Value, String> {
-    for path in [TRUST_ROOT_BUNDLE_PATH, STEWARD_KEY_ALIAS_PATH] {
-        let url = format!("{}{}", base_url.trim_end_matches('/'), path);
-        match agent.get(&url).call() {
-            Ok(resp) => {
-                return resp
-                    .into_json::<serde_json::Value>()
-                    .map_err(|e| format!("{url}: response is not JSON: {e}"));
-            },
-            Err(ureq::Error::Status(404, _)) => continue,
-            Err(e) => return Err(format!("{url}: {e}")),
-        }
-    }
-    Err(format!(
-        "{base_url} serves neither {TRUST_ROOT_BUNDLE_PATH} nor {STEWARD_KEY_ALIAS_PATH}"
-    ))
-}
 
 /// Query every configured trust-root host in parallel and select the root.
 /// `make_agent` builds a fresh agent per thread (ureq agents are built per
@@ -52,8 +31,8 @@ pub(crate) fn validate_trust_root_blocking(
         .map(|host| {
             std::thread::spawn(move || {
                 let agent = make_agent(timeout);
-                let fetched = fetch(&agent, &host);
-                source_report_from_response(host, fetched)
+                let fetched = fetch_trust_root_blocking(&agent, &host).map_err(|e| e.to_string());
+                source_report_from_answer(host, fetched)
             })
         })
         .collect();
@@ -72,10 +51,11 @@ pub(crate) fn validate_trust_root_blocking(
         .collect();
     let result = select_trust_root(reports);
     info!(
-        "{tag}: trust-root validation {:?} ({}/{} hosts reachable, root {})",
+        "{tag}: trust-root validation {:?} ({}/{} hosts reachable, {} serve the root, root {})",
         result.status,
         result.reachable_count(),
         result.sources.len(),
+        result.agreeing_count(),
         if result.has_trust_root() {
             "selected"
         } else {

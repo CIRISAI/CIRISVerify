@@ -44,7 +44,7 @@ use crate::error::VerifyError;
 /// budget elapsed) keeps running on the blocking pool until its own `ureq`
 /// connect/read timeout fires. That is bounded (~11s worst case) and no longer
 /// delays the *caller* — which is the property this bridge exists to restore.
-async fn run_blocking<T, F>(f: F) -> Result<T, VerifyError>
+pub(crate) async fn run_blocking<T, F>(f: F) -> Result<T, VerifyError>
 where
     F: FnOnce() -> Result<T, VerifyError> + Send + 'static,
     T: Send + 'static,

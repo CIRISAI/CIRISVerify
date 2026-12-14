@@ -1037,6 +1037,12 @@ class CIRISVerify:
                 overall_str, ValidationStatus.VALIDATION_ERROR
             ),
             trust_root=trust_root,
+            trust_root_verified=bool(
+                validation.get("trust_root_verified", trust_root is not None)
+            ),
+            forked_bundle_fingerprints=list(
+                validation.get("forked_bundle_fingerprints", [])
+            ),
             sources_agreeing=sum(
                 1
                 for s in sources
@@ -3637,14 +3643,14 @@ class MockCIRISVerify(CIRISVerify):
                 ],
                 validation_status=ValidationStatus.ALL_SOURCES_AGREE,
                 trust_root=TrustRoot(
-                    version=4,
+                    version=1,
                     family_key_id="humanity-accord",
-                    charter_root_key_id="humanity-accord",
-                    authorized_by=["A1", "B1"],
-                    threshold=2,
+                    authorized_by=["A1", "B1", "C1"],
+                    threshold=3,
                     bundle_fingerprint="sha256:mock",
                     serve_node_key_ids=["mock-serve-node"],
                 ),
+                trust_root_verified=True,
                 sources_agreeing=1,
             ),
             cached=False,
@@ -3785,7 +3791,7 @@ class MockCIRISVerify(CIRISVerify):
             "sources": {
                 "sources": [{"endpoint": "mock://trust-root", "reachable": True,
                              "verified": True, "bundle_fingerprint": "sha256:mock"}],
-                "trust_root": {"version": 4, "bundle_fingerprint": "sha256:mock"},
+                "trust_root": {"version": 1, "bundle_fingerprint": "sha256:mock"},
                 "validation_status": "AllSourcesAgree",
             },
             "audit_trail": None,  # Skipped in mock
@@ -3835,7 +3841,7 @@ class MockCIRISVerify(CIRISVerify):
             "sources": {
                 "sources": [{"endpoint": "mock://trust-root", "reachable": True,
                              "verified": True, "bundle_fingerprint": "sha256:mock"}],
-                "trust_root": {"version": 4, "bundle_fingerprint": "sha256:mock"},
+                "trust_root": {"version": 1, "bundle_fingerprint": "sha256:mock"},
                 "validation_status": "AllSourcesAgree",
             },
             "audit_trail": None,

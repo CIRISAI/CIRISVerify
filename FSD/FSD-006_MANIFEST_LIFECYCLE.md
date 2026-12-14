@@ -193,8 +193,8 @@ manifest blob's digest. `build_attestation_bundle` (removed in 23.3.3) implement
 AgentIntegrity }` (closed); the bundle carries its own row mirror, and both scoring projections use
 the ladder dimension. A target no ladder row fits is a ladder gap for CC, not a presenter's choice.
 
-The walk roots in the trust root (FSD-001 §5): the GenesisBundle verified against the accord
-holders baked into the binary. The founders of `ciris-canonical` are A1/B1/C1 directly and shipped
+The walk roots in the trust root (FSD-001 §5): the edition-2 genesis bundle read under the accord
+holders' key thumbprints baked into the binary. The founders of `ciris-canonical` are A1/B1/C1 directly and shipped
 roots are minted with `witness_quorum: 0`, so a consumer does not expect a witness directory.
 
 ## 8. Known gap: the grant producer

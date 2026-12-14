@@ -60,10 +60,10 @@ pub const fn test_anchor_compiled_in() -> bool {
 /// (feature on) AND enabled at runtime (`CIRIS_TESTING_MODE == "true"`) AND no
 /// production environment signal is set.
 ///
-/// This is the single gate the trust-root override
-/// ([`crate::accord_genesis::accord_holder_bootstrap_anchor`]) consults. (The
-/// software-only custody path it also gated went with the earlier-form custody
-/// bundle in 23.3.3.)
+/// This is the gate [`test_trust_root_override`] consults; hosts read it
+/// too (CIRISPersist's test-anchor posture). Verify's own trust root does not
+/// read it: the edition-2 root is the baked genesis under the baked anchor in
+/// every build.
 #[cfg(feature = "test-anchor")]
 #[must_use]
 pub fn test_anchor_active() -> bool {
@@ -140,10 +140,9 @@ pub fn test_trust_root_override() -> Option<Vec<[u8; 32]>> {
 }
 
 /// Serializes EVERY test in the crate that mutates or reads the test-anchor env
-/// vars — env is process-global, so e.g. `accord_genesis`'s baked-anchor test
-/// (which asserts the roster is the 3 seated holders) must not run while a
-/// test-mode test has `CIRIS_TESTING_MODE` set. Any such test must acquire this
-/// FIRST. Crate-visible so cross-module env tests share the one lock.
+/// vars — env is process-global, so a test that reads them must not run while
+/// a test-mode test has `CIRIS_TESTING_MODE` set. Any such test must acquire
+/// this FIRST. Crate-visible so cross-module env tests share the one lock.
 #[cfg(test)]
 pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

@@ -400,7 +400,7 @@ def self_test() -> int:
         (
             "moved symbol",
             "\n".join(
-                [HEADER, "9.9.9\tCLM-nope\tCIRISVerify\tsrc/ciris-verify-core/src/jcs.rs#no_such_fn_xyz\tx@v1"]
+                [HEADER, "9.9.9\tCLM-nope\tCIRISVerify\tsrc/ciris-verify-core/src/cde.rs#no_such_fn_xyz\tx@v1"]
             ),
             True,
         ),
