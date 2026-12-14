@@ -6,7 +6,7 @@
 use crate::error::KeyringError;
 use crate::storage::SecureBlobStorage;
 use std::path::PathBuf;
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, warn};
 
 #[cfg(target_os = "android")]
 use jni::objects::{JByteArray, JObject, JValue};
@@ -601,16 +601,16 @@ impl AndroidKeystoreSecureBlobStorage {
         })?;
 
         // Encrypt
-        let ciphertext = env
-            .call_method(
-                &cipher,
-                "doFinal",
-                "([B)[B",
-                &[JValue::Object(&plaintext_array.into())],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("doFinal failed: {}", e),
-            })?;
+        let ciphertext = env.call_method(
+            &cipher,
+            "doFinal",
+            "([B)[B",
+            &[JValue::Object(&plaintext_array)],
+        );
+        wipe_java_bytes(&env, &plaintext_array);
+        let ciphertext = ciphertext.map_err(|e| KeyringError::HardwareNotAvailable {
+            reason: format!("doFinal failed: {}", e),
+        })?;
 
         let ciphertext = ciphertext
             .l()
@@ -795,15 +795,38 @@ impl AndroidKeystoreSecureBlobStorage {
 
         // Safety: doFinal returns a byte[], which is a JByteArray in JNI
         let plaintext_array = unsafe { JByteArray::from_raw(plaintext.into_raw()) };
-        let plaintext_bytes =
-            env.convert_byte_array(&plaintext_array)
-                .map_err(|e| KeyringError::StorageFailed {
-                    reason: format!("Plaintext byte array conversion failed: {}", e),
-                })?;
+        let plaintext_bytes = env.convert_byte_array(&plaintext_array);
+        wipe_java_bytes(&env, &plaintext_array);
+        let plaintext_bytes = plaintext_bytes.map_err(|e| KeyringError::StorageFailed {
+            reason: format!("Plaintext byte array conversion failed: {}", e),
+        })?;
 
         debug!(plaintext_len = plaintext_bytes.len(), "Blob decrypted");
 
         Ok(plaintext_bytes)
+    }
+}
+
+/// Overwrite a Java `byte[]` that held plaintext with zeros, so the array the
+/// garbage collector later frees holds none of it. A pending Java exception
+/// is cleared first, since no other JNI call may run while one is pending;
+/// the caller's error is returned as before. A refusal is logged, and the
+/// bytes then stay until the collector reuses the memory. The cipher's own
+/// buffers are the Keystore's, and are not reached.
+#[cfg(target_os = "android")]
+fn wipe_java_bytes(env: &jni::JNIEnv<'_>, array: &JByteArray<'_>) {
+    if env.exception_check().unwrap_or(true) {
+        let _ = env.exception_clear();
+    }
+    let wiped = env.get_array_length(array).and_then(|len| {
+        let zeros = vec![0_i8; usize::try_from(len).unwrap_or(0)];
+        env.set_byte_array_region(array, 0, &zeros)
+    });
+    if let Err(e) = wiped {
+        warn!(
+            error = %e,
+            "Android blob storage: a plaintext Java array could not be overwritten"
+        );
     }
 }
 

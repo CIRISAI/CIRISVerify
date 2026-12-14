@@ -35,21 +35,44 @@
 //! write, as one call ([`Settled`]). The session key and a reply leave the
 //! keyring only after the write has returned. If the write fails nothing is
 //! released, the live secret is discarded, and the slot's state is loaded
-//! again from the store (FSD-009 §6.2).
+//! again from the store (FSD-009 §6.2). Where the write failed before its
+//! rename, that end did not move and did not finish. Where only the
+//! directory's flush after the rename failed, the state loaded again is the
+//! finished one: that end finished, as one whose last frame was lost, and the
+//! next session is in step.
 //!
 //! ## What the slot keeps
 //!
 //! - **One live secret for each stored state** (§5.4): [`LinkSlots::open`]
 //!   takes an exclusive, non-blocking lock on the directory and holds it, and
-//!   a slot gives out one hold at a time ([`LinkSlotError::Busy`]).
-//! - **Newest only** (§5.3): one file for each slot; a state is loaded when
-//!   the slot is first held, and from then on the live secret is the only
-//!   source, except after a write that failed.
-//! - **Never exported** (§5.5): no call returns the stored state or the value,
-//!   and `Debug` prints none of it. A slot that is damaged, malformed,
-//!   unsupported or unreadable is reported as that ([`SlotRefusal`]), never as
-//!   absent, and a store that holds slots or may is never opened as empty
-//!   ([`OpenRefused`]).
+//!   a slot gives out one hold at a time ([`LinkSlotError::Busy`]). One
+//!   directory holds one store: a directory that holds another alias's slots
+//!   or name is refused ([`OpenRefused::ForeignStore`]). The directory is
+//!   resolved to its canonical path at `open`, so a later change of the
+//!   working directory, or of a link on the path, moves no write.
+//! - **The lock and child processes.** On Unix the lock is `flock` on an
+//!   open file description, and a child forked by any thread holds a copy of
+//!   that description until it execs. `open` and [`LinkSlots::remove_store`]
+//!   may then be refused [`OpenRefused::Locked`] for that moment after the
+//!   store that held the lock was dropped, and are run again. The host must
+//!   not fork without exec while a store or a hold is alive: the child would
+//!   share the lock and copy every live secret. On NFS, where Linux emulates
+//!   `flock` with record locks, a second `open` from the same process may not
+//!   be refused (argued, not shown).
+//! - **Newest only** (§5.3): one file for each slot. A state is loaded at the
+//!   slot's first hold or report; from then on the live secret is the only
+//!   source, except after a write or a removal that failed, when it is loaded
+//!   again, and while the slot is [`SlotRefusal::Unreadable`], when it is read
+//!   again at each hold and report.
+//! - **Never exported** (§5.5): no call of `link_slot` returns the stored
+//!   state or the value, and `Debug` prints none of it. The keyring's generic
+//!   storage ([`SecureBlobStorage`], [`storage::create_platform_storage`])
+//!   can read a slot's sealed state by its key id ([`slot_name`]), and its
+//!   `store_durable` could put an older state back: the caller must not hand
+//!   the store's directory and alias to other code. A slot that is damaged,
+//!   malformed, unsupported or unreadable is reported as that
+//!   ([`SlotRefusal`]), never as absent, and a store that holds slots or may
+//!   is never opened as empty ([`OpenRefused`]).
 //! - **Names** (§5.7): a slot is named `SHA-256("ciris-link-slot/1" ‖
 //!   u16_be(len) ‖ peer name)` in lowercase hex, the length big-endian as in
 //!   `ciris_crypto::transit`'s `bound`. A store records its local name at the
@@ -59,9 +82,10 @@
 //!   remembered for each peer, in memory, for [`DEFAULT_ANSWER_MEMORY`] unless
 //!   set (rule 2), a window that must be at least as long as the caller's
 //!   handshake budget, the longest an attempt may last (a caller whose budget
-//!   is longer raises it with [`LinkSlots::set_answer_memory`]; past
-//!   [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only); one hold at a
-//!   time and §6.3 (rule 4); the write inside
+//!   is longer raises it with [`LinkSlots::set_answer_memory`]; with
+//!   [`MAX_ANSWERS_REMEMBERED`] answers inside the window the slot refuses to
+//!   answer, [`LinkSlotError::AnswerMemoryFull`], and the cost is liveness);
+//!   one hold at a time and §6.3 (rule 4); the write inside
 //!   `settle` (rule 5); the lock and newest-only (rule 6); a slot in any state
 //!   is reported, so the handshake can refuse a session without the link
 //!   (rule 7).
@@ -71,7 +95,15 @@
 //! The directory's place is the caller's: it must be in no backup and no
 //! sync. An older state put back whole is not seen. Storage that keeps what
 //! was overwritten, and the copies an operating system makes, are FSD-009
-//! §9.2's.
+//! §9.2's. The platform tiers make copies of the plaintext state of their
+//! own. The Android tier overwrites its Java arrays with zeros before they are
+//! released; the Keystore's cipher may keep copies the tier does not reach.
+//! The Secure Enclave tier overwrites the `CFData` it hands the Security
+//! framework to seal; the `CFData` the framework returns from unsealing is
+//! immutable and is released without being overwritten.
+//! On Windows the removal of a file and the creation of a directory are not
+//! flushed, and the slot reports that ([`SlotRemoved::flushed`],
+//! [`Traded::directories_flushed`]).
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
@@ -103,11 +135,14 @@ pub const MAX_ALIAS_LEN: usize = 64;
 ///
 /// The window must be at least as long as the caller's handshake budget, the
 /// longest an attempt may last. A caller whose budget is longer than this
-/// must raise it with [`LinkSlots::set_answer_memory`]. Past
-/// [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only.
+/// must raise it with [`LinkSlots::set_answer_memory`]. With
+/// [`MAX_ANSWERS_REMEMBERED`] answers inside the window the slot refuses to
+/// answer ([`LinkSlotError::AnswerMemoryFull`]): the cost is liveness.
 pub const DEFAULT_ANSWER_MEMORY: Duration = Duration::from_secs(600);
-/// The most answered fresh strings a slot remembers; past it the oldest is
-/// forgotten first, and the cost is liveness only.
+/// The most answered fresh strings a slot remembers. An entry is never
+/// dropped inside its window: with this many answers inside the window, the
+/// slot refuses to answer until the oldest leaves it
+/// ([`LinkSlotError::AnswerMemoryFull`]). The cost is liveness.
 pub const MAX_ANSWERS_REMEMBERED: usize = 1024;
 
 // ------------------------------------------------------------------- refusals
@@ -120,9 +155,16 @@ pub const MAX_ANSWERS_REMEMBERED: usize = 1024;
 #[non_exhaustive]
 pub enum OpenRefused {
     /// Another process (or another open store) holds the directory's lock,
-    /// and may complete a trade at any moment.
+    /// and may complete a trade at any moment. While the process spawns a
+    /// child, this can also be a child between fork and exec, which holds a
+    /// copy of the lock's file description for that moment: open again.
     #[error("link slots: another holder has the store")]
     Locked,
+    /// The directory holds the slots or the recorded name of another alias,
+    /// a name that differs from this alias, in case alone included. One
+    /// directory holds one store; open it under its own alias.
+    #[error("link slots: the directory holds another alias's store")]
+    ForeignStore,
     /// The store was opened under another local name.
     #[error("link slots: the store was opened under another local name")]
     LocalNameChanged,
@@ -170,6 +212,7 @@ impl OpenRefused {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Locked => "locked",
+            Self::ForeignStore => "foreign_store",
             Self::LocalNameChanged => "local_name_changed",
             Self::NotDurable => "not_durable",
             Self::Unlistable { .. } => "unlistable",
@@ -194,7 +237,10 @@ pub enum SlotRefusal {
     Malformed,
     /// [`LinkError::Unsupported`]: a well-formed state this cut does not run.
     Unsupported,
-    /// The slot's file is there and cannot be read or unsealed.
+    /// The slot's file is there and cannot be read or unsealed. Unlike the
+    /// three refusals above, which are sticky, it is read again at the
+    /// slot's next hold or report: a read can fail for a while (a busy tier,
+    /// no file descriptors, a permission).
     Unreadable,
 }
 
@@ -224,7 +270,8 @@ impl SlotRefusal {
 #[non_exhaustive]
 pub enum LinkSlotError {
     /// The slot's hold is out, or (FSD-009 §6.3) this end keeps its own offer
-    /// and refuses to answer. A removal is refused while a hold is out.
+    /// and refuses to answer. A removal is refused while any hold of the slot
+    /// is out, and the caller retries it.
     #[error("link slot: busy")]
     Busy,
     /// The slot's stored state was refused when loaded.
@@ -254,11 +301,18 @@ pub enum LinkSlotError {
     /// These fresh bytes were already answered (caller rule 2).
     #[error("link slot: offer already answered")]
     AlreadyAnswered,
+    /// The slot remembers [`MAX_ANSWERS_REMEMBERED`] answers inside its
+    /// window (caller rule 2) and drops none of them early, so it answers no
+    /// more until the oldest leaves the window. The cost is liveness.
+    #[error("link slot: the answered-offer memory is full")]
+    AnswerMemoryFull,
     /// A refusal of the session part.
     #[error("link slot: {}", .0.code())]
     Link(LinkError),
     /// A durable write failed. Nothing was released; the slot's state was
-    /// loaded again from the store.
+    /// loaded again from the store. Where only the directory's flush after
+    /// the rename failed, the state loaded again is the finished one: that end
+    /// finished, and the next session is in step.
     #[error("link slot: durable write failed: {reason}")]
     WriteFailed {
         /// What the tier said.
@@ -270,9 +324,15 @@ pub enum LinkSlotError {
         /// What the system said.
         reason: String,
     },
-    /// `remove_store` found the store held by another.
+    /// `remove_store` found the store held: by another process, by this
+    /// process's own open store or a hold of it, or for a moment by a child
+    /// between fork and exec ([`OpenRefused::Locked`]).
     #[error("link slot: another holder has the store")]
     Locked,
+    /// `remove_store` found another alias's slots or recorded name in the
+    /// directory ([`OpenRefused::ForeignStore`]). Nothing was removed.
+    #[error("link slot: the directory holds another alias's store")]
+    ForeignStore,
     /// A lock was poisoned by a panic.
     #[error("link slot: poisoned")]
     Poisoned,
@@ -292,10 +352,12 @@ impl LinkSlotError {
             Self::FreshTaken => "fresh_taken",
             Self::FreshNotDrawn => "fresh_not_drawn",
             Self::AlreadyAnswered => "already_answered",
+            Self::AnswerMemoryFull => "answer_memory_full",
             Self::Link(_) => "link",
             Self::WriteFailed { .. } => "write_failed",
             Self::Storage { .. } => "storage",
             Self::Locked => "locked",
+            Self::ForeignStore => "foreign_store",
             Self::Poisoned => "poisoned",
         }
     }
@@ -343,6 +405,21 @@ pub struct SlotReport {
     pub load_refused: Option<SlotRefusal>,
 }
 
+/// What [`LinkSlots::trade_complete`] did (FSD-009 §6.4): a flat measurement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Traded {
+    /// The directories the slot's file depends on were flushed: the store's
+    /// directory after each rename and, at the store's first trade, the
+    /// parent of the store's directory and of each level `open` created,
+    /// deepest first. A flush refused is [`LinkSlotError::WriteFailed`], so
+    /// `false` is only where no directory is flushed: on Windows, where the
+    /// rename is written through and a new directory's entry is not flushed.
+    /// A stop may then lose a directory `open` created, and the store in it
+    /// with every slot.
+    pub directories_flushed: bool,
+}
+
 /// What [`LinkSlots::remove_store`] did (FSD-009 §5.8): a flat measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -350,7 +427,8 @@ pub struct StoreRemoved {
     /// The directory was flushed after the slots were removed, and again
     /// after the name was. `false`: every file is gone, but a stop may bring
     /// one back. The store then holds a slot or a name again and refuses to
-    /// open as before, and the person removes it again.
+    /// open as before, and the person removes it again. Always `false` on
+    /// Windows, where a removal is not flushed.
     pub flushed: bool,
 }
 
@@ -363,7 +441,8 @@ pub struct SlotRemoved {
     /// The directory was flushed after the removal. `false`: the slot is
     /// gone from the store, but a stop may bring its file back. The store
     /// then holds the slot again when it is next opened, and the person
-    /// removes it again.
+    /// removes it again. Always `false` on Windows, where a removal is not
+    /// flushed.
     pub flushed: bool,
 }
 
@@ -422,30 +501,48 @@ enum StoreFile {
     NameTemp,
     /// A file a stopped durability probe left.
     Probe,
+    /// A slot or a recorded name of another store: another alias, or this
+    /// alias in another case.
+    Foreign,
+}
+
+/// Whether a segment of a file name has the shape of a slot's name or of the
+/// recorded name, in any case.
+fn store_shaped(segment: &str) -> bool {
+    (segment.len() == 64 && segment.bytes().all(|b| b.is_ascii_hexdigit()))
+        || segment.eq_ignore_ascii_case(LOCAL_NAME_ID)
 }
 
 fn classify(alias: &str, file_name: &str) -> Option<StoreFile> {
     if file_name.starts_with(durable::PROBE_PREFIX) {
         return Some(StoreFile::Probe);
     }
-    let rest = file_name.strip_prefix(alias)?.strip_prefix('.')?;
-    let id = rest.split('.').next().unwrap_or(rest);
+    let mut segments = file_name.split('.');
+    let prefix = segments.next().unwrap_or_default();
+    let id = segments.next()?;
     let temp = file_name.ends_with(durable::TEMP_SUFFIX);
-    if is_slot_name(id) {
-        Some(if temp {
-            StoreFile::SlotTemp(id.to_string())
-        } else {
-            StoreFile::Slot(id.to_string())
-        })
-    } else if id == LOCAL_NAME_ID {
-        Some(if temp {
-            StoreFile::NameTemp
-        } else {
-            StoreFile::Name
-        })
-    } else {
-        None
+    if prefix == alias {
+        if is_slot_name(id) {
+            return Some(if temp {
+                StoreFile::SlotTemp(id.to_string())
+            } else {
+                StoreFile::Slot(id.to_string())
+            });
+        }
+        if id == LOCAL_NAME_ID {
+            return Some(if temp {
+                StoreFile::NameTemp
+            } else {
+                StoreFile::Name
+            });
+        }
     }
+    // Another alias's slot or name, or this alias's in another case: on a
+    // filesystem that ignores case, the same file.
+    std::iter::once(id)
+        .chain(segments)
+        .any(store_shaped)
+        .then_some(StoreFile::Foreign)
 }
 
 /// The store's files in its directory. Listing fails on any entry the system
@@ -488,6 +585,11 @@ impl Listing {
 
     fn has_name(&self) -> bool {
         self.files.iter().any(|(k, _)| *k == StoreFile::Name)
+    }
+
+    /// Whether the directory holds another store's slots or name.
+    fn foreign(&self) -> bool {
+        self.files.iter().any(|(k, _)| *k == StoreFile::Foreign)
     }
 
     /// The paths of the files `which` picks.
@@ -542,10 +644,10 @@ fn delete_files(files: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
-/// Flush `dir` after a removal; whether it was flushed.
+/// Flush `dir` after a removal; whether it was flushed (never on Windows).
 fn flushed_after_removal(dir: &Path) -> bool {
     match durable::flush_removal(dir) {
-        Ok(()) => true,
+        Ok(()) => durable::FLUSHES_DIRECTORIES,
         Err(e) => {
             tracing::warn!(
                 error = %e,
@@ -553,13 +655,6 @@ fn flushed_after_removal(dir: &Path) -> bool {
             );
             false
         },
-    }
-}
-
-fn parent_of(dir: &Path) -> Option<&Path> {
-    match dir.parent() {
-        Some(p) if p.as_os_str().is_empty() => Some(Path::new(".")),
-        other => other,
     }
 }
 
@@ -584,23 +679,68 @@ fn lock_dir(dir: &Path) -> Result<File, LockRefused> {
     }
 }
 
-/// The directory, created when it is absent. Absent is the one case where
-/// `open` may answer an empty store without listing.
-fn prepare_dir(dir: &Path) -> Result<(), OpenRefused> {
-    match std::fs::metadata(dir) {
-        Ok(m) if m.is_dir() => Ok(()),
-        Ok(_) => Err(OpenRefused::Unlistable {
-            reason: "not a directory".to_string(),
-        }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(dir).map_err(|e| OpenRefused::Unlistable {
-                reason: e.to_string(),
+/// The store's directory as `open` found or made it.
+struct PreparedDir {
+    /// Its canonical path, which every later path of the store is under.
+    dir: PathBuf,
+    /// The directories the first trade flushes, deepest first: the parent of
+    /// the store's directory, and of each level `open` created.
+    first_trade_flush: Vec<PathBuf>,
+}
+
+/// The levels of `dir` that are absent, deepest first: `dir`, then each
+/// parent up to the first that is there.
+fn absent_levels(dir: &Path) -> Vec<PathBuf> {
+    let mut absent = Vec::new();
+    let mut level = Some(dir);
+    while let Some(l) = level.filter(|l| !l.as_os_str().is_empty()) {
+        match std::fs::symlink_metadata(l) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => absent.push(l.to_path_buf()),
+            _ => break,
+        }
+        level = l.parent();
+    }
+    absent
+}
+
+/// The directory, created when it is absent, at its canonical path, so that
+/// a later change of the working directory or of a link on the path moves no
+/// write away from the lock. Absent is the one case where `open` may answer
+/// an empty store without listing.
+fn prepare_dir(dir: &Path) -> Result<PreparedDir, OpenRefused> {
+    let unlistable = |e: io::Error| OpenRefused::Unlistable {
+        reason: e.to_string(),
+    };
+    let created = match std::fs::metadata(dir) {
+        Ok(m) if m.is_dir() => Vec::new(),
+        Ok(_) => {
+            return Err(OpenRefused::Unlistable {
+                reason: "not a directory".to_string(),
             })
         },
-        Err(e) => Err(OpenRefused::Unlistable {
-            reason: e.to_string(),
-        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let absent = absent_levels(dir);
+            std::fs::create_dir_all(dir).map_err(unlistable)?;
+            absent
+        },
+        Err(e) => return Err(unlistable(e)),
+    };
+    let canonical = std::fs::canonicalize(dir).map_err(unlistable)?;
+    let mut first_trade_flush = Vec::new();
+    for level in created.iter().map(std::fs::canonicalize) {
+        if let Some(parent) = level.map_err(unlistable)?.parent() {
+            first_trade_flush.push(parent.to_path_buf());
+        }
     }
+    if let Some(parent) = canonical.parent() {
+        first_trade_flush.push(parent.to_path_buf());
+    }
+    first_trade_flush.sort_by_key(|p| core::cmp::Reverse(p.components().count()));
+    first_trade_flush.dedup();
+    Ok(PreparedDir {
+        dir: canonical,
+        first_trade_flush,
+    })
 }
 
 // ------------------------------------------------------------------ the state
@@ -692,10 +832,9 @@ impl Entry {
         }
     }
 
+    /// Remember fresh bytes answered. The caller has made room: no entry is
+    /// dropped inside its window.
     fn remember_answer(&mut self, now: Instant, fresh: &[u8]) {
-        if self.answered.len() >= MAX_ANSWERS_REMEMBERED {
-            self.answered.pop_front();
-        }
         self.answered.push_back((now, fresh.to_vec()));
     }
 }
@@ -707,7 +846,10 @@ struct Index {
 
 struct Inner {
     alias: String,
+    /// The store's directory, canonical.
     dir: PathBuf,
+    /// The directories the first trade flushes, deepest first.
+    first_trade_flush: Vec<PathBuf>,
     local_name: String,
     storage: Box<dyn SecureBlobStorage>,
     durable: bool,
@@ -753,8 +895,14 @@ impl Inner {
         }
     }
 
+    /// Load the slot's state if it is not loaded, or if its last read
+    /// failed ([`SlotRefusal::Unreadable`]): a read can fail for a while. A
+    /// state that was read and refused stays refused.
     fn ensure_loaded(&self, e: &mut Entry) {
-        if matches!(e.live, Live::Unloaded) {
+        if matches!(
+            e.live,
+            Live::Unloaded | Live::Refused(SlotRefusal::Unreadable)
+        ) {
             self.load_into(e);
         }
     }
@@ -771,7 +919,9 @@ impl Inner {
     }
 
     /// FSD-009 §6.2: finish, then the one durable write, then release. If the
-    /// write fails nothing is released, and the stored state is loaded again.
+    /// write fails nothing is released, and the stored state is loaded again:
+    /// the state before, or the finished one where only the directory's flush
+    /// after the rename failed.
     fn finish_and_store(
         &self,
         e: &mut Entry,
@@ -843,12 +993,18 @@ impl LinkSlots {
     /// `local_name` (FSD-009 §5.5, §5.7).
     ///
     /// Takes an exclusive, non-blocking lock on the directory and holds it
-    /// while the store is open; the storage tier is the one the alias's keys
-    /// already live in, else the best available now
+    /// while the store is open, or any hold of it is; the storage tier is the
+    /// one the alias's keys already live in, else the best available now
     /// ([`storage::create_platform_storage`]). An absent directory is created
-    /// and opens empty. A directory that is listed and holds no slot and no
-    /// recorded name opens empty. Every other case either opens the slots it
-    /// holds or refuses.
+    /// (every absent level of its path) and opens empty. A directory that is
+    /// listed and holds no slot and no recorded name, of this alias or any
+    /// other, opens empty. Every other case either opens the slots it holds
+    /// or refuses.
+    ///
+    /// `dir` is resolved to its canonical path here, and the store uses that
+    /// path from then on: a relative `dir` and a link on its path are read
+    /// once. The directory is the store's alone: the caller hands it, and the
+    /// alias, to no other code (the module's documentation says why).
     ///
     /// An empty store whose storage does not keep the promise of FSD-009 §5.2
     /// opens, reports it, and refuses to trade.
@@ -857,18 +1013,18 @@ impl LinkSlots {
     ///
     /// [`OpenRefused`].
     pub fn open(alias: &str, dir: impl AsRef<Path>, local_name: &str) -> Result<Self, OpenRefused> {
-        let dir = dir.as_ref();
         if !valid_alias(alias) || name_len(local_name).is_none() {
             return Err(OpenRefused::InvalidName);
         }
-        prepare_dir(dir)?;
-        let lock = lock_for_open(dir)?;
-        let storage = storage::create_platform_storage(alias, dir).map_err(|e| {
-            OpenRefused::StorageUnavailable {
-                reason: e.to_string(),
-            }
-        })?;
-        Self::open_locked(alias, dir, local_name, lock, storage)
+        let prepared = prepare_dir(dir.as_ref())?;
+        let lock = lock_for_open(&prepared.dir)?;
+        Self::open_locked(alias, prepared, local_name, lock, |dir| {
+            storage::create_platform_storage(alias, dir).map_err(|e| {
+                OpenRefused::StorageUnavailable {
+                    reason: e.to_string(),
+                }
+            })
+        })
     }
 
     /// [`Self::open`] over a storage the test supplies.
@@ -879,25 +1035,42 @@ impl LinkSlots {
         local_name: &str,
         storage: Box<dyn SecureBlobStorage>,
     ) -> Result<Self, OpenRefused> {
-        let dir = dir.as_ref();
         if !valid_alias(alias) || name_len(local_name).is_none() {
             return Err(OpenRefused::InvalidName);
         }
-        prepare_dir(dir)?;
-        let lock = lock_for_open(dir)?;
-        Self::open_locked(alias, dir, local_name, lock, storage)
+        let prepared = prepare_dir(dir.as_ref())?;
+        let lock = lock_for_open(&prepared.dir)?;
+        Self::open_locked(alias, prepared, local_name, lock, |_| Ok(storage))
     }
 
+    /// A directory that holds another store is refused before any storage
+    /// tier is opened in it; the directory is listed again once the tier is
+    /// open, since opening it can restore a file
+    /// ([`storage::restore_stranded_software_key`]).
     fn open_locked(
         alias: &str,
-        dir: &Path,
+        prepared: PreparedDir,
         local_name: &str,
         lock: File,
-        storage: Box<dyn SecureBlobStorage>,
+        storage: impl FnOnce(&Path) -> Result<Box<dyn SecureBlobStorage>, OpenRefused>,
     ) -> Result<Self, OpenRefused> {
-        let listing = Listing::read(alias, dir).map_err(|e| OpenRefused::Unlistable {
-            reason: e.to_string(),
-        })?;
+        let PreparedDir {
+            dir,
+            first_trade_flush,
+        } = prepared;
+        let list = || {
+            let listing = Listing::read(alias, &dir).map_err(|e| OpenRefused::Unlistable {
+                reason: e.to_string(),
+            })?;
+            // One directory holds one store: the alias is not a second key.
+            if listing.foreign() {
+                return Err(OpenRefused::ForeignStore);
+            }
+            Ok(listing)
+        };
+        list()?;
+        let storage = storage(&dir)?;
+        let listing = list()?;
         // A temporary file is a write a stop cut short: never a state.
         for leftover in listing.leftovers() {
             let _ = std::fs::remove_file(&leftover);
@@ -932,7 +1105,8 @@ impl LinkSlots {
         Ok(Self {
             inner: Arc::new(Inner {
                 alias: alias.to_string(),
-                dir: dir.to_path_buf(),
+                dir,
+                first_trade_flush,
                 local_name: local_name.to_string(),
                 storage,
                 durable,
@@ -964,15 +1138,24 @@ impl LinkSlots {
     /// short likewise leaves a store that still holds a slot or a name, never
     /// an empty one, and is run again.
     ///
-    /// It takes the store's lock first. While another holds the store it is
+    /// It takes the store's lock first. While the store is held it is
     /// refused ([`LinkSlotError::Locked`]): that is the rule of one holder at
-    /// a time (§5.4), not a limit. The states it cannot act on, a limit of
-    /// this cut, where it refuses as `open` does:
+    /// a time (§5.4), not a limit. The store is held by another process, by
+    /// this process's own open store, and by every hold of that store, since a
+    /// hold keeps the store's lock: the caller drops the store and every hold
+    /// before it calls this. A child between fork and exec may hold it for
+    /// that moment ([`OpenRefused::Locked`]). The states it cannot act on, a
+    /// limit of this cut, where it refuses as `open` does:
     ///
     /// - a lock that cannot be taken for a reason other than another holder
     ///   ([`OpenRefused::Unlockable`]);
     /// - a directory that cannot be listed ([`OpenRefused::Unlistable`]): a
     ///   slot is named by its peer, so a slot it cannot list it cannot find.
+    ///
+    /// A directory that holds another alias's slots or name is refused and
+    /// nothing is removed ([`LinkSlotError::ForeignStore`]): one directory
+    /// holds one store, and that store is removed under its own alias first.
+    /// `dir` is resolved to its canonical path before the lock is taken.
     ///
     /// An absent directory holds nothing: `Ok`, flushed. The tier's own files
     /// (its master key or seal file) and the lock file are left. Removal
@@ -980,12 +1163,13 @@ impl LinkSlots {
     ///
     /// # Errors
     ///
-    /// [`LinkSlotError::Locked`] while another holds the store;
-    /// [`LinkSlotError::InvalidName`] for an alias out of bounds;
-    /// [`LinkSlotError::Storage`] when the lock cannot be taken for another
-    /// reason, the directory cannot be listed, or a file cannot be deleted. A
-    /// slot file that cannot be deleted leaves the name in place, so the store
-    /// still holds slots and refuses to open as before.
+    /// [`LinkSlotError::Locked`] while the store is held;
+    /// [`LinkSlotError::ForeignStore`]; [`LinkSlotError::InvalidName`] for an
+    /// alias out of bounds; [`LinkSlotError::Storage`] when the directory
+    /// cannot be resolved, the lock cannot be taken for another reason, the
+    /// directory cannot be listed, or a file cannot be deleted. A slot file
+    /// that cannot be deleted leaves the name in place, so the store still
+    /// holds slots and refuses to open as before.
     pub fn remove_store(alias: &str, dir: impl AsRef<Path>) -> Result<StoreRemoved, LinkSlotError> {
         if !valid_alias(alias) {
             return Err(LinkSlotError::InvalidName);
@@ -1003,15 +1187,19 @@ impl LinkSlots {
             },
             Ok(_) => {},
         }
-        let _lock = lock_dir(dir).map_err(|e| match e {
+        let dir = std::fs::canonicalize(dir).map_err(|e| storage_error(&e))?;
+        let _lock = lock_dir(&dir).map_err(|e| match e {
             LockRefused::Locked => LinkSlotError::Locked,
             LockRefused::Other(e) => storage_error(&e),
         })?;
-        let listing = Listing::read(alias, dir).map_err(|e| storage_error(&e))?;
+        let listing = Listing::read(alias, &dir).map_err(|e| storage_error(&e))?;
+        if listing.foreign() {
+            return Err(LinkSlotError::ForeignStore);
+        }
         delete_files(&listing.every_slot_file()).map_err(|e| storage_error(&e))?;
-        let slots_flushed = flushed_after_removal(dir);
+        let slots_flushed = flushed_after_removal(&dir);
         delete_files(&listing.every_name_file()).map_err(|e| storage_error(&e))?;
-        let name_flushed = flushed_after_removal(dir);
+        let name_flushed = flushed_after_removal(&dir);
         Ok(StoreRemoved {
             flushed: slots_flushed && name_flushed,
         })
@@ -1020,8 +1208,9 @@ impl LinkSlots {
     /// Set how long each slot remembers the fresh bytes it answered (caller
     /// rule 2). The window must be at least as long as the caller's handshake
     /// budget, the longest an attempt may last; a caller whose budget is
-    /// longer than [`DEFAULT_ANSWER_MEMORY`] must raise it here. Past
-    /// [`MAX_ANSWERS_REMEMBERED`] the cost is liveness only.
+    /// longer than [`DEFAULT_ANSWER_MEMORY`] must raise it here. With
+    /// [`MAX_ANSWERS_REMEMBERED`] answers inside the window a slot refuses to
+    /// answer ([`LinkSlotError::AnswerMemoryFull`]): the cost is liveness.
     pub fn set_answer_memory(&self, memory: Duration) {
         let ms = u64::try_from(memory.as_millis()).unwrap_or(u64::MAX);
         self.inner.answer_memory_ms.store(ms, Ordering::Relaxed);
@@ -1055,7 +1244,8 @@ impl LinkSlots {
     }
 
     /// What the slot for `peer` reports (FSD-009 §5.6). Loads its stored
-    /// state if no hold has yet, so `proven` can be shown.
+    /// state if no hold has yet, so `proven` can be shown, and reads again a
+    /// state whose last read failed ([`SlotRefusal::Unreadable`]).
     ///
     /// # Errors
     ///
@@ -1100,8 +1290,9 @@ impl LinkSlots {
 
     /// Complete a trade with `peer` (FSD-009 §6.4): the secret is the XOR of
     /// this device's half and the far device's, stored durably before this
-    /// returns. Records the local name at the store's first trade. Never
-    /// replaces a slot that exists.
+    /// returns. Records the local name at the store's first trade, after
+    /// flushing the parent of the store's directory and of each level `open`
+    /// created, deepest first. Never replaces a slot that exists.
     ///
     /// # Errors
     ///
@@ -1114,7 +1305,7 @@ impl LinkSlots {
         peer: &str,
         half: TradeHalf,
         theirs: &[u8; VALUE_LEN],
-    ) -> Result<(), LinkSlotError> {
+    ) -> Result<Traded, LinkSlotError> {
         let name = self.peer_slot(peer)?;
         if !self.inner.durable {
             return Err(LinkSlotError::NotDurable);
@@ -1133,9 +1324,10 @@ impl LinkSlots {
         let secret = Secret::trade(half.as_bytes(), theirs).map_err(LinkSlotError::Link)?;
         drop(half);
         if !index.name_recorded {
-            // The directory's own entry, then the name.
-            if let Some(parent) = parent_of(&self.inner.dir) {
-                durable::flush_dir(parent).map_err(|e| LinkSlotError::WriteFailed {
+            // The directory's own entry and those of the levels `open`
+            // created, deepest first; then the name.
+            for dir in &self.inner.first_trade_flush {
+                durable::flush_dir(dir).map_err(|e| LinkSlotError::WriteFailed {
                     reason: e.to_string(),
                 })?;
             }
@@ -1157,7 +1349,9 @@ impl LinkSlots {
                 entry.strong = Some(secret.strong());
                 entry.live = Live::Idle(Box::new(secret));
                 index.slots.insert(name, Arc::new(Mutex::new(entry)));
-                Ok(())
+                Ok(Traded {
+                    directories_flushed: durable::FLUSHES_DIRECTORIES,
+                })
             },
             Err(err) => {
                 drop(secret);
@@ -1185,6 +1379,12 @@ impl LinkSlots {
     /// a stop may then bring the file back, the store holds the slot again
     /// when it is next opened, and the person removes it again. A second call
     /// is `Ok`, with `existed` `false`, and flushes again.
+    ///
+    /// While any hold of the slot is out it is refused
+    /// ([`LinkSlotError::Busy`]), since an attempt that settles would write
+    /// the slot back; the caller retries. The caller drops a hold by the end
+    /// of its handshake budget at the latest, but an offer forged in the
+    /// peer's name can keep one out that long, again and again.
     ///
     /// # Errors
     ///
@@ -1231,8 +1431,9 @@ impl LinkSlots {
     /// The initiator's hold on the slot for `peer` (FSD-009 §4.4 step 1).
     ///
     /// `None`: no slot; dial without an offer. A slot whose state was refused
-    /// is not dialled ([`LinkSlotError::Refused`]); a slot whose hold is out is
-    /// not dialled now ([`LinkSlotError::Busy`]).
+    /// is not dialled ([`LinkSlotError::Refused`]); a slot whose last read
+    /// failed is read again first ([`SlotRefusal::Unreadable`]); a slot whose
+    /// hold is out is not dialled now ([`LinkSlotError::Busy`]).
     ///
     /// # Errors
     ///
@@ -1587,8 +1788,10 @@ impl AnswerHold {
     ///
     /// [`LinkSlotError::FreshNotDrawn`]; [`LinkSlotError::AlreadyAnswered`]
     /// for fresh bytes this slot answered within its memory (caller rule 2);
-    /// `Link(Malformed)` for fresh bytes or `x` too short. A refusal gives the
-    /// hold up.
+    /// [`LinkSlotError::AnswerMemoryFull`] when the slot remembers
+    /// [`MAX_ANSWERS_REMEMBERED`] answers inside the window, none of which it
+    /// drops early; `Link(Malformed)` for fresh bytes or `x` too short. A
+    /// refusal gives the hold up.
     pub fn answer(
         self,
         theirs: &[u8],
@@ -1604,6 +1807,9 @@ impl AnswerHold {
             e.forget_answers(now, self.h.inner.answer_memory());
             if e.answered.iter().any(|(_, f)| f.as_slice() == theirs) {
                 return Err(LinkSlotError::AlreadyAnswered);
+            }
+            if e.answered.len() >= MAX_ANSWERS_REMEMBERED {
+                return Err(LinkSlotError::AnswerMemoryFull);
             }
             let (role, half) = e.take_half(self.h.hold)?;
             match half {
@@ -1699,7 +1905,11 @@ impl LinkAttempt {
     ///
     /// [`LinkSlotError::WriteFailed`]: the write failed; nothing is released,
     /// the live secret was discarded and the stored state loaded again, and
-    /// the handshake fails. [`LinkSlotError::GaveWay`] if the hold is no
+    /// the handshake fails. Where the write failed before its rename, this
+    /// end did not move and did not finish. Where only the directory's flush
+    /// after the rename failed, the state loaded again is the finished one:
+    /// this end finished, as one whose last frame was lost, and the next
+    /// session is in step. [`LinkSlotError::GaveWay`] if the hold is no
     /// longer this attempt's.
     pub fn settle(self, theirs: &Proof) -> Result<Settled, LinkSlotError> {
         enum Step {

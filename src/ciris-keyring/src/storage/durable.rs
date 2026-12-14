@@ -171,12 +171,16 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// on stable storage.
 #[cfg(unix)]
 pub(crate) fn flush_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(all(test, feature = "link"))]
+    fault::dir_flushed(dir);
     let d = File::open(dir)?;
     flush(&d)
 }
 
 /// On Windows the rename is write-through, which is the directory's flush
-/// (FSD-009 §5.2). A removal is not flushed.
+/// (FSD-009 §5.2). A removal, and a new directory's entry in its parent, are
+/// not flushed: [`FLUSHES_DIRECTORIES`] is `false` there, and the slot reports
+/// it.
 #[cfg(windows)]
 pub(crate) fn flush_dir(_dir: &Path) -> io::Result<()> {
     Ok(())
@@ -190,6 +194,12 @@ pub(crate) fn flush_dir(_dir: &Path) -> io::Result<()> {
         "no directory flush on this system",
     ))
 }
+
+/// Whether [`flush_dir`] flushes a directory's entries: on Unix. On Windows
+/// it stands in for the write-through rename alone, so a removal or a new
+/// directory is not flushed; elsewhere it refuses.
+#[cfg(feature = "link")]
+pub(crate) const FLUSHES_DIRECTORIES: bool = cfg!(unix);
 
 /// Flush `dir` after files in it were removed, so the removal is on stable
 /// storage. The slot's removal calls this, and a test can refuse it
@@ -356,6 +366,35 @@ pub(crate) mod fault {
         /// Clear the plan.
         pub(crate) fn disarm() {
             PLAN.with(|p| p.set(None));
+        }
+
+        #[cfg(all(unix, feature = "link"))]
+        thread_local! {
+            static FLUSHED: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> =
+                const { std::cell::RefCell::new(None) };
+        }
+
+        /// Record each directory `flush_dir` flushes on this thread, until
+        /// [`flushed_dirs`].
+        #[cfg(all(unix, feature = "link"))]
+        pub(crate) fn record_dir_flushes() {
+            FLUSHED.with(|f| *f.borrow_mut() = Some(Vec::new()));
+        }
+
+        /// The directories flushed on this thread since
+        /// [`record_dir_flushes`], in order. Recording stops.
+        #[cfg(all(unix, feature = "link"))]
+        pub(crate) fn flushed_dirs() -> Vec<std::path::PathBuf> {
+            FLUSHED.with(|f| f.borrow_mut().take().unwrap_or_default())
+        }
+
+        #[cfg(all(unix, feature = "link"))]
+        pub(in crate::storage::durable) fn dir_flushed(dir: &std::path::Path) {
+            FLUSHED.with(|f| {
+                if let Some(v) = f.borrow_mut().as_mut() {
+                    v.push(dir.to_path_buf());
+                }
+            });
         }
 
         pub(in crate::storage::durable) fn point(

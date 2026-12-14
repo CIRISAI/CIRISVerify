@@ -121,8 +121,8 @@ pub mod storage;
 /// Keyring-backed RNS transport-identity storage (CIRISVerify#68).
 pub mod transport_identity;
 
-/// FSD-009 §5–§6: the slot of the hardened link. One stored state for each
-/// pair of devices, held by the keyring, written durably, never exported.
+// FSD-009 §5–§6: the slot of the hardened link. Its documentation is the
+// module's own, so that its links resolve in the module.
 #[cfg(feature = "link")]
 pub mod link_slot;
 
