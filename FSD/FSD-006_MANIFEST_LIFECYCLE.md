@@ -193,8 +193,8 @@ manifest blob's digest. `build_attestation_bundle` (removed in 23.3.3) implement
 AgentIntegrity }` (closed); the bundle carries its own row mirror, and both scoring projections use
 the ladder dimension. A target no ladder row fits is a ladder gap for CC, not a presenter's choice.
 
-The walk roots in the trust root (FSD-001 §5): the GenesisBundle verified against the accord
-holders baked into the binary. The founders of `ciris-canonical` are A1/B1/C1 directly and shipped
+The walk roots in the trust root (FSD-001 §5): the edition-2 genesis bundle read under the accord
+holders' key thumbprints baked into the binary. The founders of `ciris-canonical` are A1/B1/C1 directly and shipped
 roots are minted with `witness_quorum: 0`, so a consumer does not expect a witness directory.
 
 ## 8. Known gap: the grant producer
@@ -207,8 +207,8 @@ attesting = root, `row.attested_key_id` = the subject, federation tier, `scope` 
 containing the token, and `dimension` `trust:confers:v1` or absent (reference: persist's fixture
 `confer_scope_from_trusted_root`, admission.rs). So no grant this producer mints can bless a
 pipeline. Production standing does not depend on it (accord role). The self-at-login delegation
-and `operational_admit`'s role chain read `delegated_scope`, so moving the producer to
-`trust:confers:v1` + `scope` + row mirror changes those consumers too. Tracked as CIRISVerify#300.
+reads `delegated_scope`, so moving the producer to `trust:confers:v1` + `scope` + row mirror
+changes that consumer too. Tracked as CIRISVerify#300.
 
 ## 9. Verify's surface
 

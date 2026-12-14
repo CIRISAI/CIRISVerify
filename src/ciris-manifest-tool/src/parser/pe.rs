@@ -86,7 +86,6 @@ pub fn parse_pe(
         data: data.to_vec(),
         functions,
         code_section_offset,
-        code_section_size,
         code_section_vaddr,
         exec_segment_vaddr,
     })

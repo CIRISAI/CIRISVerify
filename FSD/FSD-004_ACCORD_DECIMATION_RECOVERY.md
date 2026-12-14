@@ -7,11 +7,11 @@ are read by `ciris_verify_core::edition2::genesis` (roster changes and holder re
 genesis bundles; `edition2::recovery::recovery_commitment`), `edition2::accord_halt` (invocation and
 lifecycle rows) and `accord_halt_latch` (the halt latch, `HaltLatch::apply_forward`). The
 earlier-form modules this FSD first specified (`accord_live_quorum`, `humanity_accord`, the
-`accord_genesis` roster-change producers) were removed in 23.3.3; §4.6 and §7 describe their shapes
-as history. Server-side authoritative recompute is CIRISServer's.
+`accord_genesis` roster-change producers) were removed in 23.3.3, and the rest of `accord_genesis`
+with `threshold` and `jcs` in 24.0.0; §4.6 and §7 describe their shapes as history. Server-side authoritative recompute is CIRISServer's.
 
-**Builds on:** FSD-001 (protocol), FSD-005 (the accord), the growable M-of-N accord family and
-membership-change `supersedes` in `ciris_verify_core::accord_genesis`.
+**Builds on:** FSD-001 (protocol), FSD-005 (the accord), and the edition-2 genesis lineage
+(`ciris_verify_core::edition2::genesis`; the baked genesis is `ciris_verify_core::trust_root`).
 
 **Summary of the rules.**
 
@@ -203,15 +203,13 @@ empty (absent) at genesis. `persist_row_hash` is persist's row identity, enforce
 persist door (`accord_roster_change_unbound`, `accord_recovery_statement_unbound`):
 lowercase-hex SHA-256 over the stored record's serde value without `persist_row_hash` and
 `consent_role`, every instant truncated to microseconds, written in persist's Python
-`json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True)` form
-(`ciris_verify_core::persist_canonical`). It is **not** the SHA-256 of the record's JCS
-bytes: the two differ on any non-ASCII character, on key order above U+FFFF and on
+`json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True)` form. It is **not** the
+SHA-256 of the record's JCS bytes: the two differ on any non-ASCII character, on key order above U+FFFF and on
 sub-microsecond instants. `roster_version_digest` returns it, and an `accord_proposal`'s
 `prior_family_digest` is the standing head's.
 
 The change that carries a version is persist's shape, and its signers sign its JCS bytes (the
-earlier form; verify's builders and verifiers of these shapes were removed in 23.3.3, and verify
-now keeps only `persist_canonical` and the `accord_lineage_v1.json` replay of `persist_row_hash`):
+earlier form; verify holds no builder, verifier or hash of these shapes):
 
 - a **roster change** (`accord_genesis::build_membership_change` /
   `verify_membership_change`) is `{kind: "ciris.accord_roster_change.v1", family_key_id,
@@ -228,9 +226,9 @@ now keeps only `persist_canonical` and the `accord_lineage_v1.json` replay of `p
   the offered version swaps the old seat for `{new key, joined_at, the seat's role}`.
 
 `prior_persist_row_hash` and the offered `prev_head_digest` are the standing version's
-`persist_row_hash`, `next_persist_row_hash` the offered version's. The persist vector
-`src/ciris-verify-core/tests/vectors/accord_lineage/accord_lineage_v1.json` (persist commit
-`e943482e`) pins the hash, both envelopes and their bytes. Four rulings on CC 4.2.6 apply:
+`persist_row_hash`, `next_persist_row_hash` the offered version's. CIRISPersist's vector
+`tests/vectors/accord_lineage/accord_lineage_v1.json` (persist commit `e943482e`) pins the hash,
+both envelopes and their bytes. Four rulings on CC 4.2.6 apply:
 
 - **(a) The commitment in force is found by walking the lineage.** A later roster version
   need not repeat a seat's `recovery_commitment`. Where the holder's current key was seated
@@ -458,8 +456,8 @@ spec. Each holder's recovery key is held offline and apart from the signing key.
   `accord_genesis` producers (`build_membership_change`, `verify_membership_change`,
   `co_sign_invocation`, `concur_accord_invocation`). The edition-2 readers above replace them.
 - **Records are CIRISPersist's.** The roster version is persist's `Family`
-  (earlier `accord_live_quorum::FamilyRecord`), its identity `persist_row_hash`
-  (`persist_canonical`), and the roster-change envelope and recovery statement are
+  (earlier `accord_live_quorum::FamilyRecord`), its identity `persist_row_hash`,
+  and the roster-change envelope and recovery statement are
   persist's shapes (§4.6). `accord_genesis::validate_membership_change_structure`, the
   `supersedes`-envelope builders `build_accord_membership_change` /
   `verify_accord_membership_change` and the seat `recovery_commitment` /

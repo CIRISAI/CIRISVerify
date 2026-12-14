@@ -28,7 +28,7 @@ Strip away the ecosystem and four capabilities remain, each usable standalone:
 |---|---|---|
 | 1 | **Device attestation verification** | Walk an Android Key Attestation, Apple App Attest, TPM 2.0 EK, or YubiKey PIV chain to a pinned vendor root; bind the attested key to the key you actually hold; bind the challenge you actually issued |
 | 2 | **Constrained trust-anchor storage** | An in-memory realization of IETF `draft-ietf-rats-concise-ta-stores-02`, resolving anchors on **(purpose, environment)** together, with 44 vendor roots baked and provenance-tiered |
-| 3 | **Artifact integrity + transparency** | RFC 6962 Merkle log, RFC 8785 JCS canonicalization, per-file build manifests, runtime binary self-verification, SD-JWT-style redactable commitments |
+| 3 | **Artifact integrity + transparency** | RFC 6962 Merkle log, RFC 8785 JCS canonicalization, per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
 | 4 | **Hybrid post-quantum signing** | Ed25519 + ML-DSA-65 (FIPS 204) with *bound* signatures, X25519 + ML-KEM-768 hybrid KEX, HPKE over X-Wing, fail-secure RNG health checking |
 
 The organizing stance, and the part most worth borrowing: **verify emits
@@ -244,30 +244,30 @@ problem is *software update security specifically*, TUF is the mature answer.
 
 ### 11. SD-JWT, ISO mdoc/mDL (18013-5), W3C VC 2.0, BBS+/AnonCreds
 
-Verify's `redactable` implements the **SD-JWT/mDoc salted-digest**
-construction: each member commits as `sha256(domain ‖ u32(index) ‖
-u32(salt_len) ‖ salt ‖ bytes)` under a fresh 128-bit salt.
+Verify's edition-2 row reader checks **SD-CWT** disclosures
+(`draft-ietf-spice-sd-cwt`, as CC 2.6.1 uses it;
+[`edition2/disclosure.rs`](../src/ciris-verify-core/src/edition2/disclosure.rs)).
+A blinded map member is absent from its map and the SHA-256 digest of its
+disclosure stands in the map's redacted-keys array; a blinded array element is
+a tagged digest. A disclosure is `[salt(16), value, key]` or `[salt(16), value]`.
 
-**Why salted rather than a plain Merkle-over-fields:** unsalted digests are
-broken for erasure. A digest of a boolean, a small enum, or a date is
-recoverable by dictionary search — and erased content is exactly what an
-adversary targets. This is the standard construction, and verify follows it
-rather than inventing one.
+**Why salted:** unsalted digests are broken for erasure. A digest of a boolean,
+a small enum, or a date is recoverable by dictionary search, and erased content
+is exactly what an adversary targets. This is the standard construction, and
+verify follows it rather than inventing one.
 
-Two properties beyond the baseline: the root binds **member count** (foreclosing
-redact-by-omission) and **index** (members cannot be reordered or swapped
-between slots). Redaction *withholds a disclosure and never alters one*, so the
-producer's original signature still verifies and a redacted slot stays
-cryptographically distinguishable from a tampered one.
+The reader opens a presented set against the signed payload: each digest opens
+exactly one place of its own kind, no digest appears twice, and a disclosed key
+is never already present in the map it opens into. Withholding a disclosure
+alters no signed byte, so the producer's signature still verifies.
 
 **Where verify is behind: unlinkability.** Presenting twice is correlatable via
 stable key identifiers. BBS+ and AnonCreds deliver unlinkable presentation
 today; verify does not. Its position is explicit rather than aspirational —
-unlinkability is a **property commitment with a staged adoption path**,
-ZK-wrapped *unmodified* ML-DSA is the designated candidate, and one
-constraint is enforced in code: identity must stay separable from presentation
-format, so the upgrade is a format addition rather than a re-issuance event
-([`presentation.rs`](../src/ciris-verify-core/src/presentation.rs)).
+unlinkability is a **property commitment with a staged adoption path**, and
+ZK-wrapped *unmodified* ML-DSA is the designated candidate. The intent is that
+identity stays separable from presentation format, so the upgrade is a format
+addition rather than a re-issuance event; no code in verify enforces that today.
 
 ### 12. WebAuthn / passkeys
 

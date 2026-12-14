@@ -3,7 +3,7 @@
 **Status**: Normative (reference implementation in `ciris_verify_core::fedcode`)
 **Author**: Eric Moore, CIRIS L3C
 **Created**: 2026-06-18
-**Owns**: `ciris_verify_core::fedcode`, `ciris_verify_core::federation_identity`
+**Owns**: `ciris_verify_core::fedcode`
 **Consumed by**: CIRISServer, CIRISAgent (KMP client), CIRISRegistry, CIRISPersist
 **Grounds in**: CIRIS Constitution (cited as **CC x**)
 
@@ -280,7 +280,7 @@ correctness does not depend on it. **10 base32 chars = 50 bits**; a deployment
 expecting >2³² identities under one label SHOULD raise
 `KEY_ID_FINGERPRINT_LEN`.
 
-`identity create` takes `--label` and derives the `key_id`.
+`ciris-verify fedcode new` takes `--label` and derives the `key_id`.
 
 ---
 
@@ -321,7 +321,8 @@ signature by `U`.
 
 | step | component |
 |------|-----------|
-| derive `key_id`, produce usercode, sign the genesis `KeyRecord` | **CIRISVerify** (`fedcode` + `federation_identity`) |
+| derive `key_id`, produce usercode | **CIRISVerify** (`fedcode`) |
+| sign the identity's key record | the host that holds the key (Verify has no key-record producer) |
 | read usercode from config, self-register the pending occurrence | **CIRISServer** / the node |
 | list pending occurrences, drive the one-tap approval | **CIRISAgent** (KMP client) |
 | verify the `delegates_to` signature, write the binding | **CIRISServer** (verify wheel) → **CIRISPersist** |
@@ -334,12 +335,12 @@ signature by `U`.
 `FedKind`, `FedCode`, `encode`, `encode_qr`, `decode`, `derive_key_id`,
 `KEY_ID_FINGERPRINT_LEN`.
 
-The Rust API above, and `ciris_verify_create_federation_identity`
-(C FFI + Python), which returns the entity's `code` alongside the `key_id` +
-CEG object, so the create flow is consumable end-to-end. `identity create
---label <handle>` derives the `key_id`, seals the hybrid key (YubiKey Ed25519 +
-TPM/SE-sealed ML-DSA-65), emits the self-signed genesis `KeyRecord` to the CEG
-outbox, and prints the owner's **usercode** (to copy into a node config).
+The Rust API above, and the CLI: `ciris-verify fedcode new --label <handle>`
+derives the `key_id` for a software key and prints the **usercode** (to copy
+into a node config); `ciris-verify fedcode show` decodes one. Verify has no
+create flow for a hardware-rooted identity: its `identity create` command and
+`ciris_verify_create_federation_identity` are removed, and the host that holds
+the key signs the key record.
 
 **Not yet exposed:** a standalone codec FFI — `ciris_verify_fedcode_encode`
 / `_decode` / `_derive_key_id` (JSON in/out) + the `ciris_verify` Python bindings —

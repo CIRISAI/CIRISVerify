@@ -29,17 +29,10 @@
 //!
 //! ## Deliberately NOT here: steward transport identities (CIRISVerify#27)
 //!
-//! The AV-42 transport-identity binding (`FederationEnvelope`)
-//! could in principle pin each bootstrap steward's Reticulum transport
-//! identity here, giving zero-TOFU cold contact with the trust anchors.
-//! It does **not**, and must not. This keyset is `include_bytes!`-baked
-//! into the wheel; a steward's *transport* key is cheap plumbing that
-//! rotates often, and baking it in would make every transport-key
-//! rotation require a wheel respin — exactly the rigidity the addressable
-//! keyset avoids for the long-lived federation pubkeys. A steward's
-//! transport identity is *learned* from its first authenticated
-//! `FederationEnvelope`. This file holds only the
-//! long-lived Ed25519 / ML-DSA federation pubkeys.
+//! This keyset is `include_bytes!`-baked into the wheel; a steward's
+//! *transport* key is cheap plumbing that rotates often, and baking it in
+//! would make every transport-key rotation require a wheel respin. This
+//! file holds only the long-lived Ed25519 / ML-DSA federation pubkeys.
 
 use base64::Engine;
 use serde::Deserialize;
@@ -70,12 +63,10 @@ struct BootstrapKeyset {
 #[derive(Debug, Deserialize, serde::Serialize)]
 struct StewardEntryJson {
     key_id: String,
-    #[allow(dead_code)]
     algorithm: String,
     ed25519_public_key_b64: String,
     mldsa65_public_key_b64: String,
     #[serde(default)]
-    #[allow(dead_code)]
     description: String,
 }
 

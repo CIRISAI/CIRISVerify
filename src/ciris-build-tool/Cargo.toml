@@ -34,7 +34,6 @@ rand_core = { version = "0.6", features = ["std"] }
 ciris-verify-core = { workspace = true, features = ["std", "host", "pqc"] }
 
 # Runtime — block_on the async CEG-Contribution producer (manifest dual-emit).
-tokio = { workspace = true, features = ["rt"] }
 
 # Serialization
 serde.workspace = true

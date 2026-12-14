@@ -14,8 +14,6 @@
 # body that changes under an unchanged name fails CI: re-read the claim, then
 # record the new span with `python3 tools/check_evidence.py --update-hashes`.
 decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
-8.11.2	CLM-round-trip	CIRISVerify	src/ciris-verify-core/src/jcs.rs#canonicalize	ciris-verify-core@v23.3.3	ed67d37517fe734f0919b95cd384a35fe4a4e893fffbb9f72ba3a6b75f2d9576
-8.11.3	CLM-canonicalization-array	CIRISVerify	src/ciris-verify-core/src/operational_admit.rs#check_set_semantics_sorted	ciris-verify-core@v12.5.0	f8699b6078e1dd595b62f182315dc29b46804025688ef8620270520e280a0b42
 3.3.6.2	CLM-transport-authenticated	CIRISVerify	src/ciris-verify-core/src/edition2/genesis.rs#check_seat_binding	ciris-verify-core@v23.3.3	6e6b3bb091183563568eb1bb90f8b1312ee320eb0a9d9b63abad1bd2cb0ae51f
 3.3.6.3	CLM-rns	CIRISVerify	src/ciris-verify-core/src/transport_binding.rs#compute_destination_hash	ciris-verify-core@v12.5.0	e52da34983d43cb2d3905da3013bcaa1c450d232a3b512bd3b8c764831e0cfac
 4.2.1.1	CLM-invocation	CIRISVerify	src/ciris-verify-core/src/edition2/accord_halt.rs#verify_invocation_row	ciris-verify-core@v23.3.3	47a5cea65213e54261b32c584cddad93c35d7539d70e6ff4dd34abfe2a55a153
@@ -24,8 +22,6 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 4.2.6	CLM-accord-livequorum	CIRISVerify	src/ciris-verify-core/src/edition2/recovery.rs#recovery_commitment	ciris-verify-core@v23.3.3	0aad3a828789900749d7f34f1bff22a6218dfb233948149c34e54b4c29542d8f
 5.3.1	CLM-witness	CIRISVerify	src/ciris-verify-core/src/transparency.rs#SignedTreeHead::cosign	ciris-verify-core@v12.5.0	50aa3cffb3b93d8850fb371a3f096c9b2e27f872f27444584b29d9c0470e56a9
 5.3.1.1	CLM-consistency-proof	CIRISVerify	src/ciris-verify-core/src/transparency.rs#verify_consistency	ciris-verify-core@v12.5.0	bf21ef6c3d33963dffc39217e1187479a71441f8bc021072bb4ea2197e70316b
-5.3.2.11	CLM-full-sha	CIRISVerify	src/ciris-verify-core/src/holds_bytes.rs#verify_holds_bytes	ciris-verify-core@v12.5.0	b8fb0352036d912b86f757cd568dd3ca17036d3e9edc3bcece68189b46cce319
-5.3.6.1	CLM-envelope-error	CIRISVerify	src/ciris-verify-core/src/ceg_error.rs#CegError	ciris-verify-core@v12.5.0	36dce0adbf81e85720d6a208155e9e9309ea16ab246ec0cff87c597ce6c161f2
 5.4.1	CLM-record-id	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_record_id	ciris-crypto@v12.5.0	3fa9cdc7957fc94a006b395b5317463337229d55436add277ff1b89bc36685fb
 5.4.2	CLM-symbol	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_symbol_key	ciris-crypto@v12.5.0	6b9e538980950f0ee317fb32254cbebaaed0a56e85999acca5d7f56586bee9ab
 5.4.5	CLM-witness-content	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#witness_cover_leaf	ciris-crypto@v12.5.0	9707a9c3dc759677f2265a20ef19a6ede664fe372ab2b0bcee186c0ae45689a1
@@ -35,10 +31,6 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 6.1.2.5	CLM-noise-ejection	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#EjectionVerdict	ciris-verify-core@v12.5.0	b7356b3e70203e07a6423d3aead20cc713cd9fa2e07a805cb5fada154a9b9d9f
 6.1.5	CLM-noise-N5	CIRISVerify	src/ciris-verify-core/src/substrate/durable_storage.rs#retention_decision	ciris-verify-core@v12.5.0	f914367c6f17acd6586f8aba7cbaa228e11fa14d1c014ce74fa8b523c2ef1da7
 6.1.8	CLM-trust	CIRISVerify	src/ciris-verify-core/src/substrate/bootstrap.rs#recursive_trust_bootstrap	ciris-verify-core@v12.5.0	1c0808ad03c00bb712ee48fb4262cbd6272f08442dfba1e79c29cd35a75bbd52
-# 6.1.8 N1 infrastructure admission (CIRISVerify#337): verify_founder_quorum counts
-# M-of-N founders over a caller-supplied roster; head binding absent (it does not
-# check that the roster is the one at the lineage head the row names).
-6.1.8	CLM-trust-infrastructure-founder-quorum	CIRISVerify	src/ciris-verify-core/src/threshold.rs#verify_founder_quorum	ciris-verify-core@v23.0.0	04d29ccc80095dab4b02add412cb79b0348eabf6028b46f9c6b7e088c20abdde
 6.1.2.3	CLM-neff-dominance-gate	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#passes_dominance_gate	ciris-verify-core@v12.5.0	841b2740c83f4d51f62d9fe360b12396e6d42247d16c36f84e88d5c3e953f039
 #
 # ── Known decimal, cited only here ───────────────────────────────────────────
@@ -65,22 +57,19 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 4.2.2.1	CLM-tpm-vendor-anchors	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#TPM_VENDOR_ROOTS	ciris-verify-core@v13.0.0	cb18ccdda7984ae2085a51f8e18da43ce1b7e4d9f8919a6abbc715872bc2ffd1
 3.4.5	CLM-classification-frame	CIRISVerify	src/ciris-verify-core/src/classification.rs#Arity	ciris-verify-core@v13.0.0	b9e5512b354464f31c3c28567f661c5a637ae95297ce70c0963828bbe4349901
 3.4.5	CLM-binding-disposition-split	CIRISVerify	src/ciris-verify-core/src/classification.rs#Gating	ciris-verify-core@v13.0.0	7c10f85d6876603dd0e94f24509989c716e0aafd4d6cc8651ecbd97e2f1b9464
-8.11.2	CLM-redactable-commitment	CIRISVerify	src/ciris-verify-core/src/redactable.rs#RedactableCommitment	ciris-verify-core@v13.0.0	c07e4797a1ace0c4df8a1c5f5171eb4a049ab00a0923570d8b086ad6ed775520
-5.1	CLM-presentation-identifier-scope	CIRISVerify	src/ciris-verify-core/src/presentation.rs#IdentifierScope	ciris-verify-core@v13.0.0	e57ef3645130ebf7add3bad6e376404f5a9e39ee84e70f800439b2ddddc305e8
-2.3.2.1	CLM-subject-binding	CIRISVerify	src/ciris-verify-core/src/subject_binding.rs#SubjectBinding	ciris-verify-core@v13.1.0	652c6849b1fde18c8ae874be3cd6914e3d586b3a0aa9036ec2f31f8d3e3b5abe
-3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/federation_self_record.rs#check_subject_binding	ciris-verify-core@v13.1.0	660a0115fa04445a5e4b9e6766cd2bd4712e35277fd91b3272f154bc366b319a
+3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::resolve	ciris-verify-core@v24.0.0	59da2c68e975276f3e9b5e3a5c0b7dba43919c632d7498b04fc14a3efd478e95
 5.4.6	CLM-scope-destination	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_destination	ciris-crypto@v13.4.0	03bf980fb4e553c7e8051fdaa6de0eda0f53b5cb058633cd6059c29e3f146a9d
 5.4.6	CLM-announce-suppress	CIRISVerify	src/ciris-verify-core/src/announce_policy.rs#may_announce	ciris-verify-core@v13.6.0	569aa21d308a3c9aaa397e116f31cfe6dc078d0467f90720a4757c82cf7f120a
-2.1	CLM-key-validity-window	CIRISVerify	src/ciris-verify-core/src/federation_self_record.rs#valid_until_in_envelope	ciris-verify-core@v14.0.0	2b0338184d5f9c4ccdfed8c0fb1d4598498cf87647369e7eae594d9cc77afc74
+2.1	CLM-key-validity-window	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#check_key_record	ciris-verify-core@v24.0.0	6a322bdb5dda4e2329d292d9b44e39f332fdaa6ffe6a836d0fc948620c6d0429
 2.6.8	CLM-fedcode-owned-nodes	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#OwnedNode	ciris-verify-core@v14.1.0	ef0649dc97464b3f4e896fc93d1b3498c0f70d94ef578363e139a55d07728584
 4.2.2	CLM-keyring-rng-latch	CIRISVerify	src/ciris-keyring/src/lib.rs#mint_p256_signing_key	ciris-keyring@v14.1.0	eb666fdb05f5c12faa0ed4ad5e1aa1a2c5387721b6a801ab46d4e3e2c07945cb
 2.6.8	CLM-fedcode-pqc-commitment	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#verify_pulled_ml_dsa_65_pubkey	ciris-verify-core@v14.2.0	bb004f7a086053f357baef9d00410e00f8fd3a6869038abf053bb9e4fa9875b4
 3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Initiator::start	ciris-crypto@v23.1.0	4d42562bbc391b2c6640866e4e5ade3b0c702306c495c860049a94694e89deb6
 3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Responder::accept	ciris-crypto@v23.1.0	1860a470ad1eb4707726009755898118acb442c0173de6000fbcbfe19c3e15c1
 3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#derive_session_keys	ciris-crypto@v23.1.0	c133bfd4e8a4e346c00143d5ebd5761ec69ac381c9621070f0b1b40ca21f71b6
-5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/genesis_bundle.rs#verify_genesis_bundle	ciris-verify-core@v21.0.0	2e400ca6aaa50a09952c0cc26e4f254e38560ec956b623b566c56d970806ee7c
-5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/genesis_bundle.rs#authorization_digest	ciris-verify-core@v21.0.0	0ab994f37f75b911fec74260bba56e6d6384e224ab919ed7ddc87d7e73b12f4a
-5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/validation.rs#select_trust_root	ciris-verify-core@v21.0.0	0e8394564c1adbe2ee033641794b402f157b067f5df8f7c6a264c14a334e3711
+5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/trust_root.rs#read_source	ciris-verify-core@v24.0.0	5b7c1393d572e311ecc12ef58bdff748961f5d42e04a174281507c4093237e40
+5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/trust_root.rs#select	ciris-verify-core@v24.0.0	62d1aad26072e4f2580007a59fce5d3af25ab419f5da1a23b41bfcac5e492446
+5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/validation.rs#select_over	ciris-verify-core@v24.0.0	3a4782b265a019584278c4260689cfee959469a92126c0445b6c2e1fc408d9d6
 5.1	CLM-stream-dek-per-stream	CIRISVerify	src/ciris-crypto/src/stream_dek.rs#stream_dek	ciris-crypto@v23.0.0	0af021e7c4283c433b6a4f88b982d3977134528b3d542e735049a490af771767
 4.2.1.1	CLM-halt-one-row	CIRISVerify	src/ciris-verify-core/src/accord_halt_latch.rs#HaltLatch::step	ciris-verify-core@v23.3.0	c7a111febe93da8ac1e9dfe51d3cea4ed37c8e463ba0ed6597a4314aeffa5aa2
 4.2.1.1	CLM-halt-one-row	CIRISVerify	src/ciris-verify-core/src/edition2/accord_halt.rs#verify_invocation_row	ciris-verify-core@v23.3.0	47a5cea65213e54261b32c584cddad93c35d7539d70e6ff4dd34abfe2a55a153

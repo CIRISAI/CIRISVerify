@@ -3,7 +3,7 @@
 **Status**: Draft
 **Author**: Eric Moore, CIRIS L3C
 **Created**: 2026-01-25
-**Updated**: 2026-10-28
+**Updated**: 2026-12-14
 **Scope**: Hardware-rooted license verification for CIRIS ecosystem
 **Risk Level**: CRITICAL (Life-Safety Systems Dependent)
 
@@ -94,7 +94,7 @@ CIRISVerify is implemented in **Rust** for the following reasons:
 | Post-quantum | `ml-dsa` | ML-DSA-65 (FIPS 204) |
 | Hardware keystore | `ciris-keyring` (extends Veilid's `keyring-manager` pattern) | Cross-platform secure storage |
 | TPM | runtime-loaded `libciris_tpm_plugin` (C ABI over `tss-esapi`) | TPM 2.0 integration without link-time `libtss2` |
-| Canonicalization | `serde_jcs` | RFC 8785 JCS for signed bytes |
+| Canonicalization | `ciris_verify_core::cde` | Deterministic CBOR (CC 2.6.1) for signed bytes |
 | Async runtime | `tokio` | Async I/O |
 
 The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface is the C FFI (Appendix A) and the Python/Swift bindings over it.
@@ -111,8 +111,9 @@ The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface 
 │  │  api.registry.        us.registry.          eu.registry.           │ │
 │  │  ciris-services-1.ai  ciris-services-1.ai   ciris-services-1.ai    │ │
 │  │                                                                     │ │
-│  │  Each serves a GenesisBundle; each is verified on its own against  │ │
-│  │  the baked accord holders. Highest verified version is the root.   │ │
+│  │  Each serves the genesis statements; each answer is read on its    │ │
+│  │  own. The root is the genesis baked into the binary; hosts add     │ │
+│  │  availability, and a second genesis by the holders is a fork.      │ │
 │  └────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
@@ -203,13 +204,15 @@ The verification response is signed by a key that is:
 An adversary who modifies the code cannot forge this signature.
 
 #### 3. Accord-Authorized Trust Root
-The trust root is a GenesisBundle authorized by a strict majority of the accord
-holders whose keys are baked into the binary (CC 5.3.4, §5). No host, registrar or
-single key can substitute it:
-- a host can withhold a bundle but cannot forge one;
-- one verified host is enough to select a root;
-- two verified bundles at the same version with different fingerprints are
-  equivocation, select nothing, and report `ERROR_SOURCES_DISAGREE`.
+The trust root is the edition-2 genesis bundle (CC 2.6.1.11) that every accord
+holder signed, read against the holders' composite-key thumbprints baked into the
+binary (CC 5.3.4, §5). The binary also carries that genesis, so the root is read
+with no host. No host, registrar or single key can substitute it:
+- a host can withhold statements but cannot forge them;
+- a host that is down, holds no root, or serves statements that do not verify
+  takes nothing away;
+- a second genesis that the holders' keys signed is a fork: it selects nothing and
+  reports `ERROR_SOURCES_DISAGREE`.
 
 #### 4. Fail-Safe to Community Mode
 Any error condition degrades to CIRISCare (unlicensed) behavior:
@@ -533,42 +536,65 @@ message SoftwareAttestation {
 
 ### 5. Trust-Root Validation (CC 5.3.4)
 
-Each configured trust-root host serves a GenesisBundle at `GET /v1/trust-root/bundle`
-(registries also serve it at `/v1/steward-key`). The response wrapper is unsigned;
-only `bundle` is read. Each bundle is verified independently:
+**Anchor and baked genesis.** The binary carries this build's anchor, the RFC 9679
+thumbprints of the three accord holders' ML-DSA-65-Ed25519 composite keys
+(`trust_root::BAKED_HOLDER_THUMBPRINTS`), and the genesis those holders signed at
+the 2026-11-21 ceremony (`trust_root::BAKED_GENESIS`, pinned by SHA-256): the
+holders' key records, the serve seat's key record and `identity:occurrence`
+binding, and one statement by each holder over the bundle. Each holder key's
+Ed25519 half is that holder's hardware key (A1, B1, C1).
 
-1. it parses under the wire shape (each `attestations` element is exactly one of a
-   delegation row, a `family` record or a `community` record, rows first);
-2. `version` is 4 (the only accepted root version);
-3. `family_key_id` is the baked accord family;
-4. `consensus_protocol` is `quorum:M/N` (anything else is refused, never guessed);
-5. at least `max(M, strict_majority(baked roster))` distinct baked holders authorized
-   it with a hybrid signature (Ed25519 over the 32-byte authorization digest,
-   ML-DSA-65 over `digest ‖ ed25519_sig`); a duplicate holder is refused, a holder
-   outside the baked roster never counts;
-6. it carries a `genesis-charter` row.
+**Reading.** A set of statements is read on its own by the edition-2 genesis
+reader (`edition2::genesis::read_genesis_bundles`, CC 2.6.1.11): each statement's
+composite signature, the bundle's statements counted over its holders, every named
+row checked by its family's rule, and each holder's custody chain to the baked
+Yubico root. A later bundle is read after the bundles it names. A source is read
+within bounds: at most 256 statements, none longer than 64 KiB, over at most 32
+bundles.
 
-The authorization digest is SHA-256 over the JCS canonicalization of the projection
-in `ciris_verify_core::genesis_bundle`.
+**Hosts.** Each configured host is asked `GET /v1/trust-root/statements` (§HTTPS
+Endpoint), and each answer is read on its own under the same anchor. Serving the
+statements proves nothing about a host, since they are public.
 
-Selection: the highest verified `version` is the root; two verified bundles at that
-version with different fingerprints are equivocation and select nothing
-(`produced_at` breaks no tie, CC 3.2 T8(ii)). One verified host is enough.
+**Selection** (`validation::select_over`), over the baked genesis's reading and
+each host's:
+
+1. a bundle counts only if it reads Valid;
+2. the first bundle the anchor names is the root, whoever supplied it
+   (`genesis::in_force` with no acknowledged bundle);
+3. two Valid first bundles under the anchor are a fork of the genesis: no root is
+   selected (CC 3.2 T8(ii));
+4. a later bundle of the lineage is read and reported, never acted on: a reader
+   moves to a later bundle only by its owner's acknowledgement (CC 3.2), and this
+   reader holds none.
+
+Status: a root selected and every configured host serving it is
+`ALL_SOURCES_AGREE`; a root selected otherwise is `PARTIAL_AGREEMENT`; a fork is
+`SOURCES_DISAGREE`; no root is `NO_SOURCES_REACHABLE` or `VALIDATION_ERROR`.
+
+Each host's outcome is one of: unreachable (a network category); answered without
+the root (`earlier_format`: nothing at the path, or a body with no `statements`
+array; `no_trust_root`: an empty list or 409; `verification_failed`: no genesis
+among its statements reads Valid; `response_malformed`); or verified, with the
+genesis it served.
 
 ```protobuf
 message SourceValidation {
   ValidationStatus overall_status = 4;
   repeated SourceResult sources = 12;  // one per trust-root host
   TrustRoot trust_root = 13;           // the selected root, if any
+  bool trust_root_verified = 14;       // a root was selected
+  repeated string forked_bundle_fingerprints = 15; // set on a fork
 }
 
 message SourceResult {
   string source = 1;              // host base URL
   bool reachable = 2;
-  bool valid = 3;                 // served a bundle that verifies
+  bool valid = 3;                 // served a genesis that reads Valid
   int64 checked_at = 6;
   string error = 7;
-  string bundle_fingerprint = 12; // sha256:<hex> over JCS(bundle)
+  string error_category = 8;      // why it served no root
+  string bundle_fingerprint = 12; // sha256:<object id> of the genesis served
 }
 ```
 
@@ -679,15 +705,20 @@ Contact your administrator or licensing@ciris.ai"
 
 ## HTTPS Endpoint
 
-### GET /v1/trust-root/bundle
+### GET /v1/trust-root/statements
 
-Each trust-root host serves its GenesisBundle here (registries also serve it at
-`/v1/steward-key`). The response is a JSON wrapper whose only field read is
-`bundle`; the wrapper is unsigned and carries no authority. Verification and
-selection are specified in §5. Defaults: `https://api.registry.ciris-services-1.ai`,
-`https://us.registry.ciris-services-1.ai`, `https://eu.registry.ciris-services-1.ai`.
-Hosts add availability, not trust: a host can withhold a bundle but cannot forge
-one, because only the baked accord holders can authorize it. DNS is not a source.
+Each trust-root host answers `{"statements": ["<hex>", …]}`: every row a held
+genesis bundle names and every statement over the bundle, each a `COSE_Sign1` in
+lowercase hex. Other members of the body are unsigned and are not read. 200 with an
+empty list, or 409, means the host holds no root; 404, or a body with no
+`statements` array, means it does not serve this format. Bodies over 4 MiB are not
+read. Reading and selection are specified in §5. Defaults:
+`https://api.registry.ciris-services-1.ai`, `https://us.registry.ciris-services-1.ai`,
+`https://eu.registry.ciris-services-1.ai`. Hosts add availability, not trust: a
+host can withhold statements but cannot forge them. DNS is not a source.
+
+`/v1/trust-root/bundle` and `/v1/steward-key` carry the earlier JSON bundle for
+releases before 24.0.0; this release never asks them.
 
 ## Licensure (CC 4.4.3.34)
 
@@ -825,16 +856,14 @@ Verification order:
 2. Verify the ML-DSA-65 signature over `message || ed25519_sig`
 3. **Both MUST pass** - failure of either rejects the object
 
-For a GenesisBundle authorization, `message` is the 32-byte authorization digest (§5).
-
 This binding ensures an attacker cannot strip one signature while preserving the other.
 
 #### 3. Transport Security
 
 TLS protects availability and privacy of a fetch, not its authority. No
 certificate is pinned; TLS verifies against the bundled web-PKI roots. The trust
-root's authority rides on content signatures: a GenesisBundle is accepted only if
-it verifies against the baked accord holders (§5). So a host presenting a
+root's authority rides on content signatures: a genesis is accepted only if it
+reads Valid under the baked holders' thumbprints (§5). So a host presenting a
 different certificate can withhold a trust root but not forge one.
 
 **Known limitation.** Level 1's binary manifest and Level 5's build record are plain
@@ -918,8 +947,10 @@ Rationale: Partial agreement may indicate a host under attack. High-autonomy act
 ## Testing Requirements
 
 ### Unit Tests
-- GenesisBundle verification against the baked roster
-- Trust-root selection (highest version, equivocation)
+- The baked genesis reads Valid under the baked anchor; each holder key's Ed25519
+  half is the holder's hardware key
+- Trust-root selection (the baked root stands; a fork selects nothing; a failing
+  host never moves the root)
 - Capability grant/deny logic
 - Mandatory disclosure selection
 
@@ -997,7 +1028,7 @@ The protocol supports algorithm agility via the `PQCAlgorithm` enum. Future NIST
 ## Governance
 
 ### Trust-Root Rotation
-- The trust root rotates by a new GenesisBundle `version` authorized by the accord quorum (§5); the highest verified version is selected.
+- The trust root moves by a later genesis bundle of the lineage (CC 2.6.1.11), counted at a strict majority of the holders the bundle in force seats. This reader acts on the first bundle its anchor names (§5) and reports later bundles; acting on one waits on an owner acknowledgement this reader does not yet hold.
 - The accord roster itself changes by an entrenched-family `supersedes` authorized by the prior roster's strict majority (FSD-004, FSD-005).
 
 ### Revocation

@@ -323,9 +323,7 @@ pub fn verify_yubikey_piv_attestation(
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
     use super::TOUCH_POLICY_ALWAYS;
-    use crate::self_at_login::HybridSigningIdentity;
-    use crate::threshold::ThresholdMember;
-    use ciris_crypto::{Ed25519Signer, MlDsa65Signer};
+    use ciris_crypto::{ClassicalSigner, Ed25519Signer, MlDsa65Signer, PqcSigner};
     use rcgen::{
         Certificate, CertificateParams, CustomExtension, DistinguishedName, DnType, KeyPair,
         PKCS_ED25519,
@@ -341,27 +339,37 @@ pub mod test_support {
         root_der: Vec<u8>,
     }
 
-    /// A fabricated FIPS-attested member: the directory entry a gate resolves the
-    /// holder against, the attestation chain
+    /// A fabricated FIPS-attested member: its id and public keys, the
+    /// attestation chain
     /// [`verify_yubikey_piv_attestation`](super::verify_yubikey_piv_attestation)
-    /// admits (when the CA's root is the pinned one), and the **full hybrid
-    /// signer** so a downstream can actually sign as the member (CIRISVerify#221).
+    /// admits (when the CA's root is the pinned one), and the two seeds its
+    /// keys are derived from, so a downstream can sign as the member
+    /// (CIRISVerify#221).
+    ///
+    /// The keys follow from the seed; the certificates do not (the mock CA
+    /// mints a fresh f9 intermediate on each call), so compare members by
+    /// their keys, not as a whole.
+    #[derive(Debug, Clone)]
     pub struct MockAttestedMember {
-        /// The holder's pinned pubkeys.
-        pub member: ThresholdMember,
-        /// The slot-9c attestation cert DER (attests `member`'s Ed25519 key).
+        /// The id the member was minted under (`A1`, …).
+        pub member_id: String,
+        /// The member's Ed25519 public key: the key the 9c leaf attests.
+        pub ed25519_public_key: [u8; 32],
+        /// The member's ML-DSA-65 public key (1952 bytes).
+        pub mldsa65_public_key: Vec<u8>,
+        /// The slot-9c attestation cert DER (attests `ed25519_public_key`).
         pub attest_9c_der: Vec<u8>,
         /// The chain above the 9c leaf, leaf-first (`[f9]`).
         pub chain_ders: Vec<Vec<u8>>,
-        /// The member's hybrid signer (Ed25519 + ML-DSA-65), both halves
-        /// deterministically derived from `seed`. `holder.directory_member()`
-        /// equals [`Self::member`]. Use it to produce the hybrid-Strict
-        /// signatures a full mock quorum needs.
-        pub holder: HybridSigningIdentity,
         /// The 32-byte Ed25519 seed backing the member (deterministic; the same
-        /// seed reproduces the same member — pubkeys AND signer — for rotation
-        /// tests).
+        /// seed reproduces the same member for rotation tests).
+        /// `ciris_crypto::Ed25519Signer::from_seed(&seed)` is the member's
+        /// Ed25519 key, the key the 9c leaf attests.
         pub seed: [u8; 32],
+        /// The 32-byte ML-DSA-65 seed, derived from `seed`.
+        /// `ciris_crypto::MlDsa65Signer::from_seed(&mldsa_seed)` is the
+        /// member's ML-DSA-65 key.
+        pub mldsa_seed: [u8; 32],
     }
 
     /// Deterministic ML-DSA-65 seed for a member, domain-separated from its
@@ -387,12 +395,12 @@ pub mod test_support {
     /// key — the binding [`verify_yubikey_piv_attestation`](super::verify_yubikey_piv_attestation)
     /// checks (attested key == holder Ed25519).
     fn keypair_from_seed(seed: &[u8; 32]) -> KeyPair {
-        use base64::Engine as _;
         let mut der = vec![
             0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22,
             0x04, 0x20,
         ];
         der.extend_from_slice(seed);
+        use base64::Engine as _;
         let b64 = base64::engine::general_purpose::STANDARD.encode(&der);
         let pem = format!("-----BEGIN PRIVATE KEY-----\n{b64}\n-----END PRIVATE KEY-----\n");
         KeyPair::from_pkcs8_pem_and_sign_algo(&pem, &PKCS_ED25519).expect("valid Ed25519 PKCS#8")
@@ -477,19 +485,25 @@ pub mod test_support {
             let cert_9c = leaf.signed_by(&leaf_kp, &f9, &f9_kp).expect("sign 9c");
 
             // The holder whose Ed25519 == the 9c leaf key (same seed), with a
-            // deterministic ML-DSA-65 half (#221) so the returned signer is fully
-            // usable AND the member reproduces exactly from `seed`.
+            // deterministic ML-DSA-65 half (#221) so the member reproduces
+            // exactly from `seed`.
+            let mldsa_seed = mldsa_seed_from(&seed);
             let ed = Ed25519Signer::from_seed(&seed).expect("ed from seed");
-            let mldsa = MlDsa65Signer::from_seed(&mldsa_seed_from(&seed)).expect("mldsa from seed");
-            let holder = HybridSigningIdentity::new(key_id, ed, mldsa);
-            let member = holder.directory_member().expect("directory member");
+            let mldsa = MlDsa65Signer::from_seed(&mldsa_seed).expect("mldsa from seed");
+            let ed25519_public_key: [u8; 32] = ed
+                .public_key()
+                .expect("ed public key")
+                .try_into()
+                .expect("a 32-byte Ed25519 key");
 
             MockAttestedMember {
-                member,
+                member_id: key_id.to_string(),
+                ed25519_public_key,
+                mldsa65_public_key: mldsa.public_key().expect("mldsa public key"),
                 attest_9c_der: cert_9c.der().to_vec(),
                 chain_ders: vec![f9.der().to_vec()],
-                holder,
                 seed,
+                mldsa_seed,
             }
         }
     }
@@ -692,13 +706,6 @@ mod tests {
         ));
     }
 
-    fn member_ed(m: &crate::threshold::ThresholdMember) -> Vec<u8> {
-        use base64::Engine as _;
-        base64::engine::general_purpose::STANDARD
-            .decode(&m.ed25519_public_key_base64)
-            .unwrap()
-    }
-
     /// The CIRISPersist shape (`default-features = false, features = ["std",
     /// "pqc"]`): a mock-CA member, valid under its own root, is refused under
     /// every baked Yubico root (#325).
@@ -710,7 +717,7 @@ mod tests {
         let ca = MockYubicoCa::new();
         let m = ca.attest_member([7; 32], "A1");
         let chain: Vec<&[u8]> = m.chain_ders.iter().map(Vec::as_slice).collect();
-        let ed = member_ed(&m.member);
+        let ed = m.ed25519_public_key;
         assert!(
             verify_yubikey_piv_attestation(&m.attest_9c_der, &chain, ca.root_der(), &ed).is_ok()
         );
@@ -736,7 +743,7 @@ mod tests {
         let ca = MockYubicoCa::new();
         let verify = |m: &super::test_support::MockAttestedMember, root: &[u8]| {
             let chain: Vec<&[u8]> = m.chain_ders.iter().map(Vec::as_slice).collect();
-            verify_yubikey_piv_attestation(&m.attest_9c_der, &chain, root, &member_ed(&m.member))
+            verify_yubikey_piv_attestation(&m.attest_9c_der, &chain, root, &m.ed25519_public_key)
         };
         // Three distinct FIPS-attested members under one root (the A1/B1/C1 shape).
         for (i, kid) in [(1u8, "A1"), (2, "B1"), (3, "C1")] {
@@ -760,7 +767,35 @@ mod tests {
         let m = ca.attest_member([1; 32], "A1");
         assert!(verify(&m, MockYubicoCa::new().root_der()).is_err());
 
-        // Determinism: the same seed reproduces the SAME member.
-        assert_eq!(m.member, ca.attest_member([1; 32], "A1").member);
+        // Determinism: the same seed reproduces the SAME member (its id and
+        // keys; the certificates are minted fresh each call).
+        let again = ca.attest_member([1; 32], "A1");
+        assert_eq!(
+            (
+                &m.member_id,
+                m.ed25519_public_key,
+                &m.mldsa65_public_key,
+                m.seed,
+                m.mldsa_seed
+            ),
+            (
+                &again.member_id,
+                again.ed25519_public_key,
+                &again.mldsa65_public_key,
+                again.seed,
+                again.mldsa_seed
+            ),
+        );
+
+        // The two seeds are the member's keys: a caller signs as the member
+        // with the `ciris_crypto` signers built from them.
+        {
+            use ciris_crypto::{ClassicalSigner, Ed25519Signer, MlDsa65Signer, PqcSigner};
+            let ed = Ed25519Signer::from_seed(&m.seed).unwrap();
+            let mldsa = MlDsa65Signer::from_seed(&m.mldsa_seed).unwrap();
+            assert_eq!(ed.public_key().unwrap(), m.ed25519_public_key);
+            assert_eq!(mldsa.public_key().unwrap(), m.mldsa65_public_key);
+            assert_eq!(m.mldsa65_public_key.len(), 1952);
+        }
     }
 }

@@ -1,7 +1,7 @@
 # CIRIS Federation Threat Model
 
 **Version**: 1.6
-**Last updated:** 2026-11-20 (CIRISVerify v23.3.3): the earlier-form pair-signed verifiers are removed — `operational_admit::resolve_role_authority` / `verify_partner_record_quorum` (CC 3.3.9 retired the rows; the role-chain walk is the substrate's), `transport_binding::verify_transport_binding`, `provenance::verify_provenance_chain`, the HUMANITY_ACCORD invocation and live-quorum verifiers (the accord is read on edition 2); also `doc_integrity` (the pair-signed doc primitive, never called) and `verify_jcs_hybrid_signature` are removed; Phase 2 of F-AV-MAINT is open again, as a composite-signed edition-2 row. Earlier: 2026-10-28 (CIRISVerify v21.0.0). Earlier revisions are in git history.
+**Last updated:** 2026-12-14 (CIRISVerify, the earlier-form cut for 24.0.0): removed from Verify with no replacement here: `infrastructure_community`, the `FederationKeyset` rotation primitive and `verify_supersedes_preserves_entrenchment` (Gap F and F-AV-9 no longer claim a service-community entrenchment gate), `operational_admit` (`verify_delegation_scope_split`, `check_set_semantics_sorted`; the scope split is the admitting substrate's), `reconsider_dos` (F-AV-RECONSIDER-DOS is open: specified, not implemented) and the `jcs_canonicalize` Python binding; also `threshold::verify_founder_quorum` (Gap F no longer says it remains), and the key-record producers and signing seam (`federation_self_record`, `self_at_login`, `federation_identity`), so F-AV-14's note names the GenesisBundle reader as the one caller of the hybrid gate and the §6 honest-boundary note names no Verify module. The v4 JSON GenesisBundle trust root is removed with `genesis_bundle`, `accord_genesis`, `threshold` and `jcs`: the trust root is the edition-2 genesis baked into the binary, read under the holders' composite-key thumbprints (F-AV-1 mitigation, the CAP row, F-AV-14's note, the bootstrap note and the JCS closure restated). Earlier: 2026-11-20 (CIRISVerify v23.3.3): the earlier-form pair-signed verifiers are removed — `operational_admit::resolve_role_authority` / `verify_partner_record_quorum` (CC 3.3.9 retired the rows; the role-chain walk is the substrate's), `transport_binding::verify_transport_binding`, `provenance::verify_provenance_chain`, the HUMANITY_ACCORD invocation and live-quorum verifiers (the accord is read on edition 2); also `doc_integrity` (the pair-signed doc primitive, never called) and `verify_jcs_hybrid_signature` are removed; Phase 2 of F-AV-MAINT is open again, as a composite-signed edition-2 row. Earlier: 2026-10-28 (CIRISVerify v21.0.0). Earlier revisions are in git history.
 **Audience**: CIRIS engineering, RATCHET evaluator, federation-protocol stakeholders, external reviewers
 **Scope**: federation-emergent threats; cross-references per-repo threat models for substrate threats
 **Substrate (CC 6.1)**: see [`SUBSTRATE.md`](SUBSTRATE.md) — wholeness witness (CC 6.1.1), noise floor and aggregation (CC 6.1.2), replication (CC 6.1.5) verifiers and their guardrails.
@@ -241,7 +241,7 @@ This reframing has consequences throughout the document. §8.4 redefines the cos
 | R1 revocation propagation | P8 | revocation-row support exists; timeliness contract specified (§3.3 Gap A) | **Spec** — contract specified (τ_normal ≤ 60s, τ_partial ≤ 300s, "most recent observed wins"); downstream measurement+enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
 | N1 cryptographic addressing | P9 | `CIRISEdge` | **Spec** — TM published, code pending |
 | N2 multi-medium transport | P10 | `CIRISEdge` (HTTP fallback, then LoRa/serial/I²P) | **Spec** — TM published, code pending |
-| Q1 quorum-based availability + CAP | P11 | CAP contract specified (§3.3 Gap B); the trust root itself needs no host quorum (one host serving a GenesisBundle that verifies against the baked accord holders suffices, CC 5.3.4) | **Spec** — contract specified (quorum-write ⌈2N/3⌉, bounded-staleness reads, merge rule, τ composition with R1); downstream enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
+| Q1 quorum-based availability + CAP | P11 | CAP contract specified (§3.3 Gap B); the trust root itself needs no host (the edition-2 genesis is baked into the binary and read under the baked holder thumbprints, CC 5.3.4) | **Spec** — contract specified (quorum-write ⌈2N/3⌉, bounded-staleness reads, merge rule, τ composition with R1); downstream enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
 
 **Coverage by status**:
 - **Deployed**: C0, C1, C2, C3, S1, S2 (registry path), S3.
@@ -302,7 +302,7 @@ Listing in priority order (most-load-bearing first):
 
 **Anti-rollback**: the AV-4 monotonicity invariant is enforced at quorum admission — a write attempt that would decrease a monotonic counter is rejected before quorum is asked. This makes Q1 the federation's load-bearing rollback gate.
 
-**Why these numbers are feasible**: ⌈2N/3⌉ matches the federation-key-set threshold (`FederationKeyset.threshold` in `ciris-verify-core::federation_keyset` at N=3, M=2) and the strict majority the trust root requires of the three baked accord holders; extending the same shape to write admission is structurally consistent.
+**Why these numbers are feasible**: ⌈2N/3⌉ at N=3 is 2, the strict majority the trust root requires of the three baked accord holders; extending the same shape to write admission is structurally consistent.
 
 **F-AVs that consume this contract** (cross-referenced in §6.4): F-AV-12 (the τ-window bound IS Q1's contract), F-AV-13 (bounded-staleness reads honor this contract), F-AV-ROLLBACK (merge rule is the defense surface).
 
@@ -324,7 +324,7 @@ Classical fallback (`wrap_algorithm: classical-x25519-hkdf-sha256-v1`) drops the
 
 **At-rest counterpart (`key_grant` wrap_algorithm v2)**: the same harvest-now-decrypt-later exposure exists for the **at-rest DEK wrap** that protects content which may persist indefinitely (the streaming epoch-DEK cascade, CEG 0.15 §10.5.3). `ciris_crypto::key_grant::wrap_dek_for_recipient_v2` — `x25519_mlkem768_aes256_gcm_hkdf_sha256` (CC 5.1) — combining an ephemeral X25519 DH with an ML-KEM-768 encapsulation (`IKM = shared_x ‖ shared_mlkem`, HKDF salt-bound to all public material) before the AES-256-GCM DEK seal. CEG §10.5.3 makes v2 **mandatory** for the streaming epoch-DEK cascade — a consumer MUST reject a streaming epoch grant carrying the X25519-only `v1`. So both halves of the harvest-now exposure — transport (Gap C hybrid KEX) and at-rest (key_grant v2) — are now PQC-hybrid; the only classical-only crypto remaining is forward secrecy ratcheting (deferred, below).
 
-**Cross-implementation signing-bytes (JCS / RFC 8785)**: a separate-but-related closure. CEG 0.15 §0.9 makes the canonical signing bytes for every federation Contribution **JCS (RFC 8785)**, with the omit-vs-materialize rule normative. If implementations disagree on the byte encoding (e.g. Python's `json.dumps` vs Rust's framing), hybrid signatures fail to verify across the four-impl boundary — a silent availability-and-trust failure. The one blessed canonicalizer is `ciris_verify_core::jcs::canonicalize` (RFC 8785, KAT-locked), plus a `jcs_canonicalize` Python binding so the agent producer is byte-identical to the Rust verifiers (Python's `json.dumps` diverges on all non-ASCII content).
+**Cross-implementation signing-bytes (JCS / RFC 8785)**: a separate-but-related closure. CEG 0.15 §0.9 makes the canonical signing bytes for every federation Contribution **JCS (RFC 8785)**, with the omit-vs-materialize rule normative. If implementations disagree on the byte encoding (e.g. Python's `json.dumps` vs Rust's framing), hybrid signatures fail to verify across the four-impl boundary — a silent availability-and-trust failure. Verify carries no JCS canonicalizer since 24.0.0 (`ciris_verify_core::jcs` and the `jcs_canonicalize` binding are removed; edition-2 signing bytes are deterministic CBOR, `cde`, CC 2.6.1); a Python producer must not canonicalize with `json.dumps`, which diverges on all non-ASCII content.
 
 **What remains aspirational**: the long-term federation signing remains Ed25519 + ML-DSA-65 hybrid (already PQ-secure). Forward secrecy with ratcheting (Signal-style Double Ratchet on top of the KEX session key) is not in scope — the session key is single-use per handshake. Ratcheting may be layered if multi-message transport sessions need it.
 
@@ -334,18 +334,18 @@ Federation peer discovery and transport depend on name resolution + HTTPS at the
 **Gap E: S2 in transition.**
 Registry-as-authority → persist v0.2.x federation_keys substrate. The transition itself is a threat surface (rows must migrate without losing cryptographic continuity; F-AV-12, F-AV-13). Tracked in `CIRISRegistry#5` and `CIRISPersist#4`.
 
-**Gap F: G2 steward succession — trust root is accord-authorized; M-of-N service community substrate implemented.**
+**Gap F: G2 steward succession — trust root is accord-authorized; no service-community rotation verifier in Verify.**
 
-The **substrate** for multi-party succession exists. CEG 0.11's `cohort_subkind: infrastructure` trust-root community (the `ciris-canonical` shape, §5.6.8.10) is implemented at `ciris_verify_core::infrastructure_community`: the M-of-N `FederationKeyset` rotation primitive + `verify_founder_quorum` (admission evaluated over the founder subset, not all members — the anti-Sybil guardrail) + `verify_supersedes_preserves_entrenchment` (an entrenched trust root cannot have its `consensus_protocol` weakened or its `admission_quorum_basis` moved off `"founders"`). The companion human-side structure — the HUMANITY_ACCORD triple — is the canonical entrenched-**`family`** instance (CC 4.2; `quorum:2/3`, entrenched), distinct from the service trust-root community. The accord holders' keys are baked into the binary, and the trust root every node selects is the GenesisBundle they authorize: at least `max(carried M, strict majority of the baked roster)` distinct hybrid holder authorizations, highest verified version selected, an equal-version split treated as equivocation (CC 5.3.4).
+Verify carries no code for the service trust-root community (CEG 0.11 `cohort_subkind: infrastructure`, the `ciris-canonical` shape, §5.6.8.10): `ciris_verify_core::infrastructure_community`, the M-of-N `FederationKeyset` rotation primitive and `verify_supersedes_preserves_entrenchment` were removed in 24.0.0 and nothing here replaces them; `threshold::verify_founder_quorum` (admission counted over the founder subset, not all members) is removed with them. The companion human-side structure — the HUMANITY_ACCORD triple — is the canonical entrenched-**`family`** instance (CC 4.2; `quorum:2/3`, entrenched), distinct from the service trust-root community. The accord holders' composite-key thumbprints and the genesis they signed are baked into the binary, and that genesis is the trust root every node selects: every holder's statement counted, a second Valid first bundle treated as a fork that selects nothing, later bundles reported and not acted on (CC 5.3.4, CC 2.6.1.11).
 
-**What remains**: the accord holders are provisioned on FIPS YubiKeys and the genesis is baked, so no single key authorizes the trust root. What remains is the operational multi-party deployment of the service trust-root community (`ciris-canonical`) on the same footing. F-AV-9 (the transition window itself) is bounded by the entrenchment gate (a rotation that weakens the trust root is rejected at the substrate) and by the roster-change rule (an entrenched-family `supersedes` authorized by the prior roster's strict majority).
+**What remains**: the accord holders are provisioned on FIPS YubiKeys and the genesis is baked, so no single key authorizes the trust root. What remains is the operational multi-party deployment of the service trust-root community (`ciris-canonical`) on the same footing. F-AV-9 (the transition window itself) is bounded by the roster-change rule (an entrenched-family `supersedes` authorized by the prior roster's strict majority). An entrenchment gate for a service-community rotation has no implementation in Verify.
 
 **Gap G: Threat-model artifact integrity — Phases 1-2 implemented; Phase 3 operational ceremony pending.**
 
 The "markdown with no signing" exposure (§6.7 F-AV-MAINT) is structurally closed at one of three layers:
 - **Phase 1 (two-person rule)** — `.github/CODEOWNERS` requires an explicit reviewer on every edit to this document, `THREAT_MODEL.md`, `MISSION.md`, and the embedded `bootstrap_stewards.json`; a CI `threat-model-changelog` job rejects an authoritative-doc edit that lacks a changelog delta near the top (making a silent F-AV-status downgrade diffable-by-construction).
 - **Phase 2 (cryptographic substrate)** — open. The pair-signed `doc_integrity` primitive was never called and was removed in 23.3.3 (the forward model has no separate Ed25519 + ML-DSA pair). A signed doc version would be an edition-2 row under the CC 2.6.1.7 composite, binding path, version and content hash.
-- **Phase 3 (operational)** — signing each released version of this doc + publishing the `DocSignature` to the transparency log. Composes with the `threshold` M-of-N (Gap F) so the doc signature can be an M-of-N quorum. Pending — operational, not code.
+- **Phase 3 (operational)** — signing each released version of this doc + publishing the `DocSignature` to the transparency log. An M-of-N doc signature would count composite statements as the genesis reader does (Gap F). Pending — operational, not code.
 
 **Gap H: C0 RNG startup health-check — CLOSED.**
 `ciris_crypto::random` is the canonical RNG facade (one audit point; `OsRng` — Linux `getrandom(2)`, macOS `SecRandomCopyBytes`, Windows `BCryptGenRandom`). `ciris_crypto::rng_health` runs **NIST SP 800-90B** startup tests over a fresh 4096-byte draw at process init — a repetition-count test (§4.4.1, stuck-source detection) + an adaptive-proportion test (§4.4.2, bias detection) — and **latches a process-global fail-secure flag**. On failure, every subsequent `random::fill` returns `CryptoError::RngHealthCheckFailed` **without drawing**, so a stuck/degraded entropy source (vTPM PRNG seeding bug at boot, embedded low-entropy boot, Dual_EC-class compromise) fails closed: nonce/key/KEX generation errors and the attestation degrades through existing crypto error paths rather than silently emitting weak material. The FFI runs the check at `ciris_verify_init` after logging is wired, so the verdict reaches logcat/Console. **RATCHET assumption A0 (RNG quality, §7.1) moves to TIER-LOW** for the degradation class an SP 800-90B test can catch. What's still open (lower priority): independent hardware-entropy mixing + a FIPS-mode draw path for FedRAMP/CMMC, and per-platform attestation that the OS CSPRNG is the claimed one. Tracked in `CIRISVerify/docs/THREAT_MODEL.md` AV-39.
@@ -425,7 +425,7 @@ An enforcement-bypass class worth recording at the federation level, because it 
 
 **Deputization + attenuation.** A `delegates_to` may let its delegate further-delegate the duty **only if** the grant included `sub_delegation` in `delegated_scope`; every sub-delegation **attenuates, never expands** (`child.scope ⊆ parent.scope`, constraints add-only), the chain is depth-capped at 5 (§13.3), and a `withdraws` against **any** link invalidates everything downstream (UCAN-style proof-chain revocation).
 
-**Verify's role.** The principal walk-up + admit decision is **CIRISRegistry/CIRISPersist's**. Verify owns the **wire-checkable invariants** the chain rides: the `infra:*`/`agency:*` scope-split (`operational_admit::verify_delegation_scope_split`: an `infra`-only key cannot carry `agency:*`, so a fabric node can't self-appoint moderation agency) and the §13.3 5-hop / cycle / weight caps already enforced in `substrate::bootstrap`. The `delegated_scope[]` set-sort (`check_set_semantics_sorted`) is part of the bytes the attenuation rule is checked over. Verify's earlier role-chain walk (`resolve_role_authority`) was removed in 23.3.3; the walk is the substrate's.
+**Verify's role.** The principal walk-up + admit decision is **CIRISRegistry/CIRISPersist's**. Verify owns the §13.3 5-hop / cycle / weight caps enforced in `substrate::bootstrap`. The `infra:*`/`agency:*` scope-split check (`operational_admit::verify_delegation_scope_split`) and the `delegated_scope[]` set-sort guard (`check_set_semantics_sorted`) were removed in 24.0.0, and the role-chain walk (`resolve_role_authority`) in 23.3.3; Verify has no replacement, so refusing an `infra`-only key that carries `agency:*` is the admitting substrate's check.
 
 ---
 
@@ -550,7 +550,7 @@ Attacks where the adversary creates many federation identities cheaply, exploiti
 **Known weaknesses**:
 - The cloud-vTPM hardware-floor collapse is not yet quantified as a policy parameter. The federation should specify minimum hardware-attestation diversity requirements.
 - Cluster-detection assumes the Sybil identities are observed together; long-range/dormant Sybils (F-AV-DORMANT) may evade by spreading activation across years.
-- **Honest-boundary note**: the hardware-rooted user identity (`self_at_login`) is hybrid — the Ed25519 owner-binding half is hardware (YubiKey PIV / SE / StrongBox / TPM, non-extractable), but the ML-DSA-65 half's seed is sealed at rest (TPM/SE/StrongBox; software-sealed fallback), with software signing (no PQC HSM). The hybrid bound-signature property means a stolen PQC seed *alone* does not forge an accepted signature (the hardware half is still required), so this is a PQC-downgrade exposure for the affected identity, not a Sybil-floor collapse. See `THREAT_MODEL.md` AV-44.
+- **Honest-boundary note**: a hardware-rooted user identity is hybrid — the Ed25519 owner-binding half is hardware (YubiKey PIV / SE / StrongBox / TPM, non-extractable), but the ML-DSA-65 half's seed is sealed at rest (TPM/SE/StrongBox; software-sealed fallback), with software signing (no PQC HSM). The hybrid bound-signature property means a stolen PQC seed *alone* does not forge an accepted signature (the hardware half is still required), so this is a PQC-downgrade exposure for the affected identity, not a Sybil-floor collapse. See `THREAT_MODEL.md` AV-44.
 
 **Status**. **Partially mitigated by RATCHET behavioral measurement + bond economics**. Empirically, current operational signal strength is good (100% deceptive-prior detection on Qwen 3.6 across 29 languages, 5 patch levels) but this is a single-model operational result, not a theorem. Defense-in-depth required.
 
@@ -791,7 +791,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Class**: 3 / 5 (trust-graph capture; also meta because steward governs policy).
 
-**Description**. Attacker compromises the trust origin. The trust root every node selects is the GenesisBundle authorized by the HUMANITY_ACCORD holders whose keys are baked into the binary (CC 5.3.4); the operational substrate (registry hosting, GitHub Actions, secret stores, ansible) is run by the steward (CIRISBridge). With trust-root authority an attacker could register rogue trusted-primitive keys, bootstrap rogue identities, revoke legitimate identities, mis-specify policy parameters.
+**Description**. Attacker compromises the trust origin. The trust root every node selects is the edition-2 genesis bundle the HUMANITY_ACCORD holders signed, baked into the binary and read under their baked key thumbprints (CC 5.3.4); the operational substrate (registry hosting, GitHub Actions, secret stores, ansible) is run by the steward (CIRISBridge). With trust-root authority an attacker could register rogue trusted-primitive keys, bootstrap rogue identities, revoke legitimate identities, mis-specify policy parameters.
 
 **Targets**. The accord holders' keys (for the trust root) and the steward's operational substrate (for availability and S2 writes that do not need accord authority).
 
@@ -799,7 +799,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Mitigation surface**. Defense lives in steward operational practice:
 - Hardware-rooted holder keys: the accord holders' Ed25519 keys are on FIPS YubiKeys (PIV slot 9c, touch=always), with custody attestations that chain to the pinned Yubico root.
-- Multi-party trust-root authority: a GenesisBundle verifies only with `max(carried M, strict majority of the baked roster)` distinct hybrid holder authorizations; a trust-root host can withhold a bundle but not forge one, and an equal-version split is equivocation and selects nothing.
+- Multi-party trust-root authority: the baked genesis reads Valid only with every holder's composite statement over it; a trust-root host can neither forge nor withhold it; a second Valid first bundle is a fork and selects nothing; a later bundle (a strict majority of the seated holders) is reported and not acted on until owner acknowledgement is read.
 - Public steward-action ledger (every steward write visible in S2; rogue actions detectable post-hoc).
 - Recursive scrub-signing (per §8.1) with **external bootstrap anchoring** (Sigstore/Rekor or CT log; see §8.1) so a single root-key compromise doesn't silently rewrite history.
 
@@ -817,7 +817,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Class**: 2 / 5 (composition leak during transition; meta-class governance integrity).
 
-**Description**. Any change of trust authority is an attack window: a new GenesisBundle version, a change to the accord roster, or a rotation of the service trust-root community. A flaw in the transition rule (replay, incomplete cutover, ambiguous authority during transition) is exploitable.
+**Description**. Any change of trust authority is an attack window: a later genesis bundle, a change to the accord roster, or a rotation of the service trust-root community. A flaw in the transition rule (replay, incomplete cutover, ambiguous authority during transition) is exploitable.
 
 **Targets**. Trust-root version changes and roster changes. Ambiguous-authority windows.
 
@@ -826,7 +826,6 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 **Mitigation surface**.
 - Trust-root versions: every version is authorized by the baked holders' strict majority; the highest verified version is selected, so there is no window in which a lower or unauthorized root is accepted, and an equal-version split is equivocation (CC 5.3.4).
 - Roster changes: an entrenched-family `supersedes` authorized by the **prior** roster's strict-majority quorum, binding the prior member set (anti-replay) and refusing any change that lifts entrenchment or drops below `2·M > N` (FSD-004, FSD-005).
-- Service trust-root community rotations: `verify_supersedes_preserves_entrenchment` rejects a rotation that weakens `consensus_protocol` or moves `admission_quorum_basis` off `"founders"`.
 - External witness publication (transparency-log entry of each transition, observable by all peers).
 
 **Cost-asymmetry argument**. The transition is a one-time event. Cost-asymmetry favors defenders if the protocol is tight; an attacker exploiting the window must do so during the specific transaction window, which can be made small (atomic transaction) and observable.
@@ -1034,7 +1033,7 @@ The canonicalization rules close two gaps:
 **Cost-asymmetry argument**: bound signatures with canonical encoding + verifier obligations mean a single-algorithm break does not break the hybrid scheme during migration. Migration window risk is bounded by phase-2 timing, which is gated on ≥99% peer update — preventing premature migration.
 
 **Known weaknesses**:
-- Verifier-obligation enforcement requires implementation discipline; a buggy verifier that accepts old-classical-only despite policy reintroduces F-AV-14. In CIRISVerify the PQC half is MANDATORY at the federation admission boundary: a `HybridPolicy` enum gates `threshold::verify_threshold_signatures` (and everything that routes through it: founder-quorum, key records, keyset rotation) and GenesisBundle authorization; edition-2 rows are composite-only (CC 2.6.1.7), so neither half verifies alone, defaulting to `RequireHybrid`; classical-only signatures do not count and a *stripped* PQC half is rejected (the downgrade case). The permissive behavior exists only behind an explicit `AllowClassicalPending` reserved for local-tier self-read. Proven by paired `*_rejected_at_federation_tier` / `*_only_at_local_tier` tests plus an explicit PQC-stripping test.
+- Verifier-obligation enforcement requires implementation discipline; a buggy verifier that accepts old-classical-only despite policy reintroduces F-AV-14. In CIRISVerify the PQC half is MANDATORY at the federation admission boundary: edition-2 statements, the trust root's included, are composite-only (CC 2.6.1.7), so neither half verifies alone and there is no classical-only path (`threshold` and its `HybridPolicy` were removed in 24.0.0 with the v4 trust root).
 - Ed25519 verification is strict by default (`ClassicalVerifier::verify` rejects small-order `A`/`R`), so the classical half cannot be satisfied by a universal forgery against a chosen identity key.
 - Migration policy specification is a per-release artifact; policy publication failures reintroduce risk. Mitigated by S3-anchoring of policy rows.
 - Cross-protocol attacks against keys reused outside CIRIS are policy-bounded (key-reuse forbidden) but not cryptographically prevented.
@@ -1305,13 +1304,13 @@ Attacks where the adversary **deflates legitimate weight** by attacking substrat
 
 **Cost-asymmetry argument**. Attacker stake per targeted event: 9 filings × 100 CommonsCredits = 900. Substrate burden per targeted event: ~4500 credits-equivalent (fresh-quorum recusal × 9 + adjudication overhead). **5× cost-asymmetry favors the attacker** (toy-derived from CIRISNodeCore `scale_model.rs` v0.5 `fav_findings()`).
 
-**Mitigation surface** (three additive defenses in `ciris_verify_core::reconsider_dos`):
+**Mitigation surface** (three additive defenses, specified; none is implemented in CIRISVerify):
 
 1. **Per-event rate limit** — max `R` reconsiderations active simultaneously per moderation event across all filers. A 10th concurrent filing against the same event is rejected with `RECONSIDERATION_RATE_LIMITED`.
 2. **Per-actor cumulative budget** — rolling-window filing budget per `requester_id` across all events; depletes per filing, refills with each successful filing (a reconsideration that reverses a moderation decision restores some budget; a rejected one does not). Limits cross-event harassment from a single actor with `ACTOR_BUDGET_EXHAUSTED`.
 3. **Cross-event harassment-pattern review** — RATCHET signal on `(requester_id, targeted_actor_id)` clustering at sub-3-per-event thresholds; fires **before** §4.10's existing 3rd-unsuccessful-filing trigger. Catches the (1, target_a) + (1, target_b) + (1, target_c) pattern that §4.10 cannot.
 
-Trait surface shipped at `ciris_verify_core::reconsider_dos`; CIRISNodeCore P11 dispatcher consumes via CIRISNodeCore#28; CEG §10.0.1 error envelope codes added for the three rejection modes.
+The primitives CIRISVerify carried for these (`ciris_verify_core::reconsider_dos`) were removed in 24.0.0. A P11 dispatcher that applies these limits implements them itself; the wiring is tracked at CIRISNodeCore#28.
 
 **Known weaknesses**:
 - **L-02 adaptive timing**: well-paced single-shot filings (one per actor per event, spread across time) evade the harassment-pattern detector even with the sub-3 threshold. The cluster scoring is statistical, not absolute.
@@ -1319,7 +1318,7 @@ Trait surface shipped at `ciris_verify_core::reconsider_dos`; CIRISNodeCore P11 
 
 **RATCHET signal**: post-hoc cluster scoring on `(requester_id, targeted_actor_id)` pairs across moderation events. Pre-event signals (account creation patterns, bond-purchase timing) are out-of-scope for this F-AV but compose with F-AV-1 / F-AV-2 detection.
 
-**Status**: **Defenses specified; primitives implemented in CIRISVerify; downstream P11 wiring at CIRISNodeCore#28; conformance scenario at CIRISConformance#7 Scenario 1.**
+**Status**: **Open. Defenses specified; no implementation in CIRISVerify (removed in 24.0.0); P11 wiring tracked at CIRISNodeCore#28; conformance scenario at CIRISConformance#7 Scenario 1.**
 
 **Toy reference**: CIRISNodeCore `examples/scale_model.rs` v0.5 `fav_findings()` — explicit "CANDIDATE NEW F-AV" entry with the 5× cost-asymmetry numbers + §4.10 cross-reference.
 
@@ -1589,7 +1588,7 @@ Every signed row in S1 / S2 / S3 is co-signed by another signed row, forming a c
 - **Compromise propagation is bounded**: a single key compromise affects rows directly signed by that key, not rows co-signed by other keys.
 - **Audit-time re-validation is mechanical**: a verifier can walk the chain.
 
-**Bootstrap singularity**: the chain terminates at the bootstrap, and nothing inside the chain audits the bootstrap itself. In CIRISVerify the bootstrap is the HUMANITY_ACCORD genesis baked into the binary; the accord holders' keys (`accord_holder_bootstrap_anchor()`) are the rooting anchor, and a chain terminating at any one of them roots.
+**Bootstrap singularity**: the chain terminates at the bootstrap, and nothing inside the chain audits the bootstrap itself. In CIRISVerify the bootstrap is the HUMANITY_ACCORD genesis baked into the binary (`trust_root::BAKED_GENESIS`), read under the holders' composite-key thumbprints (`trust_root::BAKED_HOLDER_THUMBPRINTS`).
 
 **External bootstrap anchoring** (per F-AV-BOOT mitigation):
 
@@ -2018,7 +2017,7 @@ If bonds are tradeable, cost-of-capital × holding-period replaces face value. *
 
 ### 11.4 Trust-authority succession
 
-The trust root is multi-party: an accord-authorized GenesisBundle (CC 5.3.4), with roster changes by an entrenched-family `supersedes` under the prior roster's strict majority, and decimation recovery per FSD-004. **Open**: the steward's operational substrate (Bridge) is single-operator, and external witness publication of trust-authority transitions is not implemented.
+The trust root is multi-party: the edition-2 genesis every accord holder signed, baked into the binary (CC 5.3.4), with roster changes by an entrenched-family `supersedes` under the prior roster's strict majority, and decimation recovery per FSD-004. **Open**: the steward's operational substrate (Bridge) is single-operator, and external witness publication of trust-authority transitions is not implemented.
 
 ### 11.5 N1 + N2 Reticulum integration (unfilled)
 

@@ -65,9 +65,6 @@ pub(crate) mod prelude {
 /// edition-2 genesis reader's custody gate runs (CIRISVerify#91, CC 4.2.2).
 #[cfg(feature = "std")]
 pub mod accord_custody_attestation;
-/// The baked HUMANITY_ACCORD family genesis and the roster read from it
-/// (CEG §9.1, CIRISVerify#107).
-pub mod accord_genesis;
 /// The constitutional halt latch: pause, fuse, confirm, resume
 /// (CIRISVerify#305, CIRISConstitution#146).
 pub mod accord_halt_latch;
@@ -87,8 +84,6 @@ pub mod cache;
 pub mod canonical_subject;
 /// CBOR Common Deterministic Encoding, the edition-2 wire encoding (CC 2.6.1, #326).
 pub mod cde;
-pub mod ceg_error;
-pub mod ceg_outbox;
 /// Does a shipped classification carry policy force? (#238 follow-up) —
 /// every classification states, in the type, whether a consumer may gate on it.
 pub mod classification;
@@ -98,10 +93,6 @@ pub mod config;
 /// pinned vendor root. Hardware is a trust signal, never a requirement.
 #[cfg(feature = "host")]
 pub mod device_attestation;
-/// Verify-only readers for objects of the earlier, bound-hybrid form (CC
-/// 8.11.12): `verify_bound_hybrid` and `EarlierSignedTreeHead`. No producers.
-#[cfg(feature = "pqc")]
-pub mod earlier_form;
 /// The edition-2 signed row: COSE_Sign1 over deterministic CBOR, composite signature (CC 2.6.1, #326).
 #[cfg(feature = "pqc")]
 pub mod edition2;
@@ -109,51 +100,29 @@ pub mod edition2;
 pub mod engine;
 pub mod error;
 pub mod fedcode;
-pub mod federation_envelope;
-#[cfg(feature = "host")]
-pub mod federation_identity;
-pub mod federation_keyset;
 pub mod federation_provenance;
-pub mod federation_self_record;
-pub mod genesis_bundle;
 #[cfg(feature = "host")]
 pub mod hardware_info;
-pub mod holds_bytes;
 #[cfg(feature = "host")]
 pub mod http_client;
 #[cfg(feature = "host")]
 pub mod https;
-pub mod infrastructure_community;
-pub mod jcs;
 #[cfg(feature = "host")]
 pub mod keys;
 pub mod license;
-pub mod locale_merkle;
 #[cfg(feature = "host")]
 pub mod manifest_cache;
 #[cfg(all(feature = "host", any(target_os = "android", target_os = "ios")))]
 pub mod mobile_http;
 /// CC 3.1.7 R3 dimension matcher: a wire `dimension` resolved to its registry family (port of CC's `cc_namespace_match.py`).
 pub mod namespace_match;
-pub mod operational_admit;
 #[cfg(feature = "host")]
 pub mod parallel_race;
-/// CIRISPersist's row identity `persist_row_hash` (CC 3.2 T6, annex 8.11).
-pub mod persist_canonical;
 pub mod play_integrity;
-/// Presentation-surface identifier scope (CIRISConstitution#80) — keeps the
-/// reserved unlinkable-presentation slot reachable.
-pub mod presentation;
-pub mod reconsider_dos;
-/// Redactable commitments (#241) — distinguishing 'redacted by authority'
-/// from 'tampered', cryptographically rather than by assertion.
-pub mod redactable;
 #[cfg(feature = "host")]
 pub mod registry;
 #[cfg(feature = "std")]
 pub mod security;
-pub mod self_at_login;
-pub mod subject_binding;
 /// §19 Holonomic substrate verifiers (CEG 1.0-RC11, CIRISVerify#78) — ALM
 /// capacity authenticity, durable-storage holding claims, WholenessWitness
 /// divergence detection + equivocation, recursive trust bootstrap, A/V chunk
@@ -164,7 +133,6 @@ pub mod substrate;
 /// relaxation for the local mesh harness (never in a prod artifact).
 #[cfg(feature = "std")]
 pub mod test_anchor;
-pub mod threshold;
 pub mod tpm_attest;
 pub mod transparency;
 pub mod transport_binding;
@@ -174,6 +142,8 @@ pub mod tree_verify;
 /// (purpose, environment) instead of hand-pinned per call site.
 #[cfg(feature = "std")]
 pub mod trust_anchor_store;
+#[cfg(all(feature = "std", feature = "pqc"))]
+pub mod trust_root;
 pub mod types;
 #[cfg(feature = "host")]
 pub mod unified;
@@ -182,7 +152,6 @@ pub mod utc;
 pub mod validation;
 #[cfg(feature = "host")]
 pub mod watchdog;
-pub mod witness_relation;
 
 #[cfg(feature = "host")]
 pub use attest_bundle::{
@@ -195,43 +164,20 @@ pub use canonical_subject::{
     require_canonical_subject, SubjectError, SubjectKind, CANONICAL_SUBJECT_ALG,
     CANONICAL_SUBJECT_PREFIX,
 };
-pub use ceg_error::{CegError, CegErrorCode};
 pub use ciris_crypto::constant_time_eq;
 #[cfg(feature = "host")]
 pub use config::VerifyConfig;
 #[cfg(feature = "host")]
 pub use engine::LicenseEngine;
 pub use error::VerifyError;
-#[cfg(feature = "std")]
-pub use federation_envelope::TransportEpochGuard;
-pub use federation_envelope::{
-    EnvelopePurpose, EnvelopeVerifyPolicy, FederationEnvelope, TransportIdentity,
-    ENVELOPE_DOMAIN_SEP, ENVELOPE_SCHEMA_VERSION,
-};
-pub use federation_keyset::{
-    federation_keyset_signing_bytes, FederationKeyset, FEDERATION_KEYSET_DOMAIN_SEP,
-    FEDERATION_KEYSET_SCHEMA_VERSION,
-};
 pub use federation_provenance::{
     AttestationEntry, FederationProvenance, FederationProvenanceBuilder, Score,
 };
-pub use holds_bytes::{verify_holds_bytes, HoldsBytesError};
 #[cfg(feature = "host")]
 pub use keys::{
     derive_symmetric_key, derive_transport_identity, DERIVED_KEY_LEN, TRANSPORT_SEED_LEN,
 };
 pub use license::{LicenseDetails, LicenseStatus, LicenseType};
-pub use locale_merkle::{
-    locale_leaf_to_attestation_entries, merkle_root, parent_hash, verify_locale_inclusion,
-    LocaleInclusionProof, LocaleLeaf, LOCALE_LEAF_DOMAIN_V2, RFC6962_LEAF_PREFIX,
-    RFC6962_PARENT_PREFIX,
-};
-pub use reconsider_dos::{
-    ActorBudget, ActorBudgetExhausted, EventRateLimit, EventRateLimited, FilingOutcome,
-    HarassmentClusterDetected, HarassmentClusterSignal, ReconsiderDosGuard, ReconsiderRejection,
-    DEFAULT_ACTOR_BUDGET, DEFAULT_BUDGET_WINDOW_MS, DEFAULT_EVENT_RATE_LIMIT,
-    DEFAULT_HARASSMENT_CLUSTER_THRESHOLD,
-};
 #[cfg(feature = "host")]
 pub use security::file_integrity::{
     check_available as check_available_agent_integrity, check_full as check_agent_integrity,
@@ -240,10 +186,6 @@ pub use security::file_integrity::{
 };
 #[cfg(feature = "host")]
 pub use security::{IntegrityChecker, IntegrityStatus};
-pub use threshold::{
-    verify_threshold_signatures, verify_threshold_signatures_with_policy, HybridPolicy,
-    ThresholdError, ThresholdMember, ThresholdSignature,
-};
 pub use transparency::{
     hash_leaf, hash_node, verify_consistency, verify_inclusion, ConsistencyProof, MerkleProof,
     ProofChain, SignedTreeHead, TransparencyEntry, TransparencyError, TransparencyLeaf,
@@ -260,10 +202,6 @@ pub use types::{
 };
 #[cfg(feature = "host")]
 pub use watchdog::ShutdownWatchdog;
-pub use witness_relation::{
-    admit_attestation, admit_with_declared_relation, AdmissionDecision, EnvelopeMetadata,
-    OversightMode, WitnessRelation,
-};
 
 // Audit trail verification
 #[cfg(feature = "host")]

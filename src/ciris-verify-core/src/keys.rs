@@ -105,7 +105,7 @@ pub fn derive_symmetric_key(
 /// stays transport-agnostic: the transport layer (CIRISEdge / Reticulum)
 /// instantiates the actual x25519 + ed25519 identity from these 32
 /// bytes. CIRISVerify owns the *derivation*; edge owns the transport
-/// *semantics* — the same layering as [`crate::federation_envelope`].
+/// *semantics*.
 ///
 /// `interface` domain-separates a multi-homed member's transport seeds:
 /// one member, one identity, but reachable on several interfaces (e.g.

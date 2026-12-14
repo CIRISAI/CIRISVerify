@@ -377,13 +377,14 @@ message SoftwareAttestation {
 // TRUST-ROOT VALIDATION (CC 5.3.4)
 // =============================================================================
 //
-// Each trust-root host serves a GenesisBundle (GET /v1/trust-root/bundle,
-// registry alias /v1/steward-key). Each bundle is verified on its own against
-// the accord holders baked into this binary: max(carried M, strict majority of
-// the baked roster) distinct hybrid authorizations over the authorization
-// digest. The highest verified version is selected; two verified bundles at
-// one version with different fingerprints are equivocation (fail closed).
-// One verified host suffices; DNS is not a source.
+// The trust root is the edition-2 genesis bundle (CC 2.6.1.11) the accord
+// holders signed, read against their composite-key thumbprints baked into this
+// binary. The binary carries that genesis, so the root is read with no host.
+// Each trust-root host is asked GET /v1/trust-root/statements and its answer is
+// read on its own under the same anchor; a host that is down, holds no root or
+// serves statements that do not verify takes nothing away. Two Valid first
+// bundles under the anchor are a fork: no root (fail closed). DNS is not a
+// source.
 
 message SourceValidation {
   reserved 1, 2, 3, 5, 6, 10, 11;
@@ -399,6 +400,14 @@ message SourceValidation {
 
   // The selected trust root, when one was selected
   TrustRoot trust_root = 13;
+
+  // A trust root was selected (exactly when trust_root is set). Reads no
+  // other attestation level.
+  bool trust_root_verified = 14;
+
+  // On a fork (overall_status SOURCES_DISAGREE): each Valid first bundle as
+  // sha256:<object id>, sorted. Empty otherwise.
+  repeated string forked_bundle_fingerprints = 15;
 }
 
 message SourceResult {
@@ -412,7 +421,7 @@ message SourceResult {
   // Did the host answer?
   bool reachable = 2;
 
-  // Did it serve a GenesisBundle that verifies against the baked holders?
+  // Did it serve a genesis that reads Valid under the baked anchor?
   bool valid = 3;
 
   // Timestamp when this source was checked
@@ -421,29 +430,41 @@ message SourceResult {
   // Error message if check failed
   string error = 7;
 
-  // sha256:<hex> over JCS(bundle) of the verified bundle
+  // Why the host served no root: earlier_format, no_trust_root,
+  // verification_failed, response_malformed, or a network category (timeout,
+  // dns_resolution, tls_error, ...)
+  string error_category = 8;
+
+  // sha256:<object id> of the genesis the host served, when one reads Valid
   string bundle_fingerprint = 12;
 }
 
 message TrustRoot {
+  reserved 3;
+  reserved "charter_root_key_id";
+
+  // The bundle's version: 1 for a first bundle
   uint32 version = 1;
   string family_key_id = 2;
-  // attested_key_id of the verified genesis-charter row
-  string charter_root_key_id = 3;
-  // Baked holders whose authorization verified
+  // The holders whose statements over the bundle counted, by identity reference
   repeated string authorized_by = 4;
+  // How many holders' statements the bundle needed
   uint32 threshold = 5;
+  // sha256:<the bundle's object id>
   string bundle_fingerprint = 6;
+  // The serve seats the bundle names, by identity reference
   repeated string serve_node_key_ids = 7;
+  // The root is the genesis this binary carries, read with no host
+  bool baked = 8;
 }
 
 enum ValidationStatus {
   VALIDATION_STATUS_UNSPECIFIED = 0;
   ALL_SOURCES_AGREE = 1;          // A root was selected and every host served it
-  PARTIAL_AGREEMENT = 2;          // A root was selected; some hosts failed or were superseded
-  SOURCES_DISAGREE = 3;           // Equivocation: two verified bundles at one version
-  NO_SOURCES_REACHABLE = 4;       // No host reachable: no root
-  VALIDATION_ERROR = 5;           // Hosts answered, none verified: no root
+  PARTIAL_AGREEMENT = 2;          // A root was selected; not every host served it
+  SOURCES_DISAGREE = 3;           // A fork: two Valid first bundles under the anchor; no root
+  NO_SOURCES_REACHABLE = 4;       // No root, and no host reachable
+  VALIDATION_ERROR = 5;           // No root, and some host answered
 }
 
 // =============================================================================

@@ -531,14 +531,22 @@ pub struct TrustRootSourceCheck {
     pub endpoint: String,
     /// Did the host answer?
     pub reachable: bool,
-    /// Did it serve a GenesisBundle that verifies against the baked holders?
+    /// Did it serve a genesis that reads Valid under this build's anchor?
     pub verified: bool,
-    /// `sha256:<hex>` of the verified bundle.
+    /// `sha256:` and the object id of the genesis it served, when one reads
+    /// Valid. Equal to the root's `bundle_fingerprint` when the host serves
+    /// the root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle_fingerprint: Option<String>,
     /// Failure message, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The failure's category, if any. For a host that answered:
+    /// `earlier_format` (it does not serve this format), `no_trust_root` (it
+    /// holds none), `verification_failed`, `response_malformed`. For one that
+    /// did not: a network category (`timeout`, `dns_resolution`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_category: Option<String>,
 }
 
 /// Trust-root validation result in a full attestation (CC 5.3.4).
@@ -549,6 +557,17 @@ pub struct SourceCheckResult {
     /// The selected trust root, if one was selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_root: Option<crate::types::TrustRootSummary>,
+    /// A trust root was selected: a genesis bundle reads Valid under the
+    /// build's anchor and no source showed a second one. `true` exactly when
+    /// `trust_root` is present; carried so a reader need not infer it from
+    /// absence. It does not depend on any other attestation level.
+    #[serde(default)]
+    pub trust_root_verified: bool,
+    /// When two genesis bundles by the same holders both read Valid (a fork;
+    /// `validation_status` is `SourcesDisagree` and no root is selected):
+    /// each as `sha256:` and its object id, sorted. Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forked_bundle_fingerprints: Vec<String>,
     /// Overall validation status.
     pub validation_status: String,
 }
@@ -560,17 +579,34 @@ impl SourceCheckResult {
         Self {
             sources: Vec::new(),
             trust_root: None,
+            trust_root_verified: false,
+            forked_bundle_fingerprints: Vec::new(),
             validation_status: status.to_string(),
         }
     }
 
-    /// A trust root was selected (the L3 registry-consensus bar).
+    /// A result for when no host could be asked: the root is the build's own
+    /// genesis, read on the device, and no host is reported.
+    #[must_use]
+    pub fn no_host_asked(status: &str) -> Self {
+        let trust_root = crate::validation::select_trust_root(Vec::new()).summary();
+        Self {
+            sources: Vec::new(),
+            trust_root_verified: trust_root.is_some(),
+            trust_root,
+            forked_bundle_fingerprints: Vec::new(),
+            validation_status: status.to_string(),
+        }
+    }
+
+    /// A trust root was selected (the L3 bar). The field of the same name
+    /// carries this on the wire.
     #[must_use]
     pub fn trust_root_verified(&self) -> bool {
         self.trust_root.is_some()
     }
 
-    /// How many hosts served a bundle that verified.
+    /// How many hosts served a genesis that reads Valid.
     #[must_use]
     pub fn verified_count(&self) -> usize {
         self.sources.iter().filter(|s| s.verified).count()
@@ -587,14 +623,14 @@ impl From<&ValidationResult> for SourceCheckResult {
                     endpoint: s.endpoint.clone(),
                     reachable: s.reachable(),
                     verified: s.verified().is_some(),
-                    bundle_fingerprint: s.verified().map(|b| b.bundle_fingerprint.clone()),
+                    bundle_fingerprint: s.fingerprint(),
                     error: s.error().map(str::to_string),
+                    error_category: s.error_category().0,
                 })
                 .collect(),
-            trust_root: v
-                .trust_root
-                .as_ref()
-                .map(crate::types::TrustRootSummary::from),
+            trust_root: v.summary(),
+            trust_root_verified: v.has_trust_root(),
+            forked_bundle_fingerprints: v.forked_fingerprints(),
             validation_status: format!("{:?}", v.status),
         }
     }
@@ -604,8 +640,7 @@ impl From<&ValidationResult> for SourceCheckResult {
 ///
 /// Runs all verification checks and returns a comprehensive result.
 pub struct UnifiedAttestationEngine {
-    /// Configuration (reserved for future use).
-    #[allow(dead_code)]
+    /// Configuration.
     config: VerifyConfig,
     /// Trust-root validator (CC 5.3.4).
     trust_root_validator: TrustRootValidator,
@@ -854,7 +889,7 @@ impl UnifiedAttestationEngine {
             file_integrity: None,
             python_integrity: None,
             module_integrity: None,
-            sources: SourceCheckResult::not_run("NetworkUnavailable"),
+            sources: SourceCheckResult::no_host_asked("NetworkUnavailable"),
             audit_trail: None,
             checks_passed: 0,
             checks_total: 0,
@@ -1048,7 +1083,7 @@ impl UnifiedAttestationEngine {
             },
             // 4. Trust-root validation (CC 5.3.4)
             async {
-                info!("VERIFY STEP 4/5 STARTING: Trust-root validation (GenesisBundle)");
+                info!("VERIFY STEP 4/5 STARTING: Trust-root validation (genesis bundle)");
                 let result = self.trust_root_validator.validate_trust_root().await;
                 info!(
                     "VERIFY STEP 4/5 COMPLETE: {}/{} trust-root hosts reachable, root {}",
@@ -1393,9 +1428,9 @@ impl UnifiedAttestationEngine {
                 "  {}: {} (reachable={})\n",
                 src.endpoint,
                 if src.verified {
-                    "✓ verified"
+                    "✓ serves a verified genesis"
                 } else {
-                    "✗ FAIL"
+                    "✗ no verified genesis"
                 },
                 src.reachable
             ));
@@ -1405,8 +1440,16 @@ impl UnifiedAttestationEngine {
         }
         match &sources.trust_root {
             Some(root) => diagnostics.push_str(&format!(
-                "  Root: {} v{} authorized by {:?} (threshold {})\n",
-                root.bundle_fingerprint, root.version, root.authorized_by, root.threshold
+                "  Root: {} v{} authorized by {:?} (threshold {}){}\n",
+                root.bundle_fingerprint,
+                root.version,
+                root.authorized_by,
+                root.threshold,
+                if root.baked {
+                    ", read from this build's own genesis"
+                } else {
+                    ""
+                }
             )),
             None => diagnostics.push_str("  Root: none selected\n"),
         }
@@ -2037,8 +2080,8 @@ impl UnifiedAttestationEngine {
         // At the engine level, L2 does NOT pass - it requires explicit device attestation.
         // The FFI layer will set l2_pass = l1_pass && da.verified when device attestation exists.
         let l2_pass = false;
-        // L3: a trust root was selected — a GenesisBundle that verifies
-        // against the baked accord holders (CC 5.3.4).
+        // L3: a trust root was selected — a genesis bundle that reads Valid
+        // under the baked accord holders' thumbprints (CC 5.3.4).
         let l3_pass = l2_pass && sources.trust_root_verified();
         // L4: File integrity (MUST be checked and valid - if not checked, level caps at L3)
         // Use module_integrity (unified) which properly handles server-only files.
@@ -2943,30 +2986,57 @@ mod tests {
 
     #[test]
     fn test_source_check_result() {
-        use crate::validation::{select_trust_root, SourceOutcome, SourceReport};
-        let root = crate::genesis_bundle::verify_genesis_bundle(
-            &serde_json::from_str(include_str!(
-                "../tests/vectors/genesis_bundle/v4_persist_v59_1_0.json"
-            ))
-            .unwrap(),
-        )
-        .unwrap();
+        use crate::https::TrustRootAnswer;
+        use crate::validation::{select_trust_root, source_report_from_answer};
         let validation = select_trust_root(vec![
-            SourceReport {
-                endpoint: "https://a".into(),
-                outcome: SourceOutcome::Verified(Box::new(root)),
-            },
-            SourceReport {
-                endpoint: "https://b".into(),
-                outcome: SourceOutcome::Unreachable("timeout".into()),
-            },
+            source_report_from_answer(
+                "https://a".into(),
+                Ok(TrustRootAnswer::Statements(
+                    crate::trust_root::baked_statements(),
+                )),
+            ),
+            source_report_from_answer("https://b".into(), Err("timeout".into())),
+            source_report_from_answer(
+                "https://c".into(),
+                Ok(TrustRootAnswer::NotServed("HTTP 404".into())),
+            ),
         ]);
         let result = SourceCheckResult::from(&validation);
         assert!(result.trust_root_verified());
         assert_eq!(result.verified_count(), 1);
-        assert_eq!(result.sources.len(), 2);
+        assert_eq!(result.sources.len(), 3);
         assert!(!result.sources[1].reachable);
         assert_eq!(result.validation_status, "PartialAgreement");
+        // A host that serves the root names it exactly as the root is named.
+        let root = result.trust_root.as_ref().expect("a root");
+        assert!(root.baked);
+        assert_eq!(
+            result.sources[0].bundle_fingerprint.as_deref(),
+            Some(root.bundle_fingerprint.as_str())
+        );
+        assert_eq!(result.sources[0].error_category, None);
+        assert_eq!(result.sources[1].error_category.as_deref(), Some("timeout"));
+        assert_eq!(
+            result.sources[2].error_category.as_deref(),
+            Some("earlier_format")
+        );
+        // On the wire the host entries keep their names.
+        let wire = serde_json::to_value(&result).unwrap();
+        assert_eq!(wire["sources"][0]["verified"], true);
+        assert_eq!(wire["sources"][2]["reachable"], true);
+        assert_eq!(wire["sources"][2]["verified"], false);
+        assert_eq!(wire["trust_root"]["baked"], true);
+        assert_eq!(wire["trust_root_verified"], true);
+        assert!(wire.get("forked_bundle_fingerprints").is_none());
+        // The field and the method are one fact, however the result is made.
+        for made in [
+            result.clone(),
+            SourceCheckResult::not_run("Timeout"),
+            SourceCheckResult::no_host_asked("NetworkUnavailable"),
+        ] {
+            assert_eq!(made.trust_root_verified, made.trust_root_verified());
+        }
+        assert!(!SourceCheckResult::not_run("Timeout").trust_root_verified);
     }
 
     #[test]
@@ -3456,7 +3526,10 @@ mod tests {
         assert_eq!(result.registry_key_status, "network_unavailable");
         assert_eq!(result.sources.validation_status, "NetworkUnavailable");
         assert!(result.sources.sources.is_empty());
-        assert!(!result.sources.trust_root_verified());
+        // The root is the build's own genesis: no network is needed to read
+        // it, so the network being down does not take it away.
+        assert!(result.sources.trust_root_verified());
+        assert!(result.sources.trust_root.as_ref().is_some_and(|r| r.baked));
         assert_eq!(result.checks_passed, 0);
         assert_eq!(result.checks_total, 0);
         assert!(result.diagnostics.contains("Network unavailable"));

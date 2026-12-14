@@ -1,32 +1,35 @@
-//! Trust-root validation: which GenesisBundle this node trusts (CC 5.3.4).
+//! Trust-root validation: the root this node trusts, and which hosts serve
+//! it (CC 5.3.4).
 //!
-//! Every configured HTTPS host is asked for its GenesisBundle, each bundle is
-//! verified on its own against the accord holders baked into this binary
-//! ([`crate::genesis_bundle::verify_genesis_bundle`]), and one is selected by
-//! the CC 3.2 T8(ii) rule:
+//! The root is read from the genesis this build carries, against the accord
+//! holders' thumbprints baked beside it ([`crate::trust_root`]). No host is
+//! needed for that.
 //!
-//! 1. a bundle counts only if it verifies;
-//! 2. among those, the highest `version` is the successor;
-//! 3. two verified bundles at that version with different fingerprints are an
-//!    **equivocation**: fail closed and trust neither. `produced_at` breaks no
-//!    tie ("an instant selects nothing").
+//! Every configured HTTPS host is then asked for its trust-root statements,
+//! and each answer is read on its own under the same anchor. The rule over
+//! the build's own reading and the hosts' ([`select_over`]):
 //!
-//! A holder-quorum-signed bundle is authoritative on its own, so extra hosts
-//! add availability, not trust: one verified source is enough. DNS is not a
-//! trust-root source, and there is no single "steward key": the registry key
-//! has no standing.
+//! 1. a bundle counts only if it reads Valid;
+//! 2. one Valid first bundle is the root, whoever supplied it;
+//! 3. two Valid first bundles are a fork of the genesis: fail closed and
+//!    trust neither (CC 3.2 T8(ii)).
+//!
+//! A host that is down, holds no root, or does not serve this format takes
+//! nothing away: the statements are public, so a host adds availability and
+//! not trust. What a host can do is show a second genesis by the same
+//! holders, and that is rule 3. DNS is not a source, and there is no single
+//! "steward key".
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use tracing::{debug, error, info, instrument, warn};
 
-use crate::error::VerifyError;
-use crate::genesis_bundle::{verify_genesis_bundle, GenesisBundleError, VerifiedGenesisBundle};
-use crate::https::query_trust_root;
+use crate::edition2::genesis::{Anchor, GenesisPlacement};
+use crate::https::{query_trust_root, TrustRootAnswer};
+use crate::trust_root::{self, Selection, SourceReading, TrustRoot};
 use crate::types::ValidationStatus;
 
-/// Fetches and selects the trust root.
+/// Fetches the hosts' statements and selects the trust root.
 pub struct TrustRootValidator {
     endpoints: Vec<String>,
     timeout: Duration,
@@ -42,11 +45,40 @@ pub struct TrustRootValidator {
 pub enum ConsensusPosture {
     /// A trust root was selected and every host served it.
     Healthy = 1,
-    /// A trust root was selected, but some hosts failed or served another
-    /// bundle; or none was selected.
+    /// A trust root was selected and some host did not serve it; or none
+    /// was selected.
     Degraded = 2,
-    /// Two verified bundles at the same version — equivocation.
+    /// Two Valid first bundles: a fork of the genesis.
     Conflict = 3,
+}
+
+/// Why a host that answered served no root this reader takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RefusalKind {
+    /// The host does not serve the edition-2 trust root: nothing at the
+    /// path, or a body with no `statements` array.
+    EarlierFormat,
+    /// The host serves the route and holds no root.
+    NoTrustRoot,
+    /// The host served statements, and no genesis among them reads Valid
+    /// under this build's anchor.
+    VerificationFailed,
+    /// The body is not what the route promises.
+    ResponseMalformed,
+}
+
+impl RefusalKind {
+    /// The category a caller shows (`error_category` on the wire).
+    #[must_use]
+    pub const fn category(self) -> &'static str {
+        match self {
+            Self::EarlierFormat => "earlier_format",
+            Self::NoTrustRoot => "no_trust_root",
+            Self::VerificationFailed => "verification_failed",
+            Self::ResponseMalformed => "response_malformed",
+        }
+    }
 }
 
 /// What one host returned.
@@ -54,10 +86,10 @@ pub enum ConsensusPosture {
 pub enum SourceOutcome {
     /// The host could not be reached or did not answer usably.
     Unreachable(String),
-    /// The host answered, but its bundle did not verify.
-    Refused(String),
-    /// The host served a bundle that verified.
-    Verified(Box<VerifiedGenesisBundle>),
+    /// The host answered, and served no root this reader takes.
+    Refused(RefusalKind, String),
+    /// The host served a genesis that reads Valid under this build's anchor.
+    Verified(Box<SourceReading>),
 }
 
 /// One host's report, as surfaced to callers.
@@ -76,11 +108,12 @@ impl SourceReport {
         !matches!(self.outcome, SourceOutcome::Unreachable(_))
     }
 
-    /// The verified bundle, if any.
+    /// What the host's statements read as, if a genesis among them reads
+    /// Valid.
     #[must_use]
-    pub fn verified(&self) -> Option<&VerifiedGenesisBundle> {
+    pub fn verified(&self) -> Option<&SourceReading> {
         match &self.outcome {
-            SourceOutcome::Verified(b) => Some(b),
+            SourceOutcome::Verified(reading) => Some(reading),
             _ => None,
         }
     }
@@ -89,9 +122,33 @@ impl SourceReport {
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         match &self.outcome {
-            SourceOutcome::Unreachable(e) | SourceOutcome::Refused(e) => Some(e),
+            SourceOutcome::Unreachable(e) | SourceOutcome::Refused(_, e) => Some(e),
             SourceOutcome::Verified(_) => None,
         }
+    }
+
+    /// The failure's category and its sanitized detail, if any: a
+    /// [`RefusalKind::category`] for a host that answered, a network
+    /// category ([`categorize_error`]) for one that did not.
+    #[must_use]
+    pub fn error_category(&self) -> (Option<String>, Option<String>) {
+        match &self.outcome {
+            SourceOutcome::Verified(_) => (None, None),
+            SourceOutcome::Unreachable(e) => categorize_error(&Some(e.clone())),
+            SourceOutcome::Refused(kind, e) => {
+                let (_, details) = categorize_error(&Some(e.clone()));
+                (Some(kind.category().to_owned()), details)
+            },
+        }
+    }
+
+    /// `sha256:` and the object id of the genesis the host served, when one
+    /// reads Valid. Equal to the selected root's
+    /// [`TrustRoot::fingerprint`] when the host serves that root.
+    #[must_use]
+    pub fn fingerprint(&self) -> Option<String> {
+        self.verified()
+            .and_then(|r| r.first_bundles().first().map(trust_root::fingerprint))
     }
 }
 
@@ -101,7 +158,13 @@ pub struct ValidationResult {
     /// Overall status.
     pub status: ValidationStatus,
     /// The selected trust root, when one was selected.
-    pub trust_root: Option<VerifiedGenesisBundle>,
+    pub trust_root: Option<TrustRoot>,
+    /// The selected root is the genesis this build carries, read with no
+    /// host.
+    pub baked: bool,
+    /// The Valid first bundles of a fork, by object id, sorted. Empty unless
+    /// the status is [`ValidationStatus::SourcesDisagree`].
+    pub fork: Vec<crate::edition2::Digest32>,
     /// One report per configured host, in configuration order.
     pub sources: Vec<SourceReport>,
 }
@@ -141,13 +204,39 @@ impl ValidationResult {
             .iter()
             .filter(|s| {
                 s.verified()
-                    .is_some_and(|b| b.bundle_fingerprint == root.bundle_fingerprint)
+                    .is_some_and(|r| r.serves(&root.bundle.object_id))
             })
             .count()
     }
-}
 
-impl ValidationResult {
+    /// The fork's bundles in their wire form (`sha256:` and the object id),
+    /// sorted. Empty unless two Valid first bundles were read.
+    #[must_use]
+    pub fn forked_fingerprints(&self) -> Vec<String> {
+        self.fork.iter().map(trust_root::fingerprint).collect()
+    }
+
+    /// The selected root in its wire form.
+    #[must_use]
+    pub fn summary(&self) -> Option<crate::types::TrustRootSummary> {
+        let root = self.trust_root.as_ref()?;
+        Some(crate::types::TrustRootSummary {
+            version: root.bundle.version,
+            family_key_id: root.bundle.family_key_id.clone(),
+            authorized_by: root.bundle.counted.clone(),
+            // A first bundle counts only where every holder signed it.
+            threshold: root.bundle.holders.len(),
+            bundle_fingerprint: root.fingerprint(),
+            serve_node_key_ids: root
+                .act_on
+                .seats
+                .iter()
+                .map(|s| s.identity_ref.clone())
+                .collect(),
+            baked: self.baked,
+        })
+    }
+
     /// The wire form ([`crate::types::ValidationResults`]): one entry per
     /// host plus the selected root.
     #[must_use]
@@ -157,25 +246,23 @@ impl ValidationResult {
                 .sources
                 .iter()
                 .map(|s| {
-                    let err = s.error().map(str::to_string);
-                    let (error_category, error_details) = categorize_error(&err);
+                    let (error_category, error_details) = s.error_category();
                     crate::types::SourceResult {
                         source: s.endpoint.clone(),
                         reachable: s.reachable(),
                         valid: s.verified().is_some(),
                         checked_at,
-                        error: err,
+                        error: s.error().map(str::to_string),
                         error_category,
                         error_details,
-                        bundle_fingerprint: s.verified().map(|b| b.bundle_fingerprint.clone()),
+                        bundle_fingerprint: s.fingerprint(),
                     }
                 })
                 .collect(),
             overall: self.status,
-            trust_root: self
-                .trust_root
-                .as_ref()
-                .map(crate::types::TrustRootSummary::from),
+            trust_root: self.summary(),
+            trust_root_verified: self.has_trust_root(),
+            forked_bundle_fingerprints: self.forked_fingerprints(),
         }
     }
 }
@@ -240,22 +327,61 @@ pub fn categorize_error(error: &Option<String>) -> (Option<String>, Option<Strin
 }
 
 /// Build one host's report from what a caller's own fetch returned: `Err` is
-/// the host being unreachable, `Ok` is the trust-root RESPONSE body (wrapper
-/// included). For callers that cannot use [`TrustRootValidator`]'s async fetch
-/// (the mobile blocking paths); verification and selection are the same.
+/// the host being unreachable, `Ok` is what it answered. For callers that
+/// cannot use [`TrustRootValidator`]'s async fetch (the mobile blocking
+/// paths); reading and selection are the same.
 #[must_use]
-pub fn source_report_from_response(
+pub fn source_report_from_answer(
     endpoint: String,
-    fetched: Result<serde_json::Value, String>,
+    fetched: Result<TrustRootAnswer, String>,
 ) -> SourceReport {
     let outcome = match fetched {
         Err(e) => SourceOutcome::Unreachable(e),
-        Ok(body) => match crate::https::bundle_from_response(&endpoint, body) {
-            Ok(bundle) => outcome_of_bundle(&bundle),
-            Err(e) => SourceOutcome::Refused(e.to_string()),
-        },
+        Ok(answer) => outcome_of_answer(
+            answer,
+            &trust_root::baked_anchor(),
+            trust_root::custody_roots(),
+        ),
     };
     SourceReport { endpoint, outcome }
+}
+
+/// Read one host's answer under `anchor`.
+#[must_use]
+pub fn outcome_of_answer(
+    answer: TrustRootAnswer,
+    anchor: &Anchor,
+    roots: &crate::trust_anchor_store::TrustAnchorStore,
+) -> SourceOutcome {
+    match answer {
+        TrustRootAnswer::NotServed(detail) => {
+            SourceOutcome::Refused(RefusalKind::EarlierFormat, detail)
+        },
+        TrustRootAnswer::Malformed(detail) => {
+            SourceOutcome::Refused(RefusalKind::ResponseMalformed, detail)
+        },
+        TrustRootAnswer::Statements(statements) if statements.is_empty() => SourceOutcome::Refused(
+            RefusalKind::NoTrustRoot,
+            "the host holds no trust root".to_owned(),
+        ),
+        TrustRootAnswer::Statements(statements) => {
+            let reading = trust_root::read_source(&statements, anchor, roots);
+            if reading.first_bundles().is_empty() {
+                SourceOutcome::Refused(
+                    RefusalKind::VerificationFailed,
+                    format!(
+                        "no genesis the host served reads Valid under this build's anchor ({})",
+                        reading
+                            .fault
+                            .as_deref()
+                            .unwrap_or("it served no genesis bundle statement")
+                    ),
+                )
+            } else {
+                SourceOutcome::Verified(Box::new(reading))
+            }
+        },
+    }
 }
 
 impl TrustRootValidator {
@@ -275,7 +401,8 @@ impl TrustRootValidator {
         &self.endpoints
     }
 
-    /// Fetch every host's bundle, verify each, and select the trust root.
+    /// Ask every host for its statements, read each answer, and select the
+    /// trust root.
     #[instrument(skip(self))]
     pub async fn validate_trust_root(&self) -> ValidationResult {
         let fetches = self.endpoints.iter().map(|ep| {
@@ -283,21 +410,25 @@ impl TrustRootValidator {
             let timeout = self.timeout;
             async move {
                 let fetched = tokio::time::timeout(timeout, query_trust_root(&ep, timeout)).await;
-                let outcome = match fetched {
-                    Err(_) => SourceOutcome::Unreachable("timeout".to_string()),
-                    Ok(Err(e)) => outcome_of_fetch_error(e),
-                    Ok(Ok(bundle)) => outcome_of_bundle(&bundle),
+                let fetched = match fetched {
+                    Err(_) => Err("timeout".to_string()),
+                    Ok(Err(e)) => Err(e.to_string()),
+                    Ok(Ok(answer)) => Ok(answer),
                 };
-                SourceReport {
-                    endpoint: ep,
-                    outcome,
-                }
+                source_report_from_answer(ep, fetched)
             }
         });
         let sources = futures::future::join_all(fetches).await;
         let result = select_trust_root(sources);
         self.report_posture(&result);
         result
+    }
+
+    /// Select the trust root with no host asked: the build's own genesis
+    /// alone. For a caller with no network.
+    #[must_use]
+    pub fn validate_offline(&self) -> ValidationResult {
+        select_trust_root(Vec::new())
     }
 
     fn report_posture(&self, result: &ValidationResult) -> bool {
@@ -315,23 +446,30 @@ impl TrustRootValidator {
         let root = result
             .trust_root
             .as_ref()
-            .map(|r| r.bundle_fingerprint.as_str())
-            .unwrap_or("none");
+            .map_or_else(|| "none".to_owned(), TrustRoot::fingerprint);
         match posture {
             ConsensusPosture::Conflict => error!(
                 status = ?result.status,
-                "SECURITY ALERT: trust-root hosts serve two different verified bundles at the \
-                 same version (equivocation) — trusting neither"
+                "SECURITY ALERT: two genesis bundles by the accord holders read Valid (a fork \
+                 of the genesis) — trusting neither"
+            ),
+            ConsensusPosture::Degraded if result.has_trust_root() => info!(
+                status = ?result.status,
+                reachable = result.reachable_count(),
+                agreeing = result.agreeing_count(),
+                configured = result.sources.len(),
+                trust_root = %root,
+                baked = result.baked,
+                "trust root selected; not every host serves it"
             ),
             ConsensusPosture::Degraded => warn!(
                 status = ?result.status,
                 reachable = result.reachable_count(),
                 configured = result.sources.len(),
-                trust_root = root,
-                "trust-root validation degraded"
+                "no trust root selected"
             ),
             ConsensusPosture::Healthy => info!(
-                trust_root = root,
+                trust_root = %root,
                 sources = result.sources.len(),
                 "trust-root validation healthy"
             ),
@@ -340,193 +478,305 @@ impl TrustRootValidator {
     }
 }
 
-fn outcome_of_fetch_error(e: VerifyError) -> SourceOutcome {
-    match e {
-        // The host answered with something that is not a trust-root response.
-        VerifyError::ResponseSchemaMismatch { .. } => SourceOutcome::Refused(e.to_string()),
-        other => SourceOutcome::Unreachable(other.to_string()),
-    }
-}
-
-fn outcome_of_bundle(bundle: &serde_json::Value) -> SourceOutcome {
-    match verify_genesis_bundle(bundle) {
-        Ok(v) => SourceOutcome::Verified(Box::new(v)),
-        Err(e @ GenesisBundleError::NoBakedRoster) => {
-            // A build without the baked genesis can verify nothing. Not the
-            // host's fault, but still no trust root.
-            SourceOutcome::Refused(e.to_string())
-        },
-        Err(e) => SourceOutcome::Refused(e.to_string()),
-    }
-}
-
-/// CC's selection rule over the hosts' reports (pure; see the module docs).
+/// The selection rule over this build's own genesis and the hosts' reports
+/// (see the module docs).
 #[must_use]
 pub fn select_trust_root(sources: Vec<SourceReport>) -> ValidationResult {
-    let verified: Vec<&VerifiedGenesisBundle> =
-        sources.iter().filter_map(|s| s.verified()).collect();
-    let reachable = sources.iter().filter(|s| s.reachable()).count();
+    select_over(
+        trust_root::baked_reading(),
+        &trust_root::baked_anchor(),
+        sources,
+    )
+}
 
-    let Some(top_version) = verified.iter().map(|b| b.version).max() else {
-        let status = if reachable == 0 {
-            ValidationStatus::NoSourcesReachable
-        } else {
-            ValidationStatus::ValidationError
-        };
-        return ValidationResult {
-            status,
-            trust_root: None,
-            sources,
-        };
+/// The selection rule over `own` (what the reader holds itself) and the
+/// hosts' reports, under `anchor`. Pure.
+#[must_use]
+pub fn select_over(
+    own: &SourceReading,
+    anchor: &Anchor,
+    sources: Vec<SourceReport>,
+) -> ValidationResult {
+    let selection = {
+        let valid: Vec<&GenesisPlacement> = own
+            .valid
+            .iter()
+            .chain(
+                sources
+                    .iter()
+                    .filter_map(SourceReport::verified)
+                    .flat_map(|r| r.valid.iter()),
+            )
+            .collect();
+        trust_root::select(&valid, anchor)
     };
-
-    let mut at_top: BTreeMap<&str, &VerifiedGenesisBundle> = BTreeMap::new();
-    for b in verified.iter().filter(|b| b.version == top_version) {
-        at_top.insert(b.bundle_fingerprint.as_str(), b);
-    }
-    if at_top.len() > 1 {
-        return ValidationResult {
+    match selection {
+        Selection::Root(root) => {
+            let id = root.bundle.object_id;
+            let every_host_served_it = !sources.is_empty()
+                && sources
+                    .iter()
+                    .all(|s| s.verified().is_some_and(|r| r.serves(&id)));
+            ValidationResult {
+                status: if every_host_served_it {
+                    ValidationStatus::AllSourcesAgree
+                } else {
+                    ValidationStatus::PartialAgreement
+                },
+                baked: own.serves(&id),
+                trust_root: Some(*root),
+                fork: Vec::new(),
+                sources,
+            }
+        },
+        Selection::Fork(fork) => ValidationResult {
             status: ValidationStatus::SourcesDisagree,
             trust_root: None,
+            baked: false,
+            fork,
             sources,
-        };
-    }
-    let root = (*at_top.values().next().expect("non-empty")).clone();
-    let every_host_served_it = sources.iter().all(|s| {
-        s.verified()
-            .is_some_and(|b| b.bundle_fingerprint == root.bundle_fingerprint)
-    });
-    ValidationResult {
-        status: if every_host_served_it {
-            ValidationStatus::AllSourcesAgree
-        } else {
-            ValidationStatus::PartialAgreement
         },
-        trust_root: Some(root),
-        sources,
+        Selection::None => {
+            let reachable = sources.iter().filter(|s| s.reachable()).count();
+            ValidationResult {
+                status: if reachable == 0 {
+                    ValidationStatus::NoSourcesReachable
+                } else {
+                    ValidationStatus::ValidationError
+                },
+                trust_root: None,
+                baked: false,
+                fork: Vec::new(),
+                sources,
+            }
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::genesis_bundle::verify_genesis_bundle;
+    use crate::trust_root::{
+        baked_anchor, baked_reading, baked_statements, custody_roots, BAKED_GENESIS_OBJECT_ID,
+    };
 
-    const V4: &str = include_str!("../tests/vectors/genesis_bundle/v4_persist_v59_1_0.json");
-
-    fn root() -> VerifiedGenesisBundle {
-        verify_genesis_bundle(&serde_json::from_str(V4).unwrap()).unwrap()
+    fn report(endpoint: &str, answer: TrustRootAnswer) -> SourceReport {
+        source_report_from_answer(endpoint.to_owned(), Ok(answer))
     }
 
-    fn with(version: u32, fp: &str) -> VerifiedGenesisBundle {
-        let mut b = root();
-        b.version = version;
-        b.bundle_fingerprint = fp.to_string();
-        b
+    fn serving(endpoint: &str) -> SourceReport {
+        report(endpoint, TrustRootAnswer::Statements(baked_statements()))
     }
 
-    fn verified(ep: &str, b: VerifiedGenesisBundle) -> SourceReport {
-        SourceReport {
-            endpoint: ep.into(),
-            outcome: SourceOutcome::Verified(Box::new(b)),
-        }
+    fn down(endpoint: &str) -> SourceReport {
+        source_report_from_answer(endpoint.to_owned(), Err("connection refused".to_owned()))
     }
 
-    fn down(ep: &str) -> SourceReport {
-        SourceReport {
-            endpoint: ep.into(),
-            outcome: SourceOutcome::Unreachable("timeout".into()),
-        }
-    }
-
-    fn refused(ep: &str) -> SourceReport {
-        SourceReport {
-            endpoint: ep.into(),
-            outcome: SourceOutcome::Refused("quorum not met".into()),
-        }
+    fn earlier(endpoint: &str) -> SourceReport {
+        report(
+            endpoint,
+            TrustRootAnswer::NotServed("HTTP 404 Not Found".to_owned()),
+        )
     }
 
     #[test]
-    fn every_host_serving_one_verified_bundle_agrees() {
-        let r = select_trust_root(vec![
-            verified("a", root()),
-            verified("b", root()),
-            verified("c", root()),
-        ]);
+    fn the_baked_genesis_is_the_root_with_no_host() {
+        let r = select_trust_root(Vec::new());
+        assert_eq!(r.status, ValidationStatus::PartialAgreement);
+        assert!(r.baked);
+        assert_eq!(r.agreeing_count(), 0);
+        let summary = r.summary().expect("a root");
+        assert_eq!(summary.version, 1);
+        assert_eq!(summary.family_key_id, "humanity-accord");
+        assert_eq!(summary.authorized_by.len(), 3);
+        assert_eq!(summary.threshold, 3);
+        assert_eq!(summary.serve_node_key_ids.len(), 1);
+        assert!(summary.baked);
+        assert_eq!(
+            summary.bundle_fingerprint,
+            format!("sha256:{}", hex::encode(BAKED_GENESIS_OBJECT_ID))
+        );
+    }
+
+    #[test]
+    fn every_host_serving_the_root_is_all_agree() {
+        let r = select_trust_root(vec![serving("a"), serving("b")]);
         assert_eq!(r.status, ValidationStatus::AllSourcesAgree);
-        assert_eq!(r.agreeing_count(), 3);
+        assert_eq!(r.agreeing_count(), 2);
+        assert!(r.baked);
+        // A host's fingerprint is the root's, as a string.
+        let root = r.summary().expect("a root").bundle_fingerprint;
+        for s in &r.sources {
+            assert_eq!(s.fingerprint().as_deref(), Some(root.as_str()));
+        }
     }
 
-    /// A holder-quorum bundle is authoritative on its own: one host is enough.
     #[test]
-    fn one_verified_host_is_enough() {
-        let r = select_trust_root(vec![verified("a", root()), down("b"), refused("c")]);
+    fn a_host_down_or_on_the_earlier_format_takes_nothing_away() {
+        let r = select_trust_root(vec![earlier("a"), down("b"), serving("c")]);
+        assert_eq!(r.status, ValidationStatus::PartialAgreement);
+        assert!(r.has_trust_root());
+        assert_eq!(r.reachable_count(), 2);
+        assert_eq!(r.agreeing_count(), 1);
+
+        let r = select_trust_root(vec![earlier("a"), earlier("b"), earlier("c")]);
+        assert_eq!(r.status, ValidationStatus::PartialAgreement);
+        assert!(r.has_trust_root());
+        assert_eq!(r.agreeing_count(), 0);
+
+        let r = select_trust_root(vec![down("a"), down("b")]);
         assert_eq!(r.status, ValidationStatus::PartialAgreement);
         assert!(r.has_trust_root());
     }
 
     #[test]
-    fn the_higher_version_is_the_successor_not_a_conflict() {
-        let r = select_trust_root(vec![
-            verified("a", with(4, "sha256:old")),
-            verified("b", with(5, "sha256:new")),
-        ]);
-        assert_eq!(r.status, ValidationStatus::PartialAgreement);
-        assert_eq!(r.trust_root.unwrap().bundle_fingerprint, "sha256:new");
-    }
-
-    /// CC 3.2 T8(ii): equal version, different fingerprint is equivocation,
-    /// and nothing — least of all `produced_at` — breaks the tie.
-    #[test]
-    fn equal_version_different_fingerprint_is_equivocation() {
-        let mut later = with(4, "sha256:b");
-        later.produced_at = "2099-01-01T00:00:00Z".into();
-        let r = select_trust_root(vec![
-            verified("a", with(4, "sha256:a")),
-            verified("b", later),
-        ]);
-        assert_eq!(r.status, ValidationStatus::SourcesDisagree);
-        assert!(r.trust_root.is_none());
-        assert!(r.is_security_alert());
-    }
-
-    #[test]
-    fn nothing_verified_is_an_error_when_hosts_answered_and_offline_when_not() {
-        assert_eq!(
-            select_trust_root(vec![refused("a"), down("b")]).status,
-            ValidationStatus::ValidationError
-        );
-        assert_eq!(
-            select_trust_root(vec![down("a"), down("b")]).status,
-            ValidationStatus::NoSourcesReachable
-        );
-    }
-
-    #[test]
-    fn a_tampered_bundle_from_one_host_does_not_unseat_the_root() {
-        let mut bad: serde_json::Value = serde_json::from_str(V4).unwrap();
-        bad["produced_at"] = "2026-10-05T00:00:00Z".into();
-        let r = select_trust_root(vec![
-            verified("a", root()),
-            SourceReport {
-                endpoint: "b".into(),
-                outcome: outcome_of_bundle(&bad),
-            },
-        ]);
-        assert_eq!(r.status, ValidationStatus::PartialAgreement);
-        assert!(matches!(r.sources[1].outcome, SourceOutcome::Refused(_)));
-    }
-
-    #[test]
-    fn posture_is_reported_on_transitions_not_every_cycle() {
-        let v = TrustRootValidator::new(vec![], Duration::from_secs(1));
-        let healthy = select_trust_root(vec![verified("a", root())]);
-        assert!(v.report_posture(&healthy));
-        for _ in 0..50 {
-            assert!(!v.report_posture(&healthy));
+    fn each_refusal_has_its_category() {
+        let cases = [
+            (earlier("a"), "earlier_format"),
+            (
+                report("a", TrustRootAnswer::Statements(Vec::new())),
+                "no_trust_root",
+            ),
+            (
+                report("a", TrustRootAnswer::Statements(vec![vec![0xff; 8]])),
+                "verification_failed",
+            ),
+            (
+                report("a", TrustRootAnswer::Malformed("not JSON".to_owned())),
+                "response_malformed",
+            ),
+        ];
+        for (source, category) in cases {
+            assert!(source.reachable());
+            assert!(source.verified().is_none());
+            assert_eq!(source.error_category().0.as_deref(), Some(category));
+            assert_eq!(source.fingerprint(), None);
         }
-        let down_r = select_trust_root(vec![down("a")]);
-        assert!(v.report_posture(&down_r));
+        assert_eq!(
+            down("a").error_category().0.as_deref(),
+            Some("connection_refused")
+        );
+        assert!(!down("a").reachable());
+    }
+
+    #[test]
+    fn statements_that_do_not_verify_are_a_refusal_not_a_root() {
+        let mut statements = baked_statements();
+        let last = statements.len() - 1;
+        let end = statements[last].len() - 1;
+        statements[last][end] ^= 0x01;
+        let source = report("a", TrustRootAnswer::Statements(statements));
+        assert!(matches!(
+            source.outcome,
+            SourceOutcome::Refused(RefusalKind::VerificationFailed, _)
+        ));
+        // The build's own genesis still selects the root.
+        let r = select_trust_root(vec![source]);
+        assert_eq!(r.status, ValidationStatus::PartialAgreement);
+        assert!(r.baked);
+    }
+
+    #[test]
+    fn with_no_genesis_of_its_own_a_reader_takes_a_hosts() {
+        let none = SourceReading::default();
+        let r = select_over(&none, &baked_anchor(), vec![serving("a"), down("b")]);
+        assert_eq!(r.status, ValidationStatus::PartialAgreement);
+        assert!(r.has_trust_root());
+        assert!(!r.baked);
+
+        let r = select_over(&none, &baked_anchor(), vec![earlier("a"), down("b")]);
+        assert_eq!(r.status, ValidationStatus::ValidationError);
+        assert!(!r.has_trust_root());
+
+        let r = select_over(&none, &baked_anchor(), vec![down("a"), down("b")]);
+        assert_eq!(r.status, ValidationStatus::NoSourcesReachable);
+        assert!(!r.has_trust_root());
+    }
+
+    /// A host whose statements gave a second genesis by the same holders,
+    /// as the reader would hold it once it read Valid.
+    fn serving_another_genesis(endpoint: &str) -> SourceReport {
+        let mut other = baked_reading().valid[0].clone();
+        other.object_id = [0x5a; 32];
+        SourceReport {
+            endpoint: endpoint.to_owned(),
+            outcome: SourceOutcome::Verified(Box::new(SourceReading {
+                valid: vec![other],
+                fault: None,
+                skipped: 0,
+            })),
+        }
+    }
+
+    #[test]
+    fn a_second_genesis_by_the_same_holders_selects_nothing() {
+        let r = select_trust_root(vec![serving("a"), serving_another_genesis("b")]);
+        assert_eq!(r.status, ValidationStatus::SourcesDisagree);
+        assert!(!r.has_trust_root());
+        assert!(!r.baked);
+        assert!(r.is_security_alert());
+        assert_eq!(r.agreeing_count(), 0);
+        assert_eq!(r.summary(), None);
+        let mut both = vec![
+            format!("sha256:{}", hex::encode(BAKED_GENESIS_OBJECT_ID)),
+            format!("sha256:{}", hex::encode([0x5a; 32])),
+        ];
+        both.sort();
+        assert_eq!(r.forked_fingerprints(), both);
+        let wire = r.to_validation_results(0);
+        assert!(!wire.trust_root_verified);
+        assert_eq!(wire.forked_bundle_fingerprints, both);
+        // Each host still names what it served.
+        assert_eq!(
+            r.sources[1].fingerprint().as_deref(),
+            Some(format!("sha256:{}", hex::encode([0x5a; 32])).as_str())
+        );
+        // One host is enough to show the fork: the build's own genesis is
+        // the other side of it.
+        let r = select_trust_root(vec![serving_another_genesis("b")]);
+        assert_eq!(r.status, ValidationStatus::SourcesDisagree);
+        assert!(!r.has_trust_root());
+    }
+
+    #[test]
+    fn the_wire_form_carries_each_host_and_the_root() {
+        let r = select_trust_root(vec![serving("a"), earlier("b"), down("c")]);
+        let wire = r.to_validation_results(7);
+        assert_eq!(wire.sources.len(), 3);
+        assert!(wire.sources[0].valid && wire.sources[0].reachable);
+        assert_eq!(
+            wire.sources[0].bundle_fingerprint,
+            wire.trust_root
+                .as_ref()
+                .map(|t| t.bundle_fingerprint.clone())
+        );
+        assert!(!wire.sources[1].valid && wire.sources[1].reachable);
+        assert_eq!(
+            wire.sources[1].error_category.as_deref(),
+            Some("earlier_format")
+        );
+        assert!(!wire.sources[2].valid && !wire.sources[2].reachable);
+        assert_eq!(wire.sources[2].checked_at, 7);
+        assert_eq!(wire.overall, ValidationStatus::PartialAgreement);
+        assert!(wire.trust_root_verified);
+        assert!(wire.forked_bundle_fingerprints.is_empty());
+    }
+
+    #[test]
+    fn posture_is_reported_on_transitions_only() {
+        let v = TrustRootValidator::new(vec![], Duration::from_secs(1));
+        let healthy = select_trust_root(vec![serving("a")]);
         assert!(v.report_posture(&healthy));
+        assert!(!v.report_posture(&healthy));
+        let degraded = v.validate_offline();
+        assert!(v.report_posture(&degraded));
+        assert!(!v.report_posture(&degraded));
+    }
+
+    #[test]
+    fn the_own_reading_is_the_baked_one() {
+        assert!(baked_reading().serves(&BAKED_GENESIS_OBJECT_ID));
+        let again = trust_root::read_source(&baked_statements(), &baked_anchor(), custody_roots());
+        assert_eq!(again.first_bundles(), baked_reading().first_bundles());
     }
 }

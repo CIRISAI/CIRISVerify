@@ -31,12 +31,11 @@ test is a loud signal the audit trail no longer verifies.
 
 - `humanity_accord_genesis.json` — the assembled family genesis carrying the
   **2-of-3 founder cosignatures** (`founder_signatures`, 3 collected) over the
-  family envelope. This is the seed for `humanity_accord_genesis()` /
-  `HUMANITY_ACCORD_GENESIS_JSON` (accord_genesis.rs): the full founder-signed
-  `SignedCegObject` (`kind: accord_family_genesis`, `key_id: humanity-accord`,
-  3 founder cosignatures).
+  family envelope (`kind: accord_family_genesis`, `key_id: humanity-accord`).
+  Verify baked it as `humanity_accord_genesis()` until 24.0.0, which removed that
+  reader (`accord_genesis`); it is kept here as the 2026-06 ceremony's record.
 - `holders/{A1,A2,B1,B2,C1,C2}.json` — per-key bundles: `{ key_id, holder_record
-  (SignedKeyRecord), custody_attestation (SignedCegObject) }`.
+  (a signed key record), custody_attestation (a signed CEG object) }`.
 - `custody_attestations/{A1,A2,B1,B2,C1,C2}.json` — the `portable_2fa` custody
   attestations as standalone CEG objects (the FIPS-YubiKey PIV chain proofs).
 - `yubico-attestation-root-1.pem` — the pinned Yubico trust anchor
@@ -45,10 +44,11 @@ test is a loud signal the audit trail no longer verifies.
 
 ## Relation to the binary
 
-`humanity_accord_genesis.json` here is semantically identical to the pinned
-`src/ciris-verify-core/src/genesis/humanity_accord_genesis.json` that
-`humanity_accord_genesis()` / `HUMANITY_ACCORD_GENESIS_JSON` returns — the no-TOFU
-accord recognition root. The seated roster is the 3 primaries (A1/B1/C1),
+Until 24.0.0, `humanity_accord_genesis.json` here was semantically identical to the
+pinned `src/ciris-verify-core/src/genesis/humanity_accord_genesis.json` that
+`humanity_accord_genesis()` returned. Since 24.0.0 the recognition root is the
+edition-2 genesis of the 2026-11-21 ceremony (`src/ciris-verify-core/src/genesis/humanity-accord-genesis-v1.cbor`,
+`trust_root::BAKED_GENESIS`), whose holder keys' Ed25519 halves are A1/B1/C1 below. The seated roster is the 3 primaries (A1/B1/C1),
 `quorum:2/3`; the 3 spares (A2/B2/C2) are vaulted, not seated. The custody
 attestation objects are the earlier, holder-signed bundle form; verify's reader of
 that bundle (`verify_accord_custody_attestation`) and its

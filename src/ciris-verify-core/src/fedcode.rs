@@ -450,8 +450,8 @@ fn prefix_for(fc: &FedCode) -> &'static str {
 /// on match. A host that takes an `AdmittedHybridKey` as its registration
 /// input cannot express the unchecked path.
 ///
-/// Same discipline as [`crate::federation_identity::Validity`]: private
-/// fields, one fallible constructor, the type itself carrying the proof.
+/// Private fields, one fallible constructor, the type itself carrying the
+/// proof.
 ///
 /// ## What this does and does not prove
 ///

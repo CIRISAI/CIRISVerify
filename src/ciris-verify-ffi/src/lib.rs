@@ -52,18 +52,13 @@ mod constructor;
 // v4.7.0+ wheel-surface modules (CIRISVerify#50). Each one wraps a
 // Rust crate API that lacked Python wheel exposure pre-v4.7 — the
 // "if it ain't on the wheel, it doesn't exist" gap-closure for
-// v3.8 (skill_import, locale_merkle), v4.4 (key_grant), v4.5
-// (reconsider_dos), v4.6 (hybrid_kex). Each module owns its own
+// v4.4 (key_grant) and v4.6 (hybrid_kex). Each module owns its own
 // `wheel_guard!` panic catch (sibling modules cannot see the
 // crate-root `ffi_guard!` macro without `#[macro_export]`).
 mod wheel_canonical_subject;
 mod wheel_epoch_key;
 mod wheel_hybrid_kex;
-mod wheel_jcs;
 mod wheel_key_grant;
-mod wheel_locale_merkle;
-mod wheel_operational_admit;
-mod wheel_reconsider_dos;
 mod wheel_rns_dest_hash;
 mod wheel_scope_privacy;
 mod wheel_self_enc;
@@ -108,7 +103,6 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     // Referencing each address forces the linker to retain its object file
     // in a downstream cdylib fold (--gc-sections cannot drop a referenced sym).
     let mut acc: usize = 0;
-    acc ^= ciris_verify_admit_attestation as usize;
     acc ^= ciris_verify_app_attest as usize;
     acc ^= ciris_verify_app_attest_assertion as usize;
     acc ^= ciris_verify_attest_bundle_from_attestation as usize;
@@ -117,9 +111,7 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_check_agent_integrity as usize;
     acc ^= ciris_verify_check_agent_integrity_available as usize;
     acc ^= ciris_verify_check_capability as usize;
-    acc ^= ciris_verify_create_federation_identity as usize;
     acc ^= ciris_verify_decrypt_with_named_key as usize;
-    acc ^= wheel_operational_admit::ciris_verify_delegation_scope_split as usize;
     acc ^= ciris_verify_delete_key as usize;
     acc ^= ciris_verify_delete_named_key as usize;
     acc ^= ciris_verify_derive_symmetric_key as usize;
@@ -144,16 +136,9 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_import_key as usize;
     acc ^= ciris_verify_init as usize;
     acc ^= ciris_verify_accord_latch_status as usize;
-    acc ^= wheel_jcs::ciris_verify_jcs_canonicalize as usize;
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
-    acc ^= wheel_locale_merkle::ciris_verify_locale_inclusion_verify as usize;
-    acc ^= wheel_locale_merkle::ciris_verify_locale_merkle_root as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_admit_filing as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_guard_free as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_guard_new as usize;
-    acc ^= wheel_reconsider_dos::ciris_verify_reconsider_record_outcome as usize;
     acc ^= wheel_rns_dest_hash::ciris_verify_rns_destination_hash as usize;
     acc ^= ciris_verify_run_attestation as usize;
     acc ^= ciris_verify_run_conformance_tests as usize;
@@ -679,12 +664,6 @@ pub struct CirisVerifyHandle {
 }
 
 impl CirisVerifyHandle {
-    /// Check if the handle's magic number is valid.
-    #[allow(dead_code)]
-    fn is_valid(&self) -> bool {
-        self.magic == HANDLE_MAGIC
-    }
-
     // =========================================================================
     // Safe wrapper methods for conformance testing
     // =========================================================================
@@ -961,15 +940,6 @@ unsafe fn validate_handle(
 /// shift bug where a length/count was passed instead of a pointer.
 /// 64KB covers the null guard page on most platforms.
 const MIN_VALID_PTR: usize = 0x10000;
-
-/// Check if a pointer value looks valid (not null or suspiciously small).
-/// Returns true if the pointer is likely valid, false otherwise.
-#[inline]
-#[allow(dead_code)]
-fn is_valid_ptr<T>(ptr: *const T) -> bool {
-    let addr = ptr as usize;
-    addr >= MIN_VALID_PTR
-}
 
 /// Validate a pointer and return an error message if invalid.
 /// Returns None if valid, Some(error_message) if invalid.
@@ -1496,6 +1466,8 @@ fn build_timeout_response(_request: &LicenseStatusRequest) -> LicenseStatusRespo
                 .collect(),
             overall: ValidationStatus::NoSourcesReachable,
             trust_root: None,
+            trust_root_verified: false,
+            forked_bundle_fingerprints: Vec::new(),
         },
         metadata: ResponseMetadata {
             protocol_version: "2.0.0".to_string(),
@@ -1806,218 +1778,6 @@ unsafe fn check_capability_inner(
 
     *allowed = if result.allowed { 1 } else { 0 };
     CirisVerifyError::Success as i32
-}
-
-/// Create a hardware-rooted federation identity — the mobile/desktop UI entry
-/// (CIRISVerify 6.0 #63). The KMP client / CIRISServer calls this to mint the
-/// owner's federation identity and hand the signed CEG object off for relay.
-///
-/// `config_json` is a JSON object:
-/// ```json
-/// {
-///   "alias": "federation-user",            // platform key-store alias
-///   "seed_dir": "/data/.../ciris/keys",    // where the sealed Ed25519 + ML-DSA seeds live
-///   "identity_type": "user",               // "user" | "agent"
-///   "fed_key_id": null,                     // optional; default sha256(ed_pubkey) hex
-///   "valid_from": "2026-06-18T00:00:00Z",  // optional RFC-3339; default host-now
-///   "valid_until": "2027-06-18T00:00:00Z", // optional RFC-3339; default no expiry (#267)
-///   "write_outbox": true                    // also drop it in <ciris>/ceg/outbox
-/// }
-/// ```
-/// Writes a JSON result to `*result_out` (free with `ciris_verify_free_string`):
-/// `{"ok":true,"key_id":"…","outbox_path":"…","ceg_object":{…}}` on success, or
-/// `{"ok":false,"error":"…"}`. The function return code is `Success` whenever a
-/// well-formed JSON result was produced (inspect `ok`); only argument/allocation
-/// faults return a negative code.
-///
-/// The Ed25519 owner-binding half is rooted in the best available platform
-/// hardware (Secure Enclave / Android StrongBox / TPM-sealed; software fallback)
-/// and **auto-provisioned on first call**; the ML-DSA-65 PQC half is a software
-/// seed under the same `seed_dir`. (The YubiKey-PIV token path is the desktop
-/// `ciris-verify identity create` CLI — mobile has no PIV applet.)
-///
-/// # Safety
-///
-/// `config_json` must be a valid NUL-terminated UTF-8 C string; `result_out`
-/// must be a valid, writable pointer.
-#[no_mangle]
-pub unsafe extern "C" fn ciris_verify_create_federation_identity(
-    config_json: *const c_char,
-    result_out: *mut *mut c_char,
-) -> i32 {
-    ffi_guard!("ciris_verify_create_federation_identity", {
-        if config_json.is_null() || result_out.is_null() {
-            return CirisVerifyError::InvalidArgument as i32;
-        }
-        let cfg_str = match std::ffi::CStr::from_ptr(config_json).to_str() {
-            Ok(s) => s,
-            Err(_) => return CirisVerifyError::InvalidArgument as i32,
-        };
-
-        // Emit a JSON result string and return Success (the `ok` flag carries the
-        // real outcome — the established pattern for these JSON-out FFI fns).
-        let emit = |value: serde_json::Value| -> i32 {
-            match std::ffi::CString::new(value.to_string()) {
-                Ok(c) => {
-                    *result_out = c.into_raw();
-                    CirisVerifyError::Success as i32
-                },
-                Err(_) => CirisVerifyError::InternalError as i32,
-            }
-        };
-        let err = |msg: String| serde_json::json!({ "ok": false, "error": msg });
-
-        let cfg: serde_json::Value = match serde_json::from_str(cfg_str) {
-            Ok(v) => v,
-            Err(e) => return emit(err(format!("invalid config JSON: {e}"))),
-        };
-        let alias = cfg
-            .get("alias")
-            .and_then(|v| v.as_str())
-            .unwrap_or("federation-user")
-            .to_string();
-        let seed_dir = match cfg.get("seed_dir").and_then(|v| v.as_str()) {
-            Some(s) => s.to_string(),
-            None => return emit(err("config.seed_dir is required".into())),
-        };
-        let identity_type = cfg
-            .get("identity_type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("user")
-            .to_string();
-        let fed_key_id = cfg
-            .get("fed_key_id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let label = cfg
-            .get("label")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        // #89: optional — key the ML-DSA seal under a stable alias while the
-        // recorded key_id is the derived form. Omit for back-compat (seal == key_id).
-        let seal_alias = cfg
-            .get("seal_alias")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let valid_from = cfg
-            .get("valid_from")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| ciris_verify_core::utc::UtcDateTime::now().to_rfc3339());
-        // #267: optional expiry. ABSENT means no self-asserted expiry, which
-        // reproduces the pre-14.0 envelope bytes exactly.
-        //
-        // But PRESENT-AND-MALFORMED is an error, not an absence (#268 P2).
-        // `.and_then(|v| v.as_str())` turned a numeric epoch — the obvious
-        // thing a caller reaches for — into `None`, silently minting a key
-        // with NO expiry. That is fail-OPEN on a security control: the caller
-        // asked to bound the key's life and got an unbounded key, with no
-        // error to notice. An unparseable instant is likewise refused rather
-        // than accepted, since an expiry nothing can compare against is not a
-        // constraint.
-        let valid_until = match cfg.get("valid_until") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(serde_json::Value::String(v)) => Some(v.clone()),
-            // A non-string type (a numeric epoch is the obvious thing a caller
-            // reaches for) is refused HERE rather than silently dropped — that
-            // is the JSON-shape half, which only this boundary can see. The
-            // instant itself is validated by `Validity::checked` below, so
-            // there is one rule for what a valid window is, not two that drift.
-            Some(other) => {
-                return emit(err(format!(
-                    "valid_until must be an RFC-3339 string, got {other}"
-                )))
-            },
-        };
-        // #285: optional `keys_dir` — where the ML-DSA half is SEALED.
-        // Absent/null → the global `$CIRIS_HOME/keys`, exactly as before.
-        // A NON-string value is refused here, not silently defaulted: a caller
-        // who asked for isolation and got the global directory would recreate
-        // the cross-home alias collision this exists to prevent — the same
-        // shape rule as `valid_until` above. Parsed AND preflighted here, with
-        // the other cheap checks, before any signer is opened.
-        let keys_dir = match cfg.get("keys_dir") {
-            None | Some(serde_json::Value::Null) => ciris_verify_core::ceg_outbox::keys_dir(),
-            Some(serde_json::Value::String(v)) => std::path::PathBuf::from(v),
-            Some(other) => {
-                return emit(err(format!("keys_dir must be a path string, got {other}")))
-            },
-        };
-        let keys_dir = match ciris_verify_core::federation_identity::preflight_keys_dir(&keys_dir) {
-            Ok(d) => d,
-            Err(e) => return emit(err(e.to_string())),
-        };
-        let write_outbox = cfg
-            .get("write_outbox")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true);
-        // #172: optional `transport_hints: [{kind, destination}]` embedded in the
-        // signed registration envelope. Absent → none (byte-identical to pre-#172).
-        let transport_hints: Vec<ciris_verify_core::federation_self_record::TransportHint> =
-            match cfg.get("transport_hints") {
-                Some(v) => match serde_json::from_value(v.clone()) {
-                    Ok(h) => h,
-                    Err(e) => return emit(err(format!("invalid config.transport_hints: {e}"))),
-                },
-                None => Vec::new(),
-            };
-
-        let rt = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(rt) => rt,
-            Err(e) => return emit(err(format!("runtime: {e}"))),
-        };
-
-        let outcome: Result<serde_json::Value, String> = rt.block_on(async {
-            let signer = ciris_keyring::get_platform_ed25519_signer(&alias, &seed_dir)
-                .map_err(|e| format!("open platform Ed25519 signer: {e}"))?;
-            let created = ciris_verify_core::federation_identity::create_federation_identity_in(
-                keys_dir,
-                std::sync::Arc::from(signer),
-                &identity_type,
-                fed_key_id,
-                label.as_deref(),
-                ciris_verify_core::federation_identity::Validity::checked(
-                    &valid_from,
-                    valid_until.as_deref(),
-                )
-                .map_err(|e| format!("{e}"))?,
-                seal_alias.as_deref(),
-                &transport_hints,
-            )
-            .await
-            .map_err(|e| format!("create identity: {e}"))?;
-
-            let outbox_path = if write_outbox {
-                Some(
-                    created
-                        .object
-                        .write_to_outbox(&created.key_id)
-                        .map_err(|e| format!("write outbox: {e}"))?
-                        .display()
-                        .to_string(),
-                )
-            } else {
-                None
-            };
-            let ceg_object = serde_json::to_value(&created.object)
-                .map_err(|e| format!("serialize CEG object: {e}"))?;
-            Ok(serde_json::json!({
-                "ok": true,
-                "key_id": created.key_id,
-                "code": created.code,
-                "outbox_path": outbox_path,
-                "ceg_object": ceg_object,
-            }))
-        });
-
-        match outcome {
-            Ok(v) => emit(v),
-            Err(msg) => emit(err(msg)),
-        }
-    })
 }
 
 /// Free memory allocated by CIRISVerify functions.
@@ -3607,91 +3367,6 @@ unsafe fn attest_bundle_from_attestation_inner(
     *result_out = ptr;
     *result_len_out = len;
 
-    CirisVerifyError::Success as i32
-}
-
-// ============================================================================
-// CIRISVerify#40 / #41 / #42 — v4.2.0 conformance cross-wheel boundary exposure
-// ============================================================================
-
-/// CEG §0.5 fractal-self admission decision for an attestation entry
-/// (CIRISVerify#40, v4.2.0+).
-///
-/// Pure projection — no new verification logic. Input is the JSON
-/// of an `AttestationEntry` plus the `attested_key_id` the harness
-/// wants the admission decision against; output is JSON of an
-/// `AdmissionDecision`.
-///
-/// # Safety
-///
-/// All `*const u8` inputs must point to valid memory of at least
-/// the declared length. `result_out` and `result_len_out` must be
-/// valid pointers.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ciris_verify_admit_attestation(
-    entry_json: *const u8,
-    entry_len: usize,
-    attested_key_id: *const u8,
-    attested_key_id_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    ffi_guard!("ciris_verify_admit_attestation", {
-        admit_attestation_inner(
-            entry_json,
-            entry_len,
-            attested_key_id,
-            attested_key_id_len,
-            result_out,
-            result_len_out,
-        )
-    })
-}
-
-unsafe fn admit_attestation_inner(
-    entry_json: *const u8,
-    entry_len: usize,
-    attested_key_id: *const u8,
-    attested_key_id_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    use ciris_verify_core::{admit_attestation, AttestationEntry};
-
-    if entry_json.is_null()
-        || attested_key_id.is_null()
-        || result_out.is_null()
-        || result_len_out.is_null()
-    {
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let entry_bytes = std::slice::from_raw_parts(entry_json, entry_len);
-    let key_bytes = std::slice::from_raw_parts(attested_key_id, attested_key_id_len);
-
-    let key_str = match std::str::from_utf8(key_bytes) {
-        Ok(s) => s,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
-    let entry: AttestationEntry = match serde_json::from_slice(entry_bytes) {
-        Ok(e) => e,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-
-    let decision = admit_attestation(&entry, key_str);
-    let json = match serde_json::to_string(&decision) {
-        Ok(j) => j,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    let len = json.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-    *result_out = ptr;
-    *result_len_out = len;
     CirisVerifyError::Success as i32
 }
 
@@ -10874,13 +10549,13 @@ mod tests {
                     "bundle_fingerprint": "sha256:00"
                 }],
                 "trust_root": {
-                    "version": 4,
+                    "version": 1,
                     "family_key_id": "humanity-accord",
-                    "charter_root_key_id": "humanity-accord",
-                    "authorized_by": ["A1", "B1"],
-                    "threshold": 2,
+                    "authorized_by": ["A1", "B1", "C1"],
+                    "threshold": 3,
                     "bundle_fingerprint": "sha256:00",
-                    "serve_node_key_ids": ["ciris-canonical-1"]
+                    "serve_node_key_ids": ["canonical-1"],
+                    "baked": true
                 },
                 "validation_status": "AllSourcesAgree"
             },
@@ -11115,32 +10790,6 @@ mod tests {
             );
             assert_eq!(ret, CirisVerifyError::SerializationError as i32);
         }
-    }
-}
-
-#[cfg(test)]
-mod expiry_input {
-    /// **#268 P2 — a malformed expiry must be refused, not dropped.**
-    ///
-    /// `.and_then(|v| v.as_str())` turned a numeric epoch — the obvious thing
-    /// a caller reaches for — into `None`, silently minting a key with NO
-    /// expiry. That is fail-OPEN on a security control: the caller asked to
-    /// bound the key's life and got an unbounded key with no error to notice.
-    #[test]
-    fn only_a_parseable_rfc3339_string_is_accepted() {
-        use ciris_verify_core::federation_identity::Validity;
-        const FROM: &str = "2026-08-19T00:00:00Z";
-        assert!(Validity::checked(FROM, Some("2027-08-19T00:00:00Z")).is_ok());
-        assert!(Validity::checked(FROM, Some("2027-08-19T00:00:00+02:00")).is_ok());
-        assert!(Validity::checked(FROM, None).is_ok());
-        // A numeric epoch never reaches here — it is refused as a JSON shape.
-        assert!(Validity::checked(FROM, Some("1755561600")).is_err());
-        // An expiry nothing can compare against is not a constraint.
-        assert!(Validity::checked(FROM, Some("soon")).is_err());
-        assert!(Validity::checked(FROM, Some("2027-13-45")).is_err());
-        assert!(Validity::checked(FROM, Some("")).is_err());
-        // A window that closes before it opens is not an expiry either.
-        assert!(Validity::checked(FROM, Some("2020-01-01T00:00:00Z")).is_err());
     }
 }
 

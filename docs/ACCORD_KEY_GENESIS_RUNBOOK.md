@@ -13,11 +13,12 @@ the spec wins.
 > CLI (incl. `--portable-usb`), `accord_genesis::{produce_accord_holder_record, co_sign_accord_family,
 > assemble_accord_family_genesis, build_membership_change, verify_membership_change}`,
 > `humanity_accord::{Invocation, verify_invocation}` and `accord_live_quorum::FamilyRecord`. All of
-> them were removed in 23.3.3. The ceremony's output (the baked genesis,
-> `humanity_accord_genesis()`, and the holders' pubkeys) is unchanged and still verified. The next
-> ceremony is edition 2: a `ceg-genesis-bundle/2` read by `edition2::genesis`, holder custody checked
-> by `verify_yubikey_piv_attestation`, the halt read by `edition2::accord_halt`; its tooling and
-> runbook are not written yet. The hardware and air-gap steps below (§1–§4, §8, §12) still apply;
+> them were removed in 23.3.3, and in 24.0.0 the rest of that form went too: the baked JSON genesis
+> (`humanity_accord_genesis()`, `accord_genesis`), `threshold` and `jcs`. The edition-2 ceremony ran on
+> 2026-11-21: its `ceg-genesis-bundle/2` is baked as `trust_root::BAKED_GENESIS` and read by
+> `edition2::genesis` under the holders' composite-key thumbprints, holder custody checked by
+> `verify_yubikey_piv_attestation`, the halt read by `edition2::accord_halt`. That ceremony's tooling
+> is not in Verify. The hardware and air-gap steps below (§1–§4, §8, §12) still apply;
 > the commands and verify calls named in §5–§11 are historical.
 
 ---
@@ -233,7 +234,7 @@ canonical bytes with their own hybrid key — Ed25519 touch + ML-DSA-65) to prov
 control of both halves.
 
 - Canonical bytes for the row sign via **JCS / RFC 8785** (CEG §0.9) — use
-  `ciris_verify_core::jcs::canonicalize` (or the `jcs_canonicalize` Python binding)
+  `ciris_verify_core::jcs::canonicalize`
   so the bytes are byte-identical to what every verifier recomputes. **Do not**
   hand-roll the encoding.
 - The hybrid signature: Ed25519 half via the YubiKey (touch), ML-DSA-65 half via
@@ -311,7 +312,7 @@ object (CEG §9.1):
   2-of-3 is a trusted quorum under the accord's own model. Having all three sign
   at the ceremony is **recommended** (clean record of all-founder consent) but
   not required.
-- Verify before publishing: `threshold::verify_founder_quorum(bytes, members, sigs, 2)`
+- Verify before publishing: `threshold::verify_threshold_signatures(bytes, members, sigs, 2)`
   must return `Ok(n)` with `n ≥ 2`. The roster (`members`) is the full 3 founders;
   2-of-3 *of them* must validly sign. `consensus_protocol_entrenched: true` means
   the substrate will reject any future `supersedes` that weakens the protocol or
@@ -399,8 +400,9 @@ accord_genesis::verify_membership_change(&standing, &draft.next, &draft.change_e
 ## 11. What's tooled vs. manual
 
 - **Tooled (as of the 2026-06 ceremony; the producers and the `accord` CLI were removed in
-  23.3.3):** hybrid sign/verify (`ciris_crypto`),
-  `jcs::canonicalize` (+ `jcs_canonicalize` Python binding) for the Contribution
+  23.3.3, and `verify_founder_quorum` after them: the count over the founders is
+  `threshold::verify_threshold_signatures`):** hybrid sign/verify (`ciris_crypto`),
+  `jcs::canonicalize` for the Contribution
   signing bytes, `threshold::verify_founder_quorum`, `humanity_accord::{Invocation,
   verify_invocation, InvocationDedup}` for §9.2.1, the `boundary_degraded` /
   hardware attestation surface, **and the producer side:

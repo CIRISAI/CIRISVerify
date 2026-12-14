@@ -681,18 +681,8 @@ class CIRISVerify:
         except AttributeError:
             self._has_attest_bundle_support = False
 
-        # CIRISVerify#40/#41/#42 — v4.2.0 conformance cross-wheel boundary fns
+        # CIRISVerify#42 — v4.2.0 conformance cross-wheel boundary fn
         try:
-            self._lib.ciris_verify_admit_attestation.argtypes = [
-                ctypes.c_char_p,                                  # entry_json
-                ctypes.c_size_t,                                  # entry_len
-                ctypes.c_char_p,                                  # attested_key_id
-                ctypes.c_size_t,                                  # attested_key_id_len
-                ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),   # result_out
-                ctypes.POINTER(ctypes.c_size_t),                  # result_len_out
-            ]
-            self._lib.ciris_verify_admit_attestation.restype = ctypes.c_int
-
             self._lib.ciris_verify_sth_cosignature_consistency_proof.argtypes = [
                 ctypes.c_char_p,                                  # proof_json
                 ctypes.c_size_t,                                  # proof_len
@@ -1047,6 +1037,12 @@ class CIRISVerify:
                 overall_str, ValidationStatus.VALIDATION_ERROR
             ),
             trust_root=trust_root,
+            trust_root_verified=bool(
+                validation.get("trust_root_verified", trust_root is not None)
+            ),
+            forked_bundle_fingerprints=list(
+                validation.get("forked_bundle_fingerprints", [])
+            ),
             sources_agreeing=sum(
                 1
                 for s in sources
@@ -2343,52 +2339,7 @@ class CIRISVerify:
         except Exception:
             return None
 
-    # ---- CIRISVerify#40 / #41 / #42 — v4.2.0 conformance surface ----
-
-    def admit_attestation(
-        self,
-        entry: dict,
-        attested_key_id: str,
-    ) -> Optional[dict]:
-        """CEG §0.5 fractal-self admission decision for an attestation entry
-        (CIRISVerify#40, v4.2.0+).
-
-        Per the §0.5 fractal-self framing (MISSION.md §1.5.1), admission
-        is the default — a self-attestation with zero prior cross-
-        attestations is admitted, not gated for lack of vouching.
-
-        Args:
-            entry: AttestationEntry dict
-                ({"dimension", "score", "attester", optional "source_ref"}).
-            attested_key_id: The entity being attested.
-
-        Returns:
-            AdmissionDecision dict
-                ({"admitted": bool, "witness_relation": str, "reason": str})
-            or None on FFI failure / older library.
-        """
-        if not self._has_v4_2_conformance_support:
-            return None
-        entry_bytes = json.dumps(entry).encode("utf-8")
-        key_bytes = attested_key_id.encode("utf-8")
-        result_ptr = ctypes.POINTER(ctypes.c_uint8)()
-        result_len = ctypes.c_size_t()
-        ret = self._lib.ciris_verify_admit_attestation(
-            entry_bytes,
-            len(entry_bytes),
-            key_bytes,
-            len(key_bytes),
-            ctypes.byref(result_ptr),
-            ctypes.byref(result_len),
-        )
-        if ret != 0:
-            return None
-        try:
-            data = ctypes.string_at(result_ptr, result_len.value)
-            self._lib.ciris_verify_free(result_ptr)
-            return json.loads(data)
-        except Exception:
-            return None
+    # ---- CIRISVerify#42 — v4.2.0 conformance surface ----
 
     def verify_sth_cosignature_consistency_proof(
         self,
@@ -3692,14 +3643,14 @@ class MockCIRISVerify(CIRISVerify):
                 ],
                 validation_status=ValidationStatus.ALL_SOURCES_AGREE,
                 trust_root=TrustRoot(
-                    version=4,
+                    version=1,
                     family_key_id="humanity-accord",
-                    charter_root_key_id="humanity-accord",
-                    authorized_by=["A1", "B1"],
-                    threshold=2,
+                    authorized_by=["A1", "B1", "C1"],
+                    threshold=3,
                     bundle_fingerprint="sha256:mock",
                     serve_node_key_ids=["mock-serve-node"],
                 ),
+                trust_root_verified=True,
                 sources_agreeing=1,
             ),
             cached=False,
@@ -3840,7 +3791,7 @@ class MockCIRISVerify(CIRISVerify):
             "sources": {
                 "sources": [{"endpoint": "mock://trust-root", "reachable": True,
                              "verified": True, "bundle_fingerprint": "sha256:mock"}],
-                "trust_root": {"version": 4, "bundle_fingerprint": "sha256:mock"},
+                "trust_root": {"version": 1, "bundle_fingerprint": "sha256:mock"},
                 "validation_status": "AllSourcesAgree",
             },
             "audit_trail": None,  # Skipped in mock
@@ -3890,7 +3841,7 @@ class MockCIRISVerify(CIRISVerify):
             "sources": {
                 "sources": [{"endpoint": "mock://trust-root", "reachable": True,
                              "verified": True, "bundle_fingerprint": "sha256:mock"}],
-                "trust_root": {"version": 4, "bundle_fingerprint": "sha256:mock"},
+                "trust_root": {"version": 1, "bundle_fingerprint": "sha256:mock"},
                 "validation_status": "AllSourcesAgree",
             },
             "audit_trail": None,
@@ -3956,10 +3907,6 @@ class MockCIRISVerify(CIRISVerify):
 # =============================================================================
 from ._wheel_hybrid_kex import attach_to as _attach_hybrid_kex  # noqa: E402
 from ._wheel_key_grant import attach_to as _attach_key_grant  # noqa: E402
-from ._wheel_locale_merkle import attach_to as _attach_locale_merkle  # noqa: E402
-from ._wheel_reconsider_dos import attach_to as _attach_reconsider_dos  # noqa: E402
 
 _attach_hybrid_kex(CIRISVerify)
 _attach_key_grant(CIRISVerify)
-_attach_locale_merkle(CIRISVerify)
-_attach_reconsider_dos(CIRISVerify)

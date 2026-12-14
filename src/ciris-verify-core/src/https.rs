@@ -1,17 +1,25 @@
 //! HTTPS client for trust-root discovery (CC 5.3.4).
 //!
-//! ## Endpoints
+//! ## Endpoint
 //!
-//! - `GET /v1/trust-root/bundle` — the accord-authorized GenesisBundle
-//!   (primary; served by registries and canonical nodes)
-//! - `GET /v1/steward-key` — the same body, served by registries only
-//!   (fallback when the primary path is not routed)
+//! `GET /v1/trust-root/statements` answers
+//! `{"statements": ["<hex>", …]}`: every row a held genesis bundle names and
+//! every statement over the bundle, each a `COSE_Sign1` in lowercase hex.
+//! Other members of the body are unsigned and are not read.
 //!
-//! The response wrapper (`bundle_fingerprint`, `charter_root_key_id`,
-//! `served_by`, `community`) is unsigned convenience. Only the `bundle` member
-//! is returned, and the caller verifies it
-//! ([`crate::genesis_bundle::verify_genesis_bundle`]) and recomputes every
-//! derived field itself.
+//! | The host answers | Read as |
+//! |---|---|
+//! | 200 with a `statements` array | [`TrustRootAnswer::Statements`] |
+//! | 200 with an empty array, or 409 | `Statements` with none: it holds no root |
+//! | 404, or 200 with no `statements` array | [`TrustRootAnswer::NotServed`] |
+//! | 200 with a body that is not JSON, or an element that is not hex | [`TrustRootAnswer::Malformed`] |
+//!
+//! Nothing is verified here. The caller reads the statements
+//! ([`crate::trust_root::read_source`]).
+//!
+//! The paths `/v1/trust-root/bundle` and `/v1/steward-key` carry the
+//! earlier JSON bundle for releases before 24.0.0. This client never asks
+//! them.
 //!
 //! ## Platform-aware HTTP
 //!
@@ -27,16 +35,106 @@ use serde_json::Value;
 use tracing::{debug, info, instrument, warn};
 
 use crate::error::VerifyError;
-
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::mobile_http;
 
-/// The primary trust-root path (CC 5.3.4).
-pub const TRUST_ROOT_BUNDLE_PATH: &str = "/v1/trust-root/bundle";
+/// The trust-root path (CC 5.3.4).
+pub const TRUST_ROOT_STATEMENTS_PATH: &str = "/v1/trust-root/statements";
 
-/// The registry alias for [`TRUST_ROOT_BUNDLE_PATH`]. Canonical nodes do not
-/// serve it.
-pub const STEWARD_KEY_ALIAS_PATH: &str = "/v1/steward-key";
+/// The largest trust-root body read, in bytes. The genesis is 107 KB as hex.
+pub const MAX_TRUST_ROOT_BODY: usize = 4 * 1024 * 1024;
+
+/// What one host answered at [`TRUST_ROOT_STATEMENTS_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustRootAnswer {
+    /// The statements it served, unverified. None: it holds no root.
+    Statements(Vec<Vec<u8>>),
+    /// The host does not serve this format: nothing at the path, or a body
+    /// with no `statements` array.
+    NotServed(String),
+    /// The body is not what the route promises.
+    Malformed(String),
+}
+
+/// Read a 200 body.
+#[must_use]
+pub fn answer_from_body(body: &Value) -> TrustRootAnswer {
+    let Some(members) = body.as_object() else {
+        return TrustRootAnswer::Malformed("the trust-root body is not a JSON object".to_owned());
+    };
+    let Some(statements) = members.get("statements").and_then(Value::as_array) else {
+        return TrustRootAnswer::NotServed(
+            "the trust-root body has no `statements` array (CC 5.3.4)".to_owned(),
+        );
+    };
+    let mut out = Vec::with_capacity(statements.len());
+    for (n, statement) in statements.iter().enumerate() {
+        let Some(bytes) = statement.as_str().and_then(|s| hex::decode(s).ok()) else {
+            return TrustRootAnswer::Malformed(format!("statement {n} is not a hex string"));
+        };
+        out.push(bytes);
+    }
+    TrustRootAnswer::Statements(out)
+}
+
+/// Read a 200 body's bytes: [`answer_from_body`] over its JSON.
+#[must_use]
+pub fn answer_from_bytes(body: &[u8]) -> TrustRootAnswer {
+    if body.len() > MAX_TRUST_ROOT_BODY {
+        return TrustRootAnswer::Malformed(format!(
+            "the trust-root body is larger than {MAX_TRUST_ROOT_BODY} bytes"
+        ));
+    }
+    match serde_json::from_slice::<Value>(body) {
+        Ok(value) => answer_from_body(&value),
+        Err(e) => TrustRootAnswer::Malformed(format!("the trust-root body is not JSON: {e}")),
+    }
+}
+
+/// Ask one host for its trust-root statements on the calling thread (the
+/// mobile paths, where tokio's async I/O is not usable). `Err` is a host
+/// that did not answer usably.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn fetch_trust_root_blocking(
+    agent: &ureq::Agent,
+    base_url: &str,
+) -> Result<TrustRootAnswer, VerifyError> {
+    use std::io::Read as _;
+
+    let url = format!(
+        "{}{}",
+        base_url.trim_end_matches('/'),
+        TRUST_ROOT_STATEMENTS_PATH
+    );
+    let response = match agent.get(&url).call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(404, _)) => {
+            return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}")));
+        },
+        // A host with no genesis in force answers 409 (CC 5.3.4).
+        Err(ureq::Error::Status(409, _)) => return Ok(TrustRootAnswer::Statements(Vec::new())),
+        Err(ureq::Error::Status(code, _)) => {
+            return Err(VerifyError::HttpsError {
+                message: format!("HTTP {code} from {url}"),
+            });
+        },
+        Err(e) => {
+            return Err(VerifyError::HttpsError {
+                message: format!("Request to {url} failed: {e}"),
+            });
+        },
+    };
+    // One byte past the bound, so an over-long body is seen as over-long.
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(MAX_TRUST_ROOT_BODY as u64 + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| VerifyError::HttpsError {
+            message: format!("Read body from {url} failed: {e}"),
+        })?;
+    Ok(answer_from_bytes(&body))
+}
 
 /// HTTPS client for one trust-root host.
 pub struct HttpsClient {
@@ -46,25 +144,6 @@ pub struct HttpsClient {
     agent: ureq::Agent,
     /// Base URL for the API.
     base_url: String,
-}
-
-/// Take the `bundle` member out of a trust-root response.
-pub fn bundle_from_response(url: &str, body: Value) -> Result<Value, VerifyError> {
-    match body {
-        Value::Object(mut map) => map
-            .remove("bundle")
-            .filter(Value::is_object)
-            .ok_or_else(|| VerifyError::ResponseSchemaMismatch {
-                url: url.to_string(),
-                status: 200,
-                detail: "trust-root response has no `bundle` object (CC 5.3.4)".to_string(),
-            }),
-        _ => Err(VerifyError::ResponseSchemaMismatch {
-            url: url.to_string(),
-            status: 200,
-            detail: "trust-root response is not a JSON object".to_string(),
-        }),
-    }
 }
 
 impl HttpsClient {
@@ -111,20 +190,28 @@ impl HttpsClient {
         &self.base_url
     }
 
-    /// GET one path; `Ok(None)` on a 404 so the caller can fall back.
+    /// Ask the host for its trust-root statements (unverified). `Err` is a
+    /// host that did not answer usably.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    async fn get_value(&self, path: &str) -> Result<Option<Value>, VerifyError> {
-        let url = format!("{}{}", self.base_url, path);
-        debug!(url = %url, "HTTPS: fetching trust root");
-        let response = self.client.get(&url).send().await.map_err(|e| {
+    #[instrument(skip(self), fields(base_url = %self.base_url))]
+    pub async fn get_trust_root_statements(&self) -> Result<TrustRootAnswer, VerifyError> {
+        let url = format!("{}{}", self.base_url, TRUST_ROOT_STATEMENTS_PATH);
+        debug!(url = %url, "HTTPS: fetching trust-root statements");
+
+        let mut response = self.client.get(&url).send().await.map_err(|e| {
             warn!(url = %url, error = %e, "HTTPS request failed");
             VerifyError::HttpsError {
                 message: format!("Request to {} failed: {}", url, e),
             }
         })?;
+
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
+            return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}")));
+        }
+        // A host with no genesis in force answers 409 (CC 5.3.4).
+        if status == reqwest::StatusCode::CONFLICT {
+            return Ok(TrustRootAnswer::Statements(Vec::new()));
         }
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             let retry_after = response
@@ -142,65 +229,52 @@ impl HttpsClient {
                 message: format!("HTTP {} from {}", status, url),
             });
         }
-        let text = response.text().await.map_err(|e| VerifyError::HttpsError {
-            message: format!("Read body from {url} failed: {e}"),
-        })?;
-        serde_json::from_str::<Value>(&text).map(Some).map_err(|e| {
-            VerifyError::ResponseSchemaMismatch {
-                url,
-                status: status.as_u16(),
-                detail: format!("trust-root response is not JSON: {e}"),
+
+        // One chunk past the bound is enough to see an over-long body.
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| VerifyError::HttpsError {
+                message: format!("Read body from {url} failed: {e}"),
+            })?
+        {
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_TRUST_ROOT_BODY {
+                break;
             }
-        })
+        }
+        let answer = answer_from_bytes(&body);
+        info!(url = %url, "HTTPS: trust-root answer received");
+        Ok(answer)
     }
 
-    /// GET one path (mobile). `ureq` reports a 404 as an error, so a failure
-    /// here is `Ok(None)` for the primary path and lets the caller fall back;
-    /// the alias path's error is the one returned.
+    /// Ask the host for its trust-root statements (mobile): the blocking
+    /// fetch, off the runtime thread.
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    async fn get_value(&self, path: &str) -> Result<Option<Value>, VerifyError> {
-        let url = format!("{}{}", self.base_url, path);
-        debug!(url = %url, "HTTPS: fetching trust root (mobile)");
-        match mobile_http::get_json_async::<Value>(&self.agent, &url).await {
-            Ok(v) => Ok(Some(v)),
-            Err(e) if path == TRUST_ROOT_BUNDLE_PATH => {
-                debug!(url = %url, error = %e, "primary trust-root path failed; trying alias");
-                Ok(None)
-            },
-            Err(e) => {
-                warn!(url = %url, error = %e, "trust-root fetch failed");
-                Err(e)
-            },
-        }
-    }
-
-    /// Fetch the GenesisBundle (the inner `bundle` object, unverified) from
-    /// [`TRUST_ROOT_BUNDLE_PATH`], falling back to [`STEWARD_KEY_ALIAS_PATH`]
-    /// when the primary path is not routed.
     #[instrument(skip(self), fields(base_url = %self.base_url))]
-    pub async fn get_trust_root_bundle(&self) -> Result<Value, VerifyError> {
-        for path in [TRUST_ROOT_BUNDLE_PATH, STEWARD_KEY_ALIAS_PATH] {
-            if let Some(body) = self.get_value(path).await? {
-                let url = format!("{}{}", self.base_url, path);
-                let bundle = bundle_from_response(&url, body)?;
-                info!(url = %url, "HTTPS: trust-root bundle received");
-                return Ok(bundle);
-            }
+    pub async fn get_trust_root_statements(&self) -> Result<TrustRootAnswer, VerifyError> {
+        debug!(base_url = %self.base_url, "HTTPS: fetching trust-root statements (mobile)");
+        let agent = self.agent.clone();
+        let base_url = self.base_url.clone();
+        let answer =
+            mobile_http::run_blocking(move || fetch_trust_root_blocking(&agent, &base_url)).await;
+        match &answer {
+            Ok(_) => info!(base_url = %self.base_url, "HTTPS: trust-root answer received"),
+            Err(e) => warn!(base_url = %self.base_url, error = %e, "trust-root fetch failed"),
         }
-        Err(VerifyError::HttpsError {
-            message: format!(
-                "{} serves neither {} nor {}",
-                self.base_url, TRUST_ROOT_BUNDLE_PATH, STEWARD_KEY_ALIAS_PATH
-            ),
-        })
+        answer
     }
 }
 
-/// Fetch the (unverified) GenesisBundle from one trust-root host.
+/// Ask one trust-root host for its statements (unverified).
 #[instrument(skip_all, fields(endpoint = %endpoint))]
-pub async fn query_trust_root(endpoint: &str, timeout: Duration) -> Result<Value, VerifyError> {
+pub async fn query_trust_root(
+    endpoint: &str,
+    timeout: Duration,
+) -> Result<TrustRootAnswer, VerifyError> {
     HttpsClient::new(endpoint, timeout)?
-        .get_trust_root_bundle()
+        .get_trust_root_statements()
         .await
 }
 
@@ -216,28 +290,66 @@ mod tests {
     }
 
     #[test]
-    fn only_the_bundle_member_is_taken() {
+    fn a_body_is_read_from_its_bytes() {
+        assert_eq!(
+            answer_from_bytes(br#"{"statements":["00ff"]}"#),
+            TrustRootAnswer::Statements(vec![vec![0x00, 0xff]])
+        );
+        assert!(matches!(
+            answer_from_bytes(b"<html>"),
+            TrustRootAnswer::Malformed(_)
+        ));
+        assert!(matches!(
+            answer_from_bytes(&vec![b' '; MAX_TRUST_ROOT_BODY + 1]),
+            TrustRootAnswer::Malformed(_)
+        ));
+    }
+
+    #[test]
+    fn only_the_statements_member_is_read() {
         let body = serde_json::json!({
-            "bundle": {"version": 4},
-            "bundle_fingerprint": "sha256:00",
-            "served_by": {"node_key_id": "n", "accepts_this_root": true}
+            "statements": ["d28443", "00ff"],
+            "served_by": "node",
+            "statements_base64": ["0oRD"]
         });
         assert_eq!(
-            bundle_from_response("u", body).unwrap(),
-            serde_json::json!({"version": 4})
+            answer_from_body(&body),
+            TrustRootAnswer::Statements(vec![vec![0xd2, 0x84, 0x43], vec![0x00, 0xff]])
         );
     }
 
     #[test]
-    fn a_response_without_a_bundle_is_a_schema_mismatch_not_unreachable() {
+    fn an_empty_list_is_a_host_with_no_root() {
+        assert_eq!(
+            answer_from_body(&serde_json::json!({"statements": []})),
+            TrustRootAnswer::Statements(Vec::new())
+        );
+    }
+
+    #[test]
+    fn the_earlier_body_is_not_served_not_unreachable() {
         for body in [
-            serde_json::json!({"classical": {}, "pqc": {}}),
-            serde_json::json!({"bundle": "x"}),
-            serde_json::json!([1]),
+            serde_json::json!({"bundle": {"version": 4}, "bundle_fingerprint": "sha256:00"}),
+            serde_json::json!({"statements": "d284"}),
+            serde_json::json!({}),
         ] {
             assert!(matches!(
-                bundle_from_response("u", body),
-                Err(VerifyError::ResponseSchemaMismatch { .. })
+                answer_from_body(&body),
+                TrustRootAnswer::NotServed(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_body_that_is_not_the_route_s_is_malformed() {
+        for body in [
+            serde_json::json!([1]),
+            serde_json::json!({"statements": ["zz"]}),
+            serde_json::json!({"statements": [7]}),
+        ] {
+            assert!(matches!(
+                answer_from_body(&body),
+                TrustRootAnswer::Malformed(_)
             ));
         }
     }

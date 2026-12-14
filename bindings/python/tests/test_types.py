@@ -207,14 +207,15 @@ class TestSourceDetails:
             ],
             validation_status=ValidationStatus.PARTIAL_AGREEMENT,
             trust_root=TrustRoot(
-                version=4, family_key_id="humanity-accord",
-                charter_root_key_id="humanity-accord", authorized_by=["A1", "B1"],
-                threshold=2, bundle_fingerprint="sha256:aa",
-                serve_node_key_ids=["ciris-canonical-1"],
+                version=1, family_key_id="humanity-accord",
+                authorized_by=["A1", "B1", "C1"],
+                threshold=3, bundle_fingerprint="sha256:aa",
+                serve_node_key_ids=["canonical-1"], baked=True,
             ),
             sources_agreeing=1,
         )
-        assert details.trust_root.threshold == 2
+        assert details.trust_root.threshold == 3
+        assert details.trust_root.baked is True
         assert details.sources_agreeing == 1
 
     def test_no_root_when_nothing_verified(self):

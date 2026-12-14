@@ -59,9 +59,6 @@ slogan:
 - **Build manifest verifier** — supply-chain attestation surface.
 - **PQC KEX + key_grant** (X25519 + ML-KEM-768) — harvest-now-decrypt-later
   closure for transport payloads. `ciris-crypto::{hybrid_kex,key_grant}`.
-- **Federation trust-root substrate** — `FederationKeyset` (M-of-N
-  rotation) + `infrastructure_community` (CEG 0.11 `cohort_subkind:
-  infrastructure` trust root, CIRISVerify#31).
 - **RNG health-check** — SP 800-90B startup gate, fail-secure
   (CIRISVerify#55). The entropy provenance the rest of the stack
   assumes.

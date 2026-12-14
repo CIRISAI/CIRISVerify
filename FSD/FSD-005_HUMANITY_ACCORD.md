@@ -106,28 +106,27 @@ so the layers compose without coupling.
 
 ### 4.1 The recognition root — *who can fire* (no-TOFU)
 
-`ciris_verify_core::accord_genesis`.
+`ciris_verify_core::trust_root`, read by `ciris_verify_core::edition2::genesis`.
 
-The genesis ceremony produces an entrenched-family `accord_family_genesis` object:
-each holder emits a hardware-rooted `accord_holder` record
-(`produce_accord_holder_record`), a coordinator builds the canonical family
-envelope (`build_accord_family_envelope`), each founder **co-signs on their own
-token** (`co_sign_accord_family` — no human ever signs another's key), and the
-coordinator assembles the genesis after the quorum verifies
-(`verify_founder_quorum`, **2-of-3 of distinct keys**, hybrid-required). The
-producers that ran that 2026 ceremony (`produce_accord_holder_record`,
-`co_sign_accord_family`, `assemble_accord_family_genesis`, the `ciris-verify accord`
-CLI), the envelope builder, the public roster and quorum readers and the fixed
-`quorum:2/3` constants were removed in 23.3.3; `accord_family_signing_bytes`
-remains, and the next ceremony is edition 2 (`edition2::genesis`).
+The recognition root is the edition-2 genesis bundle (`ceg-genesis-bundle/2`, CC
+2.6.1.11) the three holders signed at the 2026-11-21 ceremony: each holder's
+`key:record` (its ML-DSA-65-Ed25519 composite key, its YubiKey PIV attestation chain
+and `pq_custody`), the serve seat's key record and `identity:occurrence` binding, and
+one composite statement by each holder over the bundle.
 
-That genesis object is then **baked** into the verify binary
-(`humanity_accord_genesis() -> Option<&'static SignedCegObject>`), which returns the
-ceremony genesis. A build without a pinned genesis returns `None` (no-TOFU: absence
-means "not pinned", **never** "fetch it from a peer" — fetching would be
-trust-on-first-use). The roster is resolved from this **pinned** object only
-(`baked_accord_roster`), and the threshold is always a strict majority of that
-roster (`strict_majority`), never a constant.
+That genesis is **baked** into the verify binary (`trust_root::BAKED_GENESIS`, eight
+statements, pinned by SHA-256), beside the anchor it is read under: the RFC 9679
+thumbprints of the three holders' composite keys (`trust_root::BAKED_HOLDER_THUMBPRINTS`).
+Each key's Ed25519 half is that holder's hardware key (A1, B1, C1), the keys every
+release since 6.11.0 baked; the ML-DSA-65 halves were made at the 2026-11-21 ceremony.
+The baked genesis is read on the device with no network (no-TOFU: a host can serve
+the same statements, never a substitute; a second genesis by the same holders is a
+fork and selects no root). A first bundle counts only where every holder it seats
+signed it; a later bundle counts at a strict majority of the holders the bundle in
+force seats (`edition2::strict_majority`), never a constant.
+
+The 2026-06 ceremony's earlier-form genesis (a bound-pair JSON object read by
+`accord_genesis`, with `threshold` and `jcs`) was removed in 24.0.0.
 
 ### 4.2 The custody attestation — *the holders hold genuine hardware*
 
@@ -201,9 +200,9 @@ YubiKey stays signing-only (no decrypt/KEX added). Portable, not machine-bound.
 The Accord's defensibility depends on using **exact** terms. Two layers, with
 *different* post-quantum properties:
 
-- **Authority layer (the genesis cosign + invocations): fully post-quantum.**
-  `verify_founder_quorum` checks **both halves — Ed25519 *and* ML-DSA-65 — of
-  every founder signature** (hybrid-required). So *who can fire* and
+- **Authority layer (the genesis and invocations): fully post-quantum.**
+  Every holder statement is an ML-DSA-65-Ed25519 composite (CC 2.6.1.7), and the
+  reader checks **both halves** of each, never one alone. So *who can fire* and
   *the act of firing* survive a CRQC.
 - **Custody proof (the hardware-rootedness): classical-strength.** The YubiKey 9c
   attestation chains an **Ed25519** key to genuine FIPS hardware. **No shipping
@@ -259,8 +258,9 @@ Each public claim maps to a checkable artifact, so "prove it" gets specifics:
 
 | Claim | Where it's proven |
 |-------|-------------------|
-| The genesis quorum verifies **both** hybrid halves | `accord_genesis::tests::humanity_accord_genesis_is_baked_and_quorum_valid` (re-verifies the 2-of-3 hybrid quorum, `count == 3`) |
-| Verification is **offline / peer-free** | `humanity_accord_genesis()` is `include_str!`-baked into the binary; resolution uses only the pinned object |
+| The genesis verifies under the baked anchor, every holder counted, both composite halves checked | `trust_root::tests::the_baked_genesis_reads_valid_under_the_baked_anchor` (three holders, three counted), `a_changed_statement_leaves_no_root` |
+| Each holder key's Ed25519 half is the holder's hardware key | `trust_root::tests::each_holder_key_ends_in_its_hardware_key` |
+| Verification is **offline / peer-free** | `trust_root::BAKED_GENESIS` is `include_bytes!`-baked and pinned by SHA-256; `validation::tests::the_baked_genesis_is_the_root_with_no_host` |
 | Custody chains to genuine FIPS hardware | `verify_yubikey_piv_attestation` (9c→f9→pinned Yubico root) + the `examples/validate_yubikey_attestation` real-key run |
 | The roster is **named humans on real tokens** | `accord_ceremony_artifacts/`: 6 holder records + 6 custody attestations + the 2-of-3-cosigned genesis |
 | One holder can pause; no single holder can keep agents paused, confirm, or resume | `edition2::accord_halt` (one statement fires; `verify_lifecycle_row` counts `⌊n/2⌋+1`) + `accord_halt_latch::HaltLatch` (the fuse); `tests/accord_halt_vectors_v2.rs`, `accord_halt_latch::tests::*` |
@@ -295,14 +295,14 @@ defeats).
 
 | Capability | Module | Status |
 |------------|--------|--------|
-| HUMANITY_ACCORD genesis producer (entrenched family, 2/3) | `accord_genesis` | ran the 2026 ceremony; producers removed in 23.3.3 |
+| HUMANITY_ACCORD genesis (edition 2) | ceremony tooling outside Verify | minted 2026-11-21; the earlier-form `accord_genesis` removed in 24.0.0 |
 | Invocation and lifecycle rows (CC 4.2.1, closed vocab) | `edition2::accord_halt` | shipped (the earlier `humanity_accord` removed in 23.3.3) |
 | Halt latch (one-holder pause, fuse, confirm, resume) | `accord_halt_latch` | shipped |
 | Portable USB-wrapped ML-DSA custody | `usb_wrapped_mldsa65` | shipped |
 | Custody chain (YubiKey PIV → pinned root) | `accord_custody_attestation::verify_yubikey_piv_attestation` | shipped, validated on fw 5.7.4 |
 | Custody bundle + `attestation_evidence` bridge | — | removed in 23.3.3 |
-| Growable M-of-N roster (strict majority) | `accord_genesis` readers, `edition2::genesis` | shipped |
-| Baked no-TOFU genesis (recognition root) | `accord_genesis` | shipped |
+| Growable M-of-N roster (strict majority) | `edition2::genesis` | shipped |
+| Baked no-TOFU genesis (recognition root) | `trust_root` | shipped (24.0.0) |
 | Roster changes & recovery under decimation | `edition2::genesis` (the earlier `accord_live_quorum` removed in 23.3.3) | shipped (FSD-004) |
 | Agent-pauses-on-halt enforcement | CIRISServer / CIRISAgent | downstream |
 | Client ceremony / invocation UI | CIRISAgent/client (KMP) | downstream |

@@ -245,39 +245,42 @@ pub struct ValidationResults {
     /// The selected trust root, when one was selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_root: Option<TrustRootSummary>,
+
+    /// A trust root was selected: a genesis bundle reads Valid under the
+    /// build's anchor and no source showed a second one. `true` exactly when
+    /// `trust_root` is present; carried so a reader need not infer it from
+    /// absence. It does not depend on any other attestation level.
+    #[serde(default)]
+    pub trust_root_verified: bool,
+
+    /// When two genesis bundles by the same holders both read Valid (a fork;
+    /// `overall` is `SourcesDisagree` and no root is selected): each as
+    /// `sha256:` and its object id, sorted. Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forked_bundle_fingerprints: Vec<String>,
 }
 
-/// The trust root a node selected: what its verified GenesisBundle says.
+/// The trust root a node selected: what its genesis bundle says (CC 5.3.4,
+/// CC 2.6.1.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrustRootSummary {
-    /// Bundle schema version.
+    /// The bundle's `version`: 1 for a first bundle.
     pub version: u32,
     /// The accord family (`humanity-accord`).
     pub family_key_id: String,
-    /// The charter root, read off the verified `genesis-charter` row.
-    pub charter_root_key_id: String,
-    /// The baked holders whose authorization verified.
+    /// The holders whose statements over the bundle counted, by identity
+    /// reference.
     pub authorized_by: Vec<String>,
-    /// The threshold that was applied.
+    /// How many holders' statements the bundle needed.
     pub threshold: usize,
-    /// `sha256:<hex>` over JCS(bundle), recomputed.
+    /// `sha256:` and the bundle's object id in lowercase hex.
     pub bundle_fingerprint: String,
-    /// Key ids of the serve nodes the bundle confers.
+    /// The serve seats the bundle names, by identity reference.
     pub serve_node_key_ids: Vec<String>,
-}
-
-impl From<&crate::genesis_bundle::VerifiedGenesisBundle> for TrustRootSummary {
-    fn from(v: &crate::genesis_bundle::VerifiedGenesisBundle) -> Self {
-        Self {
-            version: v.version,
-            family_key_id: v.family_key_id.clone(),
-            charter_root_key_id: v.charter_root_key_id.clone(),
-            authorized_by: v.authorized_by.clone(),
-            threshold: v.threshold,
-            bundle_fingerprint: v.bundle_fingerprint.clone(),
-            serve_node_key_ids: v.serve_nodes.iter().map(|n| n.key_id.clone()).collect(),
-        }
-    }
+    /// The root is the genesis this build carries, read on the device with
+    /// no host.
+    #[serde(default)]
+    pub baked: bool,
 }
 
 /// Result from a single validation source.
@@ -319,14 +322,16 @@ pub struct SourceResult {
 pub enum ValidationStatus {
     /// A trust root was selected and every host served it.
     AllSourcesAgree,
-    /// A trust root was selected; some hosts were unreachable, refused, or
-    /// served an older (superseded) bundle.
+    /// A trust root was selected; not every host served it (unreachable,
+    /// not serving this format, holding no root, or serving statements that
+    /// do not verify), or no host is configured.
     PartialAgreement,
-    /// Two verified bundles at the same version (equivocation): no root.
+    /// Two Valid first bundles under the anchor (a fork of the genesis): no
+    /// root.
     SourcesDisagree,
-    /// No trust-root host reachable: no root.
+    /// No root, and no trust-root host reachable.
     NoSourcesReachable,
-    /// Hosts answered but none served a bundle that verifies: no root.
+    /// No root, and some host answered.
     ValidationError,
 }
 

@@ -28,7 +28,7 @@ use ciris_verify_core::security::build_manifest::{
     FileTreeExtras, FunctionLevelExtras,
 };
 use ciris_verify_core::security::function_integrity::{
-    FunctionEntry, FunctionManifest, ManifestMetadata, ManifestSignature, StewardPublicKey,
+    FunctionManifest, ManifestSignature, StewardPublicKey,
 };
 use sha2::{Digest, Sha256};
 
@@ -228,11 +228,6 @@ pub fn file_tree_extras_to_value(extras: &FileTreeExtras) -> Result<serde_json::
 pub fn function_level_extras_to_value(extras: &FunctionLevelExtras) -> Result<serde_json::Value> {
     serde_json::to_value(extras).context("serialize FunctionLevelExtras")
 }
-
-// Silence dead-code warning for re-exports we use only via the lib's
-// public surface.
-#[allow(dead_code)]
-fn _re_export_check(_: FunctionEntry, _: ManifestMetadata) {}
 
 /// Verify a signed `BuildManifest` against the provided trusted public
 /// keys. Returns the parsed `BuildManifest` on success.

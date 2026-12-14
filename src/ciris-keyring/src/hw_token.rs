@@ -22,8 +22,8 @@
 //!   derived from a probe automatically anywhere today.
 //! - **Signing does NOT live here.** The real token-signing backend is
 //!   [`crate::pkcs11::open_pkcs11_signer`] (cryptoki, `C_Sign` on the
-//!   token). Two production routes reach it: this crate's own CLI,
-//!   `ciris-verify identity create --module <ykcs11.so>`, calls it
+//!   token). Two routes reach it: Verify's CLI,
+//!   `ciris-verify token sign-test --module <ykcs11.so>`, calls it
 //!   **directly**; CIRISServer's `identity create --backend pkcs11` and its
 //!   accord-holder provisioning reach it through
 //!   `user_identity::get_user_identity_signer`. It is the backend the

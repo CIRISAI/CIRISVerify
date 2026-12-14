@@ -46,12 +46,7 @@ fn server_surfaces() {
     let _ = FedKind::User;
     let _: fn(&str, &[String], &[u8], &[u8]) -> Option<[u8; 16]> =
         ciris_verify_core::transport_binding::compute_destination_hash;
-    let _ = ciris_verify_core::threshold::verify_founder_quorum;
     let _ = ciris_verify_core::substrate::preimage::Preimage::new;
-    let _ = std::any::type_name::<dyn ciris_verify_core::self_at_login::SelfSigner>();
-    let _ = std::any::type_name::<ciris_verify_core::self_at_login::HardwareRootedIdentity>();
-    let _ = ciris_verify_core::federation_self_record::produce_self_key_record;
-    let _ = ciris_verify_core::federation_identity::create_federation_identity;
     let _: fn(
         &[u8],
         &[&[u8]],
@@ -62,7 +57,6 @@ fn server_surfaces() {
         ciris_verify_core::device_attestation::AndroidAttestationVerdict,
         ciris_verify_core::device_attestation::AndroidAttestationError,
     > = ciris_verify_core::device_attestation::verify_android_key_attestation;
-    let _: fn() -> std::path::PathBuf = ciris_verify_core::ceg_outbox::keys_dir;
     let _ = std::any::type_name::<ciris_verify_core::accord_custody_attestation::CustodyError>();
     let _ = ciris_verify_core::accord_custody_attestation::verify_yubikey_piv_attestation;
 }

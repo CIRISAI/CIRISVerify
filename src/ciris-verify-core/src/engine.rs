@@ -1158,6 +1158,8 @@ impl LicenseEngine {
             sources: Vec::new(),
             overall: ValidationStatus::ValidationError,
             trust_root: None,
+            trust_root_verified: false,
+            forked_bundle_fingerprints: Vec::new(),
         }
     }
 
@@ -1474,20 +1476,16 @@ mod tests {
     /// gate is not implemented yet. Fail-secure: community.
     #[tokio::test]
     async fn a_cached_licence_is_never_honoured_until_the_licensure_gate_exists() {
-        use crate::validation::{select_trust_root, SourceOutcome, SourceReport};
+        use crate::https::TrustRootAnswer;
+        use crate::validation::{select_trust_root, source_report_from_answer};
         let engine = make_engine();
         engine.cache.put(&cached_professional_licence("dep-1"));
-        let root = crate::genesis_bundle::verify_genesis_bundle(
-            &serde_json::from_str(include_str!(
-                "../tests/vectors/genesis_bundle/v4_persist_v59_1_0.json"
-            ))
-            .unwrap(),
-        )
-        .unwrap();
-        let validation = select_trust_root(vec![SourceReport {
-            endpoint: "https://a".into(),
-            outcome: SourceOutcome::Verified(Box::new(root)),
-        }]);
+        let validation = select_trust_root(vec![source_report_from_answer(
+            "https://a".into(),
+            Ok(TrustRootAnswer::Statements(
+                crate::trust_root::baked_statements(),
+            )),
+        )]);
         assert!(validation.has_trust_root());
         assert!(engine
             .get_license_details("dep-1", &validation)
