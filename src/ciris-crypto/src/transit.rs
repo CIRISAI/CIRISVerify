@@ -8,20 +8,27 @@
 //! (ct1, ss1) = XW.Encaps(pk(S_r))
 //! h1 = H(h0 ‖ pk(E_i) ‖ ct1)
 //! k_id = HKDF(salt = h1, ikm = ss1, info = "ciris-transit/v2/identity", 32)
-//! id_block = u16 len ‖ initiator_key_id ‖ u8 has_static ‖ [H(pk(S_i))]
+//! id_block = u16 len ‖ initiator_key_id ‖ u8 caps ‖ [H(pk(S_i))] ‖ [f_i]
+//!            (caps bit 0: has_static; bit 1 and f_i: a link offer, below)
 //! id_ct = AES-256-GCM(k_id, nonce = 0^12, aad = h1, id_block)
 //! msg1 = 0x01 ‖ u8 len ‖ suite ‖ u16 len ‖ responder_key_id ‖ pk(E_i) ‖ ct1 ‖ u16 len ‖ id_ct
 //! h2 = H(h1 ‖ id_ct)
 //! (ct2, ss2) = XW.Encaps(pk(E_i));  (ct3, ss3) = XW.Encaps(pk(S_i)) iff mutual
-//! h3 = H(h2 ‖ flags ‖ ct2 ‖ [ct3])
+//! h3 = H(h2 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r])                 (f_r only with a link)
 //! prk = HKDF-Extract(salt = h3, ikm = ss1 ‖ ss2 ‖ [ss3])
-//! k_i2r / k_r2i / k_conf = HKDF-Expand(prk, label ‖ bound, 32)
-//! msg2 = 0x02 ‖ flags ‖ ct2 ‖ [ct3] ‖ HMAC(k_conf, "responder" ‖ h3)
+//! k_conf = HKDF-Expand(prk, "ciris-transit/v2/confirm" ‖ bound, 32)
+//! msg2 = 0x02 ‖ flags ‖ ct2 ‖ [ct3] ‖ [f_r ‖ proof_r] ‖ HMAC(k_conf, "responder" ‖ h3)
+//!
+//! without a link:
+//! k_i2r / k_r2i = HKDF-Expand(prk, label ‖ bound, 32)
 //! CTKC = "CTKC" ‖ HMAC(k_conf, "initiator" ‖ h3)        (the initiator's first sealed frame)
 //! msg3 = 0x03 ‖ ct3'                                     (promotion)
 //! h3' = H(h3 ‖ "promote" ‖ ct3');  prk' = HKDF-Extract(h3', k_i2r ‖ k_r2i ‖ ss3')
 //! CTKC' = "CTKC" ‖ HMAC(k_conf', "initiator" ‖ h3')
 //! ```
+//!
+//! With a link, the keys and `CTKC` come from `K_L` and promotion is keyed by
+//! `k_next` ([The hardened link](#the-hardened-link-fsd-009-4) below).
 //!
 //! `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖
 //! responder_key_id`, as in v1. Every length and integer is big-endian.
@@ -57,7 +64,11 @@
 //!
 //! ## Responder lifecycle
 //!
-//! [`Responder::accept`] answers `msg1` and returns the [`Mode`]. Sending `msg2`
+//! [`Responder::open`] reads `msg1` and opens `id_ct`; the caller then answers
+//! with [`ResponderOpened::answer`] (stating it holds no link slot for the
+//! peer, [`NoSlot`]) or, for a link, [`ResponderOpened::answer_link`].
+//! [`Responder::accept`] is `open` then `answer` with a binding lookup, for a
+//! build with no slot store or a peer this end holds no slot for. Sending `msg2`
 //! attributes nothing: until [`ResponderState::confirm`] verifies `CTKC` the
 //! link serves only the first-contact plane (this is what defeats a replayed
 //! `msg1`). In mutual mode a verified `CTKC` attributes the initiator. In
@@ -135,10 +146,52 @@
 //! complete(K_L) → CTKC               CTKC →     confirm(CTKC)
 //! ```
 //!
-//! An end that holds a slot for its peer refuses every session that did not
-//! confirm under it ([`TransitError::LinkRequired`]); each end reports
-//! [`LinkReport`]. Not given here: the copies a compiler leaves in registers
-//! and on the stack, and the state the hash functions keep while they run.
+//! **What this module enforces, and what the caller's choice of call
+//! carries.** FSD-009 §4.7 has an end that holds a slot for its peer require
+//! the link. This module cannot see a slot, so the rule is carried in part by
+//! the code and in part by which call the caller makes:
+//!
+//! - **Enforced here, initiator.** An initiator that offered
+//!   ([`Initiator::start_link`]) has no path to keys without the link:
+//!   [`InitiatorOffer::finish`] refuses a `msg2` with no link flag
+//!   ([`TransitError::LinkRequired`], after `confirm_r` verifies), and a
+//!   `msg2` given the flag by anyone but the responder fails `confirm_r`,
+//!   because `h3` covers the flag and `f_r`.
+//! - **Enforced here, responder.** [`ResponderOpened::require_link`] and
+//!   [`ResponderOpened::answer_link`] refuse a `msg1` with no offer
+//!   ([`TransitError::LinkRequired`]). The only way to answer without the link
+//!   is [`ResponderOpened::answer`], which takes a [`NoSlot`]: the caller's
+//!   statement, at the call, that it holds no slot for the peer.
+//! - **Carried by the caller.** An end that holds a slot and calls
+//!   [`Initiator::start`], [`Responder::accept`], or `answer` with a `NoSlot`
+//!   it should not have made completes a session without the link, and this
+//!   module raises no refusal. An end with a slot calls
+//!   [`Initiator::start_link`], or [`Responder::open`] then `require_link` /
+//!   `answer_link`; the choice is made from the keyring's slot lookup.
+//!
+//! Each end reports [`LinkReport`].
+//!
+//! **Sealed frames before `msg4`.** With a link the responder has no key until
+//! [`ResponderLinkPending::complete`], and on the in-step and moved paths the
+//! initiator sends `CTKC` right after `msg4`. Lanes are not ordered against
+//! one another, so a sealed frame (`CTKC` among them) can reach the responder
+//! before `msg4`. The responder holds sealed frames that arrive before `msg4`,
+//! within the handshake budget, and opens them after `complete`; the first it
+//! opens must be `CTKC`. This module keeps no frame buffer: holding them is the
+//! caller's. A responder that instead refuses such a frame and closes has not
+//! finished the attempt while the initiator has, so they are one step apart,
+//! which the next handshake repairs (FSD-009 §4.4); one that drops it and reads
+//! `msg4` finishes and then waits for a `CTKC` that does not come. Either way
+//! the effect is on liveness only.
+//!
+//! **Not given here.** The copies a compiler leaves in registers and on the
+//! stack. The state the hash functions keep, during and after a call:
+//! `hmac` 0.12 keys a MAC by XORing the key into a block buffer, with ipad and
+//! then with opad, and does not wipe it (it ends holding `key ⊕ opad`), and
+//! its ipad and opad midstates (also those inside `Hkdf`) are dropped without
+//! being zeroized. So this module keeps no copy of `K_L`, `prk`, `prk_l`,
+//! `k_conf` or `k_next` beyond what the HMAC implementation leaves, and each
+//! of them follows from those residues.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -321,7 +374,8 @@ pub enum TransitError {
     /// `id_block` opened but does not parse.
     #[error("transit: id_block malformed")]
     IdentityBlockMalformed,
-    /// A `flags` bit other than bit 0 is set.
+    /// A `flags` bit other than bit 0 is set, other than bit 1 at an initiator
+    /// that offered a link (FSD-009 §4.2).
     #[error("transit: unknown flags")]
     FlagsUnknown,
     /// `msg2` claims mutual to an initiator with no static, or no `ct3`
@@ -665,8 +719,11 @@ pub fn promotion_rekey(
 /// also `HKDF-Extract(salt = key, ikm = parts)`.
 ///
 /// A 32-byte key is shorter than SHA-256's block, and HMAC pads it with
-/// zeros. The padded block is built here and wiped once the MAC is keyed, so
-/// no copy of the key is left in it.
+/// zeros. The padded block is built here and wiped once the MAC is keyed.
+/// `hmac` 0.12 then XORs it with ipad and opad in a buffer of its own that it
+/// does not wipe, and drops its ipad and opad midstates without zeroizing
+/// them; those residues are not cleared here (see the module's "Not given
+/// here").
 fn hmac32(key: &[u8; 32], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut block = Key::<HmacSha256>::default();
     for (b, k) in block.iter_mut().zip(key.iter()) {
@@ -706,7 +763,8 @@ fn keys_from_prk(prk: &[u8; 32], bound: &[u8]) -> (SessionKeys, ConfirmKey) {
 /// FSD-009 §4.3, the keys with a link: `prk_l = HKDF-Extract(salt = K_L, ikm =
 /// k_base)`, then `k_i2r`, `k_r2i`, `k_conf_l` and `k_next` as
 /// `HKDF-Expand(prk_l, "ciris-transit/v2/link/…" ‖ bound, 32)`. `prk_l` is
-/// zeroized before this returns; this function keeps no copy of `K_L`.
+/// zeroized before this returns; this function keeps no copy of `K_L` beyond
+/// what the HMAC implementation leaves (the module's "Not given here").
 #[must_use]
 pub fn derive_link_keys(
     k_l: &[u8; LINK_KEY_LEN],
@@ -858,10 +916,15 @@ fn draw_random<const N: usize>() -> Result<Zeroizing<[u8; N]>, TransitError> {
 pub struct Initiator;
 
 impl Initiator {
-    /// Build `msg1`. `e_seed` is `E_i`'s 32-byte X-Wing seed and `encaps_rand`
-    /// the 64 bytes for `ct1`; both must be fresh. `initiator_static_pk` is the
-    /// initiator's published transit key, `None` for a node with none
-    /// (`has_static = 0`).
+    /// Build `msg1` with no link offer. `e_seed` is `E_i`'s 32-byte X-Wing seed
+    /// and `encaps_rand` the 64 bytes for `ct1`; both must be fresh.
+    /// `initiator_static_pk` is the initiator's published transit key, `None`
+    /// for a node with none (`has_static = 0`).
+    ///
+    /// For a build with no slot store, or a responder this end holds no link
+    /// slot for. An end that holds a slot for the responder calls
+    /// [`Self::start_link`]: a session started here completes without the link,
+    /// and nothing in this module refuses it (FSD-009 §4.4 step 1, §4.7).
     ///
     /// # Errors
     /// [`TransitError::KeyIdInvalid`] for an empty or over-long key id.
@@ -1056,6 +1119,8 @@ impl Initiator {
     }
 
     /// [`Self::start`] with `E_i`'s seed then `ct1`'s randomness drawn from `rng`.
+    /// For a build with no slot store, or a responder this end holds no slot
+    /// for, as [`Self::start`].
     ///
     /// # Errors
     /// As [`Self::start`].
@@ -1080,7 +1145,9 @@ impl Initiator {
         )
     }
 
-    /// [`Self::start`] with randomness from the health-latched RNG facade.
+    /// [`Self::start`] with randomness from the health-latched RNG facade. For a
+    /// build with no slot store, or a responder this end holds no slot for, as
+    /// [`Self::start`].
     ///
     /// # Errors
     /// As [`Self::start`]; [`TransitError::RngUnavailable`] if the RNG latch
@@ -1348,9 +1415,9 @@ enum InitiatorLinkStage {
     Settling,
     /// `msg4` made; waiting for `msg5` or for `K_L`.
     SentMsg4,
-    /// `msg5` read.
+    /// `msg5` read and parsed (its proof may still be refused by the attempt).
     ReadMsg5,
-    /// A refused `msg5`: the link closes.
+    /// A `msg5` that did not parse: the link closes.
     Closed,
 }
 
@@ -1360,7 +1427,11 @@ enum InitiatorLinkStage {
 ///
 /// The order it keeps: [`Self::msg4`] once; [`Self::read_msg5`] at most once,
 /// after `msg4`; [`Self::complete`] after `msg4`. Any other order is
-/// [`TransitError::OutOfOrder`].
+/// [`TransitError::OutOfOrder`]. A `msg5` that does not parse closes this
+/// state. One that parses but whose proof the attempt refuses leaves the stage
+/// as it is: this state does not see the attempt's verdict, and `complete`
+/// needs `K_L`, which only a confirmed attempt gives; the caller closes the
+/// link on the attempt's refusal.
 pub struct InitiatorLinkPending {
     x: Zeroizing<[u8; LINK_X_LEN]>,
     k_base: Zeroizing<[u8; 32]>,
@@ -1446,7 +1517,9 @@ impl InitiatorLinkPending {
     ///
     /// # Errors
     /// [`TransitError::OutOfOrder`] before `msg4` or for a second `msg5`;
-    /// otherwise as [`parse_msg5`], after which the link closes.
+    /// otherwise as [`parse_msg5`], after which this state is closed. A proof
+    /// returned here may still be refused by the attempt; that is the
+    /// caller's to act on.
     pub fn read_msg5(&mut self, msg5: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
         if self.stage != InitiatorLinkStage::SentMsg4 {
             return Err(TransitError::OutOfOrder);
@@ -1466,11 +1539,18 @@ impl InitiatorLinkPending {
     /// Derive the link's keys from `K_L` (FSD-009 §4.3) once the attempt has
     /// finished and its state is stored. Returns the keyed link, whose
     /// [`InitiatorLink::ctkc`] is the first frame to seal. `x`, `k_base` and
-    /// `prk_l` are zeroized; this keeps no copy of `K_L`. `k_next` is kept
+    /// `prk_l` are zeroized; this keeps no copy of `K_L` beyond what the HMAC
+    /// implementation leaves (the module's "Not given here"). `k_next` is kept
     /// only while the link can be promoted (first contact with a static).
     ///
+    /// Transit does not see the attempt's verdict: it accepts this call after
+    /// `msg4` whether or not the attempt confirmed. `K_L` exists only for a
+    /// confirmed attempt (`ciris_crypto::link::Attempt::finish` refuses otherwise),
+    /// and on the attempt's refusal the caller closes the link instead.
+    ///
     /// # Errors
-    /// [`TransitError::OutOfOrder`] before `msg4`, or after a refused `msg5`.
+    /// [`TransitError::OutOfOrder`] before `msg4`, or after a `msg5` that did
+    /// not parse.
     pub fn complete(self, k_l: &[u8; LINK_KEY_LEN]) -> Result<InitiatorLink, TransitError> {
         if !matches!(
             self.stage,
@@ -1624,10 +1704,17 @@ impl InitiatorLink {
 pub struct Responder;
 
 impl Responder {
-    /// Answer `msg1`, for a responder that holds no link slots: [`Self::open`],
-    /// then [`ResponderOpened::answer`]. `responder_static_pk` is this node's
-    /// transit key and `responder_key_id` the id it answers as; `decap1`
-    /// decapsulates `ct1` with the static (in the vault).
+    /// Answer `msg1` without the link: [`Self::open`], then
+    /// [`ResponderOpened::answer`] with a [`NoSlot`]. For a build with no slot
+    /// store, or an initiator this end holds no link slot for. An end that holds
+    /// a slot for the initiator calls [`Self::open`] and then
+    /// [`ResponderOpened::require_link`] / [`ResponderOpened::answer_link`]: a
+    /// `msg1` answered here completes without the link, and nothing in this
+    /// module refuses it (FSD-009 §4.4 step 2, §4.7).
+    ///
+    /// `responder_static_pk` is this node's transit key and `responder_key_id`
+    /// the id it answers as; `decap1` decapsulates `ct1` with the static (in
+    /// the vault).
     /// `lookup(initiator_key_id, commitment)` returns the initiator's bound
     /// transit key if this node holds its binding; it is called only after
     /// `id_ct` opens and only when the initiator committed to a static, and
@@ -1636,8 +1723,7 @@ impl Responder {
     /// (`ct3_rand` is unused at first contact).
     ///
     /// A `msg1` that offers a link is answered without it
-    /// ([`LinkReport::OfferedNotAnswered`]). A responder that holds slots
-    /// calls [`Self::open`] and looks for its slot only then (FSD-009 §4.4).
+    /// ([`LinkReport::OfferedNotAnswered`]), and the initiator then refuses.
     ///
     /// Sending `msg2` attributes nothing: the link serves the first-contact
     /// plane until [`ResponderState::confirm`] verifies `CTKC`.
@@ -1670,7 +1756,12 @@ impl Responder {
         let pk_s = opened
             .commitment
             .and_then(|c| lookup(&opened.initiator_key_id, &c));
-        opened.answer(pk_s.as_ref(), ct2_rand, ct3_rand)
+        opened.answer(
+            NoSlot::holds_no_slot_for_peer(),
+            pk_s.as_ref(),
+            ct2_rand,
+            ct3_rand,
+        )
     }
 
     /// Read `msg1` and open `id_ct` (FSD-009 §4.4 step 2). Nothing is
@@ -1845,14 +1936,36 @@ fn parse_id_block(
     Ok((iid.to_owned(), commitment, offer))
 }
 
+/// The caller's statement that this end holds no link slot for the peer
+/// (FSD-009 §4.4 step 2). [`ResponderOpened::answer`], the one way to answer
+/// a `msg1` without the link, takes it, so the no-slot branch is stated at
+/// the call. Not `Clone` or `Copy`: one is made per answer.
+///
+/// Transit cannot see a slot, and making one checks nothing: an end that
+/// holds a slot for the peer and makes a `NoSlot` completes a session without
+/// the link. An end with a slot calls [`ResponderOpened::require_link`] and
+/// [`ResponderOpened::answer_link`] instead.
+#[derive(Debug)]
+pub struct NoSlot(());
+
+impl NoSlot {
+    /// States "this end holds no slot for the peer": the keyring's slot lookup
+    /// for the peer's `initiator_key_id` found none, or this build keeps no
+    /// slot store.
+    #[must_use]
+    pub const fn holds_no_slot_for_peer() -> Self {
+        Self(())
+    }
+}
+
 /// The responder with `msg1` read and `id_ct` open, before it answers
 /// (FSD-009 §4.4 step 2). Holds `ss1`, zeroized when consumed or dropped.
 ///
 /// The caller looks for its link slot for [`Self::initiator_key_id`] now, and
 /// answers:
 ///
-/// - **no slot:** [`Self::answer`], as `CTKX` v2 (an offer is answered
-///   without the link, and the initiator then refuses);
+/// - **no slot:** [`Self::answer`] with a [`NoSlot`], as `CTKX` v2 (an offer
+///   is answered without the link, and the initiator then refuses);
 /// - **a slot, readable or not, and no offer:** refuse
 ///   ([`Self::require_link`] gives [`TransitError::LinkRequired`]);
 /// - **a slot that load refuses, or whose hold is out, and an offer:** refuse
@@ -1921,21 +2034,24 @@ impl ResponderOpened {
         self.offer.as_ref().ok_or(TransitError::LinkRequired)
     }
 
-    /// Answer as `CTKX` v2, for a responder with no slot for this initiator.
-    /// `initiator_static` is the transit key of the initiator's binding if
-    /// this node holds it; the mode is mutual only when it hashes to `msg1`'s
-    /// commitment. A `msg1` that offered a link is answered without it, and
-    /// reports [`LinkReport::OfferedNotAnswered`]; the initiator then refuses
+    /// Answer as `CTKX` v2, for a responder with no slot for this initiator:
+    /// `no_slot` states that, at the call. `initiator_static` is the transit
+    /// key of the initiator's binding if this node holds it; the mode is
+    /// mutual only when it hashes to `msg1`'s commitment. A `msg1` that
+    /// offered a link is answered without it, and reports
+    /// [`LinkReport::OfferedNotAnswered`]; the initiator then refuses
     /// ([`TransitError::LinkRequired`]).
     ///
     /// # Errors
     /// None in practice; the `Result` keeps [`Responder::accept`]'s shape.
     pub fn answer(
         self,
+        no_slot: NoSlot,
         initiator_static: Option<&XWingPublicKey>,
         ct2_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
         ct3_rand: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
     ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
+        let NoSlot(()) = no_slot;
         let d = self.respond(initiator_static, None, ct2_rand, ct3_rand)?;
         let (keys, k_conf) = keys_from_prk(&d.prk, &d.bound);
         let mut msg2 = d.head;
@@ -1971,12 +2087,13 @@ impl ResponderOpened {
     /// As [`Self::answer`].
     pub fn answer_with_rng(
         self,
+        no_slot: NoSlot,
         initiator_static: Option<&XWingPublicKey>,
         rng: &mut impl CryptoRngCore,
     ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
         let r2 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
         let r3 = draw::<XWING_ENCAPSULATION_RANDOMNESS_LEN>(rng);
-        self.answer(initiator_static, &r2, &r3)
+        self.answer(no_slot, initiator_static, &r2, &r3)
     }
 
     /// [`Self::answer`] with randomness from the health-latched RNG facade.
@@ -1986,11 +2103,12 @@ impl ResponderOpened {
     #[cfg(feature = "random")]
     pub fn answer_random(
         self,
+        no_slot: NoSlot,
         initiator_static: Option<&XWingPublicKey>,
     ) -> Result<(ResponderState, Vec<u8>, Mode), TransitError> {
         let r2 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
         let r3 = draw_random::<XWING_ENCAPSULATION_RANDOMNESS_LEN>()?;
-        self.answer(initiator_static, &r2, &r3)
+        self.answer(no_slot, initiator_static, &r2, &r3)
     }
 
     /// Answer an offer with the link (FSD-009 §4.4 step 2, last case): this
@@ -2129,9 +2247,10 @@ enum ResponderLinkStage {
     Answering,
     /// `msg2` made; waiting for `msg4`.
     SentMsg2,
-    /// `msg4` read; waiting for `K_L`.
+    /// `msg4` read and parsed; waiting for `K_L` (its proof may still be
+    /// refused by the attempt).
     ReadMsg4,
-    /// A refused `msg4`: the link closes.
+    /// A `msg4` that did not parse: the link closes.
     Closed,
 }
 
@@ -2141,7 +2260,19 @@ enum ResponderLinkStage {
 ///
 /// The order it keeps: [`Self::msg2`] once; [`Self::read_msg4`] once, after
 /// `msg2`; [`Self::complete`] after `msg4`. Any other order is
-/// [`TransitError::OutOfOrder`].
+/// [`TransitError::OutOfOrder`]. A `msg4` that does not parse closes this
+/// state. One that parses but whose proof the attempt refuses leaves the stage
+/// as it is: this state does not see the attempt's verdict, and `complete`
+/// needs `K_L`, which only a confirmed attempt gives; the caller closes the
+/// link on the attempt's refusal.
+///
+/// **Sealed frames before `msg4`.** No key exists here, so a sealed frame that
+/// arrives before `msg4` (the initiator sends `CTKC` right after `msg4`, and
+/// lanes are not ordered) cannot be opened yet. The caller holds such frames,
+/// within the handshake budget, and opens them with the keys
+/// [`Self::complete`] gives; the first must be `CTKC`. Transit keeps no frame
+/// buffer. Dropping them costs liveness only (the module's "Sealed frames
+/// before `msg4`").
 pub struct ResponderLinkPending {
     head: Vec<u8>,
     confirm_r: [u8; 32],
@@ -2235,7 +2366,9 @@ impl ResponderLinkPending {
     ///
     /// # Errors
     /// [`TransitError::OutOfOrder`] before `msg2` or for a second `msg4`;
-    /// otherwise as [`parse_msg4`], after which the link closes.
+    /// otherwise as [`parse_msg4`], after which this state is closed. A proof
+    /// returned here may still be refused by the attempt (no match): the
+    /// caller then closes the link, and nothing has changed.
     pub fn read_msg4(&mut self, msg4: &[u8]) -> Result<[u8; LINK_PROOF_LEN], TransitError> {
         if self.stage != ResponderLinkStage::SentMsg2 {
             return Err(TransitError::OutOfOrder);
@@ -2256,12 +2389,21 @@ impl ResponderLinkPending {
     /// finished and its state is stored. `moved` is the attempt's new proof
     /// when this end was behind and moved: `msg5` is then returned, to send
     /// before anything else. The responder seals nothing before
-    /// [`ResponderState::confirm`] verifies `CTKC`. `x`, `k_base` and `prk_l`
-    /// are zeroized; this keeps no copy of `K_L`. `k_next` is kept only while
-    /// the link can be promoted (first contact with a commitment).
+    /// [`ResponderState::confirm`] verifies `CTKC`; it then opens any sealed
+    /// frames it held from before `msg4`, `CTKC` first. `x`, `k_base` and
+    /// `prk_l` are zeroized; this keeps no copy of `K_L` beyond what the HMAC
+    /// implementation leaves (the module's "Not given here"). `k_next` is kept
+    /// only while the link can be promoted (first contact with a commitment).
+    ///
+    /// Transit does not see the attempt's verdict: it accepts this call after
+    /// `msg4` has been read whether or not the attempt confirmed. `K_L` exists
+    /// only for a confirmed attempt (`ciris_crypto::link::Attempt::finish`
+    /// refuses otherwise), and on the attempt's refusal the caller closes the
+    /// link instead.
     ///
     /// # Errors
-    /// [`TransitError::OutOfOrder`] before `msg4` has been read.
+    /// [`TransitError::OutOfOrder`] before `msg4` has been read, or after a
+    /// `msg4` that did not parse.
     pub fn complete(
         self,
         k_l: &[u8; LINK_KEY_LEN],

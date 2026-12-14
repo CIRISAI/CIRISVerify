@@ -93,7 +93,7 @@ Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ 
 - **The responder is authenticated to the initiator** by `confirm_r`. Only a holder of `S_r` derives `ss1`, and therefore `k_conf`.
 - **The initiator is authenticated to the responder,** when mutual, by its first sealed frame. That frame MUST be `"CTKC" ‖ MAC(k_conf, "initiator" ‖ h3)`, sent under `k_i2r`; `CTKC` is mandatory. Only a holder of `S_i` derives `ss3`, so authentication is already implicit in the keys. `CTKC` adds no flight and gives the responder one defined point at which it flips the link's plane.
 - **CC's reading (constitution session; a sentence is going into CC 5.3.3.10):** "The responder holds the initiator authenticated from the first sealed frame that opens under the session keys; that frame is the initiator's key confirmation, and it adds no flight."
-- **The responder closes the link if the initiator's first sealed frame is anything other than a valid `CTKC`.** That includes a frame that fails to open, a frame of another kind, and a `CTKC` whose MAC does not verify. In first-contact mode the same first frame still carries `CTKC`, computed under keys without `ss3`. It confirms only that the initiator holds `E_i`, not who it is.
+- **The responder closes the link if the initiator's first sealed frame is anything other than a valid `CTKC`.** That includes a frame that fails to open, a frame of another kind, and a `CTKC` whose MAC does not verify. In first-contact mode the same first frame still carries `CTKC`, computed under keys without `ss3`. It confirms only that the initiator holds `E_i`, not who it is. With a link the responder has no key until `msg4` has been read, so a sealed frame that arrives before `msg4` is held, not opened, and is opened after `complete` (see [The hardened link](#the-hardened-link-fsd-009-4)).
 - **Even in mutual mode, the responder serves only the first-contact plane until `CTKC` verifies.** Sending `msg2` attributes nothing. This is what defeats a replayed `msg1`: the responder answers it with a fresh `ct2` to `pk(E_i)`, and the replayer, holding no `E_i`, derives neither `ss2` nor the keys. It can produce no frame that opens, and no `CTKC`. Binding `link_id` into `h0` makes a `msg1` from one Reticulum link worthless on any other.
 - **The link is attributed when either of these holds:**
   - `CTKC` verifies (mutual), or
@@ -126,7 +126,7 @@ Here `bound = u8 len ‖ suite ‖ u16 len ‖ initiator_key_id ‖ u16 len ‖ 
 
 ## The hardened link (FSD-009 §4)
 
-`FSD/FSD-009_HARDENED_LINK.md` §4 is normative; this section states how `ciris_crypto::transit` carries it. The session part (the traded value, proofs and `K_L`) is `ciris_crypto::link` (FSD-009 §3). Transit does not depend on it: it takes `K_L` as 32 bytes and keeps no copy. It has not survived outside attack.
+`FSD/FSD-009_HARDENED_LINK.md` §4 is normative; this section states how `ciris_crypto::transit` carries it. The session part (the traded value, proofs and `K_L`) is `ciris_crypto::link` (FSD-009 §3). Transit does not depend on it: it takes `K_L` as 32 bytes and keeps no copy of it beyond what the HMAC implementation leaves (below). It has not survived outside attack.
 
 **Wire.** An initiator offers by setting `caps` bit 1 and appending its fresh bytes `f_i` to `id_block`, inside `id_ct`. A responder answers by setting `flags` bit 1 and carrying `f_r ‖ proof_r` before `confirm_r`. Two more handshake messages travel in the `CTKX` part framing, unsealed:
 
@@ -152,6 +152,8 @@ CTKC      = "CTKC" ‖ MAC(k_conf_l, "initiator" ‖ h3)
 
 `prk` is zeroized before `msg2` is sent (responder) or before `finish` returns (initiator). `x` and `k_base` are held by the pending state and zeroized when it completes or is dropped; `prk_l` is zeroized once the keys are made. No key that seals a frame exists before the caller passes `K_L`. The per-frame seal is unchanged.
 
+**HMAC residue.** The buffers transit owns are zeroized; the HMAC implementation's are not. `hmac` 0.12 keys a MAC by XORing the key into a block buffer, with ipad and then with opad, and does not wipe it, so the buffer ends holding `key ⊕ opad`; its ipad and opad midstates (also those inside `Hkdf`) are dropped without being zeroized. This holds for every key used as an HMAC key here (`K_L`, `prk`, `prk_l`, `k_conf`, `k_next`): after a call returns, memory no longer in use can still hold that key ⊕ opad and the midstates, from which the key follows. Removing that needs an HMAC that zeroizes; this cut does not have one.
+
 **Promotion.** A first-contact link whose initiator has a static is promoted as above, keyed by `k_next`:
 
 ```
@@ -170,13 +172,21 @@ CTKC'  = "CTKC" ‖ MAC(k_conf', "initiator" ‖ h3')
 | Step | Initiator | Responder |
 |---|---|---|
 | 1 | holds its slot, draws `f_i`, `Secret::offer`; `Initiator::start_link` → `msg1` | |
-| 2 | | `Responder::open` (parses `msg1`, opens `id_ct`; no store read before this); then looks for its slot for `initiator_key_id()`: no offer and no slot → `answer` (as without a link); no offer and a slot → `require_link` refuses `link_required`; an offer and no slot → `answer` (reports *offered, not answered*); an offer and a slot it can hold → `answer_link(f_r)`, `Secret::answer(f_i, f_r, x, caller_part)`, `msg2(proof_r)` |
+| 2 | | `Responder::open` (parses `msg1`, opens `id_ct`; no store read before this); then looks for its slot for `initiator_key_id()`: no offer and no slot → `answer(NoSlot, …)` (as without a link); no offer and a slot → `require_link` refuses `link_required`; an offer and no slot → `answer(NoSlot, …)` (reports *offered, not answered*); an offer and a slot it can hold → `answer_link(f_r)`, `Secret::answer(f_i, f_r, x, caller_part)`, `msg2(proof_r)` |
 | 3 | `InitiatorOffer::finish(msg2)`: `confirm_r` first, then `link_required` if `msg2` has no link; `Offer::open(f_r, x, caller_part)`, `Attempt::accept(proof_r)`; in step or moved: `finish` → `K_L`, `[stored]`, `msg4(proof)`, `complete(K_L)` → `CTKC`; no match: `msg4(proof_i)` and wait | |
-| 4 | | `read_msg4`, `Attempt::accept`; in step: `finish`, `[stored]`, `complete(K_L, None)`; moved: `finish`, `[stored]`, `complete(K_L, Some(proof_r'))` → keys and `msg5`; no match: close |
+| 4 | | holds any sealed frame that arrives before `msg4`; `read_msg4`, `Attempt::accept`; in step: `finish`, `[stored]`, `complete(K_L, None)`; moved: `finish`, `[stored]`, `complete(K_L, Some(proof_r'))` → keys and `msg5`; no match: close |
 | 5 | if waiting: `read_msg5`, `Attempt::accept`; a match: `finish`, `[stored]`, `complete(K_L)` → `CTKC`; else close | |
-| 6 | | `confirm(CTKC)` |
+| 6 | | `confirm(CTKC)`, `CTKC` being the first sealed frame, held or not |
 
-`Responder::accept` is `open` then `answer` with a binding lookup, for a responder that holds no link slots; its messages and refusals are unchanged. Each pending state keeps its order: `msg4` once, `read_msg5` at most once and only after `msg4`, `complete` only after `msg4`; `msg2` once, `read_msg4` once and only after `msg2`, `complete` only after `msg4` has been read. Any other order is `out_of_order`; a refused `msg4` or `msg5` closes the pending state.
+`Responder::accept` is `open` then `answer` with a binding lookup, and `Initiator::start` builds `msg1` with no offer; both keep their signatures and bytes, and are for a build with no slot store, or a peer this end holds no slot for. Each pending state keeps its order: `msg4` once, `read_msg5` at most once and only after `msg4`, `complete` only after `msg4`; `msg2` once, `read_msg4` once and only after `msg2`, `complete` only after `msg4` has been read. Any other order is `out_of_order`. A `msg4` or `msg5` that does not parse closes the pending state. One that parses but whose proof the link's attempt refuses leaves the stage as it is: transit does not see the attempt's verdict. `complete` is then still accepted by transit, but it needs `K_L`, which `Attempt::finish` gives only to a confirmed attempt; on the attempt's refusal the caller closes the link.
+
+**What transit enforces, and what the caller's choice of call carries.** FSD-009 §4.7 has an end that holds a slot for its peer require the link. Transit cannot see a slot, so:
+
+- **Initiator, enforced:** an initiator that offered (`start_link`) has no path to keys without the link. `InitiatorOffer::finish` refuses a `msg2` with no link flag (`link_required`, after `confirm_r` verifies), and a `msg2` given the flag by anyone but the responder fails `confirm_r`, because `h3` covers the flag and `f_r`.
+- **Responder, enforced:** `require_link` and `answer_link` refuse a `msg1` with no offer (`link_required`). The only way to answer without the link is `ResponderOpened::answer`, which takes a `NoSlot`: a token with one constructor, `NoSlot::holds_no_slot_for_peer()`, not `Clone` or `Copy`, that states at the call that this end holds no slot for the peer.
+- **Carried by the caller:** an end that holds a slot and calls `Initiator::start`, `Responder::accept`, or `answer` with a `NoSlot` it should not have made completes a session without the link, and transit raises no refusal. An end with a slot calls `start_link`, or `open` then `require_link` / `answer_link`, chosen from the keyring's slot lookup.
+
+**Sealed frames before `msg4`.** With a link the responder has no key until `complete`, and on the in-step and moved paths the initiator sends `CTKC` right after `msg4`. Lanes are not ordered against one another, so a sealed frame, `CTKC` among them, can reach the responder before `msg4`. The responder holds sealed frames that arrive before `msg4`, within the handshake budget, and opens them after `complete`; the first it opens must be `CTKC`. Transit keeps no frame buffer: holding them is the caller's. A responder that instead refuses such a frame and closes has not finished the attempt while the initiator has, so they are one step apart, which the next handshake repairs (FSD-009 §4.4); one that drops it and reads `msg4` finishes and then waits for a `CTKC` that does not come. Either way the effect is on liveness only. Without a link this cannot happen, because the responder holds its keys from `msg2` on.
 
 **Reports (FSD-009 §4.7).** `InitiatorLink::link_report` and `ResponderState::link_report` give `NotOffered`, `OfferedNotAnswered` (the responder only: an initiator that offered refuses such a `msg2`) or `Mixed`. `Mixed` means the attempt confirmed and the keys are made from `K_L`.
 
@@ -241,6 +251,8 @@ CTKC'  = "CTKC" ‖ MAC(k_conf', "initiator" ‖ h3')
 
 `CTKX` 0x01 is refused by name, because v1 is deleted under the hard cut. There is no fallback to the responder-only exchange.
 
+A session without the hardened link between ends that hold a slot for each other is refused where an offer was made or required (`link_required`); whether one is made or required is the caller's choice of call, from its slot lookup (see [What transit enforces](#the-hardened-link-fsd-009-4)).
+
 ## Seal interface (WIT `ciris:node@0.1.0`)
 
 - `generate(id, transit)`: a fresh X-Wing static, 1216-byte public key. It replaces the old `transit-kex` kind.
@@ -267,7 +279,13 @@ The link's known answers are in `src/ciris-crypto/tests/vectors/transit/transit_
 - four framing cases (`msg1`, `msg2`, `msg4`, `msg5`) and the sizes of FSD-009 §4.2;
 - 36 refusals.
 
-`tests/transit_link_vectors.rs` drives each handshake through `ciris_crypto::link` in the order above and reproduces every message, proof, key, stored state and refusal code byte for byte; it also replays `transit_ctkx_v2_v1.json` through `Responder::open` and `answer`. `tests/transit_link_properties.rs` checks reach (ends within 4 steps finish with one key, 5 or more close with nothing changed) and that no single flipped bit in `msg1`, `msg2`, `msg4`, `msg5` or one end's `K_L` gives two ends matching keys.
+`tests/transit_link_vectors.rs` drives each handshake through `ciris_crypto::link` in the order above and reproduces every message, proof, key, stored state and refusal code byte for byte; it also replays `transit_ctkx_v2_v1.json` through `Responder::open` and `answer`.
+
+Property tests (generated inputs, run by the test suite; there is no fuzzing harness):
+
+- `tests/transit_link_properties.rs`: reach (ends within 4 steps finish with one key, 5 or more close with nothing changed), over random keys, modes and stored states; random single-bit flips in `msg1`, `msg2`, `msg4`, `msg5` and one end's `K_L`, end to end, never giving two ends matching keys and a `CTKC` that verifies; and every bit of `msg4` and of `msg5` (264 each, for each mode, `msg4` in step and with the initiator behind): an honest handshake gives the wire and the link's inputs, and each flipped message is read where the flip acts, by `parse_msg4` / `parse_msg5` (a type-byte flip is `message_type`) and then by a fresh attempt from the same stored state and inputs, which refuses the proof, gives no `K_L` and leaves the stored state as it was.
+- `tests/transit_link_vectors.rs`: every bit of `K_L` (256), for each of the eight handshakes that link: `derive_link_keys` over the recorded `k_base` gives the keys `complete` gave both ends, and with any one bit flipped the direction keys and `k_next` all differ and `CTKC` fails in both directions.
+- `tests/transit_link_any_bytes.rs`: any `id_block` sealed under the true `k_id` is read exactly (`caps`, commitment, offer) or refused (`identity_block_malformed`, `key_id_invalid`); any `msg1` is refused by `Responder::open`; any `msg2`, of any length or of the right length for any `flags`, is refused by both `finish`es; `parse_msg4`, `parse_msg5` and the part reassembler take any bytes. None panics.
 
 **Choices the vectors fix**, beyond this document:
 
