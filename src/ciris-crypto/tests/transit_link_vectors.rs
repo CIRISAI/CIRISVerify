@@ -16,9 +16,9 @@
 
 use ciris_crypto::link::{Accepted, Attempt, LinkError, Secret};
 use ciris_crypto::transit::{
-    encode_parts, parse_msg4, parse_msg5, Confirmation, Initiator, InitiatorLink, InitiatorState,
-    LinkReport, Mode, NoDecap, Reassembler, Responder, ResponderOpened, ResponderState,
-    SharedSecret, TransitError, CAP_LINK, CAP_STATIC, FLAG_LINK, FLAG_MUTUAL,
+    derive_link_keys, encode_parts, parse_msg4, parse_msg5, Confirmation, Initiator, InitiatorLink,
+    InitiatorState, LinkReport, Mode, NoDecap, NoSlot, Reassembler, Responder, ResponderOpened,
+    ResponderState, SharedSecret, TransitError, CAP_LINK, CAP_STATIC, FLAG_LINK, FLAG_MUTUAL,
     MSG2_LINK_FIRST_CONTACT_LEN, MSG2_LINK_MUTUAL_LEN, MSG4_LEN, MSG4_TYPE, MSG5_LEN, MSG5_TYPE,
     START_HEADER_LEN,
 };
@@ -462,6 +462,66 @@ fn promotion_after_a_link() {
     );
 }
 
+/// Every bit of `K_L` (256), at either end, for every handshake that links.
+/// `derive_link_keys` over the recorded `k_base` and `bound` is first shown to
+/// give the keys `complete` gave both ends in this run; then for each flipped
+/// `K_L` the direction keys and `k_next` all differ, the `CTKC` it gives fails
+/// at the true responder, and the true `CTKC` fails at a responder holding it.
+#[test]
+fn every_flipped_k_l_bit_fails_ctkc() {
+    let d = doc();
+    let mut linked = 0;
+    for c in d["handshakes"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let Some(l) = run_link(c) else { continue };
+        let im = &c["intermediate"];
+        let k_l: [u8; 32] = arr(&c["k_l"]);
+        let k_base: [u8; 32] = arr(&im["k_base"]);
+        let bound = h(&im["bound"]);
+        let h3: [u8; 32] = arr(&im["h3"]);
+        let (keys, conf, k_next) = derive_link_keys(&k_l, &k_base, &bound);
+        for (side, got) in [("initiator", l.il.keys()), ("responder", l.rs.keys())] {
+            assert_eq!(got.k_i2r(), keys.k_i2r(), "{name} {side}");
+            assert_eq!(got.k_r2i(), keys.k_r2i(), "{name} {side}");
+        }
+        assert_eq!(l.rs.confirm_key().as_bytes(), conf.as_bytes(), "{name}");
+        assert_eq!(k_next.to_vec(), h(&c["k_next"]), "{name}");
+        for bit in 0..256 {
+            let mut k = k_l;
+            k[bit / 8] ^= 1 << (bit % 8);
+            let (keys2, conf2, next2) = derive_link_keys(&k, &k_base, &bound);
+            assert_ne!(keys2.k_i2r(), keys.k_i2r(), "{name} bit {bit}");
+            assert_ne!(keys2.k_r2i(), keys.k_r2i(), "{name} bit {bit}");
+            assert_ne!(*next2, *k_next, "{name} bit {bit}");
+            assert_eq!(
+                l.rs.confirm_key().verify_ctkc(&conf2.ctkc(&h3), &h3),
+                Err(TransitError::CtkcMismatch),
+                "{name} bit {bit}: the initiator's K_L flipped"
+            );
+            assert_eq!(
+                conf2.verify_ctkc(l.il.ctkc(), &h3),
+                Err(TransitError::CtkcMismatch),
+                "{name} bit {bit}: the responder's K_L flipped"
+            );
+        }
+        linked += 1;
+    }
+    assert_eq!(linked, 8);
+}
+
+/// `NoSlot` is neither `Clone` nor `Copy`: each answer without the link makes
+/// its own. (This compiles only if `NoSlot: !Clone`: with `Clone` the item
+/// would be ambiguous between the two impls.)
+#[test]
+fn no_slot_is_not_clone() {
+    trait AmbiguousIfClone<A> {
+        fn item() {}
+    }
+    impl<T> AmbiguousIfClone<()> for T {}
+    impl<T: Clone> AmbiguousIfClone<u8> for T {}
+    <NoSlot as AmbiguousIfClone<_>>::item();
+}
+
 #[test]
 fn reports() {
     let d = doc();
@@ -477,7 +537,14 @@ fn reports() {
         opened.require_link().unwrap_err(),
         TransitError::LinkRequired
     );
-    let (mut rs, msg2, mode) = opened.answer(k.held().as_ref(), &k.r2, &k.r3).unwrap();
+    let (mut rs, msg2, mode) = opened
+        .answer(
+            NoSlot::holds_no_slot_for_peer(),
+            k.held().as_ref(),
+            &k.r2,
+            &k.r3,
+        )
+        .unwrap();
     assert_eq!(mode, Mode::Mutual);
     assert_eq!(msg2, h(&c["msg2"]));
     let il = k.finish(st, &msg2).unwrap();
@@ -521,7 +588,12 @@ fn reports() {
     let (rs, msg2, _) = k
         .open(&msg1)
         .unwrap()
-        .answer(k.held().as_ref(), &k.r2, &k.r3)
+        .answer(
+            NoSlot::holds_no_slot_for_peer(),
+            k.held().as_ref(),
+            &k.r2,
+            &k.r3,
+        )
         .unwrap();
     assert_eq!(msg2, h(&c["msg2"]));
     assert_eq!(rs.link_report(), LinkReport::OfferedNotAnswered);
@@ -679,7 +751,14 @@ fn v1_handshakes_through_open_and_answer() {
             k.si.is_some(),
             "{name}: commitment"
         );
-        let (mut rs, msg2, _) = opened.answer(k.held().as_ref(), &k.r2, &k.r3).unwrap();
+        let (mut rs, msg2, _) = opened
+            .answer(
+                NoSlot::holds_no_slot_for_peer(),
+                k.held().as_ref(),
+                &k.r2,
+                &k.r3,
+            )
+            .unwrap();
         assert_eq!(msg2, h(&c["msg2"]), "{name}: msg2");
         let il = k.finish(st, &msg2).unwrap();
         assert_eq!(il.ctkc().to_vec(), h(&c["ctkc"]), "{name}: ctkc");
