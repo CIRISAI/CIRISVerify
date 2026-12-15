@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       macos:
-        description: "macOS legs: all (every Apple job), test (the macOS test job alone, one runner), none"
+        description: "macOS legs: all (every Apple job), test (the keyring link-slot tests on one macOS runner), none"
         type: choice
         options: [all, test, none]
         default: all
@@ -60,6 +60,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       macos: ${{ steps.m.outputs.macos }}
+      slot_only: ${{ steps.m.outputs.slot_only }}
       test_os: ${{ steps.m.outputs.test_os }}
       native: ${{ steps.m.outputs.native }}
     steps:
@@ -79,8 +80,11 @@ jobs:
             native+=',{"os":"macos-latest","target":"x86_64-apple-darwin","artifact":"libciris_verify_ffi.dylib"}'
             native+=',{"os":"macos-latest","target":"aarch64-apple-darwin","artifact":"libciris_verify_ffi.dylib"}'
           fi
+          slot_only=false
+          if [ "$MACOS" != true ] && [ "$MACOS_TEST" = true ]; then slot_only=true; fi
           {
             echo "macos=$MACOS"
+            echo "slot_only=$slot_only"
             echo "test_os=[$test_os]"
             echo "native=[$native]"
           } >> "$GITHUB_OUTPUT"
@@ -402,7 +406,8 @@ jobs:
     name: Test (${{ matrix.os }})
     needs: plan
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # A cold macOS runner needs more than 15 minutes for the whole suite.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -443,9 +448,14 @@ jobs:
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
+      # The `macos: test` dispatch (`plan`'s `slot_only`) runs only the keyring
+      # link-slot step on macOS: the one macOS check a release needs, on a
+      # short run.
       - name: Build
+        if: matrix.os != 'macos-latest' || needs.plan.outputs.slot_only != 'true'
         run: cargo build
       - name: Run all tests with nextest
+        if: matrix.os != 'macos-latest' || needs.plan.outputs.slot_only != 'true'
         # nextest handles parallel execution properly and detects hung tests.
         # --profile ci: bounded retries for CI-runner-transient flakes +
         # a hang-terminate timeout. See .config/nextest.toml.
