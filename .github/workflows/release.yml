@@ -1434,6 +1434,10 @@ jobs:
   publish-pypi:
     name: Publish PyPI (${{ matrix.platform }})
     needs: [plan, build-native, build-build-tool, create-release]
+    # An explicit condition: the implicit `success()` is false when any job
+    # upstream was skipped, and the iOS jobs are skipped when the Apple
+    # targets are not asked for (24.1.1 published nothing to PyPI so).
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build-native.result == 'success' && needs.build-build-tool.result == 'success' && needs.create-release.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -1539,7 +1543,7 @@ jobs:
     name: Upload to PyPI
     needs: publish-pypi
     runs-on: ubuntu-latest
-    if: ${{ !contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta') && !contains(github.ref_name, '-alpha') }}
+    if: ${{ !cancelled() && needs.publish-pypi.result == 'success' && !contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta') && !contains(github.ref_name, '-alpha') }}
     environment:
       name: pypi
       url: https://pypi.org/project/ciris-verify/
