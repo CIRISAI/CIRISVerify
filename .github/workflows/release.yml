@@ -4,6 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+  # Run again at a tag to add what a tag push left out, e.g. the Apple
+  # targets: `gh workflow run release.yml --ref vX.Y.Z -f apple=true`.
+  # PyPI skips files it already holds.
+  workflow_dispatch:
+    inputs:
+      apple:
+        description: "Build and publish the Apple targets (macOS wheels, iOS, XCFramework)"
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -43,62 +52,61 @@ jobs:
             exit 1
           fi
   # ==========================================================================
+  # Plan: which runners this release asks for
+  # --------------------------------------------------------------------------
+  # macOS runners are scarce and shared across the org's repos. A tag push
+  # builds the Apple targets (the macOS libraries, build tools and wheels,
+  # iOS, the XCFramework) only when the repository variable RELEASE_APPLE is
+  # `true`; a dispatch at the tag with `apple=true` adds them later. Without
+  # them the GitHub Release and PyPI carry every other target.
+  #
+  # The native matrix's Linux x86_64 entry is built WITHOUT the `tpm` feature
+  # (CIRISVerify#125): the cdylib would DT_NEED libtss2-tctildr.so.0 and fail
+  # to load on hosts without the TPM2 runtime. It builds `tpm-plugin`
+  # instead (#130), which pulls only `libloading`, and bundles the separately
+  # built `libciris_tpm_plugin.so` (`tpm_plugin`). The Linux ARM64 entries
+  # cross-compile without TPM. Windows (10 1809+; Win7 is not supported)
+  # builds `tpm-windows`.
+  # ==========================================================================
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      apple: ${{ steps.m.outputs.apple }}
+      native: ${{ steps.m.outputs.native }}
+      build_tool: ${{ steps.m.outputs.build_tool }}
+      pypi: ${{ steps.m.outputs.pypi }}
+    steps:
+      - id: m
+        env:
+          APPLE: ${{ (github.event_name == 'workflow_dispatch' && inputs.apple) || vars.RELEASE_APPLE == 'true' }}
+          NATIVE: '[{"os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","artifact":"libciris_verify_ffi.so","features":"tpm-plugin","tpm_plugin":"true"},{"os":"ubuntu-latest","target":"aarch64-unknown-linux-gnu","artifact":"libciris_verify_ffi.so","cross":true},{"os":"macos-latest","target":"x86_64-apple-darwin","artifact":"libciris_verify_ffi.dylib"},{"os":"macos-latest","target":"aarch64-apple-darwin","artifact":"libciris_verify_ffi.dylib"},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","artifact":"ciris_verify_ffi.dll","features":"tpm-windows"}]'
+          BUILD_TOOL: '[{"os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","ext":""},{"os":"ubuntu-latest","target":"aarch64-unknown-linux-gnu","ext":"","cross":true},{"os":"macos-latest","target":"x86_64-apple-darwin","ext":""},{"os":"macos-latest","target":"aarch64-apple-darwin","ext":""},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","ext":".exe"}]'
+          PYPI: '[{"os":"ubuntu-latest","platform":"manylinux_x86_64","artifact":"ciris-verify-x86_64-unknown-linux-gnu","build_tool_artifact":"build-tool-x86_64-unknown-linux-gnu","lib_name":"libciris_verify_ffi.so","bin_ext":"","tpm_plugin_artifact":"ciris-tpm-plugin-x86_64-unknown-linux-gnu","tpm_plugin_lib":"libciris_tpm_plugin.so"},{"os":"ubuntu-latest","platform":"manylinux_aarch64","artifact":"ciris-verify-aarch64-unknown-linux-gnu","build_tool_artifact":"build-tool-aarch64-unknown-linux-gnu","lib_name":"libciris_verify_ffi.so","bin_ext":""},{"os":"macos-latest","platform":"macosx_x86_64","artifact":"ciris-verify-x86_64-apple-darwin","build_tool_artifact":"build-tool-x86_64-apple-darwin","lib_name":"libciris_verify_ffi.dylib","bin_ext":""},{"os":"macos-latest","platform":"macosx_arm64","artifact":"ciris-verify-aarch64-apple-darwin","build_tool_artifact":"build-tool-aarch64-apple-darwin","lib_name":"libciris_verify_ffi.dylib","bin_ext":""},{"os":"windows-latest","platform":"win_amd64","artifact":"ciris-verify-x86_64-pc-windows-msvc","build_tool_artifact":"build-tool-x86_64-pc-windows-msvc","lib_name":"ciris_verify_ffi.dll","bin_ext":".exe"}]'
+        run: |
+          filter='.'
+          if [ "$APPLE" != true ]; then filter='map(select(.os != "macos-latest"))'; fi
+          {
+            echo "apple=$APPLE"
+            echo "native=$(jq -c "$filter" <<<"$NATIVE")"
+            echo "build_tool=$(jq -c "$filter" <<<"$BUILD_TOOL")"
+            echo "pypi=$(jq -c "$filter" <<<"$PYPI")"
+          } >> "$GITHUB_OUTPUT"
+          echo "Apple targets: $APPLE"
+
+  # ==========================================================================
   # Build Release - Native Platforms
   # ==========================================================================
   build-native:
-    needs: version-guard
+    needs: [version-guard, plan]
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Linux x86_64. NB: deliberately built WITHOUT the `tpm` feature
-          # (CIRISVerify#125). The `tpm` feature link-binds tss-esapi-sys → the
-          # cdylib DT_NEEDEDs libtss2-tctildr.so.0, so the published wheel failed
-          # to load on any host without the TPM2 runtime stack — even for pure
-          # surfaces (rns_destination_hash, scope_privacy, jcs, license verify).
-          # The macOS lanes already build the FFI tpm-less (ciris_verify_tpm_-
-          # attestation is gated not(android|ios), not on `feature=tpm`, so it
-          # still compiles and degrades to software). Restoring TPM-in-the-wheel
-          # is the #125/#127 runtime-loaded (dlopen) backend — DELIVERED in
-          # v7.6.0 (#130): the FFI here builds with the `tpm-plugin` feature,
-          # which pulls ONLY `libloading` (pure-Rust dlopen, NO tss-esapi → NO
-          # libtss2 DT_NEEDED, verified), so the wheel stays loadable everywhere
-          # while gaining opportunistic TPM. The TPM code itself rides in the
-          # separately-built `libciris_tpm_plugin.so` (real backend, `tpm_plugin`
-          # field below), bundled into this wheel and `dlopen`ed at runtime where
-          # a TPM exists.
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact: libciris_verify_ffi.so
-            features: tpm-plugin
-            tpm_plugin: "true"
-
-          # Linux ARM64 (cross-compile - native ARM64 runners have limited availability)
-          # Note: TPM support disabled in cross-compile; use self-hosted ARM64 for TPM
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            artifact: libciris_verify_ffi.so
-            cross: true
-
-          # macOS x86_64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: libciris_verify_ffi.dylib
-
-          # macOS ARM64 (Apple Silicon)
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: libciris_verify_ffi.dylib
-
-          # Windows x86_64 (EXPERIMENTAL: native TPM via Platform Crypto Provider).
-          # Windows 10 1809+ (Rust's windows-msvc floor); Win7 is not supported.
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: ciris_verify_ffi.dll
-            features: tpm-windows
-
+        # From `plan`: the Apple entries only when the Apple targets are asked for.
+        include: ${{ fromJSON(needs.plan.outputs.native) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -432,7 +440,8 @@ jobs:
   # Build Release - iOS
   # ==========================================================================
   build-ios:
-    needs: version-guard
+    needs: [version-guard, plan]
+    if: needs.plan.outputs.apple == 'true'
     name: Build (iOS ${{ matrix.target }})
     runs-on: macos-latest
     strategy:
@@ -508,7 +517,8 @@ jobs:
   # ==========================================================================
   xcframework:
     name: Create XCFramework
-    needs: build-ios
+    needs: [build-ios, plan]
+    if: needs.plan.outputs.apple == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -728,30 +738,14 @@ jobs:
   # them via `pip install ciris-verify` automatically. The matrix below
   # mirrors the publish-pypi platform set so each wheel has a matching binary.
   build-build-tool:
-    needs: version-guard
+    needs: [version-guard, plan]
     name: Build Build Tool (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            ext: ""
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            ext: ""
-            cross: true
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            ext: ""
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            ext: ""
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            ext: ".exe"
-
+        # From `plan`: the Apple entries only when the Apple targets are asked for.
+        include: ${{ fromJSON(needs.plan.outputs.build_tool) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -847,6 +841,10 @@ jobs:
   create-release:
     name: Create Release
     needs: [build-native, build-musl, build-android, build-ios, xcframework, android-aar, generate-header, build-manifest-tool, build-build-tool]
+    # The iOS jobs are skipped when the Apple targets are not asked for; a
+    # skipped need does not hold the release back, a failed or cancelled one
+    # does.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1435,51 +1433,13 @@ jobs:
   # ==========================================================================
   publish-pypi:
     name: Publish PyPI (${{ matrix.platform }})
-    needs: [build-native, build-build-tool, create-release]
+    needs: [plan, build-native, build-build-tool, create-release]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            platform: manylinux_x86_64
-            artifact: ciris-verify-x86_64-unknown-linux-gnu
-            build_tool_artifact: build-tool-x86_64-unknown-linux-gnu
-            lib_name: libciris_verify_ffi.so
-            bin_ext: ""
-            # Runtime TPM plugin (CIRISVerify#130) — bundled only on the target it
-            # is built for (x86_64-linux-gnu in v7.6.0).
-            tpm_plugin_artifact: ciris-tpm-plugin-x86_64-unknown-linux-gnu
-            tpm_plugin_lib: libciris_tpm_plugin.so
-
-          - os: ubuntu-latest
-            platform: manylinux_aarch64
-            artifact: ciris-verify-aarch64-unknown-linux-gnu
-            build_tool_artifact: build-tool-aarch64-unknown-linux-gnu
-            lib_name: libciris_verify_ffi.so
-            bin_ext: ""
-
-          - os: macos-latest
-            platform: macosx_x86_64
-            artifact: ciris-verify-x86_64-apple-darwin
-            build_tool_artifact: build-tool-x86_64-apple-darwin
-            lib_name: libciris_verify_ffi.dylib
-            bin_ext: ""
-
-          - os: macos-latest
-            platform: macosx_arm64
-            artifact: ciris-verify-aarch64-apple-darwin
-            build_tool_artifact: build-tool-aarch64-apple-darwin
-            lib_name: libciris_verify_ffi.dylib
-            bin_ext: ""
-
-          - os: windows-latest
-            platform: win_amd64
-            artifact: ciris-verify-x86_64-pc-windows-msvc
-            build_tool_artifact: build-tool-x86_64-pc-windows-msvc
-            lib_name: ciris_verify_ffi.dll
-            bin_ext: ".exe"
-
+        # From `plan`: the Apple entries only when the Apple targets are asked for.
+        include: ${{ fromJSON(needs.plan.outputs.pypi) }}
     steps:
       - uses: actions/checkout@v4
 
