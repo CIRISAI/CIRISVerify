@@ -7,6 +7,12 @@
 //! open `Locked`. The keyring's unit tests drop and reopen stores and fork
 //! nothing; here, each test that forks takes `SERIAL` for its whole length,
 //! so no fork overlaps a drop and reopen of another test.
+//!
+//! Each test and its child use an alias of their own. On Apple the
+//! platform tier keeps one keychain wrapper key per alias, made by the first
+//! program to use it; another program that reaches for it is asked for the
+//! keychain's permission, which a headless runner never gives. An alias the
+//! unit tests or another test here also used would so wait for ever.
 #![cfg(feature = "link")]
 
 use std::path::{Path, PathBuf};
@@ -16,7 +22,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use ciris_keyring::link_slot::{slot_name, LinkSlotError, LinkSlots, OpenRefused, Settled};
 use tempfile::TempDir;
 
-const ALIAS: &str = "link";
+/// The alias of [`a_second_process_is_refused`] and its child.
+const ALIAS_HELD: &str = "link-held";
+/// The alias of [`a_relative_directory_is_read_once`]'s child.
+const ALIAS_RELATIVE: &str = "link-relative";
+/// The alias of [`a_child_between_fork_and_exec_holds_the_lock_for_that_moment`].
+#[cfg(unix)]
+const ALIAS_FORK: &str = "link-fork";
 const ALICE: &str = "alice";
 const BOB: &str = "bob";
 const X: [u8; 32] = [0xc0; 32];
@@ -28,9 +40,9 @@ fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn open_pair(a_dir: &Path, b_dir: &Path) -> (LinkSlots, LinkSlots) {
-    let a = LinkSlots::open(ALIAS, a_dir, ALICE).unwrap();
-    let b = LinkSlots::open(ALIAS, b_dir, BOB).unwrap();
+fn open_pair(alias: &str, a_dir: &Path, b_dir: &Path) -> (LinkSlots, LinkSlots) {
+    let a = LinkSlots::open(alias, a_dir, ALICE).unwrap();
+    let b = LinkSlots::open(alias, b_dir, BOB).unwrap();
     (a, b)
 }
 
@@ -66,8 +78,8 @@ fn in_step(i: &LinkSlots, i_name: &str, r: &LinkSlots, r_name: &str) -> bool {
 
 /// The sealed bytes of the slot for `peer` in `dir`, whatever the tier's
 /// suffix.
-fn slot_bytes(dir: &Path, peer: &str) -> Option<Vec<u8>> {
-    let prefix = format!("{ALIAS}.{}.", slot_name(peer).unwrap());
+fn slot_bytes(alias: &str, dir: &Path, peer: &str) -> Option<Vec<u8>> {
+    let prefix = format!("{alias}.{}.", slot_name(peer).unwrap());
     std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -105,12 +117,12 @@ fn child_opens_a_held_store() {
         return;
     };
     let dir = PathBuf::from(dir);
-    match LinkSlots::open(ALIAS, &dir, ALICE) {
+    match LinkSlots::open(ALIAS_HELD, &dir, ALICE) {
         Err(OpenRefused::Locked) => println!("child: open refused: locked"),
         Err(e) => println!("child: open refused: {}", e.code()),
         Ok(_) => println!("child: open opened"),
     }
-    match LinkSlots::remove_store(ALIAS, &dir) {
+    match LinkSlots::remove_store(ALIAS_HELD, &dir) {
         Err(LinkSlotError::Locked) => println!("child: remove_store refused: locked"),
         other => println!("child: remove_store gave {other:?}"),
     }
@@ -122,7 +134,7 @@ fn child_opens_a_held_store() {
 fn a_second_process_is_refused() {
     let _serial = serial();
     let (a_dir, b_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-    let (a, b) = open_pair(a_dir.path(), b_dir.path());
+    let (a, b) = open_pair(ALIAS_HELD, a_dir.path(), b_dir.path());
     trade(&a, ALICE, &b, BOB);
     let stdout = run_child("child_opens_a_held_store", HELD_DIR, a_dir.path());
     assert!(stdout.contains("child: open refused: locked"), "{stdout}");
@@ -152,32 +164,35 @@ fn child_moves_its_working_directory() {
         std::fs::create_dir_all(d.join("slots")).unwrap();
     }
     std::env::set_current_dir(&home).unwrap();
-    let a = LinkSlots::open(ALIAS, "slots", ALICE).unwrap();
-    let b = LinkSlots::open(ALIAS, bob.join("slots"), BOB).unwrap();
+    let a = LinkSlots::open(ALIAS_RELATIVE, "slots", ALICE).unwrap();
+    let b = LinkSlots::open(ALIAS_RELATIVE, bob.join("slots"), BOB).unwrap();
     trade(&a, ALICE, &b, BOB);
     assert!(in_step(&a, ALICE, &b, BOB));
-    let first = slot_bytes(&home.join("slots"), BOB).unwrap();
+    let first = slot_bytes(ALIAS_RELATIVE, &home.join("slots"), BOB).unwrap();
 
     // The working directory moves while the store is open.
     std::env::set_current_dir(&elsewhere).unwrap();
     assert!(in_step(&a, ALICE, &b, BOB));
     // The new state is in the store's directory; nothing is written where
     // the relative path now points.
-    assert_ne!(slot_bytes(&home.join("slots"), BOB).unwrap(), first);
+    assert_ne!(
+        slot_bytes(ALIAS_RELATIVE, &home.join("slots"), BOB).unwrap(),
+        first
+    );
     assert_eq!(
         std::fs::read_dir(elsewhere.join("slots")).unwrap().count(),
         0
     );
     // The store's directory is the one locked.
     assert_eq!(
-        LinkSlots::open(ALIAS, home.join("slots"), "carol").err(),
+        LinkSlots::open(ALIAS_RELATIVE, home.join("slots"), "carol").err(),
         Some(OpenRefused::Locked)
     );
 
     // A restart loads the newest state.
     drop(a);
     std::env::set_current_dir(&home).unwrap();
-    let a = LinkSlots::open(ALIAS, "slots", ALICE).unwrap();
+    let a = LinkSlots::open(ALIAS_RELATIVE, "slots", ALICE).unwrap();
     assert!(in_step(&a, ALICE, &b, BOB));
 
     // A removal removes the store's file, wherever the process is.
@@ -186,7 +201,7 @@ fn child_moves_its_working_directory() {
     // Windows flushes no removal.
     assert!(removed.existed, "{removed:?}");
     assert_eq!(removed.flushed, cfg!(unix), "{removed:?}");
-    assert!(slot_bytes(&home.join("slots"), BOB).is_none());
+    assert!(slot_bytes(ALIAS_RELATIVE, &home.join("slots"), BOB).is_none());
     assert!(!a.has_slot(BOB).unwrap());
     println!("child: done");
 }
@@ -222,7 +237,7 @@ fn a_child_between_fork_and_exec_holds_the_lock_for_that_moment() {
 
     let _serial = serial();
     let (a_dir, b_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-    let (a, b) = open_pair(a_dir.path(), b_dir.path());
+    let (a, b) = open_pair(ALIAS_FORK, a_dir.path(), b_dir.path());
     trade(&a, ALICE, &b, BOB);
 
     // The child says it has forked, then waits for the parent before it
@@ -248,14 +263,14 @@ fn a_child_between_fork_and_exec_holds_the_lock_for_that_moment() {
 
     // No store and no hold is out, and the child has not exec'd.
     drop(a);
-    let reopened = LinkSlots::open(ALIAS, a_dir.path(), ALICE).err();
-    let removed = LinkSlots::remove_store(ALIAS, a_dir.path());
+    let reopened = LinkSlots::open(ALIAS_FORK, a_dir.path(), ALICE).err();
+    let removed = LinkSlots::remove_store(ALIAS_FORK, a_dir.path());
     (&parent_end).write_all(b"g").unwrap();
     assert!(child.join().unwrap().unwrap().success());
     assert_eq!(reopened, Some(OpenRefused::Locked));
     assert_eq!(removed, Err(LinkSlotError::Locked));
 
     // The child has exec'd: the store opens, and holds its slot.
-    let a = LinkSlots::open(ALIAS, a_dir.path(), ALICE).unwrap();
+    let a = LinkSlots::open(ALIAS_FORK, a_dir.path(), ALICE).unwrap();
     assert!(in_step(&a, ALICE, &b, BOB));
 }
