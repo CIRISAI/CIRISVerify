@@ -64,8 +64,8 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 2.6.8	CLM-fedcode-owned-nodes	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#OwnedNode	ciris-verify-core@v14.1.0	ef0649dc97464b3f4e896fc93d1b3498c0f70d94ef578363e139a55d07728584
 4.2.2	CLM-keyring-rng-latch	CIRISVerify	src/ciris-keyring/src/lib.rs#mint_p256_signing_key	ciris-keyring@v14.1.0	eb666fdb05f5c12faa0ed4ad5e1aa1a2c5387721b6a801ab46d4e3e2c07945cb
 2.6.8	CLM-fedcode-pqc-commitment	CIRISVerify	src/ciris-verify-core/src/fedcode.rs#verify_pulled_ml_dsa_65_pubkey	ciris-verify-core@v14.2.0	bb004f7a086053f357baef9d00410e00f8fd3a6869038abf053bb9e4fa9875b4
-3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Initiator::start	ciris-crypto@v23.1.0	4d42562bbc391b2c6640866e4e5ade3b0c702306c495c860049a94694e89deb6
-3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Responder::accept	ciris-crypto@v23.1.0	1860a470ad1eb4707726009755898118acb442c0173de6000fbcbfe19c3e15c1
+3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Initiator::start	ciris-crypto@v24.1.0	04473b762eb6a3380d62fc572e69800b758b2bcdbe0f6ccd4c2881aa622c4534
+3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#Responder::accept	ciris-crypto@v24.1.0	ef16fa76fe0a4da6199e3bca555779bd7efa5a66246a9507cdc74caa555948fe
 3.3.6.2	CLM-transit-kex-binding	CIRISVerify	src/ciris-crypto/src/transit.rs#derive_session_keys	ciris-crypto@v23.1.0	c133bfd4e8a4e346c00143d5ebd5761ec69ac381c9621070f0b1b40ca21f71b6
 5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/trust_root.rs#read_source	ciris-verify-core@v24.0.0	5b7c1393d572e311ecc12ef58bdff748961f5d42e04a174281507c4093237e40
 5.3.4	CLM-multi-steward	CIRISVerify	src/ciris-verify-core/src/trust_root.rs#select	ciris-verify-core@v24.0.0	62d1aad26072e4f2580007a59fce5d3af25ab419f5da1a23b41bfcac5e492446

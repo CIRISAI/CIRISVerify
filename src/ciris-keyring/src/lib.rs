@@ -121,6 +121,11 @@ pub mod storage;
 /// Keyring-backed RNS transport-identity storage (CIRISVerify#68).
 pub mod transport_identity;
 
+// FSD-009 §5–§6: the slot of the hardened link. Its documentation is the
+// module's own, so that its links resolve in the module.
+#[cfg(feature = "link")]
+pub mod link_slot;
+
 /// TPM/SE-sealed Ed25519 federation signing key (CIRISVerify#70).
 #[cfg(feature = "fs")]
 pub mod sealed_ed25519;

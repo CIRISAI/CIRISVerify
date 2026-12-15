@@ -119,6 +119,11 @@ pub mod hybrid_kex;
 #[cfg(feature = "transit")]
 pub mod transit;
 
+// FSD-009 §3 — the session part of the hardened link: a secret two devices
+// trade in one room, an attempt under it in each session, and the step.
+#[cfg(feature = "link")]
+pub mod link;
+
 // v8.x+ — deterministic self content-encryption keypair derivation
 // (X25519 + ML-KEM-768) from the Ed25519 base seed (CIRISVerify#151).
 #[cfg(feature = "self-enc")]

@@ -158,13 +158,14 @@ impl SecureEnclaveSecureBlobStorage {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn ensure_wrapper_key(&mut self) -> Result<(), KeyringError> {
         match self.query_wrapper_private_key() {
-            Ok(_) => {
+            Ok(key) => {
                 debug!(
                     tag = %self.wrapper_key_tag,
                     "SE ECIES wrapper key already exists"
                 );
-                // Check if it's actually in SE by trying SE-specific operations
-                self.is_secure_enclave = self.check_key_in_se();
+                // Where the key lives, read from the key itself: a key minted
+                // in the keychain fallback is not hardware-backed.
+                self.is_secure_enclave = key_in_secure_enclave(&key);
                 Ok(())
             },
             Err(KeyringError::KeyNotFound { .. }) => {
@@ -200,23 +201,6 @@ impl SecureEnclaveSecureBlobStorage {
                 Ok(())
             },
             Err(e) => Err(e),
-        }
-    }
-
-    /// Check if the wrapper key is in Secure Enclave.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    fn check_key_in_se(&self) -> bool {
-        // For now, assume SE on iOS, check on macOS
-        #[cfg(target_os = "ios")]
-        {
-            true
-        }
-
-        #[cfg(target_os = "macos")]
-        {
-            // macOS: If we successfully generated with SE, it's in SE
-            // This is set during key generation
-            false
         }
     }
 
@@ -414,17 +398,19 @@ impl SecureEnclaveSecureBlobStorage {
                 reason: "Failed to get public key from wrapper key".into(),
             })?;
 
-        let plaintext_cf = CFData::from_buffer(plaintext);
+        // A CFData of this tier's own, overwritten with zeros when dropped.
+        let plaintext_cf = WipedCfData::new(plaintext)?;
         let mut cf_error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();
 
         let ciphertext = unsafe {
             SecKeyCreateEncryptedData(
                 public_key.as_concrete_TypeRef(),
                 Algorithm::ECIESEncryptionStandardX963SHA256AESGCM.into(),
-                plaintext_cf.as_concrete_TypeRef(),
+                plaintext_cf.as_data_ref(),
                 &mut cf_error,
             )
         };
+        drop(plaintext_cf);
 
         if ciphertext.is_null() {
             let err_msg = if !cf_error.is_null() {
@@ -470,6 +456,8 @@ impl SecureEnclaveSecureBlobStorage {
             return Err(KeyringError::HardwareError { reason: err_msg });
         }
 
+        // The `CFData` the Security framework returns is immutable, so it is
+        // released without being overwritten: a limit, named in `link_slot`.
         let cf_data = unsafe { CFData::wrap_under_create_rule(plaintext) };
         Ok(cf_data.to_vec())
     }
@@ -507,6 +495,99 @@ impl SecureEnclaveSecureBlobStorage {
     #[must_use]
     pub fn superseded_legacy_keys(&self) -> &[crate::storage::SupersededLegacyKey] {
         &self.superseded
+    }
+}
+
+/// Whether `key` lives in the Secure Enclave: its `kSecAttrTokenID` is
+/// `kSecAttrTokenIDSecureEnclave`. Unknown is `false`.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn key_in_secure_enclave(key: &SecKey) -> bool {
+    use core_foundation_sys::base::{CFEqual, CFRelease, CFTypeRef};
+    use core_foundation_sys::dictionary::CFDictionaryGetValueIfPresent;
+    use security_framework_sys::item::{kSecAttrTokenID, kSecAttrTokenIDSecureEnclave};
+    use security_framework_sys::key::SecKeyCopyAttributes;
+
+    // SAFETY: `key` is a live SecKey. The dictionary SecKeyCopyAttributes
+    // returns is owned here and released once, after the value read from it
+    // (not retained) is last used. The two constants are CFStrings the
+    // Security framework exports.
+    unsafe {
+        let attributes = SecKeyCopyAttributes(key.as_concrete_TypeRef());
+        if attributes.is_null() {
+            return false;
+        }
+        let mut token: *const std::ffi::c_void = std::ptr::null();
+        let present =
+            CFDictionaryGetValueIfPresent(attributes, kSecAttrTokenID.cast(), &mut token) != 0;
+        let in_enclave = present
+            && !token.is_null()
+            && CFEqual(
+                token as CFTypeRef,
+                kSecAttrTokenIDSecureEnclave as CFTypeRef,
+            ) != 0;
+        CFRelease(attributes as CFTypeRef);
+        in_enclave
+    }
+}
+
+/// A plaintext copied into a mutable `CFData` this tier owns, whose bytes are
+/// overwritten with zeros before it is released. Its capacity is fixed at the
+/// plaintext's length, so the bytes are never moved.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+struct WipedCfData {
+    data: core_foundation_sys::data::CFMutableDataRef,
+    len: usize,
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+impl WipedCfData {
+    fn new(bytes: &[u8]) -> Result<Self, KeyringError> {
+        use core_foundation_sys::base::{kCFAllocatorDefault, CFIndex};
+        use core_foundation_sys::data::{CFDataAppendBytes, CFDataCreateMutable};
+
+        let len = CFIndex::try_from(bytes.len()).map_err(|_| KeyringError::StorageFailed {
+            reason: "plaintext too long".into(),
+        })?;
+        // SAFETY: a mutable CFData of fixed capacity `len`, owned here and
+        // released once in `drop`; the one append fits the capacity.
+        unsafe {
+            let data = CFDataCreateMutable(kCFAllocatorDefault, len);
+            if data.is_null() {
+                return Err(KeyringError::StorageFailed {
+                    reason: "CFDataCreateMutable failed".into(),
+                });
+            }
+            CFDataAppendBytes(data, bytes.as_ptr(), len);
+            Ok(Self {
+                data,
+                len: bytes.len(),
+            })
+        }
+    }
+
+    fn as_data_ref(&self) -> core_foundation_sys::data::CFDataRef {
+        self.data as core_foundation_sys::data::CFDataRef
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+impl Drop for WipedCfData {
+    fn drop(&mut self) {
+        use core_foundation_sys::base::{CFRelease, CFTypeRef};
+        use core_foundation_sys::data::CFDataGetMutableBytePtr;
+
+        // SAFETY: `data` is the live mutable CFData made in `new`, `len`
+        // bytes long; it is released once, here, after the bytes are zeroed.
+        unsafe {
+            let bytes = CFDataGetMutableBytePtr(self.data);
+            if !bytes.is_null() {
+                for i in 0..self.len {
+                    std::ptr::write_volatile(bytes.add(i), 0);
+                }
+                std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+            }
+            CFRelease(self.data as CFTypeRef);
+        }
     }
 }
 
@@ -641,6 +722,35 @@ impl SecureBlobStorage for SecureEnclaveSecureBlobStorage {
 
     fn is_hardware_backed(&self) -> bool {
         self.is_secure_enclave
+    }
+
+    /// This tier's ECIES sealing, written durably (FSD-009 §5.2): the flush
+    /// is `fcntl(F_FULLFSYNC)`. The wrapper key is held by the keychain or the
+    /// Secure Enclave, whose own persistence this does not change.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        {
+            let encrypted = self.encrypt(data)?;
+            crate::storage::durable::write(&self.blob_path(key_id), &encrypted)
+                .map_err(|e| crate::storage::durable_write_failed(key_id, &e))?;
+            debug!(
+                key_id = %key_id,
+                hw_backed = self.is_secure_enclave,
+                "Stored ECIES-encrypted blob durably"
+            );
+            Ok(())
+        }
+
+        #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+        {
+            let _ = (key_id, data);
+            Err(KeyringError::NoPlatformSupport)
+        }
+    }
+
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        crate::storage::durable::probe(&self.storage_dir)
+            .map_err(|e| crate::storage::not_durable(&self.storage_dir, &e))
     }
 
     fn diagnostics(&self) -> String {

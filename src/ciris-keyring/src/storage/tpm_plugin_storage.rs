@@ -292,6 +292,26 @@ impl SecureBlobStorage for PluginTpmSecureBlobStorage {
         true
     }
 
+    /// This tier's sealing, written durably (FSD-009 §5.2). The seal file is
+    /// flushed first: a durable blob is unreadable without it.
+    fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
+        use crate::storage::{durable, durable_write_failed};
+        let seal_path = self
+            .storage_dir
+            .join(format!("{}.tpmplugin_seal", self.alias));
+        durable::flush_existing(&seal_path)
+            .map_err(|e| durable_write_failed("the seal file", &e))?;
+        let key = self.derive_aes_key(key_id);
+        let encrypted = self.encrypt(&key, data)?;
+        durable::write(&self.blob_path(key_id), &encrypted)
+            .map_err(|e| durable_write_failed(key_id, &e))
+    }
+
+    fn check_durable(&self) -> Result<(), KeyringError> {
+        crate::storage::durable::probe(&self.storage_dir)
+            .map_err(|e| crate::storage::not_durable(&self.storage_dir, &e))
+    }
+
     fn diagnostics(&self) -> String {
         format!(
             "PluginTpmSecureBlobStorage:\n\
@@ -349,6 +369,13 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let storage = storage_with_fixed_master(dir.path());
         crate::storage::contract::store_load_round_trips(&storage);
+    }
+
+    #[test]
+    fn a_durable_store_loads_and_keeps_its_promise_here() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let storage = storage_with_fixed_master(dir.path());
+        crate::storage::contract::durable_store_round_trips(&storage);
     }
 
     #[test]

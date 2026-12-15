@@ -134,3 +134,70 @@ tampered ciphertext, tag and counter; the phase byte flipped 0→1 and 1→0;
 a frame on the wrong lane; a v1 frame, version 0x03, a truncated and an empty
 frame; a repeated counter, a too-old counter, a counter reused across the
 phase change; a second promotion.
+
+## The hardened link (FSD-009 §4)
+
+`transit_ctkx_v2_link_v1.json` is the known-answer set for `CTKX` v2 bound to
+the hardened link: the offer in `id_block` (`caps` bit 1, `f_i`), the link flag
+and `f_r ‖ proof_r` in `msg2`, `msg4` and `msg5`, the key schedule of §4.3, the
+promotion of §4.5 and the reports of §4.7. The wire is
+`FSD/FSD-009_HARDENED_LINK.md` §4 and `docs/TRANSIT_HANDSHAKE_V2.md` ("The
+hardened link"). `tests/transit_link_vectors.rs` drives every handshake through
+`ciris_crypto::transit` and `ciris_crypto::link` in the order of §4.4.
+
+**How it was made.** `gen_link.py` writes it, written from FSD-009 §4 and not
+from the Rust. It loads `gen.py` (X-Wing, HKDF, AES-GCM, the handshake without
+a link, `bound`, the part framing) and `../link/gen.py` (the model of the
+session part) as modules, changing neither, and writes its own link-aware
+handshake. Before writing it checks, and stops on any failure:
+
+- `gen.py`'s X-Wing and HKDF self-checks;
+- `../link/gen.py`'s five values of FSD-009 §10.1;
+- §4.6: its link-aware handshake, run with no offer on each handshake of
+  `transit_ctkx_v2_v1.json`, gives every message, key and `CTKC` of that file,
+  and the promotion's `msg3`, `h3'`, keys and `CTKC'`.
+
+It also checks, per handshake, that both ends derive the same `x`, caller's
+part, `k_base`, `K_L` and keys, that both stored states end equal, that no key
+made with the link equals the key the same `prk` gives without it, and each
+refusal on its own model with the recorded code. It reads only those three
+files.
+
+```
+python3 -I src/ciris-crypto/tests/vectors/transit/gen_link.py
+```
+
+**Inputs.** As `gen.py`'s, under the prefix `ctkx-v2-link-kat/`. Every handshake
+starts from the traded value of FSD-009 §10.1 (`traded_value`), walked on
+`initiator_steps` and `responder_steps` steps and stored proven (the first
+session's two stored states, not proven, are §10.1's `state0`). Each handshake
+records both stored states before and after, `f_i`, `f_r`, the intermediates
+(`x`, `k_base`, `caller_part`, `prk`, `h3`, `bound`), `proof_r`, `proof_i`,
+what each end's `accept` gives, `msg4`, `msg5` where sent, `K_L`, `prk_l`,
+the keys, `k_next` and `CTKC`.
+
+**Cases.**
+
+- **`handshakes`** (10): the first session after the trade (§10.1's fresh
+  bytes); in step mutual, first contact (promotable) and with no static; the
+  initiator 1 and 4 behind; the responder 1 and 4 behind (`msg5`); no match 5
+  apart with either end behind (the responder closes, neither state changes).
+- **`promotions`** (1): the first-contact link promoted, keyed by `k_next`.
+- **`reports`** (3): not offered (CTKX v2 as it stands); not offered with a
+  slot at the responder (`link_required` before `msg2`); offered, not answered
+  (the responder reports it, the initiator refuses `link_required`).
+- **`framing`** (4): `msg1`, `msg2`, `msg4`, `msg5` at a 400-byte part limit.
+- **`sizes`**: `msg1` +32; `msg2` 1,218 and 2,338; `msg4` and `msg5` 33, 43 as
+  a part.
+- **`refusals`** (36): the link flag to an initiator that did not offer
+  (`flags_unknown`, with and without the link fields); unknown `flags` bits with
+  an offer; a truncated, proof-less and over-long link `msg2`; a tampered `f_r`
+  and `confirm_r` (`confirm_mismatch`); a mutual link `msg2` to an initiator
+  with no static (`mode_mismatch`); `link_required` at the initiator, with
+  `confirm_r` checked first; unknown `caps` bits, a short and an extra `f_i`,
+  `f_i` without its bit (`identity_block_malformed`); `link_required` at the
+  responder (`require_link`, `answer_link`); `msg4` and `msg5` of another type,
+  truncated, type only, empty and over-long; `CTKC` under the `k_conf` of the
+  schedule without a link and `CTKC'` by the promotion rule without a link
+  (`ctkc_mismatch`); promotion of a link with no static and of a mutual link
+  (`not_promotable`).
