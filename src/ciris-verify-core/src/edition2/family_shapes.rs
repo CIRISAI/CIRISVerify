@@ -55,12 +55,14 @@
 //!   door's ([`super::leaf_vouch`]).
 //!
 //! - **the window rows** ([`check_window_step`]): a `window:held` row names
-//!   the opener it holds in `refs.target`, no head and no `prev`; a landing
+//!   the opener it holds in `refs.target` and no head, and may name rows
+//!   under `prev` (and `further_prev` beside it); a landing
 //!   (`window:landed`, `window:refused`) names its signer's held row in
 //!   `refs.prev` and what it counted under `also.cites`, and nothing else
-//!   (CC 3.3.6.4). Neither carries a score. Whether the row under `prev` is
-//!   that signer's held row of the same opener, and whether the window has
-//!   elapsed, need rows held and are the fold's.
+//!   (CC 3.3.6.4; a held row's `prev`: rc24, text to follow). Neither carries
+//!   a score. Which rows a held row may name under `prev`, whether the row
+//!   under a landing's `prev` is that signer's held row of the same opener,
+//!   and whether the window has elapsed, need rows held and are the fold's.
 //!
 //! Each needs nothing beyond the row.
 
@@ -546,8 +548,9 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
 ///
 /// [`Invalid::Malformed`] naming `dimension` (a leaf outside the three),
 /// `author`, `score` (carried), or `refs`: no `refs.target`, a `refs.head`,
-/// a held row with `refs.prev`, a landing without it, or a landing with any
-/// role beside `target`, `prev` and `also.cites`.
+/// a landing without `refs.prev`, or a landing with any role beside `target`,
+/// `prev` and `also.cites`. A held row may carry `refs.prev`; `further_prev`
+/// only beside it is [`super::check_refs`]'s rule.
 pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Invalid> {
     let landing = match leaf {
         Some("held") => false,
@@ -568,11 +571,10 @@ pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Inva
     if refs.get_text("target").is_none() || refs.get_text("head").is_some() {
         return Err(bad("refs"));
     }
-    let prev = refs.get_text("prev").is_some();
-    if prev != landing {
-        return Err(bad("refs"));
-    }
     if landing {
+        if refs.get_text("prev").is_none() {
+            return Err(bad("refs"));
+        }
         let closed = refs.as_map().is_some_and(|m| {
             m.iter().all(|(k, v)| match k.as_text() {
                 Some("target" | "prev") => true,

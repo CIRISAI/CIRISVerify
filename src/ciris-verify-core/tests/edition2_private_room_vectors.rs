@@ -23,6 +23,10 @@
 //! M4); those cases stay in the file and are no longer replayed
 //! (`leaf_vouch_suites_v1.json` holds the `/3` ids). Its door cases are all
 //! under 0x004D, read at a group whose head states 0x004D with no stop.
+//!
+//! The window rows' shape is also replayed from `../window_rows_v1.json`
+//! (`gen_window_rows_v1.py`; CC 3.3.6.4, rc24, text to follow): a held row
+//! may name rows under `prev`.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
 use std::collections::BTreeMap;
@@ -46,8 +50,13 @@ use serde_json::Value as J;
 
 const VALUES: &str = include_str!("vectors/edition2/room/private_room_v1.json");
 const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v3.json");
+const WINDOW_ROWS: &str = include_str!("vectors/edition2/window_rows_v1.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 2] = [
+const PINS: [(&str, &str); 3] = [
+    (
+        WINDOW_ROWS,
+        "e0c1e2f7219712908d18ec79bc3d03002df6fee57c2b72f7b9aa9908feb5213e",
+    ),
     (
         VALUES,
         "553fb40a62136f1e5627351d5ecdbd1982af5f65e290809922aaa7c38cb0e4ba",
@@ -328,6 +337,7 @@ fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
 fn invalid(i: &Invalid) -> String {
     match i {
         Invalid::Malformed { member } => format!("invalid:malformed:{member}"),
+        Invalid::SetOrder { member } => format!("invalid:set_order:{member}"),
         Invalid::UnexpectedMember { within } => format!("invalid:unexpected_member:{within}"),
         Invalid::PayloadInvalid { member } => format!("invalid:edition2_payload_invalid:{member}"),
         i => match i.token() {
@@ -342,17 +352,29 @@ fn row_statements() {
     let f = rows();
     // CC ruling M10 (2026-12-04): `voice` on a leaf vouch no longer says a
     // room key signs it, so a room key's one entry is the leaf door's
-    // (`LeafDoor::signer_is_room_key`), not the shape's. This file stays
-    // byte-identical; the one answer that moves is recorded here.
-    let moved = |id: &str| (id == "vouch_room_key_8").then_some("valid");
+    // (`LeafDoor::signer_is_room_key`), not the shape's. CC 3.3.6.4 (rc24,
+    // text to follow): a held window row may name rows under `prev`. This file
+    // stays byte-identical; the two answers that move are recorded here.
+    let moved = |id: &str| matches!(id, "vouch_room_key_8" | "held_with_prev").then_some("valid");
     for c in list(&f, "row_statements", 57) {
-        let got = match verify_row_statement(&h(&c["statement_hex"]), &held(c)) {
-            Verdict::Valid(_) => "valid".to_owned(),
-            Verdict::Invalid(i) => invalid(&i),
-            Verdict::Waiting { .. } => "waiting".to_owned(),
-        };
         let id = c["id"].as_str().unwrap();
-        assert_eq!(got, moved(id).unwrap_or(s(&c["expect"])), "{id}");
+        assert_eq!(read(c), moved(id).unwrap_or(s(&c["expect"])), "{id}");
+    }
+}
+
+fn read(c: &J) -> String {
+    match verify_row_statement(&h(&c["statement_hex"]), &held(c)) {
+        Verdict::Valid(_) => "valid".to_owned(),
+        Verdict::Invalid(i) => invalid(&i),
+        Verdict::Waiting { .. } => "waiting".to_owned(),
+    }
+}
+
+#[test]
+fn window_rows() {
+    let f: J = serde_json::from_str(WINDOW_ROWS).unwrap();
+    for c in list(&f, "row_statements", 20) {
+        assert_eq!(read(c), s(&c["expect"]), "{}", c["id"]);
     }
 }
 
