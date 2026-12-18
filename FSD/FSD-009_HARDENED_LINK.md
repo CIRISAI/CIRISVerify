@@ -3,8 +3,12 @@
 **Status:** Locked, 2026-12-14, on Eric's word to the constitution session. Re-cut the same day
 against link version 10, with the constitution session: the naming rule (§5.7, caller rule 10),
 the order of names (§6.3), caller rules 2 and 7, the source and the known answers (§10), and §12.
-Nothing in it is released. The constitution session reviewed it against `LINK.md` and the
-reference on 2026-12-13. The CC text that goes with it is not yet written (§12.3).
+Re-cut again after the blind reads of the code (§12.3): the answer without the link (§6.1,
+caller rule 7), the store's directory and lock (§5.4, §5.7), unreadable slots (§5.5), removal
+(§5.8), frames that overtake `msg4` (§4.4, §7), and wording the reads found too wide.
+Released in Verify 24.1.0 (phases 1 to 3, §11). The constitution session reviewed it against
+`LINK.md` and the reference on 2026-12-13. The CC text that goes with it is not yet written
+(§12.4).
 
 **It has not survived outside attack.** The design it ports was read blind eight times, each read
 made for it. The fifth to the seventh (`reports/LINK_REPORT_5.md` to `LINK_REPORT_7.md`) found one
@@ -16,6 +20,10 @@ the design (the binding to the transit handshake, the stored slot, the calls) ha
 both by the constitution session on 2026-12-13: one of the first draft and one of its revision. The
 first recomputed §10.1 with the seventh read's own implementation (`reports/link7_claims_impl.py`)
 and found the same figures. The two changes the second asked for (§5.5 and §5.8) are in this text.
+The code of phases 2 and 3 then had one blind read each, made for it on 2026-12-14. Neither found a
+break. The read of phase 3 found five faults in the slot, and both found gaps and wording that
+claimed too much; 24.1.0 carries the fixes, each with the read's test, and this text the
+corrections (§12.3).
 
 **Source:** `CIRISAI/CIRISLock` main, commit `f3b78bf`: `LINK.md` and `cirislink.rs` (SHA-256
 `88ef530eee83d589b4afb9d939de55a76a6d38655c3685d7ace5d2284b7a2b75`), link version 10. The session
@@ -168,8 +176,9 @@ accidents, and is no defence against anyone who can write the store.
    replaced or dropped. A saved state is a fixed zeroizing array, never a growable buffer. The
    transcript, fresh bytes and proofs are not secret and are not wiped.
 3. **No panics.** No input makes the module panic or loop. It has no indexing that can fail and no
-   `unwrap` or `expect` on anything an input decides. The module denies them by lint, and `load`,
-   `accept` and the message parsers are fuzzed.
+   `unwrap` or `expect` on anything an input decides. The module denies them by lint. `load`,
+   `accept` and the message parsers are property-tested on any bytes; there is no fuzzing
+   harness (§10).
 4. **No randomness, clock or I/O in the core.** Fresh bytes and trade halves are inputs, so known
    answers are deterministic. `*_random` wrappers draw from the health-latched RNG.
 5. **No copies.** A secret, an offer and an attempt are not `Clone`, print nothing secret in
@@ -177,8 +186,11 @@ accidents, and is no defence against anyone who can write the store.
 6. **The borrow.** An offer and an attempt each hold `&mut` to their secret, so one secret in
    memory has one half at a time, and an attempt finishes on no other secret.
 
-Not given: the copies a compiler leaves in registers and on the stack, and the copies an operating
-system makes (swap, a hibernation image, a crash dump).
+Not given: the copies a compiler leaves in registers and on the stack; the state the hash
+functions keep while they run, which `hmac` 0.12, `digest` 0.10 and `sha2` 0.10 do not wipe when it
+is dropped, so a midstate keyed by `v`, or a key XORed with the HMAC pads (`K_L`, `prk_l`), can stay
+on the stack after the call returns; and the copies an operating system makes (swap, a hibernation
+image, a crash dump).
 
 ### 3.6 Where the port differs from the reference
 
@@ -198,7 +210,7 @@ when it had to move.
 
 | Question | Decision | What it gives |
 |---|---|---|
-| What `x` is | A 32-byte output the transit `prk` derives for this use alone: `HKDF-Expand(prk, "ciris-transit/v2/link/x" ‖ bound, 32)`. Not `ss1 ‖ ss2 ‖ [ss3]`, and not `prk`. | `x` is used once, as the whole message of `mid`. No value another derivation also takes enters the link (`LINK.md`, condition 4). It is uniform to whoever did not run the exchange. |
+| What `x` is | A 32-byte output the transit `prk` derives for this use alone: `HKDF-Expand(prk, "ciris-transit/v2/link/x" ‖ bound, 32)`. Not `ss1 ‖ ss2 ‖ [ss3]`, and not `prk`. | `x` is used once, as the whole message of `mid`. No secret value another derivation also takes enters the link (`LINK.md`, condition 4); `h3` and `bound`, which are not secret, enter it through the caller's part. It is uniform to whoever did not run the exchange. |
 | The caller's part of the transcript | `h3 ‖ bound`, where `h3` also covers the link flag and the responder's fresh bytes. | It is taken after the offer and the exchange's reply data, and before any proof, so both ends give the same bytes. `bound` names both devices in the clear; `h3` alone names the initiator only through `id_ct`. |
 | Where the mixing goes | A second extract, keyed by `K_L`, over another output the transit `prk` derives for this use alone (`k_base`). Not appended to the first extract's input. | The first half of the claim rests on HMAC as a PRF keyed by `K_L`. Each secret is the key or the whole message of its call. `confirm_r` and the schedule up to `msg2` are unchanged. A fault in the link part cannot leave the keys weaker than the exchange alone gives: that rests on HMAC as a dual PRF, with a known 32-byte `K_L` as key and `k_base` as the uniform secret message, the assumption `LINK.md` makes at `mid`. |
 | The link's proofs and `CTKC` | Beside it. `CTKC` stays the initiator's first sealed frame, under keys made from `K_L`. | The proofs say which value the far end holds and move an end that is behind. `CTKC` says both ends derived the same final keys, and stays the one point where the responder flips the link's plane. One state machine serves sessions with and without a link. |
@@ -257,6 +269,7 @@ CTKC      = "CTKC" ‖ MAC(k_conf_l, "initiator" ‖ h3)
 - With a link, no key that seals a frame exists before `finish` has given `K_L` and the state is
   stored.
 - `prk`, `x`, `k_base` and `K_L` are zeroized once `prk_l` is made, or when the handshake ends.
+  No copy of `K_L` is kept beyond what the HMAC implementation leaves (§3.5).
 - The per-frame seal is unchanged: it takes `k_i2r` and `k_r2i` as it does today.
 
 ### 4.4 The order
@@ -269,13 +282,14 @@ CTKC      = "CTKC" ‖ MAC(k_conf_l, "initiator" ‖ h3)
    - **a slot whose hold is out** (`Busy`): does not dial now;
    - **a slot it can hold:** holds it, draws `f_i`, makes its offer, sends `msg1`.
 2. **Responder.** Opens `id_ct`, and only then looks for its slot for that initiator:
-   - **no offer, and no slot:** answers as today;
+   - **no offer, and no slot:** answers as today, with the `NoSlot` that `no_slot` gives (§6.1);
    - **no offer, and a slot exists,** readable or not: refuses (`LinkRequired`) before `msg2`;
+     `no_slot` gives no token;
    - **an offer, and a slot that load refuses:** refuses;
    - **an offer, and a hold that is out** (`Busy`): refuses this handshake, unless the hold is
      out for this end's own offer and §6.3 has this end give way;
-   - **an offer, and no slot:** answers without the link flag, and the initiator then refuses
-     (`LinkRequired`);
+   - **an offer, and no slot:** answers without the link flag, with the `NoSlot` that
+     `hold_to_answer` gives, and the initiator then refuses (`LinkRequired`);
    - **an offer, and a slot it can hold:** holds it, draws `f_r`, runs the exchange, sets the link
      flag, derives `h3`, `prk` and `x`, and answers. It sends `msg2` with `f_r` and `proof_r`.
      Nothing has changed in its state.
@@ -300,6 +314,12 @@ CTKC      = "CTKC" ‖ MAC(k_conf_l, "initiator" ‖ h3)
 - With a link, the responder seals nothing before `CTKC` verifies, and the initiator seals nothing
   before it has finished. Lanes are not ordered against one another, and an initiator that is
   waiting for `msg5` holds no key to open a frame with.
+- **A sealed frame can overtake `msg4`.** The initiator sends `CTKC` right after `msg4`, and the
+  responder holds no key before it has read `msg4`. The responder's caller holds sealed frames that
+  arrive before `msg4`, within the handshake budget, and opens them after the responder's
+  `complete`. Transit keeps no frame buffer. A responder that does not hold them fails the
+  handshake when `CTKC` cannot be opened, and leaves the two ends one step apart; the next
+  handshake repairs that. The cost is liveness only.
 - After a lost `msg4` or `msg5` the two ends are one step apart. The next handshake repairs that:
   the end that is behind finds the other's proof among the 4 values that follow its own.
 
@@ -355,6 +375,13 @@ One stored state for each pair of devices, held by the keyring.
 The 78 bytes of §3.4 and nothing else, sealed by the storage tier the keyring already selected
 (TPM plugin, Secure Enclave, Android Keystore, or software). §5.7 says how a slot is named.
 
+On Apple systems the tier's wrapping key is a keychain item named by the store's alias, not by
+its directory, and made by the first program that uses it. Another program, or a build of the same
+one signed again, that opens a store under that alias waits on a keychain prompt; on a host with
+no one at the screen nobody answers it, and the call does not return. Such a host opens each alias
+from one program. The Android and Apple tiers overwrite their plaintext copies of a state before
+they release them.
+
 ### 5.2 Written atomically and durably
 
 A write returns only when the new state is on stable storage:
@@ -362,6 +389,9 @@ A write returns only when the new state is on stable storage:
 1. write a new file beside the old one and flush it to stable storage;
 2. rename it over the old one;
 3. flush the directory.
+
+At the first trade the parent of each directory level that `open` created is flushed as well,
+deepest first.
 
 "Flush" is `fsync` on Linux and Android, `fcntl(F_FULLFSYNC)` on Apple systems, and
 `FlushFileBuffers` with a write-through rename on Windows. After a stop, the slot holds the old
@@ -379,8 +409,9 @@ refuses to trade, and a store that holds slots refuses to open (§5.5).
 
 - One file for each slot. No history, no second copy, and the temporary file is gone when the
   write returns.
-- A state is loaded when the slot is first held, and from then on the live secret is the only
-  source. The store is not read again while the process lives.
+- A state is loaded at the slot's first hold or report, and from then on the live secret is the
+  only source. The store is read again only after a write or a removal that failed, and for a
+  slot whose file could not be read (§5.5).
 
 The keyring cannot see an older state put back whole: a restored backup, a snapshot rolled back,
 a cloned disk (§9.2).
@@ -390,23 +421,38 @@ a cloned disk (§9.2).
 - **Between processes:** opening the slots takes an exclusive lock on the directory and holds it.
   A second process is refused. It does not wait.
 - **Within a process:** the slot gives out one hold at a time. A second is refused (`Busy`).
+- **One path.** `open` and `remove_store` resolve the directory to its canonical path, and every
+  later read and write uses it, so a change of the working directory, or of a link on the path,
+  moves no write away from the lock.
+- **Child processes.** On Unix the lock is `flock` on an open file description, which a child
+  forked by any thread holds until it execs. The host MUST NOT fork without exec while a store or a
+  hold is alive: the child would share the lock and hold a copy of every live secret. While the
+  host spawns children, `open` and `remove_store` can be refused (`Locked`) for a moment after the
+  store that held the lock was dropped, and are run again. On NFS, where Linux emulates `flock`
+  with record locks, a second `open` from one process may not be refused (argued, not shown).
 
 ### 5.5 Never exported
 
-- No call returns the 78 bytes or the value outside the crate. There is no FFI, Python or CLI
-  surface, and nothing prints them.
+- No call of `link_slot` returns the 78 bytes or the value. There is no FFI, Python or CLI
+  surface, and nothing prints them. The keyring's generic storage (`SecureBlobStorage`) can read a
+  slot's sealed state by its key id, and its durable store call could put an older state back. A
+  host that opens a store does not hand that storage, or the store's directory, to other code.
 - The slot's directory is the caller's to place. It must be in no backup and no sync: on Android
   a no-backup directory, on Apple systems one excluded from backup, elsewhere one the operator
   keeps out of backups and synced folders.
-- A slot that is `Damaged`, `Malformed` or `Unsupported`, or whose file cannot be read, is
-  reported as that, never as absent. Sessions with that peer are refused until the two people
-  remove it and trade again (§5.8).
+- A slot that is `Damaged`, `Malformed` or `Unsupported` is reported as that, never as absent,
+  and stays refused. Sessions with that peer are refused until the two people remove it and trade
+  again (§5.8).
+- A slot whose file is there and cannot be read now (`Unreadable`: a busy tier, no file
+  descriptors, a permission) is reported as that, never as absent, and sessions with that peer are
+  refused while it lasts. It is read again at the slot's next hold or report.
 - A store that holds slots and cannot be opened is not an empty store. The keyring tells the two
   apart, and the caller does not have to. `open` returns an empty store only where the directory
   is absent, or where it listed the directory and found no slot and no recorded name. Every
   refusal from `open` is a store that holds slots, or that may:
   - another process holds it, and may complete a trade at any moment;
   - it is opened under another local name;
+  - its directory holds another alias's store (`ForeignStore`, §5.7);
   - it holds a slot or a recorded name, and its storage does not keep the promise of §5.2;
   - its directory cannot be listed.
 - While `open` refuses, the caller runs no session with any peer. §5.8 is the person's way out.
@@ -431,6 +477,10 @@ A slot must never become unreachable from a name the true device still uses. Abs
 - **A store has one local name.** It is opened under this device's name and records that name at
   the first trade. Opened under any other name it refuses (`LocalNameChanged`). It does not answer
   "no slot".
+- **A directory holds one store.** A store's files are named under its alias. A directory that
+  holds another alias's slots or recorded name, one that differs from this alias in case alone
+  included, refuses to open (`ForeignStore`), and `remove_store` under this alias removes nothing
+  and is refused. It does not answer "no slot".
 - **A slot is named by the peer's name:** `SHA-256("ciris-link-slot/1" ‖ u16 len ‖ peer name)` in
   hex, so a file name is bounded and shows no id.
 - **A slot's name never changes.** There is no rename, and in this cut no second name for a slot.
@@ -444,15 +494,21 @@ confirms without the secret, and sessions under the added name refuse until it i
 
 Two calls remove. Both are made only on the person's act (§8.7).
 
-- **`remove(peer)`** removes one slot of an open store.
+- **`remove(peer)`** removes one slot of an open store. It is refused (`Busy`) while any hold of
+  the store is out, since an attempt that settles would write the slot back, and is run again.
+  Whoever can send `msg1` in a device's name can keep a hold out until the handshake budget runs
+  out (§9.1).
 - **`remove_store`** removes a whole store: every slot, then the recorded local name. It needs no
   open store, so it is the way out of a store that refuses to open. It takes the store's lock
-  first, and is refused while another process holds the store.
+  first. Holds keep the lock, so the caller drops its open store and every hold before it calls
+  `remove_store`; it is refused (`Locked`) while any holder has the store, this process included,
+  and (`ForeignStore`) where the directory holds another alias's store.
 
 After `remove_store` the store is empty, and this device runs sessions as one that never traded.
 Each peer that still holds its slot refuses those sessions until its person removes that slot.
 A removal that a stop cut short leaves a store that still holds a slot or a name, never an empty
-one, and is run again. Removal deletes files. What the medium keeps of them is §9.2's.
+one, and is run again. Removal deletes files and flushes the directory; on Windows a removal is
+not flushed, and the report says so. What the medium keeps of them is §9.2's.
 
 ## 6. The calls Edge makes, and the save points
 
@@ -480,12 +536,29 @@ let offer = hold.offer()?;                         // draws f_i; offer.fresh() g
 let (attempt, proof_i) = offer.open(&f_r, &x, &caller_part)?;
 match attempt.settle(&proof_r)? { … }
 
-// responder
-let mut hold = slots.hold_to_answer(peer)?;
-let f_r = hold.fresh()?;                           // draws f_r once: h3 covers it, so it comes first
-let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
-match attempt.settle(&proof_i)? { … }
+// responder, after id_ct opens: a msg1 that offered
+match slots.hold_to_answer(peer)? {
+    Answering::Slot(mut hold) => {
+        let f_r = hold.fresh()?;                   // draws f_r once: h3 covers it, so it comes first
+        let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
+        match attempt.settle(&proof_i)? { … }
+    }
+    Answering::NoSlot(token) => opened.answer(token, …),   // no link flag; the initiator refuses
+}
+
+// responder, after id_ct opens: a msg1 that did not offer
+match slots.no_slot(peer)? {
+    Some(token) => opened.answer(token, …),        // no slot: answers as today
+    None => { /* a slot exists, in any state: refuse (LinkRequired) */ }
+}
 ```
+
+The only answer without the link, transit's `ResponderOpened::answer`, takes a `NoSlot` token. It
+is not `Clone` or `Copy`. The keyring gives it only where no slot exists for the peer, readable,
+refused or held: `hold_to_answer` for a `msg1` that offered, `no_slot` for one that did not. Its one
+public constructor, `NoSlot::for_a_build_with_no_slot_store()`, is for a build with no slot store.
+A build that links the keyring's slot store MUST NOT call it. Where it is called, caller rule 7 is
+the caller's, as it is for `Responder::accept` and `Initiator::start` (§8.7).
 
 The keyring draws every fresh string itself and hands each out once, so a caller cannot use one
 twice.
@@ -496,7 +569,7 @@ twice.
 |---|---|---|
 | done, no reply | The proof matched this end's value. Finished and stored. | Takes `K_L`. |
 | done, with a reply | The far end was ahead. Moved, finished and stored. | Sends the reply as its proof, takes `K_L`. |
-| wait | No match. Nothing changed, and the attempt is handed back. | An initiator sends its own proof and waits for one more. A responder closes the link. |
+| wait | No match. Nothing changed, and the attempt is handed back. | An initiator at step 3 (§4.4) sends its own proof and waits for `msg5`. A responder, and an initiator at step 5, close the link. |
 | closed | The fourth different proof was refused. | Closes the link. |
 
 `ciris_crypto::transit` gets `x` and the caller's part from the handshake, takes `K_L`, and derives
@@ -514,8 +587,10 @@ crate depends on no storage.
   end that finished and whose last frame was lost.
 - **After the trade**, before `trade_complete` returns.
 - **If the write fails**, nothing is released. The live secret is discarded and loaded again from
-  the store, which still holds the newest stored state, and the handshake fails. That end is then
-  an end that did not move and did not finish.
+  the store, and the handshake fails. Where the write failed before its rename, the store still
+  holds the state from before the session, and that end is an end that did not move and did not
+  finish. Where only the directory's flush after the rename failed, the state loaded again is the
+  finished one: that end finished, and the next session is in step.
 - **Dropping a hold** gives the half up. Its fresh bytes are never used again.
 
 A proof made under the unmoved value (the responder's in `msg2`, the initiator's when it did not
@@ -553,6 +628,8 @@ finished.
 6. **Nothing sealed** from the responder before `CTKC` verifies, and nothing sealed from the
    initiator before its attempt has settled.
 7. **The handshake budget** covers `msg4` and `msg5`. When it runs out, each end drops its hold.
+8. **Sealed frames that arrive before `msg4`**, at the responder: held, within the budget, and
+   opened after `complete` (§4.4). Transit keeps no frame buffer.
 
 ## 8. Caller rules
 
@@ -563,7 +640,10 @@ Verify cannot check these. Where a call keeps one, it says so.
 2. **An end answers a given offer's fresh bytes once.** `id_ct` opens only on the Reticulum link
    it was made for. Edge answers one `msg1` on a link. An end remembers the fresh bytes it has
    answered for as long as an attempt may last, and need not store them; after that, or after a
-   stop, a repeated offer is answered again. The slot keeps that memory for each peer.
+   stop, a repeated offer is answered again. The slot keeps that memory for each peer: up to
+   1,024 answers inside its window (600 seconds unless the caller sets another). It drops none of
+   them early, and while it is full it answers no more (`AnswerMemoryFull`) until the oldest leaves
+   the window. The cost is liveness.
 3. **An initiator looks only at proofs made for the attempt its half was opened on:** the one in
    `msg2`, and a moved responder's `msg5`. Edge takes one `msg2` and at most one `msg5` in a
    handshake.
@@ -571,10 +651,20 @@ Verify cannot check these. Where a call keeps one, it says so.
    once.
 5. **Save before the session key is used, and after a move.** `settle` does both (§6.2).
 6. **Never load a state older than the newest stored, and keep one live secret for each stored
-   state.** §5.3 and §5.4 keep what a keyring can. The directory's place, and what backs it up,
-   are the caller's.
+   state.** §5.3 and §5.4 keep what a keyring can. The directory's place, what backs it up, and
+   that the host forks no child without exec while a store or a hold is alive (§5.4), are the
+   caller's.
 7. **No downgrade.** An end that holds a slot for a peer, in any state, refuses every session with
-   that peer that did not confirm under it. The handshake applies this (§4.4, §4.7). Otherwise
+   that peer that did not confirm under it. Once a link is offered or required, the handshake
+   refuses a session without it: an initiator that offered refuses a `msg2` with no link
+   (`InitiatorOffer::finish`), and `require_link` and `answer_link` refuse a `msg1` with no offer.
+   The only answer without the link takes a `NoSlot`, which the keyring gives only where no slot
+   exists (§6.1). The rest is the caller's choice of call, made from its slot lookup: an end that
+   holds a slot and calls `Initiator::start` or `Responder::accept`, or answers with a token made by
+   `NoSlot::for_a_build_with_no_slot_store()`, completes a session without the link, and nothing
+   refuses it. A build that links the keyring's slot store MUST NOT call that constructor, and
+   calls `Initiator::start_link`, or `Responder::open` then `require_link` or `answer_link`,
+   wherever its lookup finds a slot (§4.4, §4.7). Otherwise
    whoever forges the exchange removes the link from every handshake of a pair that has not yet
    confirmed, and nothing shows it. This is condition 3 of `LINK.md` (link version 10): an end
    whose secret was traded at contact holds no session without it from the trade on, proven or
@@ -667,7 +757,12 @@ Verify cannot check these. Where a call keeps one, it says so.
   random network that delays, reorders, repeats and reflects, with ends that stop and reload.
 - **Slot tests:** a stop injected at each point of a write, a second process, a second hold, a
   store that fails, and storage that does not keep the promise of §5.2.
-- **Fuzzing:** `load`, `accept` and the parsers of `msg2`, `msg4` and `msg5`.
+- **Any bytes:** property tests give arbitrary bytes to `load`, `accept`, and the parsers of
+  `id_block`, `msg2`, `msg4`, `msg5` and the part framing. There is no fuzzing harness.
+- **Flipped bits:** no single flipped bit in `msg4`, `msg5` or one end's `K_L` gives two ends
+  matching keys, checked over every bit of each; `msg1` and `msg2` are checked with random
+  single-bit flips.
+- **The blind reads' tests** (§12.3), each kept as a regression test.
 
 ### 10.1 A first answer
 
@@ -727,7 +822,22 @@ hardware can erase.
 - **Storage that does not forget.** The limit of §9.2 stands for this cut. A wrapping key that
   hardware can erase is a later phase (§11).
 
-### 12.3 Open
+### 12.3 Settled after the blind reads (2026-12-14)
+
+- **The answer without the link takes a token** (§6.1, caller rule 7): `NoSlot`, which the keyring
+  gives only where no slot exists. `Responder::accept` and `Initiator::start` keep their earlier
+  signatures and are for a build with no slot store, or a peer this end holds no slot for.
+- **The slot's five faults,** fixed in 24.1.0: the directory resolved once (§5.4); one store for
+  each directory (§5.7); the fork rule (§5.4); each created level flushed at the first trade
+  (§5.2); a full answered-offer memory refuses (caller rule 2).
+- **Frames that overtake `msg4`** are held by the responder's caller (§4.4, §7).
+- **An unreadable slot is read again** (§5.5); a damaged, malformed or unsupported one stays
+  refused.
+- **Corrections of wording:** a failure only at the directory flush leaves an end that finished
+  (§6.2); the hash functions' state (§3.5); "no secret value" (§4.1); the wait row (§6.1); §5.5
+  narrowed to `link_slot`'s calls; any-bytes property tests, not fuzzing (§3.5, §10).
+
+### 12.4 Open
 
 For the CC text, which waits on Eric's word:
 
@@ -747,3 +857,13 @@ For Edge:
    seal calls?
 6. **The handshake id.** Whether Edge's handshake id (`NodeIdentity.me`) is that first-key
    reference, or the current key's, is Edge's to confirm.
+7. **Which field selects the responder's static during a rotation.** The static is chosen before
+   `id_ct` opens, since `k_id` comes from `ss1`, so a hint inside `id_ct` cannot select it; the
+   selector is `responder_key_id`, in the clear. If that id is the first-key reference, which also
+   names the slot, a seat holds two statics under one id during a rotation's re-bind window
+   (`docs/TRANSIT_HANDSHAKE_V2.md`, review item 5). A hint in the clear added to `msg1` would change
+   the bytes of every session, those with no offer included, which §4.6 keeps byte-identical. The
+   constitution session leans to trial decapsulation, only inside the re-bind window: at most one
+   more decapsulation for each `msg1`, and only while a seat holds two statics. The transit
+   document's one decapsulation for each stranger's `msg1` then holds outside a rotation's re-bind
+   window. That cost is for Edge and the CC text to accept or refuse.
