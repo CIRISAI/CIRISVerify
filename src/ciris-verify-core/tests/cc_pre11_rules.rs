@@ -16,8 +16,8 @@
 //! - CC 5.4.6 / CC 3.3.7: a node's announcement is its owner-binding placed
 //!   at `federation`;
 //! - CC 2.6.1.8 step 8: an occurrence that does not cover the statement
-//!   refutes nothing, and a concluded eviction makes the key not of `iss`
-//!   only where no later occurrence of `iss` is held.
+//!   refutes nothing, and an eviction is no input to the key check (rc24
+//!   f4b36c48).
 //!
 //! And the vendored manifests are the pinned ones, each refusal token this
 //! reader names is CC's (`tests/vectors/cc/refusal_tokens.tsv`), and
@@ -827,7 +827,6 @@ fn a_nodes_announcement_is_its_owner_binding_at_federation() {
 
 const KR: &str = "key:record";
 const OCC: &str = "identity:occurrence";
-const OREV: &str = "identity:occurrence_revocation";
 
 fn signed(
     k: &CompositeSigningKey,
@@ -878,32 +877,13 @@ fn occurrence(
     ]
 }
 
-fn eviction(a: &CompositeSigningKey, d: &CompositeSigningKey, head: Digest32, at: u64) -> Vec<u8> {
-    let p = m(vec![
-        ("author", t(&iss(a))),
-        ("identity_key_id", t(&iss(a))),
-        ("occurrence_key_id", t(&iss(d))),
-        ("revoked_at", Value::Uint(at)),
-        ("effective_at", Value::Uint(at)),
-        ("refs", m(vec![("head", rref(head))])),
-        ("cohort_scope", t("federation")),
-        ("asserted_at", Value::Uint(at)),
-    ]);
-    signed(a, a, &iss(d), OREV, &p)
-}
-
 /// A statement by the device key `d` as the identity `a` at `at`, read under
-/// a directory holding both keys' records, the occurrences and evictions.
-fn step8(occurrences: &[[Vec<u8>; 2]], evictions: &[Vec<u8>], at: u64) -> String {
-    step8_held(true, occurrences, evictions, at)
+/// a directory holding both keys' records and the occurrences.
+fn step8(occurrences: &[[Vec<u8>; 2]], at: u64) -> String {
+    step8_held(true, occurrences, at)
 }
 
-fn step8_held(
-    device_record: bool,
-    occurrences: &[[Vec<u8>; 2]],
-    evictions: &[Vec<u8>],
-    at: u64,
-) -> String {
+fn step8_held(device_record: bool, occurrences: &[[Vec<u8>; 2]], at: u64) -> String {
     let (a, d) = (key(40), key(41));
     let (rec_a, _) = record(&a);
     let (rec_d, _) = record(&d);
@@ -916,9 +896,6 @@ fn step8_held(
         for s in o {
             dir.insert_occurrence(s.clone()).unwrap();
         }
-    }
-    for e in evictions {
-        dir.insert_occurrence_revocation(e.clone());
     }
     let p = m(vec![
         ("author", t(&iss(&a))),
@@ -936,46 +913,20 @@ fn step_8_occurrence_arms() {
     let (_, head) = record(&a);
     let first = occurrence(&a, &d, head, T0, None);
     // A live occurrence covering the instant binds the key.
-    assert_eq!(step8(std::slice::from_ref(&first), &[], T0 + 10), "valid");
+    assert_eq!(step8(std::slice::from_ref(&first), T0 + 10), "valid");
     // No occurrence held, and nothing held disproves: Waiting. (The device
     // key's own record names its own identity, so held alone it is a record
     // of another identity: kid_not_of_iss, as before.)
-    assert_eq!(step8_held(false, &[], &[], T0 + 10), "waiting");
-    assert_eq!(step8(&[], &[], T0 + 10), "kid_not_of_iss");
+    assert_eq!(step8_held(false, &[], T0 + 10), "waiting");
+    assert_eq!(step8(&[], T0 + 10), "kid_not_of_iss");
     // Held and not covering the statement, before or after its span: Waiting.
-    assert_eq!(step8(std::slice::from_ref(&first), &[], T0 - 10), "waiting");
+    assert_eq!(step8(std::slice::from_ref(&first), T0 - 10), "waiting");
     let ended = occurrence(&a, &d, head, T0, Some(T0 + 5));
-    assert_eq!(step8(&[ended], &[], T0 + 10), "waiting");
-    // A concluded eviction, the statement after it, no later occurrence held:
-    // the key is not of iss.
-    let evict = eviction(&a, &d, head, T0 + 20);
-    assert_eq!(
-        step8(
-            std::slice::from_ref(&first),
-            std::slice::from_ref(&evict),
-            T0 + 30
-        ),
-        "kid_not_of_iss"
-    );
-    // Before the eviction the occurrence still binds.
-    assert_eq!(
-        step8(
-            std::slice::from_ref(&first),
-            std::slice::from_ref(&evict),
-            T0 + 10
-        ),
-        "valid"
-    );
-    // A later occurrence is held: the eviction ended the earlier one only. It
-    // binds where it covers, and where it does not the statement waits.
+    assert_eq!(step8(&[ended], T0 + 10), "waiting");
+    // An eviction is no input here (CC 2.6.1.8 step 8, rc24 f4b36c48): it
+    // ends authority, which is the caller's to read, and not authorship. A
+    // later occurrence beside the first: each binds where it covers.
     let later = occurrence(&a, &d, head, T0 + 40, None);
-    assert_eq!(
-        step8(
-            &[first.clone(), later.clone()],
-            std::slice::from_ref(&evict),
-            T0 + 50
-        ),
-        "valid"
-    );
-    assert_eq!(step8(&[first, later], &[evict], T0 + 30), "waiting");
+    assert_eq!(step8(&[first.clone(), later.clone()], T0 + 30), "valid");
+    assert_eq!(step8(&[first, later], T0 + 50), "valid");
 }

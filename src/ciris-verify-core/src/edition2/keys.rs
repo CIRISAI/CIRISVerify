@@ -364,8 +364,6 @@ pub struct KeyRecordDirectory {
     statements: BTreeMap<Digest32, Vec<Vec<u8>>>,
     /// Admitted `identity:occurrence` statements, by the occurrence key.
     occurrences: BTreeMap<Digest32, Vec<Vec<u8>>>,
-    /// `identity:occurrence_revocation` statements.
-    evictions: Vec<Vec<u8>>,
     /// The bundle in force's seats: issuer thumbprint to the seated key.
     seats: BTreeMap<Digest32, CompositePublicKey>,
     /// A bundle in force the caller knows of and does not hold.
@@ -409,8 +407,10 @@ impl KeyRecordDirectory {
     /// CC 3.3.6.4, and the lone path turns on when this node first held the
     /// proposal, which no row carries. The directory checks the row itself
     /// when a lookup reaches it: its payload, both voices, the guard that a
-    /// machine's key is never a person's, its span over the statement's
-    /// instant, and eviction.
+    /// machine's key is never a person's, and its span over the statement's
+    /// instant. An eviction is no input here: it ends authority, not
+    /// authorship, and authority is the caller's to read (CC 2.6.1.8 step 8,
+    /// rc24 f4b36c48).
     ///
     /// Returns the kid it is filed under, or `None` if `occurrence_key_id`
     /// names no key.
@@ -481,15 +481,6 @@ impl KeyRecordDirectory {
             .min()
     }
 
-    /// Hold an `identity:occurrence_revocation` statement: from its
-    /// `effective_at` the occurrence it names binds nothing, where a key of
-    /// the identity signs it.
-    pub fn insert_occurrence_revocation(&mut self, statement: Vec<u8>) {
-        if !self.evictions.contains(&statement) {
-            self.evictions.push(statement);
-        }
-    }
-
     /// Hold the seats of the bundle in force of an accord lineage, as
     /// `(issuer's genesis thumbprint, seated key)`: way (c) of the key check
     /// (CC 2.6.1.7, CC 2.6.1.11). A recovery or a rotation by bundle seats a
@@ -531,12 +522,10 @@ impl KeyRecordDirectory {
             self.seat(kid, iss),
             self.occurrence(kid, iss, at, depth),
         ]) {
-            KeyOf::No if !self.disproved(kid, iss, at, depth) => {
-                KeyOf::Waiting(vec![MissingKey::Proof {
-                    kid: *kid,
-                    iss: *iss,
-                }])
-            },
+            KeyOf::No if !self.disproved(kid, iss) => KeyOf::Waiting(vec![MissingKey::Proof {
+                kid: *kid,
+                iss: *iss,
+            }]),
             other => other,
         }
     }
@@ -545,37 +534,14 @@ impl KeyRecordDirectory {
     /// way proves it (CIRISConstitution's ruling for CC 2.6.1.7 step 8): every
     /// held record of `kid` is of another identity; or a held rotation of
     /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
-    /// fails on what is held; or a held occurrence of `kid` for `iss` is
-    /// evicted by an eviction that has concluded, effective by the instant,
-    /// and no occurrence of `iss` for `kid` later than that eviction is held
-    /// (CIRISConstitution v1.0-rc23-pre11). An occurrence of another identity
+    /// fails on what is held. An eviction disproves nothing (CC 2.6.1.8 step
+    /// 8, rc24 f4b36c48). An occurrence of another identity
     /// disproves nothing (it is not a row of `iss`), nor does one of `iss`
     /// whose span begins after the instant (way (d) waits on it). A first
     /// record of `kid` under `iss` names no predecessor and so is no attempt
     /// at a chain: it disproves nothing, and the statement waits for the
     /// occurrence or rotation that proves it.
-    fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
-        // The start of the latest occurrence of `iss` held for `kid`. An
-        // eviction disproves only where no later occurrence is held (CC
-        // 2.6.1.7 step 8, CIRISConstitution v1.0-rc23-pre11): one effective
-        // at or after that start, and by the instant, leaves none later.
-        let latest = self.occurrences.get(kid).and_then(|o| {
-            o.iter()
-                .filter_map(|s| payload_of(s))
-                .filter(|p| {
-                    p.get_text("identity_key_id")
-                        .and_then(Value::as_text)
-                        .and_then(identity_ref_thumbprint)
-                        .is_some_and(|i| ct_eq(&i, iss))
-                })
-                .filter_map(|p| p.get_text("asserted_at").and_then(Value::as_u64))
-                .max()
-        });
-        if let Some(since) = latest {
-            if matches!(self.evicted(kid, iss, at, since, depth), KeyOf::Yes) {
-                return true;
-            }
-        }
+    fn disproved(&self, kid: &Digest32, iss: &Digest32) -> bool {
         let Some(all) = self.statements.get(kid) else {
             return false;
         };
@@ -745,16 +711,6 @@ impl KeyRecordDirectory {
                 at_ms: at,
             }]);
         }
-        // Evicted only by an eviction that has concluded. One whose signer is
-        // not held is itself Waiting, and a Waiting row counts for nothing (CC
-        // 2.7), so the occurrence stands; a caller sees it through
-        // [`KeyRecordDirectory::pending_evictions`]. Waiting here would let a
-        // stranger stall any device key with an eviction that never resolves.
-        // An eviction effective before this occurrence's start evicted an
-        // earlier occurrence of the pair, not this one.
-        if matches!(self.evicted(kid, iss, at, from, depth), KeyOf::Yes) {
-            return KeyOf::No;
-        }
         // The bound key's own voice (possession), signed as itself: its
         // `iss` is the occurrence key, way (a) of step 8, since it is not yet
         // an occurrence (CC 3.3.6, CC 3.3.6.4). A statement by the key under
@@ -815,60 +771,6 @@ impl KeyRecordDirectory {
                 row: *row_id,
             }]
         }))
-    }
-
-    /// The keys an eviction of the occurrence (`iss`, `kid`), effective by
-    /// `at`, waits on: an `identity:occurrence_revocation` held whose signer
-    /// is not. It has not concluded, so it evicts nothing and the occurrence
-    /// still binds (CC 2.7, CC 2.7.9: a withheld row); a caller may act on it,
-    /// for instance by fetching the signer's records. Empty when none waits
-    /// or when one has concluded.
-    #[must_use]
-    pub fn pending_evictions(&self, kid: &Digest32, iss: &Digest32, at: u64) -> Vec<MissingKey> {
-        match self.evicted(kid, iss, at, 0, 0) {
-            KeyOf::Waiting(m) => m,
-            _ => Vec::new(),
-        }
-    }
-
-    /// An `identity:occurrence_revocation` of (`iss`, `kid`), effective from
-    /// `since` and by `at`: [`KeyOf::Yes`] when one is signed by a key of
-    /// `iss`, [`KeyOf::Waiting`] when one waits on its signer, else
-    /// [`KeyOf::No`].
-    fn evicted(&self, kid: &Digest32, iss: &Digest32, at: u64, since: u64, depth: usize) -> KeyOf {
-        let deeper = Deeper {
-            dir: self,
-            depth: depth + 1,
-        };
-        let mut waiting = None;
-        for e in &self.evictions {
-            let Some(p) = payload_of(e) else { continue };
-            let thumb = |m: &str| {
-                p.get_text(m)
-                    .and_then(Value::as_text)
-                    .and_then(identity_ref_thumbprint)
-            };
-            let names = thumb("identity_key_id").is_some_and(|i| ct_eq(&i, iss))
-                && thumb("occurrence_key_id").is_some_and(|k| ct_eq(&k, kid))
-                && p.get_text("effective_at")
-                    .and_then(Value::as_u64)
-                    .is_some_and(|t| since <= t && t <= at);
-            if !names {
-                continue;
-            }
-            match verify_row_statement(e, &deeper) {
-                Verdict::Valid(r)
-                    if identity_ref_thumbprint(&r.iss).is_some_and(|i| ct_eq(&i, iss)) =>
-                {
-                    return KeyOf::Yes;
-                },
-                Verdict::Waiting { missing } => {
-                    waiting.get_or_insert(missing);
-                },
-                _ => {},
-            }
-        }
-        waiting.map_or(KeyOf::No, KeyOf::Waiting)
     }
 
     fn scoped<'a>(&'a self, kid: &Digest32, st: &[u8], depth: usize) -> Scoped<'a> {

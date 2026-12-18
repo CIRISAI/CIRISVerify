@@ -23,6 +23,11 @@
 //! held disproves of its `iss` waits on the proof), v5 states the moved
 //! answer and its description says so. `key_of_iss_v2.json` was retired
 //! earlier (it signs each possession voice under the identity's `iss`).
+//!
+//! An eviction is no input to step 8 (CC 2.6.1.8 step 8, rc24 f4b36c48): it
+//! ends authority, not authorship. v5's `evictions_hex` are carried and not
+//! read, and its one answer that moves (`occurrence_evicted`, now valid) is
+//! recorded in [`every_case_gives_its_outcome`]; the file stays byte-identical.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -79,9 +84,6 @@ fn record_directory(c: &J) -> KeyRecordDirectory {
     }
     for o in c["occurrences_hex"].as_array().unwrap() {
         d.insert_occurrence(hx(o)).expect("an occurrence");
-    }
-    for e in c["evictions_hex"].as_array().unwrap() {
-        d.insert_occurrence_revocation(hx(e));
     }
     let seats: Vec<_> = c["seats"]
         .as_array()
@@ -206,7 +208,11 @@ fn every_case_gives_its_outcome() {
             "statement" => label_statement(&verify_row_statement(&st, d.as_ref())),
             other => panic!("{id}: level {other}"),
         };
-        let want = c["expect"].as_str().unwrap();
+        // CC 2.6.1.8 step 8, rc24 f4b36c48: an eviction is no fault here.
+        let want = match id {
+            "occurrence_evicted" => "valid",
+            _ => c["expect"].as_str().unwrap(),
+        };
         if got != want {
             bad.push(format!("{id}: want {want}, got {got}"));
         } else if let Some(w) = c.get("waiting_on_hex") {
@@ -219,27 +225,6 @@ fn every_case_gives_its_outcome() {
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
-}
-
-/// The eviction whose signer is not held evicts nothing, yet a caller sees
-/// it: `pending_evictions` names the key it waits on (CC 2.7.9).
-#[test]
-fn pending_evictions() {
-    let cases = cases();
-    let find = |id: &str| cases.iter().find(|c| c["id"] == id).unwrap();
-    let (dev, ident) = (
-        thumbprint(key(20).public_key()),
-        thumbprint(key(1).public_key()),
-    );
-    let at = 1_763_200_000_000 + 100;
-    assert_eq!(
-        record_directory(find("eviction_signer_not_held")).pending_evictions(&dev, &ident, at),
-        vec![MissingKey::Kid(thumbprint(key(40).public_key()))]
-    );
-    // A concluded eviction is no pending one.
-    assert!(record_directory(find("occurrence_evicted"))
-        .pending_evictions(&dev, &ident, at)
-        .is_empty());
 }
 
 /// The token is stable and named.
