@@ -90,6 +90,10 @@ jobs:
           done
           echo "PKG_CONFIG_PATH=$(cygpath -m "$pc")" >> "$GITHUB_ENV"
           echo "LIBCLANG_PATH=C:/Program Files/LLVM/bin" >> "$GITHUB_ENV"
+          # The tss2 headers include windows.h; keep its UI and GDI parts out
+          # of the generated bindings (a winuser.h struct with 40 bytes of
+          # padding cannot derive Default, so the bindings would not compile).
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-DWIN32_LEAN_AND_MEAN -DNOUSER -DNOGDI -DNOMINMAX" >> "$GITHUB_ENV"
 
       - name: Build the plugin (generate-bindings)
         shell: bash
