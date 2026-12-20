@@ -11,6 +11,7 @@ members = [
     "src/ciris-host-abi",
     "src/ciris-rt",
 ]
+exclude = ["vendor/tss-esapi"]
 
 [workspace.package]
 version = "25.0.0"
@@ -112,6 +113,12 @@ test-case = "3.3"
 pretty_assertions = "1.4"
 tokio-test = "0.4"
 criterion = { version = "0.5", features = ["html_reports"] }
+
+# tss-esapi 7.7.0 with the TBS TCTI backported from upstream 69cec37883 (released
+# only in 8.0): the Windows TPM plugin reaches the TPM through TBS. See
+# vendor/tss-esapi/VENDORED.md; drop this when a released tss-esapi carries `Tbs`.
+[patch.crates-io]
+tss-esapi = { path = "vendor/tss-esapi" }
 
 [workspace.lints.rust]
 unsafe_code = "warn"

@@ -26,6 +26,8 @@ real = ["tss-esapi", "dep:sha2"]
 # generated at build time (bindgen + libclang, tpm2-tss headers and import
 # libraries found through pkg-config). Build the Windows plugin with this
 # feature; it implies `real`. See `.github/workflows/tpm-plugin-windows.yml`.
+# The TBS connector it opens on Windows comes from the workspace's patched
+# tss-esapi (vendor/tss-esapi/VENDORED.md).
 generate-bindings = ["real", "tss-esapi/generate-bindings"]
 
 [dependencies]
