@@ -21,6 +21,12 @@ crate-type = ["cdylib", "rlib"]
 # link entirely (it dlopens this instead).
 default = []
 real = ["tss-esapi", "dep:sha2"]
+# Windows (CIRISVerify, Server 0.7.4): tss-esapi-sys ships pre-generated
+# bindings only for Linux and x86_64 macOS, so on Windows the bindings are
+# generated at build time (bindgen + libclang, tpm2-tss headers and import
+# libraries found through pkg-config). Build the Windows plugin with this
+# feature; it implies `real`. See `.github/workflows/tpm-plugin-windows.yml`.
+generate-bindings = ["real", "tss-esapi/generate-bindings"]
 
 [dependencies]
 tracing.workspace = true

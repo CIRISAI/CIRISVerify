@@ -1,0 +1,124 @@
+# The Windows TPM plugin: `ciris_tpm_plugin.dll` built against tpm2-tss and
+# loaded on a Windows runner (the TPM there is TBS).
+#
+# vcpkg has no tpm2-tss port, so tpm2-tss is built here from its own Visual
+# Studio solution at a pinned commit (4.1.7, clang-cl), against the runner's
+# OpenSSL. tss-esapi-sys ships no Windows bindings, so the plugin is built with
+# `--features generate-bindings` (bindgen + libclang), and the tpm2-tss headers
+# and import libraries are found through small pkg-config files written below.
+#
+# The artifact holds the plugin, every DLL it needs at run time, and
+# `dependents.txt` (`dumpbin /dependents` of each), which is the list a
+# consumer ships beside the plugin.
+name: TPM plugin (Windows)
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/ciris-tpm-plugin/**"
+      - "src/ciris-keyring/src/tpm_plugin.rs"
+      - ".github/workflows/tpm-plugin-windows.yml"
+
+permissions:
+  contents: read
+
+env:
+  TSS_REPO: https://github.com/tpm2-software/tpm2-tss.git
+  TSS_TAG: "4.1.7"
+  TSS_COMMIT: 382aa4e3930382f31288aa299833565e351585fb
+
+jobs:
+  build:
+    name: ciris_tpm_plugin.dll (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.97.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tpm-plugin-windows
+
+      - name: OpenSSL (x64)
+        shell: pwsh
+        run: |
+          $roots = @("C:\Program Files\OpenSSL", "C:\Program Files\OpenSSL-Win64")
+          $dir = $roots | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
+          if (-not $dir) {
+            choco install openssl --no-progress -y
+            $dir = $roots | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
+          }
+          if (-not $dir) { Write-Error "no OpenSSL with lib\VC\x64\MD found"; exit 1 }
+          Write-Host "OpenSSL at $dir"
+          "OPENSSL_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: tpm2-tss source (pinned)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$TSS_TAG" "$TSS_REPO" tpm2-tss
+          got=$(git -C tpm2-tss rev-parse HEAD)
+          if [ "$got" != "$TSS_COMMIT" ]; then
+            echo "::error::tpm2-tss $TSS_TAG is $got, pinned $TSS_COMMIT"; exit 1
+          fi
+
+      - name: Build tpm2-tss (clang-cl, Release x64)
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
+          & $msbuild tpm2-tss\tpm2-tss.sln /m /p:Configuration=Release /p:Platform=x64 "/p:OpenSslDir=$env:OPENSSL_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = Get-ChildItem -Path tpm2-tss -Recurse -Filter tss2-esys.dll | Select-Object -First 1
+          if (-not $out) { Write-Error "tss2-esys.dll not built"; exit 1 }
+          Write-Host "tpm2-tss output: $($out.DirectoryName)"
+          "TSS_OUT=$($out.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Get-ChildItem $out.DirectoryName -Include *.dll,*.lib -Recurse | Select-Object FullName
+
+      - name: pkg-config files for tss-esapi-sys
+        shell: bash
+        run: |
+          choco install pkgconfiglite --no-progress -y
+          inc=$(cygpath -m "$GITHUB_WORKSPACE/tpm2-tss/include")
+          lib=$(cygpath -m "$TSS_OUT")
+          pc="$GITHUB_WORKSPACE/tss-pc"; mkdir -p "$pc"
+          for m in tss2-sys tss2-esys tss2-tctildr tss2-mu; do
+            printf 'Name: %s\nDescription: tpm2-tss %s\nVersion: %s\nCflags: -I%s\nLibs: -L%s -l%s\n' \
+              "$m" "$m" "$TSS_TAG" "$inc" "$lib" "$m" > "$pc/$m.pc"
+          done
+          echo "PKG_CONFIG_PATH=$(cygpath -m "$pc")" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=C:/Program Files/LLVM/bin" >> "$GITHUB_ENV"
+
+      - name: Build the plugin (generate-bindings)
+        shell: bash
+        run: cargo build --release -p ciris-tpm-plugin --features generate-bindings
+
+      - name: Stage the plugin and its DLLs
+        shell: pwsh
+        run: |
+          $stage = "stage"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target\release\ciris_tpm_plugin.dll $stage
+          Copy-Item "$env:TSS_OUT\tss2-*.dll" $stage
+          Copy-Item "$env:OPENSSL_DIR\bin\libcrypto-3-x64.dll" $stage
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $report = foreach ($f in Get-ChildItem $stage -Filter *.dll) {
+            "== $($f.Name)"
+            & $dumpbin /nologo /dependents $f.FullName | Where-Object { $_ -match '\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          }
+          $report | Set-Content "$stage\dependents.txt"
+          Get-Content "$stage\dependents.txt"
+
+      - name: Load the plugin from its folder
+        shell: bash
+        run: |
+          export CIRIS_TPM_PLUGIN_LOAD_TEST="$(cygpath -w "$GITHUB_WORKSPACE/stage/ciris_tpm_plugin.dll")"
+          cargo test -p ciris-keyring --lib tpm_plugin::tests::built_plugin_loads_when_named -- --nocapture
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ciris-tpm-plugin-x86_64-pc-windows-msvc
+          path: stage/
+          if-no-files-found: error
