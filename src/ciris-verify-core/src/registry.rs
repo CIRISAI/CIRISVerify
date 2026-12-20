@@ -1741,21 +1741,15 @@ pub const RACE_BUDGET: Duration = Duration::from_secs(10);
 /// whole budget on a single-IP blackhole — the Galaxy S21U / Verizon
 /// LTE 90-second hang documented in CIRISVerify#50 / #52.
 ///
-/// ## Rate-limit cooldown gate (v2.2.0+, issue #21)
+/// ## Rate-limit cooldown (per host, CIRISVerify#399)
 ///
-/// When any probe gets HTTP 429, the parsed `Retry-After` value (or a
-/// default of 1s when the header is absent) is written into a shared
-/// atomic cooldown timestamp. Every probe — including concurrent
-/// in-flight probes in the same `tokio::join!` flow — checks this gate
-/// on entry and sleeps until it clears before sending. This prevents
-/// the "first 429 triggers immediate full-speed fallback retry"
-/// cascade that wiped 5 manifests + 1 key check in ~700ms before the
-/// fix.
-///
-/// In the v4.8.0 parallel-race model the cooldown gate is still
-/// honored: all racers `wait_for_cooldown()` on entry, and any racer
-/// that sees a 429 mid-race bumps the cooldown so the NEXT call to
-/// this client (across attestation rounds) waits.
+/// When a host answers HTTP 429, its parsed `Retry-After` (1s when the
+/// header is absent) becomes that host's cooldown. A race leaves out
+/// every host still in cooldown and never sleeps on one: a host that is
+/// answering is not held back by another host's limit, and an
+/// attestation is not parked past its budget. When every host is in
+/// cooldown the call returns [`VerifyError::RateLimited`] at once, with
+/// the shortest remaining cooldown as `retry_after_secs`.
 ///
 /// ## NotFound semantics
 ///
@@ -1771,21 +1765,24 @@ pub struct ResilientRegistryClient {
     primary: RegistryClient,
     /// Fallback registry clients.
     fallbacks: Vec<RegistryClient>,
-    /// Shared rate-limit cooldown gate (Unix millis when probes may
-    /// resume). Updated by any probe that sees 429; read by every
-    /// probe on entry. v2.2.0+.
-    cooldown_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Per-host rate-limit cooldowns (Unix millis when that host may be
+    /// asked again): index 0 the primary, then the fallbacks in order.
+    /// Raised by that host's 429; a race leaves out a host still cooling.
+    cooldowns: Vec<std::sync::Arc<std::sync::atomic::AtomicU64>>,
 }
 
-/// Raise a shared cooldown atomic by `secs * 1000` millis (v4.8.0+).
-/// Hoisted out of [`ResilientRegistryClient::bump_cooldown`] so the
-/// parallel-race per-endpoint wrapper can bump it without borrowing
-/// `&self` across the `Send + 'static` race future boundary.
-fn bump_cooldown_atomic(cooldown: &std::sync::Arc<std::sync::atomic::AtomicU64>, secs: u64) {
-    let now_ms = std::time::SystemTime::now()
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+/// Raise one host's cooldown to `secs` from now (never lowers it). A free
+/// function so the per-endpoint race wrapper can raise it without
+/// borrowing `&self` across the `Send + 'static` race future boundary.
+fn bump_cooldown_atomic(cooldown: &std::sync::Arc<std::sync::atomic::AtomicU64>, secs: u64) {
+    let now_ms = unix_now_ms();
     let target_ms = now_ms.saturating_add(secs.saturating_mul(1000));
     cooldown.fetch_max(target_ms, std::sync::atomic::Ordering::AcqRel);
 }
@@ -1835,15 +1832,18 @@ impl ResilientRegistryClient {
         timeout: Duration,
     ) -> Result<Self, VerifyError> {
         let primary = RegistryClient::new(primary_url, timeout)?;
-        let fallbacks = fallback_urls
+        let fallbacks: Vec<RegistryClient> = fallback_urls
             .iter()
             .filter_map(|url| RegistryClient::new(url, timeout).ok())
+            .collect();
+        let cooldowns = (0..=fallbacks.len())
+            .map(|_| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)))
             .collect();
 
         Ok(Self {
             primary,
             fallbacks,
-            cooldown_until_ms: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            cooldowns,
         })
     }
 
@@ -1855,27 +1855,6 @@ impl ResilientRegistryClient {
     /// Get the underlying primary client (for compatibility).
     pub fn primary(&self) -> &RegistryClient {
         &self.primary
-    }
-
-    /// Block until the shared rate-limit cooldown (set by an earlier
-    /// 429 in this run) has elapsed. Capped at 30s so a misbehaving
-    /// registry can't park us indefinitely. v2.2.0+.
-    async fn wait_for_cooldown(&self) {
-        let cooldown_ms = self
-            .cooldown_until_ms
-            .load(std::sync::atomic::Ordering::Acquire);
-        if cooldown_ms == 0 {
-            return;
-        }
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-            .unwrap_or(0);
-        if now_ms < cooldown_ms {
-            let sleep_ms = (cooldown_ms - now_ms).min(30_000);
-            debug!("Honoring rate-limit cooldown: sleeping {}ms", sleep_ms);
-            tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
-        }
     }
 
     /// Race the primary + all fallbacks in parallel for one read operation
@@ -1905,31 +1884,46 @@ impl ResilientRegistryClient {
     {
         use futures::stream::{FuturesUnordered, StreamExt};
 
-        self.wait_for_cooldown().await;
-
         type RaceFut<T> = std::pin::Pin<Box<dyn Future<Output = Result<T, VerifyError>> + Send>>;
-        let cooldown = std::sync::Arc::clone(&self.cooldown_until_ms);
         let mut unordered: FuturesUnordered<RaceFut<T>> = FuturesUnordered::new();
 
-        unordered.push(wrap_endpoint_call(
-            "primary".to_string(),
-            op_name.clone(),
-            std::sync::Arc::clone(&cooldown),
-            make_call(self.primary.clone()),
-        ));
-
-        for (i, fb) in self.fallbacks.iter().enumerate() {
+        // A host still in its own cooldown is left out of the race, never
+        // slept on (CIRISVerify#399).
+        let now_ms = unix_now_ms();
+        let mut cooling: Option<(String, u64)> = None; // (url, least remaining ms)
+        let endpoints = std::iter::once(("primary".to_string(), &self.primary)).chain(
+            self.fallbacks
+                .iter()
+                .enumerate()
+                .map(|(i, fb)| (format!("fallback[{i}]"), fb)),
+        );
+        for ((label, client), cooldown) in endpoints.zip(self.cooldowns.iter()) {
+            let until = cooldown.load(std::sync::atomic::Ordering::Acquire);
+            if until > now_ms {
+                let left = until - now_ms;
+                debug!("{label}: {op_name} skipped, rate-limit cooldown {left}ms");
+                if cooling.as_ref().is_none_or(|(_, l)| left < *l) {
+                    cooling = Some((client.base_url.clone(), left));
+                }
+                continue;
+            }
             unordered.push(wrap_endpoint_call(
-                format!("fallback[{i}]"),
+                label,
                 op_name.clone(),
-                std::sync::Arc::clone(&cooldown),
-                make_call(fb.clone()),
+                std::sync::Arc::clone(cooldown),
+                make_call(client.clone()),
             ));
         }
 
         if unordered.is_empty() {
-            return Err(VerifyError::HttpsError {
-                message: format!("No endpoints configured for {op_name}"),
+            return Err(match cooling {
+                Some((url, left_ms)) => VerifyError::RateLimited {
+                    url,
+                    retry_after_secs: Some(left_ms.div_ceil(1000)),
+                },
+                None => VerifyError::HttpsError {
+                    message: format!("No endpoints configured for {op_name}"),
+                },
             });
         }
 
@@ -2316,7 +2310,7 @@ mod tests {
     }
 
     // =========================================================================
-    // v2.2.0 #21 fix: 404 → NotFound, 429 → RateLimited, shared cooldown
+    // v2.2.0 #21 fix: 404 → NotFound, 429 → RateLimited, per-host cooldown (#399)
     // =========================================================================
 
     #[test]
@@ -2521,9 +2515,9 @@ mod tests {
         );
     }
 
-    /// Lock: on 429, `ResilientRegistryClient` honors the `Retry-After`
-    /// hint by raising its shared cooldown gate. Concurrent or
-    /// subsequent probes in the same flow see a non-zero cooldown.
+    /// Lock: on 429, `ResilientRegistryClient` honors each host's `Retry-After`
+    /// hint by raising that host's cooldown, and a call while every host
+    /// cools answers `RateLimited` at once (CIRISVerify#399).
     #[tokio::test]
     async fn resilient_bumps_cooldown_on_429() {
         // Primary 429s with Retry-After: 2. We expect the cooldown timestamp
@@ -2551,12 +2545,73 @@ mod tests {
         // important assertion is the cooldown gate is now raised.
         let _ = resilient.get_binary_manifest("ciris-verify", "2.2.0").await;
 
-        let cooldown = resilient
-            .cooldown_until_ms
-            .load(std::sync::atomic::Ordering::Acquire);
+        for (i, c) in resilient.cooldowns.iter().enumerate() {
+            let cooldown = c.load(std::sync::atomic::Ordering::Acquire);
+            assert!(
+                cooldown >= before_ms + 1500,
+                "host {i}: cooldown should be raised ≥1.5s into the future; got cooldown={cooldown} before_ms={before_ms}"
+            );
+        }
+
+        // Every host cooling: the next call answers RateLimited at once,
+        // without sleeping and without asking either host (CIRISVerify#399).
+        let t = std::time::Instant::now();
+        let err = resilient
+            .get_binary_manifest("ciris-verify", "2.2.0")
+            .await
+            .unwrap_err();
         assert!(
-            cooldown >= before_ms + 1500,
-            "cooldown should be raised ≥1.5s into the future; got cooldown={cooldown} before_ms={before_ms}"
+            t.elapsed() < Duration::from_millis(500),
+            "must not sleep on a cooldown"
+        );
+        assert!(
+            matches!(
+                err,
+                VerifyError::RateLimited {
+                    retry_after_secs: Some(1..=2),
+                    ..
+                }
+            ),
+            "all hosts cooling must answer RateLimited; got {err:?}"
+        );
+    }
+
+    /// A host's 429 cools that host only: the next race leaves it out and
+    /// asks the host that answers (CIRISVerify#399).
+    #[tokio::test]
+    async fn resilient_cooldown_is_per_host() {
+        let resilient = ResilientRegistryClient::new(
+            "http://127.0.0.1:9",
+            &["http://127.0.0.1:9"],
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        bump_cooldown_atomic(&resilient.cooldowns[0], 3600);
+        let (fallback_addr, _h) = one_shot_status_server("HTTP/1.1 404 Not Found", "").await;
+        let resilient = ResilientRegistryClient {
+            fallbacks: vec![RegistryClient::new(
+                &format!("http://{fallback_addr}"),
+                Duration::from_secs(5),
+            )
+            .unwrap()],
+            ..resilient
+        };
+        let t = std::time::Instant::now();
+        let err = resilient
+            .get_binary_manifest("ciris-verify", "2.2.0")
+            .await
+            .unwrap_err();
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "a cooling primary must not hold back the fallback"
+        );
+        assert!(
+            matches!(err, VerifyError::NotFound { .. }),
+            "the fallback answered 404, so the race reads NotFound; got {err:?}"
+        );
+        assert_eq!(
+            resilient.cooldowns[1].load(std::sync::atomic::Ordering::Acquire),
+            0
         );
     }
 
