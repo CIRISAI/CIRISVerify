@@ -215,9 +215,9 @@ jobs:
       # FFI is built with `tpm-plugin`. `--features real` link-binds tss-esapi
       # (libtss2 dev libs installed above) into THIS cdylib only — the FFI cdylib
       # stays libtss2-free. The .so is bundled next to the FFI in the wheel and
-      # `dlopen`ed at runtime. Scoped to x86_64-linux-gnu for v7.6.0 (native build
-      # + TPM libs present); aarch64 (cross, no cross-libtss2) and Windows
-      # (tss-esapi-on-MSVC) are documented follow-ups.
+      # `dlopen`ed at runtime. Built here for x86_64-linux-gnu (native build +
+      # TPM libs present); aarch64 is not (cross, no cross-libtss2). Windows is
+      # the `tpm-plugin-windows` job (tpm-plugin-windows.yml).
       - name: Build TPM plugin (real)
         if: ${{ matrix.tpm_plugin == 'true' }}
         shell: bash
@@ -838,6 +838,13 @@ jobs:
   # ==========================================================================
   # Create Release
   # ==========================================================================
+  # The Windows TPM plugin and the DLLs it needs, as a workflow artifact
+  # (`ciris-tpm-plugin-x86_64-pc-windows-msvc`, with `dependents.txt`).
+  # Consumers build the plugin from the tag; nothing waits on this job.
+  tpm-plugin-windows:
+    needs: version-guard
+    uses: ./.github/workflows/tpm-plugin-windows.yml
+
   create-release:
     name: Create Release
     needs: [build-native, build-musl, build-android, build-ios, xcframework, android-aar, generate-header, build-manifest-tool, build-build-tool]

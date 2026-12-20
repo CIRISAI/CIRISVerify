@@ -112,6 +112,29 @@ fn plugin_lib_name() -> &'static str {
     }
 }
 
+/// Open the plugin library.
+///
+/// On Windows an absolute path is opened with `LOAD_WITH_ALTERED_SEARCH_PATH`,
+/// so the plugin's own dependent DLLs (tss2-esys, tss2-sys, tss2-mu,
+/// tss2-tctildr, the TCTIs and libcrypto) are found in the plugin's folder,
+/// not only beside the executable. A bare name keeps the default search order.
+///
+/// # Safety
+/// As [`Library::new`]: loading runs the library's initialisers.
+unsafe fn open_library(path: &std::ffi::OsStr) -> Result<Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        if std::path::Path::new(path).is_absolute() {
+            return libloading::os::windows::Library::load_with_flags(
+                path,
+                libloading::os::windows::LOAD_WITH_ALTERED_SEARCH_PATH,
+            )
+            .map(Into::into);
+        }
+    }
+    Library::new(path)
+}
+
 /// Resolve where to load the plugin from: `CIRIS_TPM_PLUGIN` (explicit path) if
 /// set, else the bare platform library name (the dynamic loader searches its
 /// standard paths + `LD_LIBRARY_PATH` + the executable directory).
@@ -177,7 +200,7 @@ impl TpmPlugin {
         let path = path.as_ref();
         // SAFETY: loading a trusted, version-checked plugin. The library is kept
         // alive in the returned struct.
-        let lib = unsafe { Library::new(path) }.map_err(|e| {
+        let lib = unsafe { open_library(path) }.map_err(|e| {
             not_supported(format!(
                 "ciris-tpm-plugin not loadable ({}): {e}",
                 PathBuf::from(path).display()
@@ -463,6 +486,23 @@ mod tests {
         assert!(
             matches!(err, Some(KeyringError::NotSupported { .. })),
             "missing plugin must be NotSupported, got {err:?}"
+        );
+    }
+
+    /// Loads a built plugin when `CIRIS_TPM_PLUGIN_LOAD_TEST` names one (the
+    /// Windows plugin workflow sets it): the library and its dependent DLLs
+    /// load, the ABI is accepted, and `available()` answers without panicking.
+    /// A runner with no TPM answers `false`; that is not a failure.
+    #[test]
+    fn built_plugin_loads_when_named() {
+        let Some(path) = std::env::var_os("CIRIS_TPM_PLUGIN_LOAD_TEST") else {
+            return;
+        };
+        let plugin = TpmPlugin::load_from(&path)
+            .unwrap_or_else(|e| panic!("plugin {path:?} must load: {e:?}"));
+        println!(
+            "ciris-tpm-plugin loaded; available() = {}",
+            plugin.available()
         );
     }
 

@@ -1,6 +1,10 @@
 # Pre-commit hooks for CIRISVerify
 # Install: pre-commit install
 
+# vendor/ holds a published crate kept byte-identical but for its recorded
+# change (vendor/tss-esapi/VENDORED.md); the hooks do not rewrite it.
+exclude: ^vendor/
+
 repos:
   # Standard pre-commit hooks
   - repo: https://github.com/pre-commit/pre-commit-hooks
