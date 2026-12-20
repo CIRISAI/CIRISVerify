@@ -288,18 +288,19 @@ fn kernel_keyview_door_verdicts() {
     assert_eq!(got.trim(), want.trim());
 }
 
-/// Kernel's persons cases (CIRISKernel kernel-v0.7.4 b1e227c, `tests/vectors/persons.json`, seventeen cases; the
-/// kernel-v0.6.22 mint, `persons_minted.json`, stays byte-identical and is no longer replayed),
+/// Kernel's persons cases (CIRISKernel kernel-v0.8.1 df9998e, `crates/ciris-kernel/tests/vectors/persons.json`,
+/// twenty-eight cases; the kernel-v0.6.22 and kernel-v0.7.4 mints stay byte-identical and are no longer replayed),
 /// minted here: every statement's verdict at the door, row level then family check. An occurrence carries its
 /// author's and the new key's statements; another roster key approves by an `objection:assent:v1` row (`cohort`
 /// self, `cohort_key_id` the identity, `cohort_scope` self, `refs.answers` the occurrence), labelled `as.*`.
 #[test]
 fn kernel_persons_door_verdicts() {
     let m = load(
-        include_str!("vectors/edition2/kernel_cases/persons_074_minted.json"),
-        &[include_str!(
-            "vectors/edition2/kernel_cases/persons_074_minted_pool_0.json"
-        )],
+        include_str!("vectors/edition2/kernel_cases/persons_081_minted.json"),
+        &[
+            include_str!("vectors/edition2/kernel_cases/persons_081_minted_pool_0.json"),
+            include_str!("vectors/edition2/kernel_cases/persons_081_minted_pool_1.json"),
+        ],
     );
     let mut got = vec![];
     for case in m.doc["cases"].as_array().unwrap() {
@@ -309,7 +310,7 @@ fn kernel_persons_door_verdicts() {
     }
     let got = got.join("\n");
     println!("{got}");
-    let want = include_str!("vectors/edition2/kernel_cases/persons_074_expected.txt");
+    let want = include_str!("vectors/edition2/kernel_cases/persons_081_expected.txt");
     assert_eq!(got.trim(), want.trim());
 }
 
