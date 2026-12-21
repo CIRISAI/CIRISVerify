@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-build-tool"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-crypto"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-host-abi"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "ciris-crypto",
  "getrandom 0.2.17",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-keyring"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-manifest-tool"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "anyhow",
  "ciris-verify-core",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-rt"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "ciris-host-abi",
  "futures-channel",
@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-tpm-plugin"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "sha2 0.10.9",
  "tracing",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-verify-core"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "android_system_properties",
  "base64 0.21.7",
@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "ciris-verify-ffi"
-version = "25.1.0"
+version = "25.2.0"
 dependencies = [
  "aes-gcm",
  "android_logger",
