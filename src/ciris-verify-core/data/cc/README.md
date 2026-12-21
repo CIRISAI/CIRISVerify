@@ -2,30 +2,32 @@
 
 | File | CC source | CC commit | SHA-256 (LF) |
 |------|-----------|-----------|--------------|
-| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `ac10449` (`v1.0-rc24-pre1`) | `89e7df273512e0e4931b5059ed22adc07932453b9fd1d5f63d2f9b556525d742`; source model `2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23` |
-| `namespace_registry.json` | `manifests/namespace_registry.json` | `ac10449` (`v1.0-rc24-pre1`) | `3ebcb435ea52634225240aafdb7e8040e4b820cc0cd10ee23ccda6b503718685` |
-| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `ac10449` (`v1.0-rc24-pre1`) | `a900efe64218a1240b7fbd3b19aeffc9bd56efd1c353ed5ee3e70b3c42b90fdb`; source model `2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23` |
+| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `5134916` (rc24) | `f5423e428790cfae64dd6009f6cd2874fe5e1c22154eec24b727bf41647a551b`; source model `345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c` |
+| `namespace_registry.json` | `manifests/namespace_registry.json` | `5134916` (rc24) | `e3d7db2ccf7a3100807689b6a13726aff33981517cc3966f3dda23b9c4aef5a0` |
+| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `5134916` (rc24) | `422b5e23d05629e9021db2a96eef4cdfe057bad2a9ea6ab721ea875147c4455a`; source model `345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c` |
 
-23.16.0 is vendored at `v1.0-rc24-pre1` (ac10449b): tag object `0a65550004c9170161083367c75718aa10af1837` over
+25.2.0 is vendored at the rc24 branch commit `5134916dc45f3a67ef26729ee7b65e3e6061a5a2` (not a tag), which adds CC
+3.1.12, the four `study` families (`study:statement`, `study:comparison`, `study:link`, `study:use`). 23.16.0 was
+vendored at `v1.0-rc24-pre1` (ac10449b): tag object `0a65550004c9170161083367c75718aa10af1837` over
 commit `ac10449b12a71c9614a77efb0e6a625106156c71`. The work was written against the rc24 branch commit `5ca89be` (CC
 had not yet tagged rc24); from 5ca89be to the tag only source digests and the refusal table's `p2:` line references
 moved. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
 over commit `ee06cae20819c987c6572300b9513c62e1f0941c`). The manifests this crate reads or pins, by SHA-256 at
-ac10449 (`tests/cc_pre11_rules.rs` pins the vendored ones):
+5134916 (`tests/cc_pre11_rules.rs` pins the vendored ones):
 
 | CC file | SHA-256 |
 |---|---|
-| `manifests/family_model.json` | `2490da3e7333a9f99ebdfa948cf44dcf03ace2c597e3f820ada8057070187f23` |
-| `manifests/namespace_registry.json` | `3ebcb435ea52634225240aafdb7e8040e4b820cc0cd10ee23ccda6b503718685` |
-| `manifests/family_authorship.json` | `89e7df273512e0e4931b5059ed22adc07932453b9fd1d5f63d2f9b556525d742` |
-| `manifests/family_payloads_v2.cddl` | `fffca8debfd73a49689b10d90329a9d9e2ec2400c7bf5d7b015f44db0ce7b4ed` |
-| `manifests/refusal_tokens.tsv` (393 rows) | `197fb3c9dac33a82af3b8a5725c36d223c641768d1c3a6643eab698c4884da29` |
-| `manifests/namespace_match_vectors.json` | `a93904e1ab3006e5c95a9176e38bdf3415e5e7a5cac3ffc90024bc69dfe7c111` |
-| `manifests/family_select_vectors.json` | `831934a3cae6919e64cd30a2b9c6fcaa7865948522c22513b04ef2570228a5fd` |
+| `manifests/family_model.json` | `345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c` |
+| `manifests/namespace_registry.json` | `e3d7db2ccf7a3100807689b6a13726aff33981517cc3966f3dda23b9c4aef5a0` |
+| `manifests/family_authorship.json` | `f5423e428790cfae64dd6009f6cd2874fe5e1c22154eec24b727bf41647a551b` |
+| `manifests/family_payloads_v2.cddl` | `e6c3c10069504345ccfbea8b223fe08e80afb4ebd91487453c762197a3d0e27e` |
+| `manifests/refusal_tokens.tsv` (408 rows) | `e014aca2250aa826db71cb970b0e2b97674149cb437ec529b423f2ce81f5c1a5` |
+| `manifests/namespace_match_vectors.json` | `3a3683e2c05179b794545a6ba8d52f9c461a51219e9cab75e0ff50b96db09362` |
+| `manifests/family_select_vectors.json` | `f492de9f8fd8f53686313f0de42b02d5c6de578649e4083f9a50e7335aa9027b` |
 | `constitution/constants.tsv` | `4335a82f9ae8b67d35d32fc921c501079ec0a1d5cb76b86b3a7d594bb49211bc` |
-| `manifests/signed_object_v2.cddl` | `3295198dd6731afa1d4da6a47867d127e51b32a0b27e426c467e1b11763ead2b` |
-| `manifests/family_placement.tsv` | `043ca4bd271bac582e15f89d575fdd37650e90bd9f3f6e4b0cf2e415b0bcf9bf` |
-| `manifests/governance_policy.json` | `0f3e48e41e1e77ffb3c930214dca8ee03097288daa1798c855f0f3828a6356f0` |
+| `manifests/signed_object_v2.cddl` | `34cb0f59e8f4a611ad95f918402b8fdb60c55f9fedb2bf3cc5cff8dcf333ee68` |
+| `manifests/family_placement.tsv` | `810ca2fef3151f6e6032ec0e3d40111430803d14abb1e3752338531cab1ae04a` |
+| `manifests/governance_policy.json` | `fed765e0669f5182c805f796714de89f3fed4a2605de2fe96c0bda01a9d70365` |
 
 `refusal_tokens.tsv` is vendored as a test vector (`tests/vectors/cc/refusal_tokens.tsv`): the tests
 check each token this reader names against its kind there. `further_prev_not_newest` is a `detail`
@@ -35,9 +37,10 @@ check each token this reader names against its kind there. `further_prev_not_new
 `namespace_registry.json` is embedded by `src/namespace_match.rs` (`include_str!`), the
 port of CC's reference matcher `tools/cc_namespace_match.py`. Its replay vectors are
 vendored from the same commit at `tests/vectors/cc/namespace_match_vectors.json`
-(SHA-256 `a93904e1ab3006e5c95a9176e38bdf3415e5e7a5cac3ffc90024bc69dfe7c111`, 1,391
+(SHA-256 `3a3683e2c05179b794545a6ba8d52f9c461a51219e9cab75e0ff50b96db09362`, 1,415
 vectors) and run by `tests/namespace_match_vectors.rs`, which also checks the registry
-digest above. The registry at v1.0-rc24-pre1 (ac10449) holds 195 families (rc24 adds
+digest above. The registry at rc24 5134916 holds 199 families (CC 3.1.12 adds the four `study` families);
+at v1.0-rc24-pre1 (ac10449) it held 195 (rc24 adds
 `provenance:file_manifest:{target}`); at v1.0-rc23-pre15 (ee06cae) it held 194 (pre14 added
 `holon:stake`); rc23 (0e80f21) held 189, and over v1.0-rc22 (187) rc23 adds
 `regard:{subject_kind}` and `ballot:moderation_action` (CC's `manifests/shape_delta_rc22.tsv` lists every change). v1.0-rc22 added

@@ -31,8 +31,8 @@ fn every_cc_vector_agrees() {
     let vectors = doc["vectors"].as_array().expect("vectors array");
     assert_eq!(
         vectors.len(),
-        1391,
-        "CC v1.0-rc24-pre1 (ac10449) ships 1,391 namespace vectors"
+        1415,
+        "CC rc24 (5134916) ships 1,415 namespace vectors"
     );
     let mut failures = Vec::new();
     for (i, v) in vectors.iter().enumerate() {
