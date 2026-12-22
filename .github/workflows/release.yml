@@ -1177,27 +1177,13 @@ jobs:
           echo "Generated manifests:"
           ls -la function-manifests/
 
-      - name: Upload function manifests to Registry
-        if: ${{ !contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta') }}
-        env:
-          REGISTRY_ADMIN_TOKEN: ${{ secrets.REGISTRY_ADMIN_TOKEN }}
-          REGISTRY_URL: ${{ vars.REGISTRY_URL }}
-        run: |
-          REGISTRY_BASE="${REGISTRY_URL:-https://api.registry.ciris-services-1.ai}"
-          for manifest in function-manifests/*.json; do
-            if [ -f "$manifest" ]; then
-              target=$(basename "$manifest" .json)
-              echo "Uploading function manifest for $target to ${REGISTRY_BASE}..."
-
-              curl -sf -X POST \
-                "${REGISTRY_BASE}/v1/verify/function-manifest" \
-                -H "Authorization: Bearer ${REGISTRY_ADMIN_TOKEN}" \
-                -H "Content-Type: application/json" \
-                -d @"$manifest" \
-                && echo "  -> Success" \
-                || echo "  -> Warning: Upload failed (endpoint may require signing)"
-            fi
-          done
+      # The function manifests are not sent anywhere from here. The old registry
+      # (one backend, an admin token) was retired on 2026-12-22; a build is now a
+      # row signed by the pipeline key on the registry nodes, and a tag cannot
+      # reach that key (its environment admits the main branch only). After this
+      # release is out, start "Register builds" (register-builds.yml) on main with
+      # this version: it makes every platform's build manifest from the binaries
+      # released here and registers them together.
 
       # =====================================================================
       # Dogfood: sign every function manifest as a BuildPrimitive::Verify
@@ -1205,9 +1191,10 @@ jobs:
       # primitives. This is the recursive golden rule (PoB §1) made
       # operational — CIRISVerify produces signed BuildManifests for its
       # own builds through the same machinery it asks every consumer to use.
-      # The signed BuildManifests ship as release artifacts and as POSTs
-      # to the registry's `/v1/verify/build-manifest` endpoint when
-      # available (best-effort; falls back to a warning if endpoint 404s).
+      # The signed BuildManifests ship as release artifacts. They are signed
+      # with the key the old registry knew (CIRIS_BUILD_*), and they are the
+      # record register-builds.yml compares a version's blobs with
+      # (tools/release/known_builds.json).
       # =====================================================================
       - name: Sign function manifests with ciris-build-sign (self-attestation)
         if: ${{ !contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta') }}
@@ -1341,98 +1328,6 @@ jobs:
         with:
           files: ciris-verify-${{ github.ref_name }}-signed-build-manifests.tar.gz
           fail_on_unmatched_files: false
-
-      # Eat our own dogfood: register all 3 registry tables atomically via
-      # the v1.10.0+ `ciris-build-sign register` subcommand. Replaces the
-      # previous per-target curl POST loop + separate manual binary-manifest
-      # construction. As of v1.10.1 the build_id row is written via the new
-      # HTTP POST /v1/builds endpoint (CIRISRegistry#9), so REGISTRY_JWT_SECRET
-      # is no longer required; only REGISTRY_ADMIN_TOKEN.
-      #
-      # Sets `--project ciris-verify` explicitly so binary_manifests rows
-      # land under the right project namespace (the previous step omitted
-      # the project field, which made the server default it to "ciris-agent"
-      # — cross-project pollution that masked v1.10.0's missing parent rows).
-      - name: Register release with CIRISRegistry (verify dogfood)
-        if: ${{ !contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta') }}
-        env:
-          REGISTRY_ADMIN_TOKEN: ${{ secrets.REGISTRY_ADMIN_TOKEN }}
-          REGISTRY_URL: ${{ vars.REGISTRY_URL }}
-          CIRIS_BUILD_ED25519_SECRET: ${{ secrets.CIRIS_BUILD_ED25519_SECRET }}
-          CIRIS_BUILD_MLDSA_SECRET: ${{ secrets.CIRIS_BUILD_MLDSA_SECRET }}
-        run: |
-          set -e
-          VERSION="${{ github.ref_name }}"
-          VERSION="${VERSION#v}"
-
-          BUILD_SIGN=release/build-tool/ciris-build-sign
-          if [ ! -x "$BUILD_SIGN" ]; then
-            echo "ciris-build-sign binary missing; skipping register step"
-            exit 0
-          fi
-          if [ ! -d signed-build-manifests ] || [ -z "$(ls -A signed-build-manifests 2>/dev/null)" ]; then
-            echo "No signed manifests to register; skipping"
-            exit 0
-          fi
-          if [ -z "${CIRIS_BUILD_ED25519_SECRET:-}" ] || [ -z "${CIRIS_BUILD_MLDSA_SECRET:-}" ]; then
-            echo "Steward secrets missing; cannot sign CanonicalBuild for /v1/builds row"
-            exit 0
-          fi
-
-          # Reconstitute the steward keys (same hex|base64|raw decoder as the
-          # earlier sign step) so register can sign the CanonicalBuild.
-          mkdir -p /tmp/steward-keys
-          chmod 0700 /tmp/steward-keys
-          decode_secret() {
-            local secret_value="$1" out_path="$2" label="$3" cleaned
-            cleaned=$(printf '%s' "$secret_value" | tr -d '[:space:]')
-            if [ "${#cleaned}" -eq 64 ] && printf '%s' "$cleaned" | grep -qE '^[0-9a-fA-F]+$'; then
-              printf '%s' "$cleaned" | xxd -r -p > "$out_path"
-              [ "$(wc -c < "$out_path")" -eq 32 ] && return 0
-            fi
-            if printf '%s' "$cleaned" | base64 -d > "$out_path" 2>/dev/null && [ "$(wc -c < "$out_path")" -eq 32 ]; then
-              return 0
-            fi
-            printf '%s' "$secret_value" > "$out_path"
-            [ "$(wc -c < "$out_path")" -eq 32 ]
-          }
-          decode_secret "$CIRIS_BUILD_ED25519_SECRET" /tmp/steward-keys/ed25519.seed "ed25519"
-          decode_secret "$CIRIS_BUILD_MLDSA_SECRET" /tmp/steward-keys/mldsa65.secret "mldsa65"
-          chmod 0600 /tmp/steward-keys/*
-
-          # Build --target args from each signed BuildManifest
-          target_args=()
-          for manifest in signed-build-manifests/*.json; do
-            [ -f "$manifest" ] || continue
-            target=$(basename "$manifest" .json)
-            target_args+=(--target "${target}:${manifest}")
-          done
-
-          if [ "${#target_args[@]}" -eq 0 ]; then
-            echo "No --target args derived; skipping"
-            shred -u /tmp/steward-keys/* || rm -f /tmp/steward-keys/*
-            rmdir /tmp/steward-keys || true
-            exit 0
-          fi
-
-          REGISTRY_BASE="${REGISTRY_URL:-https://api.registry.ciris-services-1.ai}"
-          echo "Registering ciris-verify ${VERSION} with ${#target_args[@]} targets..."
-          "$BUILD_SIGN" register \
-            --project ciris-verify \
-            --binary-version "$VERSION" \
-            --build-id "${{ github.sha }}" \
-            --modules core \
-            --source-repo "https://github.com/CIRISAI/CIRISVerify" \
-            --source-commit "${{ github.sha }}" \
-            --ed25519-seed /tmp/steward-keys/ed25519.seed \
-            --mldsa-secret /tmp/steward-keys/mldsa65.secret \
-            --key-id "verify-steward-2026" \
-            --registry-url "$REGISTRY_BASE" \
-            "${target_args[@]}"
-
-          # Wipe key files after use.
-          shred -u /tmp/steward-keys/* || rm -f /tmp/steward-keys/*
-          rmdir /tmp/steward-keys || true
 
   # ==========================================================================
   # Publish Python Wheels to PyPI

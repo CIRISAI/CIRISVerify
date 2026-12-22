@@ -1,0 +1,208 @@
+# Register the builds of released ciris-verify versions on the registry nodes: the versions the old registry held,
+# once, and each new release after its tag.
+#
+# The old registry was retired on 2026-12-22 and its rows did not move, so every installed ciris-verify that asks for
+# its own version gets 404. A build now stands as a row signed by this repository's pipeline key. A tagged release
+# cannot sign one: the key is in the environment `build-registry`, which admits the main branch only and holds every
+# run, dry runs included, until the owner approves it on GitHub.
+#
+# Started by hand, on main. It sends nothing unless `mode` is `send`. tools/release/register_builds.py states the
+# rules and why each is there; the three that matter most:
+#   - a version goes out with every platform its release has, or not at all (a version served without a client's own
+#     platform reads as tampering on that client);
+#   - one blob per platform, for good (a second, different blob has both rows refused), so every blob is made by the
+#     one pinned manifest tool and every node is asked what it holds before anything is sent;
+#   - signed rows are never printed and never an artifact: anyone holding one can register it.
+#
+# The approval page shows none of a run's inputs, so the mode is in the run's name (first, where the versions text
+# cannot push it aside), in the name of the job that waits for approval, and in the summary of the job before it.
+#
+# No macOS runner: the Apple binaries are read out of the release, not built.
+name: Register builds
+run-name: "${{ inputs.mode == 'send' && 'SEND' || inputs.mode }}: register ${{ inputs.versions }}"
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "released versions, space separated (X.Y.Z)"
+        required: true
+      mode:
+        description: "dry-run: sign and check, send nothing. send: register. check: read the nodes, no key"
+        type: choice
+        options: [dry-run, send, check]
+        default: dry-run
+      asserted_at:
+        description: "only to finish an earlier send: the asserted_at that run printed"
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: register-builds
+  cancel-in-progress: false
+jobs:
+  # No key here. What it prints (each platform's binary hash and blob) is what the owner approves the next job on.
+  stage:
+    name: Blobs from the released binaries (no key)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: github.repository == 'CIRISAI/CIRISVerify' && github.ref == 'refs/heads/main'
+    steps:
+      # First, and before the approval: what the run was asked to do. Inputs are checked before they are written, so
+      # nothing in them can pass for a line of this summary.
+      - name: What this run was asked to do
+        env:
+          VERSIONS: ${{ inputs.versions }}
+          MODE: ${{ inputs.mode }}
+          ASSERTED_AT: ${{ inputs.asserted_at }}
+        run: |
+          set -euo pipefail
+          set -f
+          asked=()
+          for v in $VERSIONS; do
+            if ! [[ "$v" =~ ^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$ ]]; then
+              echo "::error::versions: X.Y.Z, space separated"
+              exit 1
+            fi
+            asked+=("$v")
+          done
+          if [ "${#asked[@]}" -eq 0 ]; then
+            echo "::error::versions: none given"
+            exit 1
+          fi
+          if [ -n "$ASSERTED_AT" ] && ! [[ "$ASSERTED_AT" =~ ^[0-9]{1,16}$ ]]; then
+            echo "::error::asserted_at: the number an earlier send printed"
+            exit 1
+          fi
+          case "$MODE" in
+            send) said="SEND: registers these builds on the registry nodes. A platform of a version is registered once, for good." ;;
+            dry-run) said="dry-run: signs and checks. Sends nothing." ;;
+            check) said="check: reads the nodes. No key, no approval." ;;
+            *) echo "::error::mode: dry-run, send or check"; exit 1 ;;
+          esac
+          {
+            echo "## Mode: $said"
+            echo
+            echo "Versions: ${asked[*]}"
+            if [ -n "$ASSERTED_AT" ]; then
+              echo
+              echo "asserted_at: $ASSERTED_AT (given: finishing an earlier send)"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      # Every tag: the tag of a version the old registry never held must be a commit of main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A blob names the tool that made it, so the tool is always the one of v25.2.0 (BLOB_TOOL in the script, which
+      # refuses a blob made by another). The commit, not the tag: a tag can be moved.
+      - name: The source of ciris-manifest-tool 25.2.0
+        uses: actions/checkout@v4
+        with:
+          ref: 7118d79804b51e73e359e92fe61a8fec2f945f3d
+          path: tool-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          workspaces: tool-src
+          cache-bin: false
+          key: manifest-tool-25.2.0
+      - name: Build ciris-manifest-tool 25.2.0
+        working-directory: tool-src
+        run: cargo build --release --locked -p ciris-manifest-tool
+      - name: Make every platform's blob and check the set
+        env:
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          set -euo pipefail
+          set -f
+          args=()
+          for v in $VERSIONS; do args+=(--version "$v"); done
+          python3 tools/release/register_builds.py stage "${args[@]}" \
+            --out "$RUNNER_TEMP/blobs" --manifest-tool tool-src/target/release/ciris-manifest-tool
+      # Blobs are public: each is a pure function of a released binary.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blobs
+          path: ${{ runner.temp }}/blobs/
+          if-no-files-found: error
+          retention-days: 7
+
+  # No key and no approval: what the nodes hold and serve for these versions, against the blobs.
+  check:
+    name: What the nodes answer now (no key)
+    needs: stage
+    if: inputs.mode == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: blobs
+          path: ${{ runner.temp }}/blobs
+      - name: Every node holds the same standing rows and serves them to old clients
+        env:
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          set -euo pipefail
+          set -f
+          args=()
+          for v in $VERSIONS; do args+=(--version "$v"); done
+          python3 tools/release/register_builds.py check "${args[@]}" --blobs "$RUNNER_TEMP/blobs"
+
+  # Holds the key. It runs main's script and the released signing tool, and takes the blobs as data: each is read
+  # again and compared again before it is signed.
+  register:
+    name: "${{ inputs.mode == 'send' && 'SEND: sign and register' || inputs.mode == 'dry-run' && 'Dry run: sign, send nothing' || 'Not run in check mode' }} (the pipeline key)"
+    needs: stage
+    if: inputs.mode != 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: build-registry
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: blobs
+          path: ${{ runner.temp }}/blobs
+      - name: The released ciris-build-sign 25.2.0, by its digest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o build-tool.tar.gz \
+            https://github.com/CIRISAI/CIRISVerify/releases/download/v25.2.0/ciris-verify-v25.2.0-build-tool-linux-x86_64.tar.gz
+          echo "4136657da04006bc0a5dd9b9395628d025c78a2f697a6a046d6d63948fc0111a  build-tool.tar.gz" | sha256sum -c -
+          tar -xzf build-tool.tar.gz build-tool/ciris-build-sign
+          echo "$RUNNER_TEMP/build-tool" >> "$GITHUB_PATH"
+      - name: Sign every row; register only in send mode
+        env:
+          VERSIONS: ${{ inputs.versions }}
+          MODE: ${{ inputs.mode }}
+          ASSERTED_AT: ${{ inputs.asserted_at }}
+          ED: ${{ secrets.CIRIS_PIPELINE_ED25519_SEED }} # the granted pipeline key, not CIRIS_BUILD_*
+          ML: ${{ secrets.CIRIS_PIPELINE_MLDSA_SEED }}
+        run: |
+          set -euo pipefail
+          set -f
+          umask 077
+          if [ -z "$ED" ] || [ -z "$ML" ]; then
+            echo "::error::the pipeline key's secrets are not set in the environment build-registry"
+            exit 1
+          fi
+          keys=$(mktemp -d)
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s' "$ED" | base64 -d > "$keys/ed"
+          printf '%s' "$ML" | base64 -d > "$keys/ml"
+          export CIRIS_PIPELINE_ED25519_SEED_FILE="$keys/ed" CIRIS_PIPELINE_MLDSA_SEED_FILE="$keys/ml"
+          args=()
+          for v in $VERSIONS; do args+=(--version "$v"); done
+          if [ "$MODE" = send ]; then args+=(--send); fi
+          if [ -n "$ASSERTED_AT" ]; then args+=(--asserted-at "$ASSERTED_AT"); fi
+          python3 tools/release/register_builds.py register "${args[@]}" --blobs "$RUNNER_TEMP/blobs"

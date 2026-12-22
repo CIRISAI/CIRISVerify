@@ -1,0 +1,390 @@
+{
+ "5.1.3": {
+  "aarch64-apple-darwin": {
+   "binary_hash": "78e755ff86e4502adcc4acbf4ebef33c15b93229b28878c4360e9b8385b06a98",
+   "functions": "a4503a80c7020f3ffb198212e749f6a7ba95e4ca0cd75d07e769a57f8ddfaf2e",
+   "count": 75
+  },
+  "aarch64-apple-ios": {
+   "binary_hash": "b1d79d0c38ef083d793873aacd38c83c4d1e390de68ad1a7ea85efd4cdfa5336",
+   "functions": "29f45e6f8dc4d4d1dd1fa96349d7534e1d95f814244268071f8f0ba699a16bf1",
+   "count": 74
+  },
+  "aarch64-apple-ios-sim": {
+   "binary_hash": "4b881d49ac811eca36d25013bd54ad8318ca6bd1a931ab0ce7f2c2f1b5f3a47d",
+   "functions": "780be65668780ce33d8e4544b51e84a09d333098986166ef8b9df29d87b1fdca",
+   "count": 74
+  },
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "e7a8195d63947b07f94b08cc72ce4aba5d0e64c92651dd812d0bc82365f1be70",
+   "functions": "a80f64c50887c7ef1103021e21a77de3aab90ac5ff00c1b12cf545559f509b34",
+   "count": 75
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "57fb3e96c1198c357a65b04f3ad477bca73ebacadcfcdeb95246f9b76fdb425e",
+   "functions": "c9849d54dcd800daf8ffd44010b58df99b747f642bca72e73b15239a8ab48511",
+   "count": 74
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "d796d62d8e2da2bc810ac15ffe5894e96f6a182be964f57f7b8b015f2788afb4",
+   "functions": "ebf4fbeed3461b4c7ca5a508999e332397d15291a38028ad78e013586dd4ab93",
+   "count": 74
+  },
+  "android-x86_64": {
+   "binary_hash": "65c8d29dc70549fd903b11a5a55608411f875f5d626865b18058cc1227964624",
+   "functions": "10cae55fe11668a18611ad925faae49277caa90cc68505384d217f7b4b341218",
+   "count": 74
+  },
+  "x86_64-apple-darwin": {
+   "binary_hash": "b1f1b00809e4cb19995072a9b6657a99e750a0566dc76d64fe84dc06aff939d1",
+   "functions": "789cc05e977692ab3869b16d481ed7aff91c5aa5ce3d6af988ade72676e32439",
+   "count": 75
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "a0b67c46203c63f212b05f8f390d53978a6a8fc8522e37870dd2f403c79c781f",
+   "functions": "33f3099fc9771e7051d098d72d34bdd8a7b3d2f657a482fdef9b0a37b40da511",
+   "count": 75
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "d1b1fae8ad1b4e71287f21206583de1f4dac19de1bac739e3c14083dab225cfe",
+   "functions": "63b5134fa5bf62d8880a94186d8c731900cd2bf0452ad1f443c0e4cc0fbeff2b",
+   "count": 75
+  }
+ },
+ "10.3.0": {
+  "aarch64-apple-darwin": {
+   "binary_hash": "50e695603fe9f9248a45bc72310d46e5a71a340b91cfb595f6cc473b36d000a5",
+   "functions": "154675529b6761b1954d8eb096fe262f0d5839fa15b1bccff5feaefa7ddb75fd",
+   "count": 87
+  },
+  "aarch64-apple-ios": {
+   "binary_hash": "4d255c5a4f04ac4dba81c8af1ac6f210d1f406844dddf21da5ad44220eed8082",
+   "functions": "45652d88ee88ffdd0e5358870e4b1219e011fa31a39d8aed94341f7db57e059f",
+   "count": 86
+  },
+  "aarch64-apple-ios-sim": {
+   "binary_hash": "4a374c607355889b87a65f459aa4559fd92c3459f4854a82be7acd829c3d97c0",
+   "functions": "795f7a5e9f0f3262dc85b89602b5f8020b1453fc9bd951951291c94caee0135e",
+   "count": 86
+  },
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "5f733116c65479efb14a13f23477c97e51de1092debf67daf2f13ebf918f95c0",
+   "functions": "c468d3a253e869de5c6d2e7338f402398c1991c8f25d283c02faccebfd66d7f8",
+   "count": 87
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "cb8435abf00c64808d0cba998438c9c07f073e3995fff9a9eb8ccf6e5661cb94",
+   "functions": "424653f74830769fec1fca5f26b5f81ab9e35d19458ac4d196faf09f6bdc755b",
+   "count": 86
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "d05c2d374f124a74d596b81272e7d1a8a205b537f030478413857f772f89bf65",
+   "functions": "738fbc1da018090302be9cefa8484381c4d217c218e33d8b86679186e19b501a",
+   "count": 86
+  },
+  "android-x86_64": {
+   "binary_hash": "520631e57d9e603871d8a633f3a9e418aebcb0e9fc8dc136eead038a11616079",
+   "functions": "c532cab3de16f6fc99b7a92c4910cc161b0073f8c4fa0c3eaf557c4a4e7e424a",
+   "count": 86
+  },
+  "x86_64-apple-darwin": {
+   "binary_hash": "c7266089f32ad59ae7370b945e11ac296e17beae592de1dc197ee68019ee3459",
+   "functions": "4cffa47dd4162ce538cf1944d66a4394efa348c2c2dae96bce44860db0711ad8",
+   "count": 87
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "71e8cc566a3f6e4e39c9d75741b613e12ffd1daeb7d8d1ea559010f6e65a58ce",
+   "functions": "b8406e2c41257aad364c9f1d1b65a79587e592c1da0f918883390d5be96fedfa",
+   "count": 87
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "7afb2572aa05e018c6fe725aae46b359a398210f01140daf8ed3e938df4feef4",
+   "functions": "1173ac65afa80a966186b8ade4a01b3aab08b69b06e024a3dfc856c93c225d18",
+   "count": 87
+  }
+ },
+ "20.2.0": {
+  "aarch64-apple-darwin": {
+   "binary_hash": "dd4b338a24bad5ecbce9ea41dd49abbb443a887c7c87b03a83b7f3e0904a0316",
+   "functions": "91f2fe012edc895de62b47df7183e65bfe0ce694bf247661b69fcaa8fe4272a2",
+   "count": 96
+  },
+  "aarch64-apple-ios": {
+   "binary_hash": "3ceca2477ee5e57169712514eb839f8e1a4e157d1e86219f26acbc637ee46953",
+   "functions": "012eaefddd8776096c38643ccccef1a9886c7972351c0c3d9b7cfe5f5cfab25b",
+   "count": 95
+  },
+  "aarch64-apple-ios-sim": {
+   "binary_hash": "0d8e7af2fce4e99e15c2bb99dd6bc654aaf8af2d009f066784ded248c58c861d",
+   "functions": "f9163bc8a0dd7297301709f40245a26f7c5967046afa64bea87897f1c7f42cc9",
+   "count": 95
+  },
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "d9d9a5c3bf7ac0d522a91adcbea121a12259ec24a6605cc1557fbea406201e03",
+   "functions": "46fd8776b9003b1654da163e2adc41a218a9f3b92764036f9fb44d8de5d34053",
+   "count": 96
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "420da0fea4626c456c35f06ac1ca92e7ca7070d398459108bc5698f892ae50c7",
+   "functions": "86e34b720e9e5a50236fcf05a2c7b3fb235b34a86605032c117211ea3082e223",
+   "count": 95
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "d6aea318a65fb1b22100a12d7707a80a65160b85fb67b3fd90e2bebfc4018439",
+   "functions": "4eea4365ec6b09bb6095bb48a943137549fbef44a1557d2c79831fa819b6941f",
+   "count": 95
+  },
+  "android-x86_64": {
+   "binary_hash": "c97fba0a308ee2f975eeaf2f3a84b037e995e6cb59d68747126cbfec5f352fae",
+   "functions": "3847f3c8a070ebe4857c99ff86790a3fc100ef464bc689e1bf042fcb1f21f55e",
+   "count": 95
+  },
+  "x86_64-apple-darwin": {
+   "binary_hash": "523fee31a67478d987bcfe9e1902a81667c2931d77636abaecc7918cad5c555a",
+   "functions": "77c139a462c91f20a3d842df95f5ae6846a0ebecb947a18b93dbfad28c179cc4",
+   "count": 96
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "e14302640e5f466f5e7d6f542643895652796e580fe87706d5a97ef41c6f99c1",
+   "functions": "5e4310cae889031d5849965d434efac85da6f1daaffb3940f2167b140a457660",
+   "count": 96
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "c76ad698f3cfc5937a92a016943c12e6c5ed7357d6d4f6d299ff93a4d136204f",
+   "functions": "d10dd9d0a3dc2e5adb9a3a52798bbc329e63fca5bc76dbb51ef2082be14c481b",
+   "count": 96
+  }
+ },
+ "23.15.0": {
+  "aarch64-apple-darwin": {
+   "binary_hash": "d040676ce95ee8714cfa5435ae94cbfdf2039c35fa9a1976b1e846abb4783f66",
+   "functions": "e3d4c6b9c265550e2c12b1cd7e642ffbe175ce6eae8da90b4a8dd1b116d71a39",
+   "count": 89
+  },
+  "aarch64-apple-ios": {
+   "binary_hash": "2054d487e8e18d0b101bfe63c892cc9a3a8f3b2db36439e93e14bdd209d36b64",
+   "functions": "4ae9c950faff25a4803412373e0073ed99b38155df4967affeab70830550698f",
+   "count": 88
+  },
+  "aarch64-apple-ios-sim": {
+   "binary_hash": "0d8d893afa964a5a52f17edfd4a27f1571f863455e8c1010bce5f1d8532efc34",
+   "functions": "9748eccfed099cc5ff542fb089106b547dec9cfe33b8e962623954efd2cd2963",
+   "count": 88
+  },
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "b01be27bc97936b74cad346afad1e5e9790d8e02ae2b28640affb00ad203e941",
+   "functions": "890f2e1f8f07527471af61020def742d480f25c0a5d93ccdffccbe71400c23ba",
+   "count": 89
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "83f1b37fecad20799b3c2e95c5f321036ebb2f68c8a5fac93af64afe4ef68c9a",
+   "functions": "b411ba6da3a4dee628773ed01826b8d02346195e94dbbd1407802d2195fabd84",
+   "count": 88
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "45925dd0761228ef3c35a8e5ba558ef639f4a9166aad45d05a080a784683639f",
+   "functions": "ed5760d89d7395a8cab3f50a17f3df3de0bc70e7c29d9d8beacca53921c5a332",
+   "count": 88
+  },
+  "android-x86_64": {
+   "binary_hash": "b0e20d8219600a077174e8de7d19460f816604f9b0318381d8448d6d1790fb2c",
+   "functions": "fdc985f0a905b598491410fc50476ac679020390dfb6c11af82ffee23c12b524",
+   "count": 88
+  },
+  "x86_64-apple-darwin": {
+   "binary_hash": "36327145e90af2ea7c3f0f764bd2825946e3f62996311f5b82d911df0dfda2eb",
+   "functions": "81dc5dbd594b661b4e85dd45adb1a93a4149ff4717bbf73a86a3fcd2e8634139",
+   "count": 89
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "d6c917de5f3fb0bc961af37c90e96ccf580d56d05147088d7ab62f0e530874b7",
+   "functions": "bb714b6c8d5e22173214c4cf442c16d2480086970337112603060a0fee6e52ed",
+   "count": 89
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "21685120a423cde06013fc6cea5a002d2a883e945f1ff4c9915502935430c2ab",
+   "functions": "2c81fc1ee06ffacb4c1b4f4f4590da2ab4ade86e1a2f7b991a45314f54189b58",
+   "count": 89
+  }
+ },
+ "23.16.1": {
+  "aarch64-apple-darwin": {
+   "binary_hash": "40c6672b1d89104491aa903a988c9678599ab2d5dfef0c82fea9a6891743ee05",
+   "functions": "727788bb0b5cb6a3c07fe840636a0317c4b89f0e3e7720db9f400a14e0486d57",
+   "count": 89
+  },
+  "aarch64-apple-ios": {
+   "binary_hash": "6a2069ed50388e06525f15e4fe4d53732b8d285ba54d7b60034c0f24544c6338",
+   "functions": "fb7e0a3cfdc75257313cc9030c936c455379db2162ad9f4c959514c9a6d5901b",
+   "count": 88
+  },
+  "aarch64-apple-ios-sim": {
+   "binary_hash": "2441c6423814418241bd4b2b50d7162968a98b1b178466c918bc134690a35a2d",
+   "functions": "380de5de286b5c896c1508d6c0cd8ef1ffd7d19dea260d870d6ab12dae67433b",
+   "count": 88
+  },
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "d51f7a83541dae23211970d6a560ea71728120eead0af1f52efc288f17a0ac55",
+   "functions": "464b16014d8ecf50f3ec7e10806f4121b62527c5d0dff2bf9bacb6dae89cc10c",
+   "count": 89
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "ba62884d216976047e4f8da65c8d79c090b64d62f700ee6e16eefdfbcf26db42",
+   "functions": "8a7a2321bc9dc336bd4c46189899ce1de1f5375deacb27b5489803d3786260ad",
+   "count": 88
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "aabad8a7644a60bdd3f6d6439d477a79e5af944f06da51b7cc2f163ca95f4b83",
+   "functions": "e0c405f0ffcdd4cc2eb3a56548dd1ac75f22e1436a7672b82c6d7cbbb587352e",
+   "count": 88
+  },
+  "android-x86_64": {
+   "binary_hash": "f79dd8da68b3f0ea00f923fd88643b1bd74bd6cb43579925c3786a4e484fb842",
+   "functions": "6eea8e2f09d98ecbeba97bbad437f42d74724615cc7a7ce0637dcd6f19968dda",
+   "count": 88
+  },
+  "x86_64-apple-darwin": {
+   "binary_hash": "68bf4003918c1753086b8cf2ad21ea53ae66b403c9afcc61fcc89282e4686814",
+   "functions": "2782f03c683190e16901cedb44f818c0563f7a8e331dc7f2f981c0244323f80d",
+   "count": 89
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "a4f3bb5ddf6866317606071427c80a9d950082e3ce3618fb7ca53b50711dc2c2",
+   "functions": "bd039cb305ae8b796e4f457114df664936990473a448661a296c90d457ec9dc2",
+   "count": 89
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "4efbd89ba7ddc2eebdf05548ca45122d306e207ed70b2ad1decf55091f6661ac",
+   "functions": "a8307802f2ab9c23cdee9bc893878c529063bee6beb6577110a7ec7cd6a407cc",
+   "count": 89
+  }
+ },
+ "24.1.3": {
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "424108aa10ed8e7b8c0be89b822f750b2993c9aad6004d5b96ce3b20ca0e1655",
+   "functions": "fbb8d10f812214f114624980f0c69d21f9911fe9d0dccc839d552949d7ed71f7",
+   "count": 79
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "f95961362272d13f4d5ddce560bf8496004196bc820b0b47bbaf18e0552e193d",
+   "functions": "1727deda93074c75de574983737930b2503bba6b64432f720a2af340def350ee",
+   "count": 78
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "d3280c5309c4f7a62ddf8e0de27f8360b9c57b3829b79696e7fb3e648edd3081",
+   "functions": "64a23d98b8a557edac13834a6fad213752913105a4f4f3defbc73f887b219493",
+   "count": 78
+  },
+  "android-x86_64": {
+   "binary_hash": "b80b1284ad8da93039987f392cee09deaf638f1edf552a858d3d9cda63af8113",
+   "functions": "1896a78a9179a2975f5b5b5a88810ba9d1c9f9ab061de33d71ccc0381e45c8aa",
+   "count": 78
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "b58c97ec0c1e5f98cec5db2bd09b64085e346bbcdd85eeadd33accda0f7a4f5e",
+   "functions": "68d3e9e34a86890c6db57b12d2990004d087dfe97792bc0797b1377368c22465",
+   "count": 79
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "ac5774fb3d04833a253e6cad4b6afb85305f8454c43688a44a5803baf5cb207b",
+   "functions": "403043f73e3a3b7c4d105141ed0263b90e9019ef2ec60f0b9e612d4d92b8a649",
+   "count": 79
+  }
+ },
+ "25.0.0": {
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "b732a8fbec9f902423095a3bfe7068942f8791d39e7ea5af8f0fbbd21e538a93",
+   "functions": "dd297697da97ce215e95fa377c34885460e0d21cf9f44d44a3e8d83d6a6b3f63",
+   "count": 79
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "7ff5bce29b7abf1e3dab4bf0cb0600679f7ff2420dd1c8c3bc60217f4eda0158",
+   "functions": "1918e6f49a6d223ed737ebb03a770cfe5eb9cd731ddf9dc5c6adc73b9cbcd69b",
+   "count": 78
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "7dda8b1c608b6949eaa840fa29843313b6b13ab08630eda50a9560a15c150a9b",
+   "functions": "14cdd59181e099bc2adb8f02bbd5986a7393ade62ec40b7b930a1fb7a14f33f3",
+   "count": 78
+  },
+  "android-x86_64": {
+   "binary_hash": "c44b7831678aba0d049e4ea519e2a2cfdcea5e1c20219dcd770a774e58909d56",
+   "functions": "71d8bcfd9fba9640b56977d2d97882a1e9b711001e7a3446f2dd17685f61c650",
+   "count": 78
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "bdb06e338766115e14316f454f78601b4ade5cd4c648d508945d7e84432c7073",
+   "functions": "9e0fc13deb5067edbd1d2951998268e653ccbbfc8858972097899439196c47ee",
+   "count": 79
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "1355d62d409565a028d2a43a276cb14868e199624c36ed271026076db07d04e9",
+   "functions": "f53d30c4c4bfd5fb5ddefe4337ec564367ee509b56a8ca35dd04d325df018114",
+   "count": 79
+  }
+ },
+ "25.1.0": {
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "f3007c44add4a3806c129b0af36a642913318fda849456b952714afe5c4580dc",
+   "functions": "72262374fdeade65a9a2bcb9c99e42ac502845666fd5496f6d77a0c62cca6f2c",
+   "count": 79
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "b9edc460615283b51ee8de3eda40fc15ecbae8ecfe92ccbcebeee1f49d086841",
+   "functions": "da2cc43ae5c42fd207905f524dddff7b7bb6b5fb93f25323140d07e4241b300a",
+   "count": 78
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "737194b65cd00afa3d93673c098a25734b7bfc5fd03e817dcf61ccbad29188c5",
+   "functions": "70d046b1ae5299f32dbe62273074471fb9c3dba86db32ad0c62bdf5babef6a0f",
+   "count": 78
+  },
+  "android-x86_64": {
+   "binary_hash": "49e23ad17581ee9ef38022c732245ce3adcafde5a624b0409f36f3249764f817",
+   "functions": "9f704efa5d143c852921275219f8c82a91356baf70e852f8d0bc33dcafa268b3",
+   "count": 78
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "7fd0ca17ed19d9451e5c8e3cc6bc8f2b20d365f8be41f46ed980bb144a592171",
+   "functions": "2ece20ce4b98f687ba27a995b2a391ee8b48949d2da4813f238d53b8f6578b71",
+   "count": 79
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "207f62235be2b60ff3bece87a08ea618e64c9c2fb2329792bf6a6050d985f86c",
+   "functions": "e36e3671561d74c18fa32051a3a6f552a690359619cb780025e42c12ac2e2564",
+   "count": 79
+  }
+ },
+ "25.2.0": {
+  "aarch64-unknown-linux-gnu": {
+   "binary_hash": "8980c4f528ca88c4b976275159924bdc7bfac50c37b117aab8d7c069c30e85d5",
+   "functions": "d1b767e8bbcfc2725ba02199c4c6cff4e31620dfaeb9d5f974a5e3a8d68e2772",
+   "count": 79
+  },
+  "android-arm64-v8a": {
+   "binary_hash": "0eafa7ecf4bc0c135e90c4843a8dd21d1b93df42e454f0fa8bbe7e3a66123066",
+   "functions": "351148be335c4320f21ca7b792356782566c63fa5864285bf38f8acce932beac",
+   "count": 78
+  },
+  "android-armeabi-v7a": {
+   "binary_hash": "a40b1a413d79a40dcd86835dcb8db49041d414ca9f14bae9d6e2bbca06919858",
+   "functions": "03e457483f80fe557a79f1576f0f77f7e3a22df23ebeff32368fc7eb8cfff816",
+   "count": 78
+  },
+  "android-x86_64": {
+   "binary_hash": "dad53deee97f911ff9acc03abde416f59115669899da5d47d487399a05e40504",
+   "functions": "24da23ff9bf10aff8d271d3eee2340e9b16453a370aa1b801c09c3d414a413a8",
+   "count": 78
+  },
+  "x86_64-pc-windows-msvc": {
+   "binary_hash": "4b726deaae2fcada1cf0aa7a2577091797ae32249c66bb2cb059edc037d0b203",
+   "functions": "6b85d82519e28741d514033e93809379129d1de432b8a57fc338a5c92238a44e",
+   "count": 79
+  },
+  "x86_64-unknown-linux-gnu": {
+   "binary_hash": "7d6e61269f9f148373378e81c464e306a7c8d021d62a41fd5a7b59dc435774f5",
+   "functions": "57254b425af229f33e6f6e539baaed4bdd81f9b382a04e2fc6b484e1b2b6bd98",
+   "count": 79
+  }
+ }
+}
