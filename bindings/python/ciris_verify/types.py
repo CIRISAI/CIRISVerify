@@ -4,7 +4,7 @@ All types use Pydantic for validation and follow CIRIS typing conventions.
 """
 
 from enum import IntEnum, Enum
-from typing import Literal, Optional, List, Set
+from typing import Any, Dict, List, Literal, Optional, Set
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -483,6 +483,22 @@ class BinaryIntegrityStatus(BaseModel):
         return self.status not in ("unavailable", "not_found", "pending")
 
 
+class HostBuild(BaseModel):
+    """The build manifest a host holds for the module verify runs in
+    (26.3.0+; ``running_build::HostBuild`` in Rust): the
+    ``ciris-binary-manifest/1`` blob in hex, and whether its row stands as the
+    host's store read it. Pass it to ``run_attestation(host_build=...)``.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    manifest: str = Field(description="The manifest blob, hex")
+    stands: bool = Field(description="The manifest's row stands")
+    standing: Optional[str] = Field(
+        default=None, description="The standing in the store's words"
+    )
+    row_id: Optional[str] = Field(default=None, description="The manifest's row id")
+
+
 class SelfVerificationResult(BaseModel):
     """Level 1 self-verification, the `self_verification` member of
     `run_attestation`'s result (`SelfVerificationResult` in Rust).
@@ -513,6 +529,10 @@ class SelfVerificationResult(BaseModel):
     )
     embedded_in_host: bool = Field(
         default=False, description="module_path is a host binary, not verify's own artifact"
+    )
+    host_build: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="The host's build manifest against the running module (26.3.0+)",
     )
 
     def is_embedded_without_manifest(self) -> bool:

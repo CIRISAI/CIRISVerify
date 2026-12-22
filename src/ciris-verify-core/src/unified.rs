@@ -121,6 +121,12 @@ pub struct FullAttestationRequest {
     /// with pre-v1.12.0 callers.
     #[serde(default)]
     pub agent_project: Option<String>,
+    /// The build manifest of the module verify runs in and its row's
+    /// standing, as the host holds them. Level 1 is decided from it and from
+    /// no registry record. Absent: what the process was given
+    /// ([`crate::running_build::set_host_build`]), if anything.
+    #[serde(default)]
+    pub host_build: Option<crate::running_build::HostBuild>,
 }
 
 /// Result of full attestation.
@@ -172,7 +178,7 @@ pub struct FullAttestationResult {
 ///
 /// Recursive check: CIRISVerify verifies its own integrity before
 /// verifying anything else ("who watches the watchmen").
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SelfVerificationResult {
     /// Binary hash matches registry manifest.
     pub binary_valid: bool,
@@ -211,6 +217,55 @@ pub struct SelfVerificationResult {
     /// `functions_valid` are unchanged by it.
     #[serde(default)]
     pub embedded_in_host: bool,
+    /// The host's build manifest against the running module, where the host
+    /// gave one: `binary_valid` and `functions_valid` are then read from it
+    /// and from no registry record, and `binary_version` stays verify's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_build: Option<crate::running_build::HostBuildReading>,
+}
+
+/// Read the host's build manifest against the running module, off the async
+/// workers: it hashes the module's whole file.
+async fn read_host_build(build: crate::running_build::HostBuild) -> SelfVerificationResult {
+    match tokio::task::spawn_blocking(move || build.read()).await {
+        Ok(reading) => SelfVerificationResult::from_host_build(reading),
+        Err(e) => {
+            error!("host_build: the comparison did not finish: {e}");
+            SelfVerificationResult {
+                binary_version: env!("CARGO_PKG_VERSION").to_string(),
+                target: current_target().to_string(),
+                error: Some("host_build: the comparison did not finish".to_string()),
+                ..SelfVerificationResult::default()
+            }
+        },
+    }
+}
+
+impl SelfVerificationResult {
+    /// Level 1 as the host's own build manifest gives it.
+    fn from_host_build(reading: crate::running_build::HostBuildReading) -> Self {
+        let (binary_valid, functions_valid) = (reading.binary_valid(), reading.functions_valid());
+        let running = reading.running.as_ref();
+        let count = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        Self {
+            binary_valid,
+            functions_valid,
+            valid: binary_valid && functions_valid,
+            binary_version: env!("CARGO_PKG_VERSION").to_string(),
+            target: current_target().to_string(),
+            binary_hash: running
+                .and_then(|r| r.measured_hash.clone())
+                .unwrap_or_default(),
+            expected_hash: running.map(|r| r.expected_hash.clone()),
+            functions_checked: running.and_then(|r| r.functions_listed).map_or(0, count),
+            functions_passed: running.map_or(0, |r| count(r.functions_matched)),
+            registry_reachable: false,
+            error: reading.error(),
+            module_path: running.and_then(|r| r.module_path.clone()),
+            embedded_in_host: running.and_then(|r| r.embedded_in_host).unwrap_or(false),
+            host_build: Some(reading),
+        }
+    }
 }
 
 /// [`SelfVerificationResult::error`] when verify is embedded in a host binary
@@ -909,6 +964,13 @@ impl UnifiedAttestationEngine {
     ) -> Result<FullAttestationResult, VerifyError> {
         let start = std::time::Instant::now();
 
+        // The host's own build manifest, if it gave one: Level 1 is read from
+        // it, with the network or without.
+        let held = request
+            .host_build
+            .clone()
+            .or_else(crate::running_build::host_build);
+
         // CIRISVerify#50: Network-unavailable fast-fail.
         //
         // Before committing to the 5-call manifest fan-out (each with
@@ -942,7 +1004,10 @@ impl UnifiedAttestationEngine {
             // compares against None manifests, sets binary_valid=false +
             // expected_hash=None but populates binary_hash with the real
             // local computation.
-            let local_self = self.run_self_verification_with_manifests(None, None).await;
+            let local_self = match held {
+                Some(build) => read_host_build(build).await,
+                None => self.run_self_verification_with_manifests(None, None).await,
+            };
             return Ok(self.network_unavailable_result(elapsed, Some(local_self)));
         }
 
@@ -1001,7 +1066,10 @@ impl UnifiedAttestationEngine {
             // 1. Binary manifest (verify version) - for self-verification
             async {
                 info!("VERIFY STEP 1/5 STARTING: Binary manifest fetch");
-                if let Some(ref client) = self.registry_client {
+                if held.is_some() {
+                    info!("VERIFY STEP 1/5 COMPLETE: SKIP (the host gave its manifest)");
+                    None
+                } else if let Some(ref client) = self.registry_client {
                     match client
                         .get_binary_manifest(engine_project, verify_version)
                         .await
@@ -1026,7 +1094,10 @@ impl UnifiedAttestationEngine {
             // 2. Function manifest (verify version + target) - for self-verification
             async {
                 info!("VERIFY STEP 2/5 STARTING: Function manifest fetch");
-                if let Some(ref client) = self.registry_client {
+                if held.is_some() {
+                    info!("VERIFY STEP 2/5 COMPLETE: SKIP (the host gave its manifest)");
+                    None
+                } else if let Some(ref client) = self.registry_client {
                     match client
                         .get_function_manifest(engine_project, verify_version, target)
                         .await
@@ -1157,7 +1228,9 @@ impl UnifiedAttestationEngine {
 
             // Use fresh if available, otherwise fall back to cached
             let binary = binary_manifest_fresh.or_else(|| {
-                if let Some(ref cached) = cache.binary {
+                if held.is_some() {
+                    None
+                } else if let Some(ref cached) = cache.binary {
                     warn!(
                         "VERIFY MANIFEST_CACHE FALLBACK: Using cached binary manifest \
                          (version={}, generated_at={}) — registry unreachable",
@@ -1173,7 +1246,9 @@ impl UnifiedAttestationEngine {
                 }
             });
             let function = function_manifest_fresh.or_else(|| {
-                if let Some(ref cached) = cache.function {
+                if held.is_some() {
+                    None
+                } else if let Some(ref cached) = cache.function {
                     warn!(
                         "VERIFY MANIFEST_CACHE FALLBACK: Using cached function manifest \
                          (version={}, target={}) — registry unreachable",
@@ -1218,12 +1293,16 @@ impl UnifiedAttestationEngine {
 
         // Self-verification using pre-fetched binary + function manifests
         info!("VERIFY STEP 1/6 STARTING: Self-verification (binary + functions)");
-        let self_verification = self
-            .run_self_verification_with_manifests(
-                binary_manifest_result.as_ref(),
-                function_manifest_result.as_ref(),
-            )
-            .await;
+        let self_verification = match held {
+            Some(build) => read_host_build(build).await,
+            None => {
+                self.run_self_verification_with_manifests(
+                    binary_manifest_result.as_ref(),
+                    function_manifest_result.as_ref(),
+                )
+                .await
+            },
+        };
         info!(
             "VERIFY STEP 1/6 COMPLETE: {} (binary={}, functions={}/{})",
             if self_verification.valid {
@@ -1348,7 +1427,7 @@ impl UnifiedAttestationEngine {
             }
         ));
         diagnostics.push_str(&format!(
-            "  Binary: {} (registry={})\n",
+            "  Binary: {} ({})\n",
             if self_verification.binary_valid {
                 "✓ OK"
             } else if embedded_no_manifest {
@@ -1356,10 +1435,12 @@ impl UnifiedAttestationEngine {
             } else {
                 "✗ FAIL"
             },
-            if self_verification.registry_reachable {
-                "reachable"
+            if self_verification.host_build.is_some() {
+                "manifest from the host"
+            } else if self_verification.registry_reachable {
+                "registry=reachable"
             } else {
-                "UNREACHABLE"
+                "registry=UNREACHABLE"
             }
         ));
         if !self_verification.binary_valid {
@@ -1373,7 +1454,7 @@ impl UnifiedAttestationEngine {
                     "    └─ Expected hash: {}...\n",
                     &expected[..std::cmp::min(32, expected.len())]
                 ));
-            } else {
+            } else if self_verification.host_build.is_none() {
                 diagnostics.push_str(
                     "    └─ Expected hash: NOT IN REGISTRY (target may not be registered)\n",
                 );
@@ -1394,6 +1475,7 @@ impl UnifiedAttestationEngine {
         if !self_verification.functions_valid
             && self_verification.functions_checked == 0
             && !embedded_no_manifest
+            && self_verification.host_build.is_none()
         {
             diagnostics.push_str("    └─ No function manifest found for this target in registry\n");
         }
@@ -2268,6 +2350,7 @@ impl UnifiedAttestationEngine {
                 return SelfVerificationResult {
                     module_path,
                     embedded_in_host,
+                    host_build: None,
                     binary_valid: false,
                     functions_valid: false,
                     valid: false,
@@ -2408,6 +2491,7 @@ impl UnifiedAttestationEngine {
             error,
             module_path,
             embedded_in_host,
+            host_build: None,
         }
     }
 
@@ -2950,7 +3034,113 @@ mod tests {
             error: Some(EMBEDDED_NO_MANIFEST.into()),
             module_path: Some("/srv/ciris_server/_native.abi3.so".into()),
             embedded_in_host: true,
+            host_build: None,
         }
+    }
+
+    fn request(host_build: Option<crate::running_build::HostBuild>) -> FullAttestationRequest {
+        serde_json::from_value(serde_json::json!({
+            "challenge": vec![0u8; 32],
+            "skip_file_integrity": true,
+            "skip_audit": true,
+            "host_build": host_build,
+        }))
+        .unwrap()
+    }
+
+    fn offline_engine() -> UnifiedAttestationEngine {
+        UnifiedAttestationEngine::new(VerifyConfig {
+            probe_targets_override: Some(vec!["http://127.0.0.1:1/".to_string()]),
+            ..VerifyConfig::default()
+        })
+        .unwrap()
+    }
+
+    /// Level 1 comes from the host's manifest: it passes only where the row
+    /// stands and the running module is the manifest's, and it needs no
+    /// network.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn level_one_reads_the_hosts_manifest() {
+        use crate::running_build::{set_host_build, tests::blob_of_this_module, HostBuild};
+        let engine = offline_engine();
+        let good = HostBuild {
+            manifest: hex::encode(blob_of_this_module()),
+            stands: true,
+            standing: Some("stands".into()),
+            row_id: Some("ab".repeat(32)),
+        };
+        let run = |b: Option<HostBuild>| {
+            let engine = &engine;
+            async move {
+                let r = engine.run_attestation(request(b)).await.unwrap();
+                r.self_verification.unwrap()
+            }
+        };
+
+        let sv = run(Some(good.clone())).await;
+        assert!(sv.binary_valid && sv.functions_valid && sv.valid, "{sv:?}");
+        assert_eq!(sv.error, None);
+        assert_eq!(sv.expected_hash.as_deref(), Some(sv.binary_hash.as_str()));
+        assert_eq!((sv.functions_checked, sv.functions_passed), (1, 1));
+        assert!(sv.embedded_in_host, "a test binary is a host");
+        assert_eq!(
+            sv.host_build.as_ref().unwrap().row_id.as_deref(),
+            Some("ab".repeat(32).as_str())
+        );
+
+        // The same module under a row that does not stand.
+        let sv = run(Some(HostBuild {
+            stands: false,
+            standing: Some("waiting:bundle".into()),
+            ..good.clone()
+        }))
+        .await;
+        assert!(!sv.binary_valid && !sv.functions_valid && !sv.valid);
+        assert_eq!(
+            sv.error.as_deref(),
+            Some("host_build: the manifest's row does not stand (waiting:bundle)")
+        );
+        assert_eq!(sv.binary_hash, sv.expected_hash.unwrap());
+
+        // Bytes that are no manifest.
+        for (bytes, why) in [("zz", "not_hex"), ("a0", "build_manifest_missing_member")] {
+            let sv = run(Some(HostBuild {
+                manifest: bytes.into(),
+                ..good.clone()
+            }))
+            .await;
+            assert!(!sv.valid);
+            assert_eq!(
+                sv.error,
+                Some(format!("host_build: manifest refused: {why}"))
+            );
+        }
+
+        // What the process was given serves a request that carries none.
+        set_host_build(Some(good.clone()));
+        let sv = run(None).await;
+        assert!(sv.valid, "{sv:?}");
+        // The request's own comes first.
+        let sv = run(Some(HostBuild {
+            stands: false,
+            ..good
+        }))
+        .await;
+        assert!(!sv.valid);
+        set_host_build(None);
+        let sv = run(None).await;
+        assert!(!sv.valid && sv.host_build.is_none());
+    }
+
+    /// A request without the member reads as before it existed.
+    #[test]
+    fn a_request_without_a_host_build_parses() {
+        let r: FullAttestationRequest =
+            serde_json::from_value(serde_json::json!({"challenge": vec![0u8; 32]})).unwrap();
+        assert_eq!(r.host_build, None);
+        let sv = serde_json::to_value(sample_self_verification()).unwrap();
+        assert!(sv.get("host_build").is_none());
     }
 
     /// The two measurement fields serialize under their own names and survive
@@ -3476,6 +3666,7 @@ mod tests {
             python_hashes: None,
             expected_python_hash: None,
             agent_project: None,
+            host_build: None,
         };
 
         let result = engine.run_attestation(request).await.expect("attestation");

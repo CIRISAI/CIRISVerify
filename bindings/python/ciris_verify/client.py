@@ -31,6 +31,7 @@ from .types import (
     SourceCheck,
     TrustRoot,
     AttestationData,
+    HostBuild,
     PythonModuleHashes,
     PythonIntegrityResult,
     SecurityAdvisory,
@@ -1730,6 +1731,7 @@ class CIRISVerify:
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
         timeout: Optional[float] = None,
+        host_build: Optional[HostBuild] = None,
     ) -> dict:
         """Run full unified attestation with all 5 verification levels.
 
@@ -1755,6 +1757,11 @@ class CIRISVerify:
             expected_python_hash: Expected total hash for Python modules (v0.8.1+).
             partial_file_check: Use partial file check mode (v0.8.1+).
             timeout: Operation timeout in seconds.
+            host_build: The build manifest of the module verify runs in and
+                its row's standing, as the host holds them (v26.3.0+). Level 1
+                is then read from it. A host that gave it to the process
+                already (Rust ``running_build::set_host_build``) needs no
+                argument here.
 
         Returns:
             Dictionary containing FullAttestationResult with:
@@ -1817,6 +1824,8 @@ class CIRISVerify:
             request_obj["skip_file_integrity"] = skip_file_integrity
             request_obj["skip_audit"] = skip_audit
             request_obj["partial_file_check"] = partial_file_check
+            if host_build is not None:
+                request_obj["host_build"] = host_build.model_dump(exclude_none=True)
 
             request_bytes = json.dumps(request_obj).encode("utf-8")
 
@@ -1865,6 +1874,7 @@ class CIRISVerify:
         python_hashes: Optional[PythonModuleHashes] = None,
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
+        host_build: Optional[HostBuild] = None,
     ) -> dict:
         """Synchronous version of run_attestation.
 
@@ -1882,6 +1892,7 @@ class CIRISVerify:
             python_hashes: Python module hashes for mobile code integrity (v0.8.1+).
             expected_python_hash: Expected total hash for Python modules (v0.8.1+).
             partial_file_check: Use partial file check mode (v0.8.1+).
+            host_build: As in :meth:`run_attestation` (v26.3.0+).
 
         Returns:
             Dictionary containing FullAttestationResult.
@@ -1928,6 +1939,8 @@ class CIRISVerify:
         request_obj["skip_file_integrity"] = skip_file_integrity
         request_obj["skip_audit"] = skip_audit
         request_obj["partial_file_check"] = partial_file_check
+        if host_build is not None:
+            request_obj["host_build"] = host_build.model_dump(exclude_none=True)
 
         request_bytes = json.dumps(request_obj).encode("utf-8")
 

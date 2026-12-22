@@ -7,8 +7,8 @@ verify's own artifacts to the same path in the same release. Tracks CIRIS Consti
 and CC's answers of 2026-11-22 (§14). The build descriptor, the one manifest blob and the grant's
 `projects` set are accepted by CC (2026-11-22); their text rides CC's next pre tag, with CC 3.1.2.1
 rewritten to the one standing act of §4.2. **Phase 1a (the blob codec) and Phase 1b (the standing
-walk) are built in 23.6.0**, and the comparison of §4.5 in 26.2.0 (`running_build`); the rest of
-Phase 2 (host fetch and wiring, verify's own self-check on the row path, retiring the baked key) is
+walk) are built in 23.6.0**, the comparison of §4.5 in 26.2.0 (`running_build`), and Level 1 from the
+host's own manifest in 26.3.0; the rest of Phase 2 (host fetch and wiring, verify's own self-check on the row path, retiring the baked key) is
 not (§12).
 
 **Cites:** CC 3.1.2.1 (the build-manifest Contribution), CC 3.1.3 (`key:record`), CC 3.2 (the
@@ -141,7 +141,7 @@ view is always reported beside the verdict (§7.5), so no pass is silent about i
 | 6 | Build row | `provenance:build_manifest:{target}:v1`, `build` descriptor, `refs.head`, `refs.also.stands_on` the acceptance | CIRISServer CI | 3.1.2.1, 2.4.1.1 | `read_build_row`, `check_blob` | reader built; producer is the server's |
 | 7 | Ends and state | counted withdrawal of the grant; owner's withdrawal of the acceptance; withdrawn, superseded, equivocating build rows | holders, owner, pipeline | 2.4.1.1, 2.7.7 | `read_grant_withdrawal`, `read_reply_withdrawal`, `build_row_state` | built |
 | 8 | Fetch | the offline set from `GET /v1/provenance/build/{project}/{version}/{target}` | CIRISServer / CIRISEdge | 5.3.4 | route client | Phase 2 |
-| 9 | Compare | the running module's canonical hash and function hashes against the blob | host | — | `running_build::check_running_build` | built, 26.2.0; not wired into Level 1 |
+| 9 | Compare | the running module's canonical hash and function hashes against the blob | host | — | `running_build::check_running_build` | built, 26.2.0; read by Level 1 from 26.3.0 |
 | 10 | Result | flat fields on `SelfVerificationResult`; `l1_pass` | host | 4.4.3.32 | `unified.rs` | Phase 2 |
 | 11 | Present | the node's own `attestation:self_verify` citing the build row | the running node | 3.1.2.1 | — | not in this FSD |
 
@@ -293,7 +293,13 @@ row and no standing, and nothing in Level 1 calls it yet. It answers `equal`, `n
   and Android alike; an entry reaching outside is a mismatch and is not read;
 - on iOS the code is `not_checked:code_moved_by_platform`.
 
-What Level 1 takes from it when it is wired (Phase 2):
+**Level 1 reads it from 26.3.0** where the host gives its manifest: `running_build::HostBuild` carries
+the blob and whether its row stands, as the host's store read it, through `set_host_build` in the
+process or `host_build` in the attestation request. Then `binary_valid` is "the row stands and the
+file matches", `functions_valid` "the row stands and the code matches", and no registry record is
+fetched. Verify reads no row for this: whether a build manifest stands is the Kernel's verdict. The
+host therefore needs no fetch, route client or owner-binding fold in Verify, and §5's lookup pair is
+not needed on this path. What each half measures:
 
 
 - **Binary.** `registry::compute_self_hash` hashes the file `self_module_path` names with

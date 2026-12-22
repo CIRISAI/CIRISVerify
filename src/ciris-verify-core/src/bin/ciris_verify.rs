@@ -1196,6 +1196,7 @@ async fn run_attest(
         python_hashes: None,
         expected_python_hash: None,
         agent_project: Some(agent_project.to_string()),
+        host_build: None,
     };
 
     match engine.run_attestation(request).await {

@@ -52,12 +52,13 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::{PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::edition2::build_manifest::{BinaryManifest, FunctionLeaf};
+use crate::edition2::build_manifest::{self, BinaryManifest, FunctionLeaf};
 
 /// The comparison's answer (module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +173,8 @@ pub struct RunningBuildReading {
     pub embedded_in_host: Option<bool>,
     /// The measured hash of the module's file, lowercase hex.
     pub measured_hash: Option<String>,
+    /// The blob's `binary_hash`, lowercase hex.
+    pub expected_hash: String,
     /// Functions in the blob's table; `None` where it carries only the root.
     pub functions_listed: Option<u64>,
     /// Functions whose bytes in memory are the table's.
@@ -237,6 +240,128 @@ pub fn check_running_build(manifest: &BinaryManifest) -> RunningBuildReading {
     compare(manifest, &Measured::now())
 }
 
+/// A build manifest the host holds for the module it runs, and what the
+/// host's store read of its row. Level 1 is decided from it
+/// ([`HostBuild::read`]).
+///
+/// Verify compares and does not read the row: whether a build manifest
+/// stands is the Kernel's verdict, handed on by the host's store. So a
+/// reading made from it rests on the host for that half, as every reading a
+/// node makes of itself rests on the node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostBuild {
+    /// The `ciris-binary-manifest/1` blob, hex.
+    pub manifest: String,
+    /// The manifest's row stands.
+    pub stands: bool,
+    /// The standing in the store's words (`stands`, `waiting:…`,
+    /// `refused:…`), for the report where it does not stand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
+    /// The manifest's row id, for the report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
+}
+
+/// What [`HostBuild::read`] found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct HostBuildReading {
+    /// The row stands, as the host said.
+    pub stands: bool,
+    /// The standing in the store's words, as the host gave it.
+    pub standing: Option<String>,
+    /// The manifest's row id, as the host gave it.
+    pub row_id: Option<String>,
+    /// The running module against the manifest. `None` where the manifest
+    /// did not decode ([`Self::refused`]).
+    pub running: Option<RunningBuildReading>,
+    /// Why the manifest did not decode: `not_hex`, or the codec's token.
+    pub refused: Option<String>,
+}
+
+impl HostBuildReading {
+    /// The row stands and the module's file is the manifest's.
+    #[must_use]
+    pub fn binary_valid(&self) -> bool {
+        self.stands
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|r| r.file == Compared::Matched)
+    }
+
+    /// The row stands and every function in memory is the manifest's.
+    #[must_use]
+    pub fn functions_valid(&self) -> bool {
+        self.stands
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|r| r.code == Compared::Matched)
+    }
+
+    /// Why this is not a pass; `None` where it is one.
+    #[must_use]
+    pub fn error(&self) -> Option<String> {
+        if let Some(why) = &self.refused {
+            return Some(format!("host_build: manifest refused: {why}"));
+        }
+        let mut said = Vec::new();
+        if !self.stands {
+            said.push(match self.standing.as_deref() {
+                Some(s) if s != "stands" => format!("the manifest's row does not stand ({s})"),
+                _ => "the manifest's row does not stand".to_owned(),
+            });
+        }
+        if let Some(r) = &self.running {
+            if r.verdict != BuildVerdict::Equal {
+                said.push(format!("the running module is {r}"));
+            }
+        }
+        (!said.is_empty()).then(|| format!("host_build: {}", said.join("; ")))
+    }
+}
+
+impl HostBuild {
+    /// Decode the manifest and compare the running module with it
+    /// ([`check_running_build`]). The comparison is made whether or not the
+    /// row stands, so the report tells both.
+    #[must_use]
+    pub fn read(&self) -> HostBuildReading {
+        let manifest = hex::decode(&self.manifest)
+            .map_err(|_| "not_hex".to_owned())
+            .and_then(|b| build_manifest::decode(&b).map_err(|e| e.token().to_owned()));
+        let (running, refused) = match manifest {
+            Ok(m) => (Some(check_running_build(&m)), None),
+            Err(why) => (None, Some(why)),
+        };
+        HostBuildReading {
+            stands: self.stands,
+            standing: self.standing.clone(),
+            row_id: self.row_id.clone(),
+            running,
+            refused,
+        }
+    }
+}
+
+static HELD: RwLock<Option<HostBuild>> = RwLock::new(None);
+
+/// Give this process the host's build manifest, or take it back (`None`).
+/// Every later attestation in the process reads Level 1 from it, unless its
+/// request carries one of its own. A host calls it when it has read the
+/// manifest's standing and again whenever that changes.
+pub fn set_host_build(build: Option<HostBuild>) {
+    *HELD.write().unwrap_or_else(PoisonError::into_inner) = build;
+}
+
+/// What [`set_host_build`] last gave this process.
+#[must_use]
+pub fn host_build() -> Option<HostBuild> {
+    HELD.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 /// What the running module is, before any manifest is read.
 struct Measured {
     module: Result<PathBuf, NotCheckedReason>,
@@ -286,6 +411,7 @@ fn compare(manifest: &BinaryManifest, m: &Measured) -> RunningBuildReading {
         module_path: module.map(|p| p.display().to_string()),
         embedded_in_host: module.map(crate::registry::is_embedded_in_host),
         measured_hash: m.file_hash.as_ref().ok().map(hex::encode),
+        expected_hash: hex::encode(manifest.binary_hash),
         functions_listed: manifest.functions.as_ref().map(|t| t.len() as u64),
         functions_matched,
     }
@@ -476,8 +602,27 @@ fn own_code() -> Result<Code, NotCheckedReason> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A manifest of this test binary listing one function: 16 bytes of this
+    /// crate's own code.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) fn blob_of_this_module() -> Vec<u8> {
+        let now = Measured::now();
+        let code = now
+            .code
+            .as_ref()
+            .unwrap_or_else(|r| panic!("{}", r.token()));
+        let addr = crate::security::function_integrity::self_code_address();
+        let offset = (addr - code.base) as u64;
+        let hash = Sha256::digest(code.bytes(offset, 16).unwrap()).into();
+        let m = manifest(
+            now.file_hash.unwrap_or_else(|r| panic!("{}", r.token())),
+            Some(vec![leaf("self", offset, 16, hash)]),
+        );
+        build_manifest::encode(&m).unwrap()
+    }
 
     fn leaf(name: &str, offset: u64, size: u64, hash: [u8; 32]) -> FunctionLeaf {
         FunctionLeaf {
@@ -661,6 +806,7 @@ c000-d000 r-xp 00000000 fd:01 8 /opt/(deleted)/lib.so
             module_path: None,
             embedded_in_host: None,
             measured_hash: None,
+            expected_hash: "ab".repeat(32),
             functions_listed: Some(2),
             functions_matched: 2,
         };
@@ -679,6 +825,7 @@ c000-d000 r-xp 00000000 fd:01 8 /opt/(deleted)/lib.so
                 "module_path": null,
                 "embedded_in_host": null,
                 "measured_hash": null,
+                "expected_hash": "ab".repeat(32),
                 "functions_listed": 2,
                 "functions_matched": 2,
             })

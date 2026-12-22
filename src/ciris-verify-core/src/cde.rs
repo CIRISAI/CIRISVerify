@@ -338,12 +338,30 @@ pub fn is_big_bignum(v: &Value) -> bool {
     matches!(v, Value::Tag(2 | 3, b) if b.as_bytes().is_some_and(|b| b.len() > 8 && b[0] != 0))
 }
 
-/// A tag-4 content `[exponent: nint, mantissa]` whose mantissa is a bignum
-/// outside CBOR's integer range ([`is_big_bignum`]): left for the reader's
-/// grammar to refuse by name (CC 2.6.1.4, `body_number_unrepresentable`).
+/// Whether a bignum's integer is divisible by ten: tag 2 is `n`, tag 3 is
+/// `-1 - n`, `n` its bytes as a big-endian integer.
+fn bignum_divisible_by_ten(v: &Value) -> bool {
+    let Value::Tag(tag @ (2 | 3), b) = v else {
+        return false;
+    };
+    let n = b.as_bytes().map_or(0, |b| {
+        b.iter()
+            .fold(0u32, |r, byte| (r * 256 + u32::from(*byte)) % 10)
+    });
+    (n + u32::from(*tag == 3)) % 10 == 0
+}
+
+/// A tag-4 content `[exponent: nint, mantissa]` in its one form whose
+/// mantissa is a bignum outside CBOR's integer range ([`is_big_bignum`]):
+/// left for the reader's grammar to refuse by name (CC 2.6.1.4,
+/// `body_number_unrepresentable`). A mantissa divisible by ten is no
+/// normalised decimal, whatever its size, and is refused at decode.
 #[must_use]
 pub fn decimal_is_bignum(v: &Value) -> bool {
-    matches!(v.as_array(), Some([Value::Nint(_), m]) if is_big_bignum(m))
+    matches!(
+        v.as_array(),
+        Some([Value::Nint(_), m]) if is_big_bignum(m) && !bignum_divisible_by_ten(m)
+    )
 }
 
 /// The `[-16, digest]` value of a SHA-256 digest (CC 2.6.3).
@@ -460,6 +478,38 @@ mod tests {
 
     fn h(s: &str) -> Vec<u8> {
         hex::decode(s).unwrap()
+    }
+
+    /// A big mantissa is left for the grammar only where the decimal is
+    /// normalised: one divisible by ten is refused at decode, as a small one
+    /// is (CC 2.6.1.4).
+    #[test]
+    fn a_big_mantissa_divisible_by_ten_is_not_normal() {
+        // 4([-1, tag(n)]) with n as nine or more big-endian bytes.
+        let decimal = |tag: u8, n: u128| {
+            let be = n.to_be_bytes();
+            let n = &be[be.iter().position(|b| *b != 0).unwrap()..];
+            let mut b = vec![0xc4, 0x82, 0x20, 0xc0 | tag, 0x40 | n.len() as u8];
+            b.extend_from_slice(n);
+            b
+        };
+        let ten20 = 100_000_000_000_000_000_000u128;
+        for (tag, n, normal) in [
+            (2, ten20, false),
+            (2, ten20 + 1, true),
+            (2, ten20 + 10, false),
+            // Tag 3 is -1 - n.
+            (3, ten20 - 1, false),
+            (3, ten20, true),
+            (3, ten20 + 9, false),
+        ] {
+            let got = decode(&decimal(tag, n));
+            if normal {
+                assert!(got.is_ok_and(|v| matches!(&v, Value::Tag(4, d) if decimal_is_bignum(d))));
+            } else {
+                assert_eq!(got, Err(CdeError::DecimalNotNormal), "tag {tag}, {n}");
+            }
+        }
     }
 
     /// A declared count near the bytes left, whose first item is refused:

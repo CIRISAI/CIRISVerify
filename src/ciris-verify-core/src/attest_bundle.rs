@@ -790,6 +790,7 @@ mod tests {
                 error: None,
                 module_path: Some("/usr/lib/libciris_verify_ffi.so".into()),
                 embedded_in_host: false,
+                host_build: None,
             }),
             key_attestation: Some(KeyAttestationResult {
                 key_type: "portal".into(),

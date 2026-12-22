@@ -268,4 +268,20 @@ class TestSelfVerificationResult:
         })
         assert sv.module_path is None
         assert sv.embedded_in_host is False
+        assert sv.host_build is None
         assert not sv.is_embedded_without_manifest()
+
+    def test_host_build_request_and_reading(self):
+        from ciris_verify import HostBuild
+        from ciris_verify.types import SelfVerificationResult
+
+        build = HostBuild(manifest="a0", stands=False, standing="waiting:bundle")
+        assert build.model_dump(exclude_none=True) == {
+            "manifest": "a0",
+            "stands": False,
+            "standing": "waiting:bundle",
+        }
+        reading = {"stands": False, "standing": "waiting:bundle", "running": None}
+        sv = SelfVerificationResult.model_validate({"host_build": reading})
+        assert sv.host_build == reading
+        assert not sv.valid
