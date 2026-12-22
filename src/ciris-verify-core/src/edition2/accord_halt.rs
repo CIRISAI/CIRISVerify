@@ -452,6 +452,7 @@ pub(crate) fn invalid_token(i: &Invalid) -> String {
         Invalid::DimensionRefused { token } => format!("dimension_refused:{token}"),
         Invalid::DimensionUnregistered => "dimension_unregistered".into(),
         Invalid::KidNotOfIss => "kid_not_of_iss".into(),
+        Invalid::RecoveryKeyIsNotASigner => "recovery_key_is_not_a_signer".into(),
         Invalid::StatementAfterRevocation => "kid_not_of_iss:statement_after_revocation".into(),
         Invalid::RotationAfterRevocation => "kid_not_of_iss:rotation_after_revocation".into(),
         Invalid::ValidUntilNotAfterAssertedAt => "valid_until_not_after_asserted_at".into(),

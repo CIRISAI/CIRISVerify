@@ -712,6 +712,38 @@ fn a_nodes_own_config_names_no_head_and_its_owners_names_the_binding() {
     );
 }
 
+/// `config:refused_peer` carries exactly one member, `refused_peer`, an
+/// identity reference (CC 3.4, `config-row`, rc24 c31dc103).
+#[test]
+fn a_refused_peer_config_names_exactly_one_peer() {
+    let node = key(1);
+    let peer = key(9);
+    let row = m(vec![
+        ("author", t(&iss(&node))),
+        ("dimension", t("config:refused_peer:v1")),
+        ("body", m(vec![("refused_peer", t(&iss(&peer)))])),
+        ("cohort_scope", t("self")),
+        ("asserted_at", Value::Uint(T0)),
+    ]);
+    let r = |p: &Value| read(&node, &iss(&node), "scores", "config:.scope", p);
+    assert_eq!(r(&row), "valid");
+    for body in [
+        m(vec![]),
+        m(vec![("refused_peer", t("not-an-identity"))]),
+        m(vec![("refused_peers", t(&iss(&peer)))]),
+        m(vec![
+            ("refused_peer", t(&iss(&peer))),
+            ("reason", t("spam")),
+        ]),
+        m(vec![("refused_peer", Value::Array(vec![t(&iss(&peer))]))]),
+    ] {
+        assert_eq!(
+            r(&with(&row, "body", body)),
+            "edition2_payload_invalid:body"
+        );
+    }
+}
+
 // ---- CC 3.3.4: the roster's members and its duty map -----------------------------------------------------------
 
 fn roster(kind: &str, founders: &[&CompositeSigningKey], duty: Option<Value>) -> Value {
