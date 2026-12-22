@@ -7,8 +7,9 @@ verify's own artifacts to the same path in the same release. Tracks CIRIS Consti
 and CC's answers of 2026-11-22 (§14). The build descriptor, the one manifest blob and the grant's
 `projects` set are accepted by CC (2026-11-22); their text rides CC's next pre tag, with CC 3.1.2.1
 rewritten to the one standing act of §4.2. **Phase 1a (the blob codec) and Phase 1b (the standing
-walk) are built in 23.6.0**; Phase 2 (host fetch and wiring, verify's own self-check on the row
-path, retiring the baked key) is not (§12).
+walk) are built in 23.6.0**, and the comparison of §4.5 in 26.2.0 (`running_build`); the rest of
+Phase 2 (host fetch and wiring, verify's own self-check on the row path, retiring the baked key) is
+not (§12).
 
 **Cites:** CC 3.1.2.1 (the build-manifest Contribution), CC 3.1.3 (`key:record`), CC 3.2 (the
 owner-binding; T2 / T3, conferral and the un-trust lever), CC 4.2.1 (blessing a build pipeline),
@@ -140,7 +141,7 @@ view is always reported beside the verdict (§7.5), so no pass is silent about i
 | 6 | Build row | `provenance:build_manifest:{target}:v1`, `build` descriptor, `refs.head`, `refs.also.stands_on` the acceptance | CIRISServer CI | 3.1.2.1, 2.4.1.1 | `read_build_row`, `check_blob` | reader built; producer is the server's |
 | 7 | Ends and state | counted withdrawal of the grant; owner's withdrawal of the acceptance; withdrawn, superseded, equivocating build rows | holders, owner, pipeline | 2.4.1.1, 2.7.7 | `read_grant_withdrawal`, `read_reply_withdrawal`, `build_row_state` | built |
 | 8 | Fetch | the offline set from `GET /v1/provenance/build/{project}/{version}/{target}` | CIRISServer / CIRISEdge | 5.3.4 | route client | Phase 2 |
-| 9 | Compare | the running module's canonical hash and function hashes against the blob | host measures, pure compares | — | `compute_self_hash`, `verify_functions` | Phase 2 |
+| 9 | Compare | the running module's canonical hash and function hashes against the blob | host | — | `running_build::check_running_build` | built, 26.2.0; not wired into Level 1 |
 | 10 | Result | flat fields on `SelfVerificationResult`; `l1_pass` | host | 4.4.3.32 | `unified.rs` | Phase 2 |
 | 11 | Present | the node's own `attestation:self_verify` citing the build row | the running node | 3.1.2.1 | — | not in this FSD |
 
@@ -279,7 +280,21 @@ row that is not the valid acceptance of this grant is the same; a row naming a r
 on it (`waiting:row`). The binding's `sub` must be the grantee, which must be the build row's signer
 (`owner_binding_other_key`, `grant_other_grantee`).
 
-### 4.5 Comparison against the running module (Phase 2)
+### 4.5 Comparison against the running module
+
+Built in 26.2.0 as `running_build::check_running_build(&BinaryManifest)` (`host` tier). It reads no
+row and no standing, and nothing in Level 1 calls it yet. It answers `equal`, `not_equal` or
+`not_checked:{reason}`, with the file and the code apart:
+
+- the file is the one behind the module holding verify's code; where that file is not found, or was
+  replaced since it was loaded, no other file is hashed in its place;
+- the code is read only inside the module's own mapped bounds, on ELF the executable segment
+  holding verify's code, whose first byte is the base the blob's offsets count from (§6) on Linux
+  and Android alike; an entry reaching outside is a mismatch and is not read;
+- on iOS the code is `not_checked:code_moved_by_platform`.
+
+What Level 1 takes from it when it is wired (Phase 2):
+
 
 - **Binary.** `registry::compute_self_hash` hashes the file `self_module_path` names with
   `binary_format::canonical_binary_hash` (whole file on ELF and PE; the page-aligned `__TEXT` region
@@ -564,7 +579,7 @@ it.
 | pure | `BundleRoster::new`, the caller's `BundleLookup` (`view`, `descends`) | built |
 | std | `BundleRoster::from_placement` over `edition2::genesis::GenesisPlacement` | built |
 | tool | `ciris-manifest-tool generate-blob` | built |
-| pure | comparing the measured module with the blob | Phase 2 |
+| host | `running_build::check_running_build`: measuring the running module and comparing it with the blob | built, 26.2.0 |
 | host | route client; module measurement; owner-binding fold; cache (§10.1); config, FFI, Python, result assembly | Phase 2 |
 
 The pure tier reads no clock and does no I/O. Revocation of keys enters as the signed snapshot of

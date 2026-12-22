@@ -195,4 +195,72 @@ mod tests {
             .split('.')
             .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit())));
     }
+
+    /// The tool describes the running test binary from its file, and verify
+    /// reads the same functions from memory: the offsets the tool writes are
+    /// the offsets the reader counts from.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn the_running_binary_is_the_build_its_blob_describes() {
+        use ciris_verify_core::running_build::{check_running_build, BuildVerdict, Compared};
+        let exe = std::env::current_exe().unwrap();
+        let blob = generate_blob(&exe, &req(true)).unwrap();
+        let m = build_manifest::decode(&blob.bytes).unwrap();
+        let r = check_running_build(&m);
+        assert_eq!(r.verdict, BuildVerdict::Equal, "{r}");
+        assert_eq!(r.functions_listed, Some(blob.function_count as u64));
+        assert_eq!(r.functions_matched, blob.function_count as u64);
+
+        // One entry moved by one byte is seen on its own.
+        let table = m.functions.clone().unwrap();
+        for i in [0, table.len() - 1] {
+            let mut moved = table.clone();
+            moved[i].offset += 1;
+            let mut other = m.clone();
+            other.functions = Some(moved);
+            let r = check_running_build(&other);
+            assert_eq!(r.verdict, BuildVerdict::NotEqual, "{}", table[i].name);
+            assert_eq!(r.file, Compared::Matched);
+            assert_eq!(r.functions_matched, table.len() as u64 - 1);
+        }
+    }
+
+    /// A binary removed while it runs: its file is not compared with another
+    /// one's, and its code in memory still is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_binary_removed_while_it_runs_is_not_checked() {
+        use ciris_verify_core::running_build::{check_running_build, Compared};
+        const NAME: &str = "blob::tests::a_binary_removed_while_it_runs_is_not_checked";
+        const CHILD: &str = "CIRIS_RUNNING_BUILD_CHILD";
+        let exe = std::env::current_exe().unwrap();
+        if std::env::var_os(CHILD).is_some() {
+            let m = generate_blob(&exe, &req(true)).unwrap().manifest;
+            std::fs::remove_file(&exe).unwrap();
+            // Another file under the same name is not the one running.
+            std::fs::write(&exe, b"another build").unwrap();
+            let r = check_running_build(&m);
+            assert_eq!(r.token(), "not_checked:module_file_replaced", "{r}");
+            assert_eq!(r.code, Compared::Matched);
+            assert_eq!(r.measured_hash, None);
+            println!("child checked");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("ciris-running-build-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("copy");
+        std::fs::copy(&exe, &copy).unwrap();
+        let out = std::process::Command::new(&copy)
+            .args(["--exact", NAME, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.contains("child checked"),
+            "{said}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

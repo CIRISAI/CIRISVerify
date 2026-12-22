@@ -1546,9 +1546,9 @@ fn module_in_maps(maps: &str, addr: usize) -> Option<MapsModule> {
 /// macOS/iOS module info: runtime base + total mapped image span.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[derive(Debug, Clone, Copy)]
-struct MachoCodeBaseInfo {
-    base: usize,
-    image_size: usize,
+pub(crate) struct MachoCodeBaseInfo {
+    pub(crate) base: usize,
+    pub(crate) image_size: usize,
 }
 
 /// Walk the Mach-O load commands following a `mach_header_64` and return the
@@ -1647,7 +1647,7 @@ unsafe fn macho_image_size(header: *const std::ffi::c_void) -> usize {
 /// (CIRISVerify#210). Only if `dladdr` fails does it fall back to the old
 /// name search over the dyld images, then to image 0.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn get_code_base_macos() -> Option<MachoCodeBaseInfo> {
+pub(crate) fn get_code_base_macos() -> Option<MachoCodeBaseInfo> {
     // `Dl_info` from <dlfcn.h>; declared here because this module is in the
     // `std` tier, which does not depend on `libc`.
     #[repr(C)]
@@ -1784,11 +1784,11 @@ fn get_code_base_macos_by_name() -> Option<MachoCodeBaseInfo> {
 /// Module base + image size for Windows verification.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone, Copy)]
-struct WindowsModuleInfo {
+pub(crate) struct WindowsModuleInfo {
     /// Load address of the module containing CIRISVerify code (DLL or EXE).
-    base: usize,
+    pub(crate) base: usize,
     /// Total mapped image size in bytes (0 if unavailable).
-    image_size: usize,
+    pub(crate) image_size: usize,
 }
 
 /// Get the base address and image size of the module containing CIRISVerify.
@@ -1798,7 +1798,7 @@ struct WindowsModuleInfo {
 /// offsets are RVAs from this base. `GetModuleInformation` then provides
 /// `SizeOfImage` so callers can bounds-check every read against the mapped image.
 #[cfg(target_os = "windows")]
-fn get_code_base_windows() -> Option<WindowsModuleInfo> {
+pub(crate) fn get_code_base_windows() -> Option<WindowsModuleInfo> {
     use std::ptr;
 
     const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x00000004;
@@ -1877,7 +1877,7 @@ fn get_code_base_windows() -> Option<WindowsModuleInfo> {
 /// or has no read access. Used as a defense-in-depth crash guard before a raw
 /// pointer read; complements the image-bounds check.
 #[cfg(target_os = "windows")]
-fn windows_range_readable(addr: usize, len: usize) -> bool {
+pub(crate) fn windows_range_readable(addr: usize, len: usize) -> bool {
     use std::mem;
 
     const PAGE_NOACCESS: u32 = 0x01;
