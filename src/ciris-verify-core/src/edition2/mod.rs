@@ -40,6 +40,10 @@ pub mod family_shapes;
 // not a signed object.
 pub mod fedcode;
 pub mod file_manifest;
+// Whether the files under a directory are the files a `ciris-file-manifest/1`
+// blob lists. `std` tier: it reads the file system.
+#[cfg(feature = "std")]
+pub mod file_tree;
 // The `ceg-genesis-bundle/2` reader (CC 2.6.1.11). `std` tier: its custody
 // gate parses X.509 attestation chains.
 #[cfg(feature = "std")]
