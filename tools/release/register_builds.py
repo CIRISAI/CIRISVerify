@@ -559,6 +559,19 @@ def held_rows(node: Node, version: str) -> List[Dict[str, object]]:
     return [r for r in rows if isinstance(r, dict) and r.get("kind") == "build_manifest"]
 
 
+#: What a node says of a build row whose blob it does not hold yet: it judges the row's descriptor against bytes
+#: that have not arrived. With the blob held it is a real refusal.
+NO_BLOB_YET = "build_manifest_descriptor_mismatch"
+
+
+def refusal(was: Dict[str, object]) -> Optional[str]:
+    """Why a held row is refused, or None when it is not (a row only waiting for its blob is not)."""
+    token = was.get("refusal")
+    if not token or (token == NO_BLOB_YET and was.get("blob_held") is not True):
+        return None
+    return str(token)
+
+
 class Plan(NamedTuple):
     """What one node still lacks: the platforms whose row, and whose blob, it does not hold."""
 
@@ -580,8 +593,8 @@ def judge(node: Node, version: str, rows: Dict[str, Row]) -> Plan:
         if was.get("manifest_hash") != rows[target].blob.digest:
             raise RegisterError(f"{node.base} holds {version} {target} with another blob ({shown(str(was.get('manifest_hash')))}). "
                                 "A second row would have both refused for good (rule 2); nothing was sent to any node")  # fmt: skip
-        if was.get("refusal"):
-            raise RegisterError(f"{node.base}: row {row_id} of {version} {target} is refused there: {shown(was['refusal'])}")
+        if refusal(was):
+            raise RegisterError(f"{node.base}: row {row_id} of {version} {target} is refused there: {shown(refusal(was))}")
         if row_id != rows[target].row_id:
             raise RegisterError(f"{node.base} holds {version} {target} as row {row_id}, which this run's time does not make. "
                                 "Give --asserted-at the value the run that made it printed (rule 6)")  # fmt: skip
@@ -597,8 +610,8 @@ def _wait(node: Node, version: str, rows: Dict[str, Row], done: Callable[[Dict[s
         pending = []
         for target, row in rows.items():
             was = listed.get(row.row_id)
-            if was is not None and was.get("refusal"):
-                raise RegisterError(f"{node.base}: row {row.row_id} of {version} {target} is refused: {shown(was['refusal'])}")
+            if was is not None and refusal(was):
+                raise RegisterError(f"{node.base}: row {row.row_id} of {version} {target} is refused: {shown(refusal(was))}")
             if was is None or not done(was):
                 pending.append(f"{target} ({'not listed' if was is None else shown(was.get('lacks') or 'not yet')})")
         if not pending:

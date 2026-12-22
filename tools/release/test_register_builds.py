@@ -89,6 +89,7 @@ class FakeNode:
         self.rows: Dict[str, Dict[str, object]] = {}
         self.log: List[Tuple[str, str]] = []
         self.refuse_after_post: Optional[str] = None
+        self.refuse_with_blob: Optional[str] = None
         self.clock = Clock()
 
     def node(self) -> rb.Node:
@@ -98,6 +99,8 @@ class FakeNode:
         self.rows[row.row_id] = {"row_id": row.row_id, "kind": "build_manifest", "target": target, "blob_held": blob_held,
                                  "stands": blob_held, "pipeline": rb.KEY_PREFIX + rb.PIPELINE_KEY, "manifest_hash": row.blob.digest,
                                  **change}  # fmt: skip
+        if not blob_held and "refusal" not in change:
+            self.rows[row.row_id]["refusal"] = rb.NO_BLOB_YET  # how a 0.7.6 node lists a build row before its blob
 
     def http(self, method: str, url: str, body: Optional[bytes], content_type: str) -> Tuple[int, bytes, Optional[str]]:
         path = url[len(self.base) :]
@@ -126,7 +129,10 @@ class FakeNode:
                 return 404, {"refusal": "no_row"}
             if hashlib.sha256(body or b"").hexdigest() != row["manifest_hash"]:
                 return 403, {"refusal": "manifest_hash_mismatch"}
-            row.update(blob_held=True, stands=True)
+            row.update(blob_held=True, stands=self.refuse_with_blob is None)
+            row.pop("refusal", None)
+            if self.refuse_with_blob is not None:
+                row["refusal"] = self.refuse_with_blob
             return 200, {"row_id": row["row_id"], "manifest_hash": row["manifest_hash"], "held": True}
         return 404, {"error": "not found"}
 
@@ -319,6 +325,24 @@ class Sending(unittest.TestCase):
         with self.assertRaisesRegex(rb.RegisterError, "is refused"):
             self.send()
         self.assertEqual(sum(len(f.sent("PUT")) for f in self.fakes), 0)
+
+    def test_a_row_waiting_for_its_blob_is_not_refused(self) -> None:
+        row = next(iter(self.rows.values()))
+        fake = self.fakes[0]
+        fake.hold(row.blob.target, row)
+        self.assertEqual(fake.rows[row.row_id]["refusal"], rb.NO_BLOB_YET)
+        self.assertIsNone(rb.refusal(fake.rows[row.row_id]))
+        self.assertEqual(rb.refusal(dict(fake.rows[row.row_id], blob_held=True)), rb.NO_BLOB_YET)
+        self.assertEqual(rb.refusal({"refusal": "build_manifest_equivocation", "blob_held": False}), "build_manifest_equivocation")
+
+    def test_a_descriptor_mismatch_with_the_blob_held_stops(self) -> None:
+        self.fakes[1].refuse_with_blob = rb.NO_BLOB_YET
+        with self.assertRaisesRegex(rb.RegisterError, "is refused"):
+            self.send()
+        for target, row in self.rows.items():
+            self.fakes[0].hold(target, row, blob_held=True, stands=False, refusal=rb.NO_BLOB_YET)
+        with self.assertRaisesRegex(rb.RegisterError, "is refused there"):
+            self.send()
 
     def test_a_second_run_sends_only_what_is_missing(self) -> None:
         for target, row in self.rows.items():
