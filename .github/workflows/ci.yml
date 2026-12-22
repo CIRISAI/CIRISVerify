@@ -321,6 +321,11 @@ jobs:
       # exact failure class this manifest exists to prevent.
       - name: CC evidence guard self-test (#250)
         run: python3 tools/check_evidence.py --self-test
+      # register-builds.yml signs with the pipeline key. Its rules (every platform
+      # of a version or none, one blob per platform, every row before any blob,
+      # no signed row in the output) are tested against nodes held in memory.
+      - name: Build registration script tests
+        run: python3 -m unittest discover -s tools/release -p 'test_*.py'
       # CIRISVerify#202: the TEST-ONLY test-anchor feature (software trust-root +
       # software accord-holder, no FIPS) must never reach a production artifact.
       # The prod container is zero-env by design, so the ABSENCE of this feature —
