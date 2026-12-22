@@ -1153,7 +1153,10 @@ pub enum BundleView {
     /// predecessor of it. A row counted under it was counted where it was
     /// made.
     Holders(BundleRoster),
-    /// The reader does not hold the bundle: a row counted over it waits.
+    /// The reader does not hold the bundle, or holds it with its count not
+    /// met (CC 2.6.1.11: a later bundle counts at a strict majority of its
+    /// predecessor's live holders over the statements held): a row counted
+    /// over it waits.
     NotHeld,
     /// The bundle is on a fork the reader holds void: a row counted over it
     /// is refused.
@@ -1170,8 +1173,22 @@ pub enum Descent {
     /// `head` is held and is neither: an older bundle than `from`, or one on
     /// another lineage or another fork.
     Not,
-    /// The reader does not hold `head` (or a bundle between it and `from`).
+    /// The reader does not hold `head` (or a bundle between it and `from`),
+    /// or holds one of them with its count not met: the verdict waits
+    /// (CC 3.1.2.1, rc24).
     NotHeld,
+}
+
+/// A head's descent from any of several bundles: from one is enough; else
+/// it waits where one is not held (or not counted); else it is `Not`.
+fn descent_from_any(descents: impl IntoIterator<Item = Descent>) -> Descent {
+    descents
+        .into_iter()
+        .fold(Descent::Not, |acc, d| match (acc, d) {
+            (Descent::SameOrLater, _) | (_, Descent::SameOrLater) => Descent::SameOrLater,
+            (Descent::NotHeld, _) | (_, Descent::NotHeld) => Descent::NotHeld,
+            _ => Descent::Not,
+        })
 }
 
 /// The caller's view of bundles by object id. Pure and caller-supplied: the
@@ -1406,6 +1423,9 @@ pub struct Grant {
     pub scope: Vec<String>,
     /// `projects`, in set order, when carried.
     pub projects: Option<Vec<String>>,
+    /// The further bundles the grant names beside its head
+    /// (`refs.further_heads`), in set order; empty when it names none.
+    pub further_heads: Vec<Digest32>,
 }
 
 impl Grant {
@@ -1419,6 +1439,12 @@ impl Grant {
     #[must_use]
     pub fn head(&self) -> &Digest32 {
         &self.counted.head
+    }
+
+    /// Every bundle the grant names: its head, then `refs.further_heads`.
+    /// A build row may descend from any one of them (CC 3.1.2.1, rc24).
+    pub fn named_heads(&self) -> impl Iterator<Item = &Digest32> {
+        core::iter::once(self.head()).chain(self.further_heads.iter())
     }
 
     fn as_target(&self) -> TargetRow {
@@ -1491,11 +1517,18 @@ pub fn grant_counted(statements: &[&[u8]], bundles: &dyn BundleLookup) -> Readin
     let projects = p
         .get_text("projects")
         .and_then(|v| text_set(Part::Grant, v, "projects").ok());
+    let further_heads = p
+        .get_text("refs")
+        .and_then(|r| r.get_text("further_heads"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(row_ref_of).collect())
+        .unwrap_or_default();
     Reading::Valid(Grant {
         grantee: counted.row.sub.clone(),
         counted,
         scope,
         projects,
+        further_heads,
     })
 }
 
@@ -2456,13 +2489,18 @@ fn evaluate_row(
             out.refuse(StandingRefusal::GrantOtherGrantee);
             return out.finish();
         }
-        match input.bundles.descends(&row.head, g.head()) {
+        // Descent from any bundle the grant names is enough; a head not
+        // held, or whose count is not met, waits (CC 3.1.2.1, rc24).
+        match descent_from_any(
+            g.named_heads()
+                .map(|from| input.bundles.descends(&row.head, from)),
+        ) {
             Descent::SameOrLater => {},
+            Descent::NotHeld => out.waiting.push(StandingWait::Bundle(row.head)),
             Descent::Not => {
                 out.refuse(StandingRefusal::BuildRowOtherHead);
                 return out.finish();
             },
-            Descent::NotHeld => out.waiting.push(StandingWait::Bundle(row.head)),
         }
         out.grant_project_granted = Some(
             g.projects
@@ -2909,6 +2947,18 @@ mod tests {
         let unread = standing(&[], None, false);
         let f = fold_cited(standing(&[1], None, false), |_| Some(&unread));
         assert_eq!(f.token(), "waiting:cited");
+    }
+
+    /// Descent from any bundle the grant names is enough; else a head not
+    /// held or not counted waits (CC 3.1.2.1, rc24).
+    #[test]
+    fn descent_from_any_named_bundle() {
+        use Descent::{Not, NotHeld, SameOrLater};
+        assert_eq!(descent_from_any([Not]), Not);
+        assert_eq!(descent_from_any([Not, SameOrLater]), SameOrLater);
+        assert_eq!(descent_from_any([NotHeld, SameOrLater, Not]), SameOrLater);
+        assert_eq!(descent_from_any([Not, NotHeld]), NotHeld);
+        assert_eq!(descent_from_any([SameOrLater]), SameOrLater);
     }
 
     #[test]

@@ -96,6 +96,24 @@ pub fn is_group_ref(s: &str) -> bool {
     })
 }
 
+/// The 32 bytes a `group-ref` encodes: the SHA-256 digest [`derive_group_id`]
+/// computed, not a digest over the id's text. It is the `kid` of a FedCode
+/// of kind `family` or `community` (CC 2.6.8, rc24 c31dc103), and
+/// [`group_ref`] of it gives the id back. `None` when `s` is no
+/// [`is_group_ref`].
+#[must_use]
+pub fn group_ref_digest(s: &str) -> Option<[u8; 32]> {
+    use base64::Engine as _;
+    if !is_group_ref(s) {
+        return None;
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s.strip_prefix(GROUP_REF_PREFIX)?)
+        .ok()?
+        .try_into()
+        .ok()
+}
+
 /// The founding rule of a `group:roster` roster version's payload:
 ///
 /// - a first version (no `refs.head`) carries a 32-byte `nonce`, and its

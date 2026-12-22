@@ -551,6 +551,13 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
 /// a landing without `refs.prev`, or a landing with any role beside `target`,
 /// `prev` and `also.cites`. A held row may carry `refs.prev`; `further_prev`
 /// only beside it is [`super::check_refs`]'s rule.
+///
+/// Which rows a held row may name under `prev` and `further_prev` hangs on
+/// its proposal (CC 3.3.6.4, rc24): rows of the key roster a proposal that
+/// changes one names, and none on any other. That reads the opener, so it is
+/// no door rule here: a held row that breaks it is no held row, read once
+/// the proposal it names is held, and a landing that names it concludes
+/// nothing. Both readings are the fold's.
 pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Invalid> {
     let landing = match leaf {
         Some("held") => false,
@@ -878,7 +885,9 @@ pub fn check_consent_leaf(granted: bool, payload: &Value) -> Result<(), Invalid>
 /// and its group id pair. A node's own row (its `author` is `sub`) names no
 /// head; an owner's row about its node names the owner-binding in
 /// `refs.head` (CC 3.4.5). Whether that binding is the live owner's is the
-/// fold's.
+/// fold's. For the scope `refused_peer` the body carries exactly one member,
+/// `refused_peer`, the identity reference of the one peer the node refuses
+/// rows from (CC 3.4, `config-row`, rc24 c31dc103).
 ///
 /// # Errors
 ///
@@ -886,8 +895,15 @@ pub fn check_consent_leaf(granted: bool, payload: &Value) -> Result<(), Invalid>
 /// `community_id`, `family_id` or `refs`.
 pub fn check_config_row(sub: &str, payload: &Value) -> Result<(), Invalid> {
     let author = identity_member(payload, "author")?;
-    if payload.get_text("body").and_then(Value::as_map).is_none() {
+    let Some(body) = payload.get_text("body").and_then(Value::as_map) else {
         return Err(invalid("body"));
+    };
+    if family::dimension_leaf(CONFIG_FAMILY, payload).as_deref() == Some("refused_peer") {
+        match body {
+            [(Value::Text(k), Value::Text(peer))]
+                if k == "refused_peer" && is_identity_ref(peer) => {},
+            _ => return Err(invalid("body")),
+        }
     }
     check_cohort_placement(payload)?;
     let head = refs_member(payload, "head").is_some();

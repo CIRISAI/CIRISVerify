@@ -374,6 +374,11 @@ pub struct KeyRecordDirectory {
     /// it places at `federation` though they state no `cohort_scope` (CC
     /// 2.6.1.11).
     genesis_placed: BTreeSet<Digest32>,
+    /// The recovery commitments of bundles on the reader's anchored line
+    /// whose count is met, by the committing holder's genesis thumbprint.
+    /// Only ever added to: a reading that later drops a bundle from force
+    /// does not lift the refusal (CC 2.6.1.7).
+    recovery_commitments: BTreeMap<Digest32, BTreeSet<Digest32>>,
 }
 
 impl KeyRecordDirectory {
@@ -481,6 +486,54 @@ impl KeyRecordDirectory {
             .min()
     }
 
+    /// Hold a recovery commitment a bundle on the reader's anchored line,
+    /// its count met, carries for `holder` (an identity reference): an entry
+    /// of a Valid placement's `charter.recovery_commitments`. A key whose
+    /// held record is filed under that holder's identity (its statement's
+    /// `iss`) and whose commitment (`recovery::recovery_commitment` over the
+    /// one key) is held here is a recovery key, and a row statement it signs
+    /// is refused, `recovery_key_is_not_a_signer`, whatever `iss` it states
+    /// (CC 2.6.1.7, rc24 4d8e7e11). Commitments are only added, never
+    /// dropped. Returns `false` where `holder` is no identity reference.
+    pub fn hold_recovery_commitment(&mut self, holder: &str, commitment: Digest32) -> bool {
+        let Some(h) = identity_ref_thumbprint(holder) else {
+            return false;
+        };
+        self.recovery_commitments
+            .entry(h)
+            .or_default()
+            .insert(commitment);
+        true
+    }
+
+    /// The committing holders that make `kid` a recovery key
+    /// ([`Self::hold_recovery_commitment`]); empty where it is none.
+    fn recovery_holders(&self, kid: &Digest32) -> Vec<Digest32> {
+        if self.recovery_commitments.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<Digest32> = self
+            .statements
+            .get(kid)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter_map(|s| {
+                let h = peek(s)?.iss?;
+                let key = record_key(s)?;
+                let c = super::recovery::recovery_commitment(core::slice::from_ref(&key));
+                (ct_eq(&thumbprint(&key), kid)
+                    && self
+                        .recovery_commitments
+                        .get(&h)
+                        .is_some_and(|cs| cs.iter().any(|x| ct_eq(x, &c))))
+                .then_some(h)
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Hold the seats of the bundle in force of an accord lineage, as
     /// `(issuer's genesis thumbprint, seated key)`: way (c) of the key check
     /// (CC 2.6.1.7, CC 2.6.1.11). A recovery or a rotation by bundle seats a
@@ -575,12 +628,20 @@ impl KeyRecordDirectory {
     /// only ones the guard reads. A statement filed under `kid` and signed by
     /// another key never speaks for `kid`'s roles (insertion defers checking).
     fn own_records(&self, kid: &Digest32, depth: usize) -> Vec<KeyRecord> {
+        self.own_record_rows(kid, depth)
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    /// [`Self::own_records`] with each record's verified row.
+    fn own_record_rows(&self, kid: &Digest32, depth: usize) -> Vec<(VerifiedRow, KeyRecord)> {
         self.statements
             .get(kid)
             .map_or(&[][..], Vec::as_slice)
             .iter()
             .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)))
-            .filter_map(|s| valid_record(s, &self.scoped(kid, s, depth), kid).map(|(_, r)| r))
+            .filter_map(|s| valid_record(s, &self.scoped(kid, s, depth), kid))
             .collect()
     }
 
@@ -602,17 +663,32 @@ impl KeyRecordDirectory {
         })
     }
 
-    /// Whether the identity whose genesis key is `iss` is a person (`user`
-    /// or `accord_holder`) by its genesis key's own verified record; `None`
-    /// when none is held. Any such record naming a person role makes it one.
+    /// Whether the identity whose genesis key is `iss` is a person, by its
+    /// genesis key's own verified records; `None` when none is held.
+    ///
+    /// A key's type is what any record of it the reader holds states, and a
+    /// key a held record types `node` or `agent` founds no self (CC 2.4.1.1,
+    /// rc24 96dda2fb; CIRISConstitution 2026-12-20): such a key is no person
+    /// whatever else its records say. Otherwise it is a person where one of
+    /// its records is the genesis record of a self: typed `user` (or
+    /// `accord_holder`), carrying no `room`, its `author` its `sub` (rc24
+    /// 0465e0c1). `key-record-members` names no `author`, and only the key's
+    /// own statements are read here, so a record with no `author` is read as
+    /// the key's own; one whose `author` names another identity is not.
     fn is_person(&self, iss: &Digest32, depth: usize) -> Option<bool> {
-        let recs = self.own_records(iss, depth);
-        (!recs.is_empty()).then(|| {
-            recs.iter().any(|r| {
-                r.identity_type
-                    .iter()
-                    .any(|t| t == "user" || t == "accord_holder")
-            })
+        let rows = self.own_record_rows(iss, depth);
+        (!rows.is_empty()).then(|| {
+            let machine = rows
+                .iter()
+                .any(|(_, r)| r.identity_type.iter().any(|t| t == "node" || t == "agent"));
+            !machine
+                && rows.iter().any(|(row, r)| {
+                    r.room_key.is_none()
+                        && row.author.as_deref().is_none_or(|a| a == row.sub)
+                        && r.identity_type
+                            .iter()
+                            .any(|t| t == "user" || t == "accord_holder")
+                })
         })
     }
 
@@ -1110,6 +1186,10 @@ impl KeyDirectory for KeyRecordDirectory {
     fn identity_types_at(&self, kid: &Digest32, at: u64) -> Option<Vec<String>> {
         self.types_at(kid, at, 0)
     }
+
+    fn recovery_key_holders(&self, kid: &Digest32) -> Vec<Digest32> {
+        self.recovery_holders(kid)
+    }
 }
 
 /// The directory one level deeper, for a voice of a row a lookup is reading.
@@ -1479,6 +1559,100 @@ mod tests {
                 .pq_custody,
             None
         );
+    }
+
+    /// A key's type is what any held record of it states, and a key a held
+    /// record types `node` or `agent` founds no self; a self begins at a
+    /// `user` record with no `room` whose `author`, where carried, is its
+    /// `sub` (CC 2.4.1.1, rc24 96dda2fb and 0465e0c1; CIRISConstitution
+    /// 2026-12-20).
+    #[test]
+    fn a_node_record_outweighs_a_user_record() {
+        let k = key(1);
+        let kid = thumbprint(k.public_key());
+        let mut d = KeyRecordDirectory::new();
+        assert_eq!(d.is_person(&kid, 0), None);
+        d.insert(signed_record(&k, &k, &rec(&k, &["user"], None)))
+            .unwrap();
+        assert_eq!(d.is_person(&kid, 0), Some(true));
+        d.insert(signed_record(&k, &k, &rec(&k, &["node"], Some(T0 + 1000))))
+            .unwrap();
+        assert_eq!(d.is_person(&kid, 0), Some(false));
+
+        // A user record whose author names another identity begins no self.
+        let other = identity_ref(&thumbprint(key(2).public_key()));
+        let mut authored = rec(&k, &["user"], None);
+        if let Value::Map(m) = &mut authored {
+            m.push((t("author"), t(&other)));
+        }
+        let mut d = KeyRecordDirectory::new();
+        d.insert(signed_record(&k, &k, &authored)).unwrap();
+        assert_eq!(d.is_person(&kid, 0), Some(false));
+        // Its own author is its sub: it does.
+        let mut own = rec(&k, &["user"], None);
+        if let Value::Map(m) = &mut own {
+            m.push((t("author"), t(&identity_ref(&kid))));
+        }
+        d.insert(signed_record(&k, &k, &own)).unwrap();
+        assert_eq!(d.is_person(&kid, 0), Some(true));
+    }
+
+    /// A key a held commitment names, with a held record filed under the
+    /// committing holder, signs no row, whatever `iss` it states (CC
+    /// 2.6.1.7, rc24 4d8e7e11); the commitment of another key, or one held
+    /// for another holder, refuses nothing.
+    #[test]
+    fn a_recovery_key_signs_no_row() {
+        let holder = key(1);
+        let rk = key(5);
+        let h_ref = identity_ref(&thumbprint(holder.public_key()));
+        let rk_ref = identity_ref(&thumbprint(rk.public_key()));
+        let rk_rec = rec(&rk, &["user"], None);
+        let filed = sign_placed(
+            &rk,
+            &h_ref,
+            &rk_ref,
+            "scores",
+            KEY_RECORD_FAMILY,
+            &rk_rec,
+            vec![],
+        )
+        .unwrap();
+        let own = signed_record(&rk, &rk, &rk_rec);
+        let mut d = KeyRecordDirectory::new();
+        d.insert(filed.clone()).unwrap();
+        d.insert(own.clone()).unwrap();
+        assert!(matches!(verify_row_statement(&own, &d), Verdict::Valid(_)));
+
+        let other = key(6);
+        let wrong =
+            super::super::recovery::recovery_commitment(core::slice::from_ref(other.public_key()));
+        assert!(d.hold_recovery_commitment(&h_ref, wrong));
+        assert!(matches!(verify_row_statement(&own, &d), Verdict::Valid(_)));
+
+        let c = super::super::recovery::recovery_commitment(core::slice::from_ref(rk.public_key()));
+        let mut stranger = d.clone();
+        assert!(
+            stranger.hold_recovery_commitment(&identity_ref(&thumbprint(other.public_key())), c)
+        );
+        assert!(matches!(
+            verify_row_statement(&own, &stranger),
+            Verdict::Valid(_)
+        ));
+
+        assert!(!d.hold_recovery_commitment("not-an-identity", c));
+        assert!(d.hold_recovery_commitment(&h_ref, c));
+        // Its own record filed under the committing holder is its proof of
+        // possession, which a recovery cites: admitted.
+        let v = verify_row_statement(&filed, &d);
+        assert!(matches!(v, Verdict::Valid(_)), "{v:?}");
+        match verify_row_statement(&own, &d) {
+            Verdict::Invalid(i) => {
+                assert_eq!(i, Invalid::RecoveryKeyIsNotASigner);
+                assert_eq!(i.token(), Some("recovery_key_is_not_a_signer"));
+            },
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

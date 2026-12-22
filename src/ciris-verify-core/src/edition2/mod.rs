@@ -223,6 +223,13 @@ pub enum Invalid {
     /// directory proves the issuer's by a rotation chain from that genesis
     /// key ([`KeyDirectory::key_of`]; CC 2.6.1.7, CC 2.4.1.1, CC 3.1.3).
     KidNotOfIss,
+    /// `recovery_key_is_not_a_signer`: the signing key is a recovery key, one
+    /// a bundle on the reader's anchored line commits to, whose held record
+    /// is filed under the committing holder
+    /// ([`KeyDirectory::recovery_key_holders`]; CC 2.6.1.7, CC 4.2.6).
+    /// Refused whatever `iss` the statement states; the key's own
+    /// `key:record` filed under a committing holder is admitted.
+    RecoveryKeyIsNotASigner,
     /// `kid_not_of_iss`, detail `statement_after_revocation`: the signing key
     /// revoked itself (`key:revocation:v1` signed by the key, CC 2.4.1.1), and
     /// the statement's `asserted_at` is not before the key's effective
@@ -315,6 +322,7 @@ impl Invalid {
             Self::KidNotOfIss | Self::StatementAfterRevocation | Self::RotationAfterRevocation => {
                 Some("kid_not_of_iss")
             },
+            Self::RecoveryKeyIsNotASigner => Some("recovery_key_is_not_a_signer"),
             Self::ValidUntilNotAfterAssertedAt => Some("valid_until_not_after_asserted_at"),
             Self::BodyNumberUnrepresentable => Some("body_number_unrepresentable"),
             Self::DialHintMalformed => Some("dial_hint_malformed"),
@@ -547,6 +555,20 @@ pub trait KeyDirectory {
     fn identity_types_at(&self, kid: &Digest32, at: u64) -> Option<Vec<String>> {
         let _ = (kid, at);
         None
+    }
+
+    /// The holders (genesis thumbprints) that make `kid` a recovery key:
+    /// each committing holder whose commitment, in a bundle on the reader's
+    /// anchored line with its count met, is over `kid`, where a held record
+    /// of `kid` is filed under that holder's identity (CC 2.6.1.7, CC
+    /// 4.2.6). Empty: not a recovery key. Asked after the signature under
+    /// `kid` verified. A row statement such a key signs is refused,
+    /// [`Invalid::RecoveryKeyIsNotASigner`], whatever `iss` it states, but
+    /// its own `key:record` filed under a committing holder, read as its
+    /// proof of possession and cited by a recovery. The default knows none.
+    fn recovery_key_holders(&self, kid: &Digest32) -> Vec<Digest32> {
+        let _ = kid;
+        Vec::new()
     }
 }
 
@@ -1256,6 +1278,20 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     }
     pk.verify(&sig_structure(prot_bytes, payload_bytes), sig)
         .map_err(|_| Invalid::BadSignature)?;
+    // A recovery key signs no row, whatever `iss` it states (CC 2.6.1.7):
+    // its one statement is a recovery's, judged inside the bundle. Its own
+    // key record filed under a committing holder is not such a statement: it
+    // is the key's proof of possession, and a recovery cites it.
+    // The committing holder's commitment over `kid` is also what makes the
+    // key that holder's, so step 8 asks nothing more of that record.
+    let holders = keys.recovery_key_holders(&kid);
+    let recovery_record = !holders.is_empty()
+        && family == keys::KEY_RECORD_FAMILY
+        && identity_ref_thumbprint(&sub).is_some_and(|s| bool::from(s.ct_eq(&kid)))
+        && holders.iter().any(|h| bool::from(h.ct_eq(&iss_kid)));
+    if !holders.is_empty() && !recovery_record {
+        return Err(Invalid::RecoveryKeyIsNotASigner);
+    }
     // Its own revocation outranks any wait: no later row revives the key.
     if revoked {
         return Err(Invalid::StatementAfterRevocation);
@@ -1269,7 +1305,7 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     // The signing key is a key of `iss` (CC 2.6.1.7: `iss` names the
     // signer's genesis key, so it stays when the key rotates): the key `iss`
     // names, or one the directory proves the issuer's. Fail closed.
-    if !bool::from(kid.ct_eq(&iss_kid)) {
+    if !recovery_record && !bool::from(kid.ct_eq(&iss_kid)) {
         match keys.key_of_at(&kid, &iss_kid, asserted_at) {
             KeyOf::Yes => {},
             KeyOf::No => return Err(Invalid::KidNotOfIss),

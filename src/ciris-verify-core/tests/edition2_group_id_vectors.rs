@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
-use ciris_verify_core::edition2::group::{derive_group_id, group_ref, is_group_ref};
+use ciris_verify_core::edition2::group::{
+    derive_group_id, group_ref, group_ref_digest, is_group_ref,
+};
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
 
@@ -73,6 +75,10 @@ fn derivations() {
         let digest: [u8; 32] =
             sha2::Sha256::digest(hex::decode(d["input_hex"].as_str().unwrap()).unwrap()).into();
         assert_eq!(group_ref(&digest), got, "{id}");
+        // A family or community code's kid is that digest, not SHA-256 over
+        // the id's text (CC 2.6.8, rc24 c31dc103).
+        assert_eq!(group_ref_digest(&got), Some(digest), "{id}");
+        assert_eq!(group_ref_digest(&got[1..]), None, "{id}");
     }
     // CIRISConstitution's known answer, by value.
     let cc = ds.iter().find(|d| d["id"] == "cc_known_answer").unwrap();
