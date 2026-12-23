@@ -40,8 +40,11 @@
 //!   compared; its [`Compared::NotChecked`] names why. Never a pass.
 //! - [`BuildVerdict::Equal`]: both match.
 //!
-//! On iOS the code in memory is not compared: signing for distribution moves
-//! code, so the table's offsets do not describe the installed image.
+//! On iOS neither half can refute. Signing for distribution moves code, so the
+//! table's offsets do not describe the installed image and the code in memory
+//! is not compared. The store signs the file again and encrypts its `__TEXT`,
+//! so a file that differs is `not_checked` there and never `mismatched`: the
+//! difference is the platform's own and says nothing of a change.
 //!
 //! The blob's `target` is echoed beside [`crate::registry::current_target`]
 //! and compared with nothing: the caller chose the blob, and a blob of another
@@ -97,6 +100,9 @@ pub enum NotCheckedReason {
     ModuleFileReplaced,
     /// The module's file could not be read.
     ModuleFileUnreadable,
+    /// The file differs, on a platform that rewrites every installed file
+    /// (iOS: the store signs and encrypts it).
+    ModuleFileRewrittenByPlatform,
     /// The blob carries the function table's root and not the table.
     FunctionTableNotCarried,
     /// The module's mapped code, or its bounds, could not be found.
@@ -115,6 +121,7 @@ impl NotCheckedReason {
             Self::ModuleFileNotFound => "module_file_not_found",
             Self::ModuleFileReplaced => "module_file_replaced",
             Self::ModuleFileUnreadable => "module_file_unreadable",
+            Self::ModuleFileRewrittenByPlatform => "module_file_rewritten_by_platform",
             Self::FunctionTableNotCarried => "function_table_not_carried",
             Self::CodeNotFound => "code_not_found",
             Self::CodeNotReadable => "code_not_readable",
@@ -385,10 +392,21 @@ impl Measured {
     }
 }
 
+/// What a file of other bytes says on this platform (module docs).
+const FILE_DIFFERS: Compared = file_differs(cfg!(target_os = "ios"));
+
+const fn file_differs(platform_rewrites_files: bool) -> Compared {
+    if platform_rewrites_files {
+        Compared::NotChecked(NotCheckedReason::ModuleFileRewrittenByPlatform)
+    } else {
+        Compared::Mismatched
+    }
+}
+
 fn compare(manifest: &BinaryManifest, m: &Measured) -> RunningBuildReading {
     let file = match &m.file_hash {
         Ok(h) if bool::from(h.ct_eq(&manifest.binary_hash)) => Compared::Matched,
-        Ok(_) => Compared::Mismatched,
+        Ok(_) => FILE_DIFFERS,
         Err(why) => Compared::NotChecked(*why),
     };
     let (code, functions_matched) = match (&manifest.functions, &m.code) {
@@ -664,6 +682,17 @@ pub(crate) mod tests {
         ] {
             assert_eq!(verdict_of(file, code), want, "{file:?} {code:?}");
         }
+    }
+
+    /// Where the platform rewrites installed files a difference is no
+    /// refutation, and no pass either.
+    #[test]
+    fn a_file_the_platform_rewrites_is_not_checked() {
+        assert_eq!(file_differs(false), Compared::Mismatched);
+        let gap = file_differs(true);
+        assert_eq!(gap.token(), "not_checked:module_file_rewritten_by_platform");
+        let moved = Compared::NotChecked(NotCheckedReason::CodeMovedByPlatform);
+        assert_eq!(verdict_of(gap, moved), BuildVerdict::NotChecked);
     }
 
     #[test]
