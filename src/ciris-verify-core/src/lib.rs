@@ -121,6 +121,8 @@ pub mod parallel_race;
 pub mod play_integrity;
 #[cfg(feature = "host")]
 pub mod registry;
+#[cfg(feature = "host")]
+pub mod running_build;
 #[cfg(feature = "std")]
 pub mod security;
 /// §19 Holonomic substrate verifiers (CEG 1.0-RC11, CIRISVerify#78) — ALM
