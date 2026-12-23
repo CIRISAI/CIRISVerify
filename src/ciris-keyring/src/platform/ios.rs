@@ -458,6 +458,7 @@ impl SecureEnclaveSigner {
         use security_framework_sys::access_control::kSecAccessControlPrivateKeyUsage;
         use security_framework_sys::item::*;
 
+        let _creation = crate::keychain::creation();
         // Create access control: key usable when device unlocked, this device only,
         // with private key usage flag (required for Secure Enclave)
         let access_control = SecAccessControl::create_with_protection(
@@ -770,6 +771,7 @@ impl SecureEnclaveWrappedEd25519Signer {
 
     /// Ensure the SE ECIES wrapper key exists, creating it if needed.
     fn ensure_wrapper_key(&self) -> Result<(), KeyringError> {
+        let _creation = crate::keychain::creation();
         match self.query_wrapper_private_key() {
             Ok(_) => {
                 tracing::debug!(
@@ -1266,15 +1268,16 @@ mod tests {
     #[test]
     #[ignore = "Uses the login keychain of a real Mac"]
     fn mac_keychain_an_existing_signing_key_is_kept() {
-        use security_framework_sys::keychain_item::SecItemDelete;
-
-        let mut draw = [0u8; 8];
-        crate::mint_key_material(&mut draw, "a test alias").unwrap();
-        let alias = format!("ciris-verify-test-{}", hex::encode(draw));
+        let alias = crate::keychain::mac_tests::alias();
+        let made = crate::keychain::mac_tests::Made::default();
         let shared = format!("{alias}_ed25519_wrapper");
         let root = tempfile::tempdir().unwrap();
         let home = |name: &str| root.path().join(name);
-        let open = |dir| SecureEnclaveWrappedEd25519Signer::new(alias.clone(), dir).unwrap();
+        let open = |dir| {
+            let signer = SecureEnclaveWrappedEd25519Signer::new(alias.clone(), dir).unwrap();
+            made.note(&signer.wrapper_key_tag);
+            signer
+        };
 
         // What the version before this one left: the shared name, no id file.
         let before = SecureEnclaveWrappedEd25519Signer {
@@ -1284,7 +1287,11 @@ mod tests {
             cached_key: std::sync::RwLock::new(None),
             name_unknown: None,
         };
-        before.generate_wrapper_key().unwrap();
+        made.note(&shared);
+        {
+            let _creation = crate::keychain::creation();
+            before.generate_wrapper_key().unwrap();
+        }
         before.import_key(&[0x42; 32]).unwrap();
 
         let old = open(home("old"));
@@ -1303,12 +1310,5 @@ mod tests {
             open(home("old")).public_key().unwrap(),
             before.public_key().unwrap()
         );
-
-        for signer in [&old, &new] {
-            // SAFETY: the query outlives the call.
-            let status =
-                unsafe { SecItemDelete(signer.build_wrapper_key_query().as_concrete_TypeRef()) };
-            assert_eq!(status, 0);
-        }
     }
 }
