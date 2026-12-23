@@ -158,14 +158,14 @@ impl SecureEnclaveSecureBlobStorage {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn ensure_wrapper_key(&mut self) -> Result<(), KeyringError> {
         match self.query_wrapper_private_key() {
-            Ok(key) => {
+            Ok(_) => {
                 debug!(
                     tag = %self.wrapper_key_tag,
                     "SE ECIES wrapper key already exists"
                 );
-                // Where the key lives, read from the key itself: a key minted
-                // in the keychain fallback is not hardware-backed.
-                self.is_secure_enclave = key_in_secure_enclave(&key);
+                // Where the key lives, read from the item's attributes: a key
+                // minted in the keychain fallback is not hardware-backed.
+                self.is_secure_enclave = self.wrapper_in_secure_enclave();
                 Ok(())
             },
             Err(KeyringError::KeyNotFound { .. }) => {
@@ -260,6 +260,67 @@ impl SecureEnclaveSecureBlobStorage {
             }
 
             Ok(SecKey::wrap_under_create_rule(result as _))
+        }
+    }
+
+    /// Whether the wrapper key lives in the Secure Enclave, read from the
+    /// attributes the keychain stores beside it.
+    ///
+    /// The key itself is not asked. `SecKeyCopyAttributes` exports a key that
+    /// lives in the login keychain, and macOS asks the person for permission
+    /// first when another program created it, so opening a storage stood still
+    /// until somebody answered (CIRISVerify#411).
+    ///
+    /// Anything but a stored Secure Enclave token reads as "not in the
+    /// enclave": the claim is made only where the keychain states it.
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    fn wrapper_in_secure_enclave(&self) -> bool {
+        use core_foundation_sys::base::{CFEqual, CFGetTypeID, CFRelease, CFTypeRef};
+        use core_foundation_sys::dictionary::{
+            CFDictionaryGetTypeID, CFDictionaryGetValueIfPresent,
+        };
+        use security_framework_sys::item::*;
+        use security_framework_sys::keychain_item::SecItemCopyMatching;
+
+        // SAFETY: the query outlives the call. `result` is owned here and
+        // released once, after the value read from it (not retained) is last
+        // used. The constants are CFStrings the Security framework exports.
+        unsafe {
+            let mut query = self.build_wrapper_key_query();
+            query.set(
+                CFString::wrap_under_get_rule(kSecReturnAttributes).as_CFTypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            );
+            query.set(
+                CFString::wrap_under_get_rule(kSecMatchLimit).as_CFTypeRef(),
+                CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
+            );
+
+            let mut result: CFTypeRef = std::ptr::null();
+            let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
+            if status != 0 || result.is_null() {
+                debug!(
+                    tag = %self.wrapper_key_tag,
+                    status,
+                    "wrapper key attributes not returned; reported as not in the Secure Enclave"
+                );
+                if !result.is_null() {
+                    CFRelease(result);
+                }
+                return false;
+            }
+
+            let mut token: *const std::ffi::c_void = std::ptr::null();
+            let in_enclave = CFGetTypeID(result) == CFDictionaryGetTypeID()
+                && CFDictionaryGetValueIfPresent(result.cast(), kSecAttrTokenID.cast(), &mut token)
+                    != 0
+                && !token.is_null()
+                && CFEqual(
+                    token as CFTypeRef,
+                    kSecAttrTokenIDSecureEnclave as CFTypeRef,
+                ) != 0;
+            CFRelease(result);
+            in_enclave
         }
     }
 
@@ -495,38 +556,6 @@ impl SecureEnclaveSecureBlobStorage {
     #[must_use]
     pub fn superseded_legacy_keys(&self) -> &[crate::storage::SupersededLegacyKey] {
         &self.superseded
-    }
-}
-
-/// Whether `key` lives in the Secure Enclave: its `kSecAttrTokenID` is
-/// `kSecAttrTokenIDSecureEnclave`. Unknown is `false`.
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-fn key_in_secure_enclave(key: &SecKey) -> bool {
-    use core_foundation_sys::base::{CFEqual, CFRelease, CFTypeRef};
-    use core_foundation_sys::dictionary::CFDictionaryGetValueIfPresent;
-    use security_framework_sys::item::{kSecAttrTokenID, kSecAttrTokenIDSecureEnclave};
-    use security_framework_sys::key::SecKeyCopyAttributes;
-
-    // SAFETY: `key` is a live SecKey. The dictionary SecKeyCopyAttributes
-    // returns is owned here and released once, after the value read from it
-    // (not retained) is last used. The two constants are CFStrings the
-    // Security framework exports.
-    unsafe {
-        let attributes = SecKeyCopyAttributes(key.as_concrete_TypeRef());
-        if attributes.is_null() {
-            return false;
-        }
-        let mut token: *const std::ffi::c_void = std::ptr::null();
-        let present =
-            CFDictionaryGetValueIfPresent(attributes, kSecAttrTokenID.cast(), &mut token) != 0;
-        let in_enclave = present
-            && !token.is_null()
-            && CFEqual(
-                token as CFTypeRef,
-                kSecAttrTokenIDSecureEnclave as CFTypeRef,
-            ) != 0;
-        CFRelease(attributes as CFTypeRef);
-        in_enclave
     }
 }
 
