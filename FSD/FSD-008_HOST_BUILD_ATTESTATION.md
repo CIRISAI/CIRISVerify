@@ -291,7 +291,9 @@ row and no standing, and nothing in Level 1 calls it yet. It answers `equal`, `n
 - the code is read only inside the module's own mapped bounds, on ELF the executable segment
   holding verify's code, whose first byte is the base the blob's offsets count from (§6) on Linux
   and Android alike; an entry reaching outside is a mismatch and is not read;
-- on iOS the code is `not_checked:code_moved_by_platform`.
+- on iOS neither half can refute: the code is `not_checked:code_moved_by_platform`, and a file that
+  differs is `not_checked:module_file_rewritten_by_platform`, since the store signs it again and
+  encrypts its `__TEXT`.
 
 **Level 1 reads it from 26.3.0** where the host gives its manifest: `running_build::HostBuild` carries
 the blob and whether its row stands, as the host's store read it, through `set_host_build` in the
