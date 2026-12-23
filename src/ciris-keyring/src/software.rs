@@ -1522,9 +1522,8 @@ impl MutableEd25519Signer {
             if let Some(ref hw) = self.hardware_wrapper {
                 tracing::info!("Using SE-backed import (ECIES via Secure Enclave)");
 
-                // Delete existing key if any (ignore errors)
-                let _ = hw.delete_key();
-
+                // A key that is already here is replaced only by one that was
+                // sealed, opened again and written.
                 match hw.import_key(key_bytes) {
                     Ok(()) => {
                         // Get the public key to compute fingerprint
@@ -1548,6 +1547,9 @@ impl MutableEd25519Signer {
                         inner.set_hardware_marker(&fingerprint);
                         return Ok(());
                     },
+                    // The earlier key is still in this home, and the next start
+                    // would load it over a software copy of the new one.
+                    Err(e) if hw.key_exists() => return Err(e),
                     Err(e) => {
                         tracing::warn!(
                             error = %e,
