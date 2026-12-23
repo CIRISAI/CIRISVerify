@@ -77,6 +77,10 @@ call into the keyring returns only after the answer.
   without them the files cannot be opened.
 - **Opening** a storage reads the item's attributes and leaves the key alone.
   Reading or writing a blob uses the key and can bring up the prompt.
+- **Sealing** needs only the public half of the key, so it never asks. The
+  keyring therefore opens each secret once before it writes it: a question comes
+  while the person is there and not at the next start, and after a refusal
+  nothing is written and the earlier file stays.
 - **Waiting.** The keyring logs a line before the first use of each key.
   `ciris_keyring::keychain_wait()`, `ciris_verify_keychain_wait` in C and
   `keychain_wait()` in Python say, from another thread, that a call is waiting

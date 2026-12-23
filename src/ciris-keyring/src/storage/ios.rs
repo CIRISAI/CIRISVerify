@@ -467,9 +467,19 @@ impl SecureEnclaveSecureBlobStorage {
         Ok(())
     }
 
-    /// Encrypt data using ECIES with the wrapper key.
+    /// Encrypt data using ECIES with the wrapper key, and open it once before
+    /// it is handed on to be written ([`keychain::opened_once`]).
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
+        let sealed = self.seal(plaintext)?;
+        keychain::opened_once(&self.wrapper_key_tag, plaintext, sealed, |s| {
+            self.decrypt(s)
+        })
+    }
+
+    /// ECIES to the public half of the wrapper key.
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateEncryptedData;
 
         let _asking = keychain::asking(&self.wrapper_key_tag);
@@ -932,10 +942,14 @@ mod tests {
         // A home whose key is gone from the keychain is not reopened in the
         // software tier, and its blob is still there.
         a.delete_wrapper_key().unwrap();
+        let blob = home("a").join(format!("{alias}.seed.blob"));
+        let kept = std::fs::read(&blob).unwrap();
+        assert!(a.store("seed", b"not written").is_err());
+        assert_eq!(std::fs::read(&blob).unwrap(), kept);
         let reopened = crate::storage::create_platform_storage(&alias, home("a")).unwrap();
         assert!(reopened.load("seed").is_err());
         assert!(!home("a").join(format!("{alias}.master.key")).exists());
-        assert!(home("a").join(format!("{alias}.seed.blob")).exists());
+        assert_eq!(std::fs::read(&blob).unwrap(), kept);
 
         for storage in [&old, &a, &moved] {
             storage.delete_wrapper_key().unwrap();

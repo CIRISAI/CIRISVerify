@@ -383,8 +383,11 @@ writing a state uses the key, and there another program, or a build of the same 
 can wait on a keychain prompt; on a host with no one at the screen nobody answers it, and the call
 does not return. Such a host opens each store from one program. `ciris_keyring::keychain_wait`,
 asked from another thread, says that a call is waiting. Where the keychain does not give out the
-key, the store does not open, and no other key is made in its place. The Android and Apple tiers
-overwrite their plaintext copies of a state before they release them.
+key, the store does not open, and no other key is made in its place. Sealing needs no permission
+and opening can, so the Apple tier opens each sealed state once before it writes it: a key that may
+not be used refuses the write and leaves the earlier state. The Android and Apple tiers overwrite
+their plaintext copies of a state before they release them, except the copy the Security framework
+returns on Apple systems, which is released as it is.
 
 ### 5.2 Written atomically and durably
 

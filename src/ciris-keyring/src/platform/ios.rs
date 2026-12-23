@@ -975,8 +975,17 @@ impl SecureEnclaveWrappedEd25519Signer {
         Ok(())
     }
 
-    /// Encrypt data using the SE public key via ECIES.
+    /// Encrypt data using the SE public key via ECIES, and open it once before
+    /// it is handed on to be written ([`crate::keychain::opened_once`]).
     fn encrypt_with_se(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
+        let sealed = self.seal_with_se(plaintext)?;
+        crate::keychain::opened_once(&self.wrapper_key_tag, plaintext, sealed, |s| {
+            self.decrypt_with_se(s)
+        })
+    }
+
+    /// ECIES to the public half of the wrapper key.
+    fn seal_with_se(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateEncryptedData;
 
         let _asking = crate::keychain::asking(&self.wrapper_key_tag);
@@ -1104,33 +1113,13 @@ impl SecureEnclaveWrappedEd25519Signer {
             reason: format!("Failed to create storage directory: {e}"),
         })?;
 
-        let path = self.encrypted_key_path();
-
-        #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&path)
-                .map_err(|e| KeyringError::StorageFailed {
-                    reason: format!("Failed to create encrypted key file: {e}"),
-                })?;
-            file.write_all(&encrypted)
-                .map_err(|e| KeyringError::StorageFailed {
-                    reason: format!("Failed to write encrypted key: {e}"),
-                })?;
-        }
-
-        #[cfg(not(unix))]
-        {
-            std::fs::write(&path, &encrypted).map_err(|e| KeyringError::StorageFailed {
+        // Written beside the earlier key and renamed over it: a failure leaves
+        // the earlier one whole.
+        crate::storage::durable::write(&self.encrypted_key_path(), &encrypted).map_err(|e| {
+            KeyringError::StorageFailed {
                 reason: format!("Failed to write encrypted key: {e}"),
-            })?;
-        }
+            }
+        })?;
 
         // Cache the key
         let mut seed = [0u8; 32];

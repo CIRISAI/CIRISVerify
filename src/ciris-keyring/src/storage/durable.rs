@@ -20,7 +20,8 @@
 //! `fsync`) is not found by the probe.
 //!
 //! The tiers' `store` is unchanged. This module is reached through
-//! `SecureBlobStorage::store_durable` and `check_durable`.
+//! `SecureBlobStorage::store_durable` and `check_durable`, and by the import of
+//! the signing key on Apple systems.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

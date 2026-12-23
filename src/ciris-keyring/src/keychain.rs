@@ -150,6 +150,40 @@ pub(crate) fn query_error(tag: &str, status: i32, holds_files: bool) -> KeyringE
     }
 }
 
+/// `sealed`, once `open` has given `plaintext` back from it.
+///
+/// Sealing uses the public half of the wrapper key and needs nobody's
+/// permission. Opening uses the private half, and for a key another program
+/// made, macOS asks the person first. A secret sealed under such a key looked
+/// stored, and the question came at the next start, when a refusal lost it
+/// (CIRISVerify#411). So the backends open what they sealed before they write
+/// it: the question comes while the person is there and the caller still has
+/// the secret, and a refusal is an error that leaves the earlier file as it is.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] if the sealed bytes do not open to
+/// `plaintext`.
+pub(crate) fn opened_once(
+    tag: &str,
+    plaintext: &[u8],
+    sealed: Vec<u8>,
+    open: impl FnOnce(&[u8]) -> Result<Vec<u8>, KeyringError>,
+) -> Result<Vec<u8>, KeyringError> {
+    let failed = |why: String| KeyringError::StorageFailed {
+        reason: format!(
+            "a secret sealed under {tag} did not open again, so it was not written: {why}"
+        ),
+    };
+    let mut opened = open(&sealed).map_err(|e| failed(e.to_string()))?;
+    let same = opened == plaintext;
+    opened.fill(0);
+    if same {
+        Ok(sealed)
+    } else {
+        Err(failed("it opened to other bytes".into()))
+    }
+}
+
 /// A call that is waiting for the keychain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeychainWait {
@@ -360,6 +394,27 @@ mod tests {
         for status in [-25308, -25293, -128, -25291, 0] {
             assert!(!absent(status, false), "{status}");
             assert!(!absent(status, true), "{status}");
+        }
+    }
+
+    #[test]
+    fn only_what_opened_again_is_handed_on_to_be_written() {
+        let ok = opened_once("k", b"secret", b"sealed".to_vec(), |sealed| {
+            assert_eq!(sealed, b"sealed");
+            Ok(b"secret".to_vec())
+        });
+        assert_eq!(ok.unwrap(), b"sealed");
+        let refused = opened_once("k", b"secret", b"sealed".to_vec(), |_| {
+            Err(KeyringError::HardwareError {
+                reason: "the person refused".into(),
+            })
+        });
+        let other = opened_once("k", b"secret", b"sealed".to_vec(), |_| Ok(b"else".to_vec()));
+        for answer in [refused, other] {
+            assert!(
+                matches!(answer, Err(KeyringError::StorageFailed { .. })),
+                "{answer:?}"
+            );
         }
     }
 
