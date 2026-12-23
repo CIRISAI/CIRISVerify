@@ -287,7 +287,7 @@ pub use platform::{create_hardware_signer, create_software_signer};
 pub use platform::{detect_hardware_type, MaxTier, PlatformCapabilities};
 
 #[cfg(feature = "fs")]
-pub use keychain::{keychain_wait, KeychainWait};
+pub use keychain::{erase_home_keys, keychain_wait, ErasedKeys, KeychainWait};
 
 #[cfg(feature = "fs")]
 pub use storage::create_platform_storage;
