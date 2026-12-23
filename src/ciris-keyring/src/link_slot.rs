@@ -972,7 +972,8 @@ impl Inner {
         if let Err(moved) = self.in_place() {
             drop(key);
             drop(s);
-            self.load_into(e);
+            // Read again at the next hold, not from what stands there now.
+            e.live = Live::Unloaded;
             return Err(moved);
         }
         let state = s.save();
@@ -1372,6 +1373,9 @@ impl LinkSlots {
             return Err(LinkSlotError::NotDurable);
         }
         let mut index = lock(&self.inner.index)?;
+        // Before the directory is listed: a listing that fails, or one of
+        // another directory, says nothing of this store's slots.
+        self.inner.in_place()?;
         if index.slots.contains_key(&name) {
             return Err(LinkSlotError::SlotExists);
         }
@@ -1385,7 +1389,6 @@ impl LinkSlots {
         if index.unlinked.contains_key(&name) {
             return Err(LinkSlotError::Busy);
         }
-        self.inner.in_place()?;
         let secret = Secret::trade(half.as_bytes(), theirs).map_err(LinkSlotError::Link)?;
         drop(half);
         if !index.name_recorded {

@@ -702,6 +702,33 @@ fn a_store_whose_directory_moved_writes_nothing() {
     assert!(store.remove(BOB).unwrap().existed);
 }
 
+/// A session that settles while its store's directory is elsewhere releases no
+/// key and stores nothing; back at its path the pair is in step.
+#[cfg(unix)]
+#[test]
+fn a_session_settling_in_a_moved_store_releases_nothing() {
+    let p = traded();
+    let offer = p.a.hold(BOB).unwrap().unwrap().offer().unwrap();
+    let mut answer = p.b.hold_to_answer(ALICE).unwrap().into_slot().unwrap();
+    let f_r = answer.fresh().unwrap();
+    let (r_attempt, proof_r) = answer.answer(offer.fresh(), &X, REST).unwrap();
+    let (i_attempt, _proof_i) = offer.open(&f_r, &X, REST).unwrap();
+
+    let before = file_names(p.a_dir.path());
+    let moved = p.a_dir.path().with_extension("moved");
+    std::fs::rename(p.a_dir.path(), &moved).unwrap();
+    assert_eq!(
+        i_attempt.settle(&proof_r).err(),
+        Some(LinkSlotError::StoreMoved)
+    );
+    assert!(!p.a_dir.path().exists());
+    std::fs::rename(&moved, p.a_dir.path()).unwrap();
+    assert_eq!(file_names(p.a_dir.path()), before);
+
+    drop(r_attempt);
+    assert_eq!(handshake(&p.a, ALICE, &p.b, BOB, Lose::default()), IN_STEP);
+}
+
 /// A slot gives out one hold at a time (FSD-009 §5.4), and a removal waits
 /// for none.
 #[test]
