@@ -69,9 +69,11 @@ All programs of one user share the login keychain. When a program uses a key
 that another program made, macOS asks the person at the computer first, and the
 call into the keyring returns only after the answer.
 
-- **Names.** On macOS a wrapper key's name ends in a random id that is kept
-  beside the encrypted files (`<alias>.blob_ecies_wrapper_id`,
-  `<alias>.ed25519_wrapper_id`), so each home has its own keys. A home that
+- **Names.** On macOS a wrapper key's name is `ciris_blob_ecies_wrapper.<id>` or
+  `ciris_ed25519_wrapper.<id>`, with a random id that is kept beside the
+  encrypted files (`<alias>.blob_ecies_wrapper_id`,
+  `<alias>.ed25519_wrapper_id`). Each home has its own keys, and the name, which
+  every program of the user can read, does not carry the alias. A home that
   already held encrypted files keeps the shared name they were written under.
   Keep the id files with the encrypted files when a home is copied or moved:
   without them the files cannot be opened.
@@ -81,13 +83,18 @@ call into the keyring returns only after the answer.
   keyring therefore opens each secret once before it writes it: a question comes
   while the person is there and not at the next start, and after a refusal
   nothing is written and the earlier file stays.
-- **Waiting.** The keyring logs a line before the first use of each key.
+- **Waiting.** The keyring logs a warning once a call has waited two seconds for
+  an answer.
   `ciris_keyring::keychain_wait()`, `ciris_verify_keychain_wait` in C and
   `keychain_wait()` in Python say, from another thread, that a call is waiting
   and for how long. An app can then tell the person that macOS needs an answer.
 - **No answer, or a refusal, is not "no key".** A new key is made only where the
   keychain says that there is none. On any other error the storage does not open
   and nothing is written in its place (CIRISVerify#411).
+- **Erasing.** `ciris_keyring::erase_home_keys(dir)` removes the keys that belong
+  to one directory, by its id files. Call it before the files are deleted; what
+  the keys protect cannot be opened afterwards. A shared key stays, because other
+  homes may need it.
 
 ## The hardware-class taxonomy
 

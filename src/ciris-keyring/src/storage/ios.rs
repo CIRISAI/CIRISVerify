@@ -16,7 +16,7 @@
 //! ┌─────────────────────────────────────┐
 //! │  Secure Enclave (P-256)             │
 //! │  Tag: {alias}_blob_ecies_wrapper    │
-//! │  (macOS: .{id of this home})        │
+//! │  (macOS: ciris_….{id of this home}) │
 //! │  ECIES encrypt (public) / decrypt   │
 //! └──────────────┬──────────────────────┘
 //!                │ SecKeyCreateDecryptedData
@@ -112,7 +112,7 @@ impl SecureEnclaveSecureBlobStorage {
 
         let wrapper_key_tag = keychain::wrapper_tag(
             &alias,
-            "_blob_ecies_wrapper",
+            keychain::BLOB_WRAPPER,
             &storage_dir,
             holds_blobs(&alias, &storage_dir),
             keychain::NAME_PER_HOME,
@@ -1001,6 +1001,19 @@ mod tests {
         assert_eq!(names.len(), 9);
         for name in &names {
             assert_eq!(keychain::mac_tests::keys_named(name), 1, "{name}");
+        }
+
+        // Erasing one home removes its key and no other.
+        let done = keychain::erase_home_keys(&root.path().join("one")).unwrap();
+        assert_eq!(
+            (done.removed, done.failed.len()),
+            (1, 0),
+            "{:?}",
+            done.failed
+        );
+        for name in &names {
+            let left = isize::from(*name != one.wrapper_key_tag);
+            assert_eq!(keychain::mac_tests::keys_named(name), left, "{name}");
         }
     }
 }

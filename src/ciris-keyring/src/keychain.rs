@@ -22,6 +22,14 @@ pub(crate) const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 /// keychain, where Secure Enclave keys live.
 pub(crate) const ERR_SEC_MISSING_ENTITLEMENT: i32 = -34018;
 
+/// The name of a blob storage's wrapper key ends in this.
+pub(crate) const BLOB_WRAPPER: &str = "_blob_ecies_wrapper";
+
+/// The name of the signing key's wrapper key ends in this.
+pub(crate) const SIGNING_WRAPPER: &str = "_ed25519_wrapper";
+
+const SUFFIXES: [&str; 2] = [BLOB_WRAPPER, SIGNING_WRAPPER];
+
 /// Whether each home has its own name in the keychain. On macOS every program
 /// of a user shares one login keychain. An iOS app has its own.
 pub(crate) const NAME_PER_HOME: bool = cfg!(target_os = "macos");
@@ -29,7 +37,9 @@ pub(crate) const NAME_PER_HOME: bool = cfg!(target_os = "macos");
 /// The name (application tag) of the wrapper key that protects `alias`'s files
 /// in `storage_dir`.
 ///
-/// - A home with an id file: `{alias}{suffix}.{id}`.
+/// - A home with an id file: `ciris{suffix}.{id}`. The alias is left out: a
+///   node's alias carries its person's name, and the keychain lists the names of
+///   its items to every program of the user.
 /// - A home without one that already holds encrypted files (`holds_files`):
 ///   `{alias}{suffix}`, the shared name those files were encrypted under.
 /// - A new home: an id is drawn, stored, and used from then on.
@@ -53,17 +63,24 @@ pub(crate) fn wrapper_tag(
     }
     let path = id_path(alias, suffix, storage_dir);
     if let Some(id) = read_id(&path)? {
-        return Ok(format!("{shared}.{id}"));
+        return Ok(home_tag(suffix, &id));
     }
     if holds_files {
         return Ok(shared);
     }
-    let id = store_new_id(&path)?;
-    Ok(format!("{shared}.{id}"))
+    Ok(home_tag(suffix, &store_new_id(&path)?))
+}
+
+fn home_tag(suffix: &str, id: &str) -> String {
+    format!("ciris{suffix}.{id}")
 }
 
 fn id_path(alias: &str, suffix: &str, storage_dir: &Path) -> PathBuf {
-    storage_dir.join(format!("{alias}.{}_id", suffix.trim_start_matches('_')))
+    storage_dir.join(format!("{alias}{}", id_file_ending(suffix)))
+}
+
+fn id_file_ending(suffix: &str) -> String {
+    format!(".{}_id", suffix.trim_start_matches('_'))
 }
 
 fn read_id(path: &Path) -> Result<Option<String>, KeyringError> {
@@ -122,6 +139,98 @@ fn store_new_id(path: &Path) -> Result<String, KeyringError> {
             read_id(path)?.ok_or_else(|| failed("read back", e))
         },
         Err(e) => Err(failed("store", e)),
+    }
+}
+
+/// What [`erase_home_keys`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ErasedKeys {
+    /// How many keys were removed from the keychain.
+    pub removed: usize,
+    /// One line for each key that may still be there, and why.
+    pub failed: Vec<String>,
+}
+
+/// Remove from the keychain the wrapper keys that belong to `storage_dir`.
+///
+/// **What those keys protect cannot be opened afterwards.** Call it when the
+/// secrets in that directory are being erased, before its files are deleted:
+/// the id files in it say which keys are its own. It reads that one directory
+/// and none below it, and it deletes no file.
+///
+/// A home from before homes had names of their own holds no id file, and its key
+/// stays: other homes on the same Mac may still need the shared one. On
+/// platforms without a keychain there is nothing to remove.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] if the directory cannot be read. A directory
+/// that is not there holds no keys.
+pub fn erase_home_keys(storage_dir: &Path) -> Result<ErasedKeys, KeyringError> {
+    let _creation = creation();
+    erase_with(storage_dir, delete_item)
+}
+
+fn erase_with(
+    storage_dir: &Path,
+    mut delete: impl FnMut(&str) -> i32,
+) -> Result<ErasedKeys, KeyringError> {
+    let failed = |e: std::io::Error| KeyringError::StorageFailed {
+        reason: format!("cannot list {}: {e}", storage_dir.display()),
+    };
+    let mut done = ErasedKeys::default();
+    let entries = match std::fs::read_dir(storage_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(done),
+        Err(e) => return Err(failed(e)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(failed)?;
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|name| {
+            SUFFIXES
+                .into_iter()
+                .find(|suffix| name.ends_with(&id_file_ending(suffix)))
+        }) else {
+            continue;
+        };
+        let tag = match read_id(&entry.path()) {
+            Ok(Some(id)) => home_tag(suffix, &id),
+            Ok(None) => continue,
+            Err(e) => {
+                done.failed.push(e.to_string());
+                continue;
+            },
+        };
+        // One name can hold more than one key; the keychain says when none is
+        // left.
+        loop {
+            match delete(&tag) {
+                0 => done.removed += 1,
+                ERR_SEC_ITEM_NOT_FOUND => break,
+                status => {
+                    done.failed.push(format!("{tag}: OSStatus {status}"));
+                    break;
+                },
+            }
+        }
+    }
+    Ok(done)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+fn delete_item(_tag: &str) -> i32 {
+    ERR_SEC_ITEM_NOT_FOUND
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn delete_item(tag: &str) -> i32 {
+    let _asking = asking(tag);
+    let query = item::named(tag);
+    // SAFETY: the query outlives the call.
+    unsafe {
+        security_framework_sys::keychain_item::SecItemDelete(
+            core_foundation::base::TCFType::as_concrete_TypeRef(&query),
+        )
     }
 }
 
@@ -211,6 +320,8 @@ struct Asked {
     ticket: u64,
     key: String,
     since: Instant,
+    /// Whether the log says that this one is waiting.
+    reported: bool,
 }
 
 struct Asks {
@@ -218,13 +329,63 @@ struct Asks {
     open: Vec<Asked>,
     /// The keys whose first question has been logged.
     announced: Vec<String>,
+    /// Whether a thread is watching the open questions.
+    watched: bool,
 }
 
 static ASKS: Mutex<Asks> = Mutex::new(Asks {
     next_ticket: 0,
     open: Vec::new(),
     announced: Vec::new(),
+    watched: false,
 });
+
+/// A keychain call that takes this long is waiting for a person.
+const WAITS_FOR_A_PERSON: Duration = Duration::from_secs(2);
+
+/// Report each open question once it has waited `after`, until none is open.
+/// The thread that asked cannot say it: it is inside the call.
+fn watch(after: Duration, look_every: Duration, report: impl Fn(&str, Duration)) {
+    loop {
+        std::thread::sleep(look_every);
+        let mut due: Vec<(String, Duration)> = Vec::new();
+        {
+            let mut asks = ASKS.lock().unwrap_or_else(PoisonError::into_inner);
+            if asks.open.is_empty() {
+                asks.watched = false;
+                return;
+            }
+            // One call can ask more than once for its key; one report is enough.
+            let mut said: Vec<String> = asks
+                .open
+                .iter()
+                .filter(|asked| asked.reported)
+                .map(|asked| asked.key.clone())
+                .collect();
+            for asked in &mut asks.open {
+                let waited = asked.since.elapsed();
+                if waited >= after && !said.contains(&asked.key) {
+                    asked.reported = true;
+                    said.push(asked.key.clone());
+                    due.push((asked.key.clone(), waited));
+                }
+            }
+        }
+        for (key, waited) in due {
+            report(&key, waited);
+        }
+    }
+}
+
+fn warn_of_wait(key: &str, waited: Duration) {
+    tracing::warn!(
+        key,
+        waited_ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX),
+        "MACOS IS WAITING FOR AN ANSWER: it asks the person at this computer whether this program \
+         may use a key in the login keychain. The question can be behind other windows or the lock \
+         screen. Nothing continues here until it is answered"
+    );
+}
 
 /// The keychain call of this process that has waited longest, if one is
 /// waiting now.
@@ -262,7 +423,14 @@ pub(crate) fn asking(key: &str) -> Asking {
             ticket,
             key: key.to_string(),
             since: Instant::now(),
+            reported: false,
         });
+        if cfg!(target_os = "macos") && !asks.watched {
+            asks.watched = std::thread::Builder::new()
+                .name("ciris-keychain-wait".into())
+                .spawn(|| watch(WAITS_FOR_A_PERSON, Duration::from_millis(500), warn_of_wait))
+                .is_ok();
+        }
         let first = !asks.announced.iter().any(|k| k == key);
         if first {
             asks.announced.push(key.to_string());
@@ -290,7 +458,7 @@ impl Drop for Asking {
         };
         if let Some(asked) = closed {
             let waited = asked.since.elapsed();
-            if waited >= Duration::from_secs(2) {
+            if waited >= WAITS_FOR_A_PERSON {
                 tracing::info!(
                     key = %asked.key,
                     waited_ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX),
@@ -309,8 +477,6 @@ pub(crate) mod mac_tests {
 
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
-    use core_foundation::data::CFData;
-    use core_foundation::dictionary::CFMutableDictionary;
     use core_foundation::string::CFString;
     use core_foundation_sys::string::CFStringRef;
 
@@ -327,7 +493,9 @@ pub(crate) mod mac_tests {
 
     impl Made {
         pub(crate) fn note(&self, tag: &str) {
-            assert!(tag.starts_with("ciris-verify-test-"), "{tag}");
+            // A test's own alias, or a home's own id: never a name homes share.
+            let own = tag.starts_with("ciris-verify-test-") || tag.starts_with("ciris_");
+            assert!(own, "{tag}");
             self.0.lock().unwrap().insert(tag.to_string());
         }
 
@@ -338,18 +506,14 @@ pub(crate) mod mac_tests {
 
     impl Drop for Made {
         fn drop(&mut self) {
-            use security_framework_sys::keychain_item::SecItemDelete;
-
             for name in self
                 .0
                 .get_mut()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .iter()
             {
-                let query = named(name);
                 // Until none is left: a name can hold more than one key.
-                // SAFETY: the query outlives the call.
-                while unsafe { SecItemDelete(query.as_concrete_TypeRef()) } == 0 {}
+                while super::delete_item(name) == 0 {}
             }
         }
     }
@@ -365,7 +529,7 @@ pub(crate) mod mac_tests {
             static kSecMatchLimitAll: CFStringRef;
         }
 
-        let mut query = named(name);
+        let mut query = super::item::named(name);
         // SAFETY: the query outlives the call; `result` is owned here and
         // released once, after it is last read; the constants are CFStrings
         // the Security framework exports.
@@ -390,9 +554,19 @@ pub(crate) mod mac_tests {
             count
         }
     }
+}
+
+/// Keychain queries.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod item {
+    use core_foundation::base::TCFType;
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFMutableDictionary;
+    use core_foundation::string::CFString;
+    use core_foundation_sys::string::CFStringRef;
 
     /// A query for the keys under `name`.
-    fn named(name: &str) -> CFMutableDictionary {
+    pub(super) fn named(name: &str) -> CFMutableDictionary {
         use security_framework_sys::item::{kSecClass, kSecClassKey};
 
         extern "C" {
@@ -420,7 +594,7 @@ pub(crate) mod mac_tests {
 mod tests {
     use super::*;
 
-    const SUFFIX: &str = "_blob_ecies_wrapper";
+    const SUFFIX: &str = BLOB_WRAPPER;
 
     fn tag(dir: &Path, holds_files: bool) -> Result<String, KeyringError> {
         wrapper_tag("named_keys", SUFFIX, dir, holds_files, true)
@@ -431,7 +605,8 @@ mod tests {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (first, second) = (tag(a.path(), false).unwrap(), tag(b.path(), false).unwrap());
         assert_ne!(first, second);
-        assert!(first.starts_with("named_keys_blob_ecies_wrapper."));
+        // The name carries nothing of the alias, which can hold a person's name.
+        assert!(first.starts_with("ciris_blob_ecies_wrapper."), "{first}");
         // Reopened, before and after it holds files.
         assert_eq!(tag(a.path(), false).unwrap(), first);
         assert_eq!(tag(a.path(), true).unwrap(), first);
@@ -474,7 +649,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let of = |suffix| wrapper_tag("agent_signing", suffix, dir.path(), false, true).unwrap();
         let id = |name: &str| name.rsplit('.').next().unwrap().to_string();
-        assert_ne!(id(&of(SUFFIX)), id(&of("_ed25519_wrapper")));
+        assert_ne!(id(&of(SUFFIX)), id(&of(SIGNING_WRAPPER)));
     }
 
     #[test]
@@ -524,6 +699,46 @@ mod tests {
             assert!(!absent(status, false), "{status}");
             assert!(!absent(status, true), "{status}");
         }
+    }
+
+    #[test]
+    fn erasing_a_home_removes_its_own_keys_and_no_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = |alias, suffix| wrapper_tag(alias, suffix, dir.path(), false, true).unwrap();
+        let mut expected = vec![own("anna-node", SUFFIX), own("agent", SIGNING_WRAPPER)];
+        expected.sort();
+        // A home that still uses the shared name, a file that holds no id, and
+        // a directory below that is not this home's.
+        std::fs::write(dir.path().join("old.seed.blob"), b"sealed").unwrap();
+        std::fs::write(dir.path().join("bad.blob_ecies_wrapper_id"), b"?").unwrap();
+        let below = dir.path().join("below");
+        wrapper_tag("other", SUFFIX, &below, false, true).unwrap();
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+
+        // Every name holds two keys here.
+        let mut asked: Vec<String> = Vec::new();
+        let done = erase_with(dir.path(), |tag| {
+            asked.push(tag.to_string());
+            if asked.iter().filter(|t| *t == tag).count() <= 2 {
+                0
+            } else {
+                ERR_SEC_ITEM_NOT_FOUND
+            }
+        })
+        .unwrap();
+        assert_eq!(done.removed, 4);
+        assert_eq!(done.failed.len(), 1, "{:?}", done.failed);
+        asked.sort();
+        asked.dedup();
+        assert_eq!(asked, expected);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), files);
+
+        // A refusal is reported and ends the attempt on that key.
+        let refused = erase_with(dir.path(), |_| -128).unwrap();
+        assert_eq!((refused.removed, refused.failed.len()), (0, 3));
+        // No directory, no keys.
+        let none = erase_home_keys(&dir.path().join("absent")).unwrap();
+        assert_eq!(none, ErasedKeys::default());
     }
 
     #[test]
@@ -583,5 +798,29 @@ mod tests {
         assert!(mine("wait-test-inner").is_some());
         drop(inner);
         assert!(keychain_wait().is_none());
+
+        // A question that stays open is reported once, though the call asks for
+        // the same key twice; a short one is not.
+        let reports = Mutex::new(Vec::new());
+        let long = asking("wait-test-long");
+        let again = asking("wait-test-long");
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                watch(
+                    Duration::from_millis(60),
+                    Duration::from_millis(5),
+                    |key, waited| {
+                        assert!(waited >= Duration::from_millis(60));
+                        reports.lock().unwrap().push(key.to_string());
+                    },
+                );
+            });
+            drop(asking("wait-test-short"));
+            std::thread::sleep(Duration::from_millis(150));
+            drop(again);
+            std::thread::sleep(Duration::from_millis(30));
+            drop(long);
+        });
+        assert_eq!(*reports.lock().unwrap(), ["wait-test-long"]);
     }
 }

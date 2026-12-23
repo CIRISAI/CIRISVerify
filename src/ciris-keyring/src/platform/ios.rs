@@ -683,7 +683,7 @@ impl HardwareSigner for SecureEnclaveSigner {
 /// ┌─────────────────────────────────────┐
 /// │  Secure Enclave (P-256)             │
 /// │  Tag: {alias}_ed25519_wrapper       │
-/// │  (macOS: .{id of this home})        │
+/// │  (macOS: ciris_….{id of this home}) │
 /// │  ECIES encrypt (public) / decrypt   │
 /// └──────────────┬──────────────────────┘
 ///                │ SecKeyCreateDecryptedData
@@ -727,7 +727,7 @@ impl SecureEnclaveWrappedEd25519Signer {
         storage_dir: std::path::PathBuf,
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
-        const SUFFIX: &str = "_ed25519_wrapper";
+        const SUFFIX: &str = crate::keychain::SIGNING_WRAPPER;
         let holds_key = storage_dir.join(format!("{alias}.ed25519.enc")).exists();
         let (wrapper_key_tag, name_unknown) = match crate::keychain::wrapper_tag(
             &alias,
