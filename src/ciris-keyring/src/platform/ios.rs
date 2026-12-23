@@ -1270,4 +1270,56 @@ mod tests {
         assert!(!signer.key_exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// The signing key of a home made before homes had their own names is
+    /// still that home's key, and a new home gets its own (CIRISVerify#411).
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Uses the login keychain of a real Mac"]
+    fn mac_keychain_an_existing_signing_key_is_kept() {
+        use security_framework_sys::keychain_item::SecItemDelete;
+
+        let mut draw = [0u8; 8];
+        crate::mint_key_material(&mut draw, "a test alias").unwrap();
+        let alias = format!("ciris-verify-test-{}", hex::encode(draw));
+        let shared = format!("{alias}_ed25519_wrapper");
+        let root = tempfile::tempdir().unwrap();
+        let home = |name: &str| root.path().join(name);
+        let open = |dir| SecureEnclaveWrappedEd25519Signer::new(alias.clone(), dir).unwrap();
+
+        // What the version before this one left: the shared name, no id file.
+        let before = SecureEnclaveWrappedEd25519Signer {
+            wrapper_key_tag: shared.clone(),
+            storage_dir: home("old"),
+            alias: alias.clone(),
+            cached_key: std::sync::RwLock::new(None),
+            name_unknown: None,
+        };
+        before.generate_wrapper_key().unwrap();
+        before.import_key(&[0x42; 32]).unwrap();
+
+        let old = open(home("old"));
+        assert_eq!(old.wrapper_key_tag, shared);
+        assert_eq!(old.public_key().unwrap(), before.public_key().unwrap());
+
+        let new = open(home("new"));
+        assert_ne!(new.wrapper_key_tag, shared);
+        assert!(!new.key_exists());
+        new.import_key(&[0x43; 32]).unwrap();
+        assert_eq!(
+            open(home("new")).public_key().unwrap(),
+            new.public_key().unwrap()
+        );
+        assert_eq!(
+            open(home("old")).public_key().unwrap(),
+            before.public_key().unwrap()
+        );
+
+        for signer in [&old, &new] {
+            // SAFETY: the query outlives the call.
+            let status =
+                unsafe { SecItemDelete(signer.build_wrapper_key_query().as_concrete_TypeRef()) };
+            assert_eq!(status, 0);
+        }
+    }
 }

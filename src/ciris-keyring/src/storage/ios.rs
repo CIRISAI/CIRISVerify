@@ -881,4 +881,64 @@ mod tests {
         // Cleanup
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A home made before homes had their own names opens as before, two new
+    /// homes under the same alias have two keys, and a moved home keeps its
+    /// own (CIRISVerify#411). Every key is made by this process under an alias
+    /// of its own, so macOS has nothing to ask.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Uses the login keychain of a real Mac"]
+    fn mac_keychain_existing_homes_open_and_new_homes_have_their_own_key() {
+        let mut draw = [0u8; 8];
+        crate::mint_key_material(&mut draw, "a test alias").unwrap();
+        let alias = format!("ciris-verify-test-{}", hex::encode(draw));
+        let shared = format!("{alias}_blob_ecies_wrapper");
+        let root = tempfile::tempdir().unwrap();
+        let home = |name: &str| root.path().join(name);
+        let open = |dir: PathBuf| SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+
+        // What the version before this one left: the shared name, no id file.
+        std::fs::create_dir_all(home("old")).unwrap();
+        let mut before = SecureEnclaveSecureBlobStorage {
+            alias: alias.clone(),
+            storage_dir: home("old"),
+            wrapper_key_tag: shared.clone(),
+            is_secure_enclave: false,
+            superseded: Vec::new(),
+        };
+        before.generate_wrapper_key().unwrap();
+        before.store("seed", b"from before").unwrap();
+
+        let old = open(home("old"));
+        assert_eq!(old.wrapper_key_tag, shared);
+        assert_eq!(old.load("seed").unwrap(), b"from before");
+        assert_eq!(old.is_secure_enclave, before.is_secure_enclave);
+
+        let (a, b) = (open(home("a")), open(home("b")));
+        assert_ne!(a.wrapper_key_tag, shared);
+        assert_ne!(a.wrapper_key_tag, b.wrapper_key_tag);
+        a.store("seed", b"of a").unwrap();
+        b.store("seed", b"of b").unwrap();
+        assert_eq!(open(home("a")).load("seed").unwrap(), b"of a");
+
+        std::fs::rename(home("b"), home("moved")).unwrap();
+        let moved = open(home("moved"));
+        assert_eq!(moved.wrapper_key_tag, b.wrapper_key_tag);
+        assert_eq!(moved.load("seed").unwrap(), b"of b");
+        // The new homes left the old one's key alone.
+        assert_eq!(open(home("old")).load("seed").unwrap(), b"from before");
+
+        // A home whose key is gone from the keychain is not reopened in the
+        // software tier, and its blob is still there.
+        a.delete_wrapper_key().unwrap();
+        let reopened = crate::storage::create_platform_storage(&alias, home("a")).unwrap();
+        assert!(reopened.load("seed").is_err());
+        assert!(!home("a").join(format!("{alias}.master.key")).exists());
+        assert!(home("a").join(format!("{alias}.seed.blob")).exists());
+
+        for storage in [&old, &a, &moved] {
+            storage.delete_wrapper_key().unwrap();
+        }
+    }
 }
