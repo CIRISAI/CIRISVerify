@@ -406,9 +406,8 @@ impl SecureEnclaveSigner {
             let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
 
             if status != 0 || result.is_null() {
-                return Err(KeyringError::KeyNotFound {
-                    alias: self.key_tag.clone(),
-                });
+                // This signer keeps no file that would tell of an earlier key.
+                return Err(crate::keychain::query_error(&self.key_tag, status, false));
             }
 
             Ok(SecKey::wrap_under_create_rule(result as _))
@@ -683,6 +682,7 @@ impl HardwareSigner for SecureEnclaveSigner {
 /// ┌─────────────────────────────────────┐
 /// │  Secure Enclave (P-256)             │
 /// │  Tag: {alias}_ed25519_wrapper       │
+/// │  (macOS: .{id of this home})        │
 /// │  ECIES encrypt (public) / decrypt   │
 /// └──────────────┬──────────────────────┘
 ///                │ SecKeyCreateDecryptedData
@@ -702,6 +702,9 @@ pub struct SecureEnclaveWrappedEd25519Signer {
     alias: String,
     /// Cached decrypted Ed25519 signing key (avoids repeated SE decryption)
     cached_key: std::sync::RwLock<Option<ed25519_dalek::SigningKey>>,
+    /// Why the wrapper key's name is not known, where it is not. The key then
+    /// cannot be asked for, and none is created.
+    name_unknown: Option<String>,
 }
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -709,6 +712,11 @@ impl SecureEnclaveWrappedEd25519Signer {
     /// Create a new SE-wrapped Ed25519 signer.
     ///
     /// Generates the SE wrapper key if it doesn't exist.
+    ///
+    /// A home that already holds an encrypted key gets its signer even where
+    /// the keychain does not give out the wrapper key now (it is locked, or
+    /// the person refused). The signer then reports that key as present, each
+    /// use asks again, and no other key is made in its place (CIRISVerify#411).
     ///
     /// # Arguments
     /// * `alias` - Key alias (used for file name and SE key tag)
@@ -718,17 +726,39 @@ impl SecureEnclaveWrappedEd25519Signer {
         storage_dir: std::path::PathBuf,
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
-        let wrapper_key_tag = format!("{alias}_ed25519_wrapper");
+        const SUFFIX: &str = "_ed25519_wrapper";
+        let holds_key = storage_dir.join(format!("{alias}.ed25519.enc")).exists();
+        let (wrapper_key_tag, name_unknown) = match crate::keychain::wrapper_tag(
+            &alias,
+            SUFFIX,
+            &storage_dir,
+            holds_key,
+            crate::keychain::NAME_PER_HOME,
+        ) {
+            Ok(tag) => (tag, None),
+            Err(e) if holds_key => (format!("{alias}{SUFFIX}"), Some(e.to_string())),
+            Err(e) => return Err(e),
+        };
 
         let signer = Self {
             wrapper_key_tag,
             storage_dir,
             alias,
             cached_key: std::sync::RwLock::new(None),
+            name_unknown,
         };
 
         // Ensure the SE wrapper key exists
-        signer.ensure_wrapper_key()?;
+        if let Err(e) = signer.ensure_wrapper_key() {
+            if !holds_key {
+                return Err(e);
+            }
+            tracing::warn!(
+                alias = %signer.alias,
+                error = %e,
+                "this home holds an encrypted signing key and its wrapper key is not available                  now; the key is kept and no other is created"
+            );
+        }
 
         Ok(signer)
     }
@@ -792,6 +822,12 @@ impl SecureEnclaveWrappedEd25519Signer {
         use security_framework_sys::item::*;
         use security_framework_sys::keychain_item::SecItemCopyMatching;
 
+        if let Some(reason) = &self.name_unknown {
+            return Err(KeyringError::StorageFailed {
+                reason: reason.clone(),
+            });
+        }
+        let _asking = crate::keychain::asking(&self.wrapper_key_tag);
         unsafe {
             let mut query = self.build_wrapper_key_query();
             query.set(
@@ -807,9 +843,11 @@ impl SecureEnclaveWrappedEd25519Signer {
             let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
 
             if status != 0 || result.is_null() {
-                return Err(KeyringError::KeyNotFound {
-                    alias: self.wrapper_key_tag.clone(),
-                });
+                return Err(crate::keychain::query_error(
+                    &self.wrapper_key_tag,
+                    status,
+                    self.key_exists(),
+                ));
             }
 
             Ok(SecKey::wrap_under_create_rule(result as _))
@@ -850,6 +888,8 @@ impl SecureEnclaveWrappedEd25519Signer {
     /// Inner key generation: `use_se=true` for Secure Enclave, `false` for regular keychain.
     fn generate_wrapper_key_inner(&self, use_se: bool) -> Result<(), KeyringError> {
         use security_framework_sys::item::*;
+
+        let _asking = crate::keychain::asking(&self.wrapper_key_tag);
 
         let tag = CFData::from_buffer(self.wrapper_key_tag.as_bytes());
 
@@ -939,6 +979,7 @@ impl SecureEnclaveWrappedEd25519Signer {
     fn encrypt_with_se(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateEncryptedData;
 
+        let _asking = crate::keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let public_key = private_key
             .public_key()
@@ -977,6 +1018,7 @@ impl SecureEnclaveWrappedEd25519Signer {
     fn decrypt_with_se(&self, ciphertext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateDecryptedData;
 
+        let _asking = crate::keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let ciphertext_cf = CFData::from_buffer(ciphertext);
         let mut error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();

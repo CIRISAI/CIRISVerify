@@ -867,6 +867,27 @@ pub fn restore_stranded_software_key(alias: &str, storage_dir: &std::path::Path)
     restored
 }
 
+/// Refuse the software tier to an alias whose keys live in the platform's
+/// secure element, on a platform that has one: a software master written now
+/// would be the tier every later open picks, and the keys would stay unread
+/// (CIRISVerify#411).
+#[cfg(feature = "fs")]
+fn refuse_software_over_secure_element(
+    alias: &str,
+    existing: ExistingTier,
+    platform_has_secure_element: bool,
+) -> Result<(), KeyringError> {
+    if platform_has_secure_element && existing == ExistingTier::PlatformSecureElement {
+        return Err(KeyringError::StorageFailed {
+            reason: format!(
+                "the keys of {alias} live in the platform's secure element or keychain, which \
+                 did not open; refusing to start a software store beside them"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Open the secure storage for `alias`, **in the tier its keys already live
 /// in** (CIRISVerify#311).
 ///
@@ -927,8 +948,9 @@ pub fn create_platform_storage(
         },
         ExistingTier::PlatformSecureElement | ExistingTier::None => {},
     }
+    let existing = existing_tier(&alias, &storage_dir);
     #[cfg(feature = "tpm-plugin")]
-    let skip_plugin = existing_tier(&alias, &storage_dir) == ExistingTier::PlatformSecureElement;
+    let skip_plugin = existing == ExistingTier::PlatformSecureElement;
 
     // Runtime-loaded TPM plugin (CIRISVerify#130/#141) — the keyring's sole TPM
     // backend as of v8.0.0. TPM custody works wherever the plugin .so + a device
@@ -1015,6 +1037,16 @@ pub fn create_platform_storage(
             },
         }
     }
+
+    refuse_software_over_secure_element(
+        &alias,
+        existing,
+        cfg!(any(
+            target_os = "android",
+            target_os = "ios",
+            target_os = "macos"
+        )),
+    )?;
 
     // Fall back to software storage
     tracing::info!(
@@ -1189,6 +1221,22 @@ mod tests {
         assert_eq!(existing_tier("a", dir.path()), ExistingTier::PluginTpm);
         // Another alias's files never count.
         assert_eq!(existing_tier("b", dir.path()), ExistingTier::None);
+    }
+
+    #[test]
+    fn no_software_store_is_started_beside_secure_element_keys() {
+        use ExistingTier::{None, PlatformSecureElement, PluginTpm, Software};
+        let refused = |tier, has| refuse_software_over_secure_element("a", tier, has).is_err();
+        assert!(refused(PlatformSecureElement, true));
+        assert!(!refused(PlatformSecureElement, false));
+        for tier in [None, PluginTpm, Software] {
+            assert!(!refused(tier, true), "{tier:?}");
+        }
+        // The keychain id of a new home is not a key.
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("a.blob_ecies_wrapper_id"), b"x").unwrap();
+        std::fs::write(dir.path().join("a.ed25519_wrapper_id"), b"x").unwrap();
+        assert_eq!(existing_tier("a", dir.path()), None);
     }
 
     #[test]

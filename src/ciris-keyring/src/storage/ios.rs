@@ -16,6 +16,7 @@
 //! ┌─────────────────────────────────────┐
 //! │  Secure Enclave (P-256)             │
 //! │  Tag: {alias}_blob_ecies_wrapper    │
+//! │  (macOS: .{id of this home})        │
 //! │  ECIES encrypt (public) / decrypt   │
 //! └──────────────┬──────────────────────┘
 //!                │ SecKeyCreateDecryptedData
@@ -27,6 +28,7 @@
 //! ```
 
 use crate::error::KeyringError;
+use crate::keychain;
 use crate::storage::SecureBlobStorage;
 use std::path::PathBuf;
 use tracing::{debug, info, warn};
@@ -81,6 +83,13 @@ pub struct SecureEnclaveSecureBlobStorage {
     superseded: Vec<crate::storage::SupersededLegacyKey>,
 }
 
+/// Whether `storage_dir` holds blobs encrypted under `alias`'s wrapper key.
+fn holds_blobs(alias: &str, storage_dir: &std::path::Path) -> bool {
+    crate::storage::alias_files(alias, storage_dir)
+        .iter()
+        .any(|name| name.ends_with(".blob"))
+}
+
 impl SecureEnclaveSecureBlobStorage {
     /// Create a new Secure Enclave-backed storage.
     ///
@@ -96,7 +105,18 @@ impl SecureEnclaveSecureBlobStorage {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let storage_dir = storage_dir.into();
-        let wrapper_key_tag = format!("{}_blob_ecies_wrapper", alias);
+        // Ensure storage directory exists
+        std::fs::create_dir_all(&storage_dir).map_err(|e| KeyringError::StorageFailed {
+            reason: format!("Failed to create storage directory: {}", e),
+        })?;
+
+        let wrapper_key_tag = keychain::wrapper_tag(
+            &alias,
+            "_blob_ecies_wrapper",
+            &storage_dir,
+            holds_blobs(&alias, &storage_dir),
+            keychain::NAME_PER_HOME,
+        )?;
 
         info!(
             alias = %alias,
@@ -104,11 +124,6 @@ impl SecureEnclaveSecureBlobStorage {
             wrapper_key_tag = %wrapper_key_tag,
             "Creating SecureEnclaveSecureBlobStorage"
         );
-
-        // Ensure storage directory exists
-        std::fs::create_dir_all(&storage_dir).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to create storage directory: {}", e),
-        })?;
 
         let mut storage = Self {
             alias,
@@ -250,13 +265,16 @@ impl SecureEnclaveSecureBlobStorage {
                 CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
             );
 
+            let _asking = keychain::asking(&self.wrapper_key_tag);
             let mut result: core_foundation::base::CFTypeRef = std::ptr::null();
             let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
 
             if status != 0 || result.is_null() {
-                return Err(KeyringError::KeyNotFound {
-                    alias: self.wrapper_key_tag.clone(),
-                });
+                return Err(keychain::query_error(
+                    &self.wrapper_key_tag,
+                    status,
+                    holds_blobs(&self.alias, &self.storage_dir),
+                ));
             }
 
             Ok(SecKey::wrap_under_create_rule(result as _))
@@ -296,6 +314,7 @@ impl SecureEnclaveSecureBlobStorage {
                 CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
             );
 
+            let _asking = keychain::asking(&self.wrapper_key_tag);
             let mut result: CFTypeRef = std::ptr::null();
             let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
             if status != 0 || result.is_null() {
@@ -413,6 +432,7 @@ impl SecureEnclaveSecureBlobStorage {
                 private_attrs.as_CFTypeRef(),
             );
 
+            let _asking = keychain::asking(&self.wrapper_key_tag);
             let mut cf_error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();
             let key = security_framework_sys::key::SecKeyCreateRandomKey(
                 params.as_concrete_TypeRef(),
@@ -452,6 +472,7 @@ impl SecureEnclaveSecureBlobStorage {
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateEncryptedData;
 
+        let _asking = keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let public_key = private_key
             .public_key()
@@ -493,6 +514,7 @@ impl SecureEnclaveSecureBlobStorage {
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateDecryptedData;
 
+        let _asking = keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let ciphertext_cf = CFData::from_buffer(ciphertext);
         let mut cf_error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();

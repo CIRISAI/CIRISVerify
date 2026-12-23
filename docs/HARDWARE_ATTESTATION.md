@@ -63,6 +63,28 @@ To hold a key in the Enclave, the app that starts the node has to sign it and
 give it the entitlement. That is the packaging's work and not the library's
 (CIRISVerify#145).
 
+### Keychain prompts
+
+All programs of one user share the login keychain. When a program uses a key
+that another program made, macOS asks the person at the computer first, and the
+call into the keyring returns only after the answer.
+
+- **Names.** On macOS a wrapper key's name ends in a random id that is kept
+  beside the encrypted files (`<alias>.blob_ecies_wrapper_id`,
+  `<alias>.ed25519_wrapper_id`), so each home has its own keys. A home that
+  already held encrypted files keeps the shared name they were written under.
+  Keep the id files with the encrypted files when a home is copied or moved:
+  without them the files cannot be opened.
+- **Opening** a storage reads the item's attributes and leaves the key alone.
+  Reading or writing a blob uses the key and can bring up the prompt.
+- **Waiting.** The keyring logs a line before the first use of each key.
+  `ciris_keyring::keychain_wait()`, `ciris_verify_keychain_wait` in C and
+  `keychain_wait()` in Python say, from another thread, that a call is waiting
+  and for how long. An app can then tell the person that macOS needs an answer.
+- **No answer, or a refusal, is not "no key".** A new key is made only where the
+  keychain says that there is none. On any other error the storage does not open
+  and nothing is written in its place (CIRISVerify#411).
+
 ## The hardware-class taxonomy
 
 [`HardwareType`](../src/ciris-keyring/src/types.rs) — twelve variants,

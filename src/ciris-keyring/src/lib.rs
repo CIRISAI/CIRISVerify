@@ -115,6 +115,11 @@ pub mod composite;
 #[cfg(all(feature = "fs", feature = "pqc-ml-dsa"))]
 pub mod local_seed;
 
+/// The Apple keychain: names, statuses, and whether a call is waiting for
+/// macOS to answer (CIRISVerify#411).
+#[cfg(feature = "fs")]
+pub mod keychain;
+
 /// Generic secure blob storage abstraction.
 pub mod storage;
 
@@ -280,6 +285,9 @@ pub use types::{
 #[cfg(feature = "fs")]
 pub use platform::{create_hardware_signer, create_software_signer};
 pub use platform::{detect_hardware_type, MaxTier, PlatformCapabilities};
+
+#[cfg(feature = "fs")]
+pub use keychain::{keychain_wait, KeychainWait};
 
 #[cfg(feature = "fs")]
 pub use storage::create_platform_storage;

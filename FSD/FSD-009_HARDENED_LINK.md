@@ -375,12 +375,16 @@ One stored state for each pair of devices, held by the keyring.
 The 78 bytes of §3.4 and nothing else, sealed by the storage tier the keyring already selected
 (TPM plugin, Secure Enclave, Android Keystore, or software). §5.7 says how a slot is named.
 
-On Apple systems the tier's wrapping key is a keychain item named by the store's alias, not by
-its directory, and made by the first program that uses it. Another program, or a build of the same
-one signed again, that opens a store under that alias waits on a keychain prompt; on a host with
-no one at the screen nobody answers it, and the call does not return. Such a host opens each alias
-from one program. The Android and Apple tiers overwrite their plaintext copies of a state before
-they release them.
+On Apple systems the tier's wrapping key is a keychain item, made by the first program that uses
+it. On macOS its name is the store's alias and a random id kept in the store's directory, so two
+directories never share a key; a store that was already in use before it had an id keeps the name
+made of the alias alone. Opening a store reads the item's attributes and not the key. Reading or
+writing a state uses the key, and there another program, or a build of the same one signed again,
+can wait on a keychain prompt; on a host with no one at the screen nobody answers it, and the call
+does not return. Such a host opens each store from one program. `ciris_keyring::keychain_wait`,
+asked from another thread, says that a call is waiting. Where the keychain does not give out the
+key, the store does not open, and no other key is made in its place. The Android and Apple tiers
+overwrite their plaintext copies of a state before they release them.
 
 ### 5.2 Written atomically and durably
 
