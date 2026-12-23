@@ -1,7 +1,7 @@
 # CIRIS Federation Threat Model
 
 **Version**: 1.6
-**Last updated:** 2026-12-22 (CIRISVerify, the removal pass for 27.0.0): the replication threshold of §3.3 Gap B is a majority of regions, `⌊N/2⌋ + 1`, in place of `⌈2N/3⌉`: regions hold copies of signed rows and do not vote (CIRISVerify#196). At N=3 both are 2, so no deployment changes. No F-AV changes status. The keyset of build keys baked into Verify is removed.
+**Last updated:** 2026-12-23 (CIRISVerify, the removal pass for 27.0.0): the keyset of build keys baked into Verify is removed (Gap G, Phase 1). §3.3 Gap B says what its region count does not cover: a region that withholds a row. The count is unchanged. No F-AV changes status.
 
 **Before that:** 2026-12-14 (CIRISVerify, the earlier-form cut for 24.0.0): removed from Verify with no replacement here: `infrastructure_community`, the `FederationKeyset` rotation primitive and `verify_supersedes_preserves_entrenchment` (Gap F and F-AV-9 no longer claim a service-community entrenchment gate), `operational_admit` (`verify_delegation_scope_split`, `check_set_semantics_sorted`; the scope split is the admitting substrate's), `reconsider_dos` (F-AV-RECONSIDER-DOS is open: specified, not implemented) and the `jcs_canonicalize` Python binding; also `threshold::verify_founder_quorum` (Gap F no longer says it remains), and the key-record producers and signing seam (`federation_self_record`, `self_at_login`, `federation_identity`), so F-AV-14's note names the GenesisBundle reader as the one caller of the hybrid gate and the §6 honest-boundary note names no Verify module. The v4 JSON GenesisBundle trust root is removed with `genesis_bundle`, `accord_genesis`, `threshold` and `jcs`: the trust root is the edition-2 genesis baked into the binary, read under the holders' composite-key thumbprints (F-AV-1 mitigation, the CAP row, F-AV-14's note, the bootstrap note and the JCS closure restated). Earlier: 2026-11-20 (CIRISVerify v23.3.3): the earlier-form pair-signed verifiers are removed — `operational_admit::resolve_role_authority` / `verify_partner_record_quorum` (CC 3.3.9 retired the rows; the role-chain walk is the substrate's), `transport_binding::verify_transport_binding`, `provenance::verify_provenance_chain`, the HUMANITY_ACCORD invocation and live-quorum verifiers (the accord is read on edition 2); also `doc_integrity` (the pair-signed doc primitive, never called) and `verify_jcs_hybrid_signature` are removed; Phase 2 of F-AV-MAINT is open again, as a composite-signed edition-2 row. Earlier: 2026-10-28 (CIRISVerify v21.0.0). Earlier revisions are in git history.
 **Audience**: CIRIS engineering, RATCHET evaluator, federation-protocol stakeholders, external reviewers
@@ -243,7 +243,7 @@ This reframing has consequences throughout the document. §8.4 redefines the cos
 | R1 revocation propagation | P8 | revocation-row support exists; timeliness contract specified (§3.3 Gap A) | **Spec** — contract specified (τ_normal ≤ 60s, τ_partial ≤ 300s, "most recent observed wins"); downstream measurement+enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
 | N1 cryptographic addressing | P9 | `CIRISEdge` | **Spec** — TM published, code pending |
 | N2 multi-medium transport | P10 | `CIRISEdge` (HTTP fallback, then LoRa/serial/I²P) | **Spec** — TM published, code pending |
-| Q1 quorum-based availability + CAP | P11 | CAP contract specified (§3.3 Gap B); the trust root itself needs no host (the edition-2 genesis is baked into the binary and read under the baked holder thumbprints, CC 5.3.4) | **Spec** — contract specified (majority quorum-write, bounded-staleness reads, merge rule, τ composition with R1); downstream enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
+| Q1 quorum-based availability + CAP | P11 | CAP contract specified (§3.3 Gap B); the trust root itself needs no host (the edition-2 genesis is baked into the binary and read under the baked holder thumbprints, CC 5.3.4) | **Spec** — contract specified (quorum-write ⌈2N/3⌉, bounded-staleness reads, merge rule, τ composition with R1); downstream enforcement pending at CIRISPersist#143 / CIRISRegistry#46 |
 
 **Coverage by status**:
 - **Deployed**: C0, C1, C2, C3, S1, S2 (registry path), S3.
@@ -297,14 +297,14 @@ Listing in priority order (most-load-bearing first):
 
 **Contract** (4 parts):
 
-1. **Quorum-write**: a federated-directory write is not client-visible until a majority of regions, `⌊N/2⌋ + 1`, acknowledge the write. With N=3 that is two. **It is a durability threshold, never a vote.** Everything a region stores is signed elsewhere, so a faulty region can withhold a row or serve an old one and cannot forge one; its acknowledgement says "stored", and a majority of regions decides nothing. A majority read meets every majority write (`W + R > N`), so a read quorum sees each acknowledged write. **This rests on the no-forgery premise.** If a region ever accepts unsigned material, or material it signed itself, the premise is gone and the threshold has to be derived again for faulty voters (CIRISVerify#196).
+1. **Quorum-write**: a federated-directory write is not client-visible until `⌈2N/3⌉` regions acknowledge the write. With the current N=3 (us / eu / apac), `⌈2N/3⌉ = 2` — two-region acknowledgement is the visibility floor. The count is of copies: a region stores rows signed elsewhere, forges none and has no voice, so it says how durable and available a row is and nothing about what the row means. **It does not cover a region that withholds a row.** A write and a read share at least `W + R - N` regions, which at N=3 is one, so one withholding region can hide a row from a read. A revocation withheld by one source is met by checking a second one (CC 5.2). The count for a fourth or fifth region is open (CIRISVerify#196).
 2. **Bounded-staleness reads**: serve from local replica iff `staleness_window ≤ τ_partial`; otherwise transparent read-amplification to fresh-quorum. The amplification is marked in observability so operators can tune τ_partial.
 3. **Merge rule at partition heal**: "higher-quorum-weight wins" — the side that committed against more regions wins the merge. Tie-break (1): signed-timestamp (later wins, anti-rollback monotonic). Tie-break (2, exceedingly rare): canonical-bytes-hash ordering (deterministic byte-comparison).
 4. **Cross-region τ bounds**: τ_normal ≤ 60s, τ_partial ≤ 300s — composes with Gap A R1 contract so a peer carries one shared bound across both questions.
 
 **Anti-rollback**: the AV-4 monotonicity invariant is enforced at quorum admission — a write attempt that would decrease a monotonic counter is rejected before quorum is asked. This makes Q1 the federation's load-bearing rollback gate.
 
-**Not the holders' count**: the trust root also counts a strict majority, of accord holders. Those are votes by people whose word is the fact. This is a count of copies.
+**Why these numbers are feasible**: ⌈2N/3⌉ at N=3 is 2, the strict majority the trust root requires of the three baked accord holders; extending the same shape to write admission is structurally consistent.
 
 **F-AVs that consume this contract** (cross-referenced in §6.4): F-AV-12 (the τ-window bound IS Q1's contract), F-AV-13 (bounded-staleness reads honor this contract), F-AV-ROLLBACK (merge rule is the defense surface).
 
@@ -497,7 +497,7 @@ This section is a pointer table. Each row points to the per-repo threat model th
 | R1 revocation propagation | Partial — `CIRISPersist/docs/THREAT_MODEL.md` §3.1 (AV-2 covers compromised-key replay, which depends on revocation timeliness); `CIRISRegistry/docs/THREAT_MODEL.md` §3.2 (AV-11 mass-revoke abuse) | Propagation-timeliness contract specified (τ_normal ≤ 60s, τ_partial ≤ 300s) — see §3.3 Gap A; downstream enforcement at CIRISPersist#143 / CIRISRegistry#46 |
 | N1 cryptographic addressing | `CIRISEdge/docs/THREAT_MODEL.md` §4.1 (AV-6 Reticulum destination spoofing) + §1 scope ("addressing IS identity"); §7 assumption 4 (Reticulum cryptographic addressing holds) | Reticulum destination = `sha256(public_key)[..16]`; structural — forging an address requires breaking sha256 OR Ed25519. **Threat model published 2026-05-03; implementation pending Phase 1.** |
 | N2 multi-medium transport | `CIRISEdge/docs/THREAT_MODEL.md` §4.5 (AV-18 cross-medium replay, AV-19 slow-medium timing-amp, AV-20 I²P endpoint enum) + §6 (deployment-tier table covering TCP / LoRa / serial / I²P / HTTPS-fallback) | Same wire envelope round-trips byte-equivalent across all configured transports; replay window is transport-agnostic. **Threat model published 2026-05-03; HTTP fallback in Phase 1; LoRa / packet-radio / serial / I²P in Phase 3.** |
-| Q1 quorum/CAP availability | Partial — `CIRISRegistry/docs/THREAT_MODEL.md` §3.7 (AV-33 multi-master migration desync) | CAP specified: majority quorum-write + bounded-staleness reads (τ_partial ≤ 300s) + merge rule — see §3.3 Gap B |
+| Q1 quorum/CAP availability | Partial — `CIRISRegistry/docs/THREAT_MODEL.md` §3.7 (AV-33 multi-master migration desync) | CAP specified: quorum-write ⌈2N/3⌉ + bounded-staleness reads (τ_partial ≤ 300s) + merge rule — see §3.3 Gap B |
 
 **Aggregate posture**: C1 / C2 / C3 / S1 / S3 are implemented with mature per-repo threat models. S2 has split coverage across persist + registry and is mid-transition. C0 is implicit-but-not-formally-treated. **C4 closed at the primitive layer** (hybrid X25519 + ML-KEM-768 KEX; pending Edge transport wiring at CIRISEdge#54). **R1 + Q1 contracts specified** (§3.3 Gap A + Gap B); downstream measurement+enforcement pending at CIRISPersist#143 / CIRISRegistry#46. **N1 + N2 covered at the threat-model level by `CIRISEdge/docs/THREAT_MODEL.md`** (implementation pending). **The federation has 0 unfilled primitives, 3 primitives pending downstream enforcement (C4 transport wiring, R1 + Q1 enforcement), and 1 in-transition primitive (S2).** This is the honest substrate-class posture.
 
@@ -953,7 +953,7 @@ Attacks where individual primitives are correct in isolation but their compositi
 **Mitigation surface**. Lives in CIRISPersist federation directory + CIRISRegistry replication policy. **Q1 CAP model specified** (§3.3 Gap B):
 
 - **Consistency model**: bounded-staleness with τ-bound — `τ_normal ≤ 60s` (normal operation), `τ_partial ≤ 300s` (partial-failure windows). Linearizable reads are not feasible across regions; bounded-staleness is the chosen model. Composes with  the R1 contract (§3.3 Gap A) so peers carry one shared τ_normal / τ_partial pair across both questions.
-- **Read protocol**: high-stakes operations (revocation reads, bond-issuance verification) require reading from a majority of regions (2 at N=3) and confirming agreement on the revocation timestamp. **Disagreement protocol**: if region A returns "key K revoked at t1" and region B returns "key K not revoked," the resolution rule is *the most recent observed revocation wins* (R1 merge rule, §3.3 Gap A), with the read held until both regions converge or `τ_partial` elapses (then fail-secure to UNVERIFIED).
+- **Read protocol**: high-stakes operations (revocation reads, bond-issuance verification) require reading from at least `⌈2N/3⌉` regions (=2 at the current N=3) and confirming agreement on the revocation timestamp. **Disagreement protocol**: if region A returns "key K revoked at t1" and region B returns "key K not revoked," the resolution rule is *the most recent observed revocation wins* (R1 merge rule, §3.3 Gap A), with the read held until both regions converge or `τ_partial` elapses (then fail-secure to UNVERIFIED).
 - **R1 priority propagation**: revocation rows are propagated with priority over registrations (newer revocations preempt cached state) — bound by the §3.3 Gap A R1 timeliness contract.
 - **Lag oracle**: a per-region lag-measurement service publishes current-replication-lag as a signed S2 row. The lag oracle is itself replicated (preventing second-order F-AV-12 on the oracle).
 
@@ -979,7 +979,7 @@ Attacks where individual primitives are correct in isolation but their compositi
 
 - **TTL bounds**: revocation rows ≤ 30s (well inside τ_normal); bond rows ≤ 5min; key-registration rows ≤ 1h. Revocation TTL ≤ τ_normal/2 leaves headroom under the R1 contract.
 - **Push invalidation protocol**: on revocation, persist publishes invalidation message to registry edges via authenticated pub/sub channel. **Message acknowledgement**: registry edges ACK invalidation receipt; persist retries with exponential backoff if ACK missing. **Sequence numbers**: each invalidation carries a monotonic sequence number; registry detects gaps and triggers full-state-resync. The protocol itself is the implementation of the §3.3 Gap A R1 propagation bound at the cache layer.
-- **Critical operations bypass cache**: revocation reads + bond-issuance verification read directly from persist at a majority of regions (no cache) — Q1 bounded-staleness explicitly amplifies to fresh-quorum when staleness > τ_partial.
+- **Critical operations bypass cache**: revocation reads + bond-issuance verification read directly from persist with `⌈2N/3⌉` quorum (no cache) — Q1 bounded-staleness explicitly amplifies to fresh-quorum when staleness > τ_partial.
 - **Cache-vs-authority audit**: periodic reconciliation between registry cache and persist authoritative state; discrepancies logged to S3.
 
 **Cost-asymmetry argument**. Cache TTL window is the attacker's exploit window. Defense: revocation TTL ≤ τ_normal/2; bypass cache for critical operations.
@@ -1117,7 +1117,7 @@ The bootstrap key is anchored in an **external transparency log** that is not un
 
 **Mitigation surface**:
 - **Submit-then-reveal protocol** for sensitive writes: peer submits a hash-commitment to the write first; reveal is a separate transaction. Front-runner sees the commitment hash but cannot construct a competing write without knowing the contents.
-- **Quorum-acceptance ordering**: high-stakes writes require Q1 majority acknowledgement (§3.3 Gap B); inclusion is ordered by signed timestamp (§8.3 clock-source rules), which every region computes alike and none votes on, with canonical-bytes-hash as the deterministic tie-break per  the Q1 merge rule. This pushes the race from "first to publish" to "earliest-signed-timestamp acknowledged by a majority, hash-tied if simultaneous."
+- **Quorum-acceptance ordering**: high-stakes writes require Q1 `⌈2N/3⌉` quorum acceptance (§3.3 Gap B); quorum members vote on inclusion ordering by signed-timestamp (§8.3 clock-source rules), with canonical-bytes-hash as the deterministic tie-break per  the Q1 merge rule. This pushes the race from "first to publish" to "earliest-signed-timestamp accepted by `⌈2N/3⌉` quorum, hash-tied if simultaneous."
 - **Anti-MEV protections** (borrowed from blockchain literature): time-locked submission queues, batch ordering by hash, fair-ordering protocols (Aequitas, Themis-style). For most CIRIS use cases, simpler quorum-timestamp + hash-tie ordering suffices and is already  the Q1 contract.
 
 **Cost-asymmetry argument**: front-running cost is the network observation cost (low) plus the per-action signing cost (low). Defense raises front-running cost to either (a) breaking the commitment hash, OR (b) defeating Q1 quorum-timestamp consensus on inclusion order.
@@ -1143,13 +1143,13 @@ The bootstrap key is anchored in an **external transparency log** that is not un
 
 **Mitigation surface**:
 - **Q1 partition-merge contract (§3.3 Gap B)**: when partitions merge, the *higher-quorum-weight* partition's state wins; tie-break (1) signed-timestamp (later wins, anti-rollback monotonic); tie-break (2, exceedingly rare) canonical-bytes-hash ordering. Minority-partition writes that conflict with majority state are rejected with the rejected writes preserved in S3 for forensic audit.
-- **Quorum-weight tracking**: each partition tracks how many federation peers are reachable + their cumulative weight. A partition holding a minority of the regions cannot commit S2 writes (RATCHET L-08 also applies here). The majority quorum-write rule (§3.3 Gap B) is what enforces this at admission.
+- **Quorum-weight tracking**: each partition tracks how many federation peers are reachable + their cumulative weight. A partition with < 1/3 federation weight cannot independently commit S2 writes (PBFT safety bound; RATCHET L-08 also applies here). The `⌈2N/3⌉` quorum-write rule (§3.3 Gap B) is what enforces this at admission.
 - **Anti-rollback monotonicity**: revocation rows have monotonically-increasing revision numbers (CIRIS substrate AV-4 invariant, enforced at Q1 quorum admission per §3.3 Gap B). A partition that tries to commit a rollback (lower revision number than the majority's accepted state) is rejected before quorum is asked.
 
 **Cost-asymmetry argument**: attacker must either (a) achieve > 1/3 federation weight (which is the F-AV-7 cost-asymmetry-collapse threshold by definition), OR (b) break the partition-merge rule cryptographically. Both are out of reach for sub-1/3 attackers.
 
 **Known weaknesses**:
-- Q1 partition-merge contract specified (§3.3 Gap B); downstream enforcement of the majority quorum-write + merge rules tracked at CIRISPersist#143 / CIRISRegistry#46.
+- Q1 partition-merge contract specified (§3.3 Gap B); downstream enforcement of `⌈2N/3⌉` quorum-write + merge rules tracked at CIRISPersist#143 / CIRISRegistry#46.
 - Anti-rollback monotonicity is implemented for revocations but not uniformly for all S2 row classes — extending to remaining row classes (bond redemptions, attestations) is open work.
 - The 1/3-Byzantine bound is the structural limit; an attacker with > 1/3 weight breaks PBFT safety entirely (F-AV-7 territory).
 
@@ -1506,7 +1506,7 @@ This model uses **ordinal failure tiers** with named referents instead. Numerica
 | A3 (build attestation) | C3 | TIER-MED | Sigstore OIDC theft, XZ-style maintainer compromise | SLSA L3 + reproducible builds + transparency log monitoring needed (currently partial) |
 | A4 (forward secrecy) | C4 | TIER-MED | C4 hybrid KEX implemented; harvest-now-decrypt-later closed for hybrid-mode peers, remains for classical-fallback (legacy) traffic | TIER-LOW once CIRISEdge#54 wires the hybrid path into federation transport + Conformance#7 Scenario 2 passes |
 | A5 (S1 durability) | S1 | TIER-LOW | Database-tier reliability + replication | Mature substrate |
-| A6 (S2 consistency) | S2 + Q1 | TIER-MED during partial failure | Q1 contract specified: majority quorum-write + bounded-staleness reads (§3.3 Gap B); downstream enforcement at CIRISPersist#143 / CIRISRegistry#46 | TIER-LOW once impl + Conformance#7 Scenario 3 passes |
+| A6 (S2 consistency) | S2 + Q1 | TIER-MED during partial failure | Q1 contract specified: quorum-write ⌈2N/3⌉ + bounded-staleness reads (§3.3 Gap B); downstream enforcement at CIRISPersist#143 / CIRISRegistry#46 | TIER-LOW once impl + Conformance#7 Scenario 3 passes |
 | A7 (S3 append-only) | S3 | TIER-LOW–MED | Operational bugs (gap insertion at admin level) dominate | Cryptographic chain mature; admin-tier discipline required |
 | A8 (R1 timeliness) | R1 | TIER-MED | R1 contract specified (τ_normal ≤ 60s, τ_partial ≤ 300s); revocation-lag measurement pending CIRISPersist#143 | TIER-LOW once measurement live + Conformance#7 Scenario 3 passes |
 | A9 (Q1 bounded-staleness) | Q1 | TIER-MED | Q1 contract specified (§3.3 Gap B); pending downstream enforcement | TIER-LOW once impl + Conformance#7 Scenario 3 passes |
@@ -2031,7 +2031,7 @@ Revocation is a quorum-signed `federation_revocations` row. The propagation cont
 
 ### 11.7 Q1 quorum/CAP model for S2 — SPECIFIED
 
-CAP class: **bounded-staleness with τ-bound** (closed). Majority quorum-write; bounded-staleness reads serve local iff staleness ≤ τ_partial; merge rule at heal is "higher-quorum-weight wins" with timestamp + hash tie-breaks; anti-rollback monotonicity enforced at admission. Full contract in §3.3 Gap B. Downstream implementation tracked at CIRISPersist#143 + CIRISRegistry#46.
+CAP class: **bounded-staleness with τ-bound** (closed). Quorum-write ⌈2N/3⌉; bounded-staleness reads serve local iff staleness ≤ τ_partial; merge rule at heal is "higher-quorum-weight wins" with timestamp + hash tie-breaks; anti-rollback monotonicity enforced at admission. Full contract in §3.3 Gap B. Downstream implementation tracked at CIRISPersist#143 + CIRISRegistry#46.
 
 ### 11.8 Threat-model artifact integrity
 
