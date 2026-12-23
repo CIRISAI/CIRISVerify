@@ -10,7 +10,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::error::KeyringError;
@@ -123,6 +123,20 @@ fn store_new_id(path: &Path) -> Result<String, KeyringError> {
         },
         Err(e) => Err(failed("store", e)),
     }
+}
+
+static CREATION: Mutex<()> = Mutex::new(());
+
+/// The one right in this process to create a key. Hold it from the question
+/// whether the key exists to the end of its creation.
+///
+/// Two keys created at the same moment in one process make one of the calls
+/// fail on macOS (`errSecItemNotFound`, "failed to generate CDSA key"), and
+/// the key it made stays behind unused. A new home creates several keys at its
+/// first start, from more than one thread. Held from the question on, it also
+/// keeps two storages of one home from each creating a key under one name.
+pub(crate) fn creation() -> MutexGuard<'static, ()> {
+    CREATION.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What a keychain query's nonzero `status` means for the key `tag`.
@@ -287,6 +301,121 @@ impl Drop for Asking {
     }
 }
 
+/// What the tests that run on a real Mac share.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) mod mac_tests {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFMutableDictionary;
+    use core_foundation::string::CFString;
+    use core_foundation_sys::string::CFStringRef;
+
+    /// An alias no home and no other run uses.
+    pub(crate) fn alias() -> String {
+        let mut draw = [0u8; 8];
+        crate::mint_key_material(&mut draw, "a test alias").unwrap();
+        format!("ciris-verify-test-{}", hex::encode(draw))
+    }
+
+    /// The keys a test made. They are removed when it ends, passed or failed.
+    #[derive(Default)]
+    pub(crate) struct Made(Mutex<BTreeSet<String>>);
+
+    impl Made {
+        pub(crate) fn note(&self, tag: &str) {
+            assert!(tag.starts_with("ciris-verify-test-"), "{tag}");
+            self.0.lock().unwrap().insert(tag.to_string());
+        }
+
+        pub(crate) fn names(&self) -> BTreeSet<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            use security_framework_sys::keychain_item::SecItemDelete;
+
+            for name in self
+                .0
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+            {
+                let query = named(name);
+                // Until none is left: a name can hold more than one key.
+                // SAFETY: the query outlives the call.
+                while unsafe { SecItemDelete(query.as_concrete_TypeRef()) } == 0 {}
+            }
+        }
+    }
+
+    /// How many keys the keychain holds under `name`.
+    pub(crate) fn keys_named(name: &str) -> isize {
+        use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetTypeID};
+        use core_foundation_sys::base::{CFGetTypeID, CFRelease, CFTypeRef};
+        use security_framework_sys::item::{kSecMatchLimit, kSecReturnAttributes};
+        use security_framework_sys::keychain_item::SecItemCopyMatching;
+
+        extern "C" {
+            static kSecMatchLimitAll: CFStringRef;
+        }
+
+        let mut query = named(name);
+        // SAFETY: the query outlives the call; `result` is owned here and
+        // released once, after it is last read; the constants are CFStrings
+        // the Security framework exports.
+        unsafe {
+            query.set(
+                CFString::wrap_under_get_rule(kSecReturnAttributes).as_CFTypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            );
+            query.set(
+                CFString::wrap_under_get_rule(kSecMatchLimit).as_CFTypeRef(),
+                CFString::wrap_under_get_rule(kSecMatchLimitAll).as_CFTypeRef(),
+            );
+            let mut result: CFTypeRef = std::ptr::null();
+            let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
+            if status == super::ERR_SEC_ITEM_NOT_FOUND {
+                return 0;
+            }
+            assert_eq!(status, 0);
+            assert_eq!(CFGetTypeID(result), CFArrayGetTypeID());
+            let count = CFArrayGetCount(result.cast());
+            CFRelease(result);
+            count
+        }
+    }
+
+    /// A query for the keys under `name`.
+    fn named(name: &str) -> CFMutableDictionary {
+        use security_framework_sys::item::{kSecClass, kSecClassKey};
+
+        extern "C" {
+            static kSecAttrApplicationTag: CFStringRef;
+        }
+
+        let tag = CFData::from_buffer(name.as_bytes());
+        let mut query = CFMutableDictionary::new();
+        // SAFETY: the constants are CFStrings the Security framework exports.
+        unsafe {
+            query.set(
+                CFString::wrap_under_get_rule(kSecClass).as_CFTypeRef(),
+                CFString::wrap_under_get_rule(kSecClassKey).as_CFTypeRef(),
+            );
+            query.set(
+                CFString::wrap_under_get_rule(kSecAttrApplicationTag).as_CFTypeRef(),
+                tag.as_CFTypeRef(),
+            );
+        }
+        query
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +524,27 @@ mod tests {
             assert!(!absent(status, false), "{status}");
             assert!(!absent(status, true), "{status}");
         }
+    }
+
+    #[test]
+    fn one_key_is_created_at_a_time_even_after_a_panic() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let _ = std::thread::spawn(|| {
+            let _creation = creation();
+            panic!("a creation that fails must not stop the next");
+        })
+        .join();
+        let creating = AtomicU32::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    let _creation = creation();
+                    assert_eq!(creating.fetch_add(1, Ordering::SeqCst), 0);
+                    std::thread::sleep(Duration::from_millis(2));
+                    creating.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
     }
 
     #[test]

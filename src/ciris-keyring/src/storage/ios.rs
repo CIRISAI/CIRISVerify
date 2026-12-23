@@ -172,6 +172,7 @@ impl SecureEnclaveSecureBlobStorage {
     /// Ensure the ECIES wrapper key exists, creating it if needed.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn ensure_wrapper_key(&mut self) -> Result<(), KeyringError> {
+        let _creation = keychain::creation();
         match self.query_wrapper_private_key() {
             Ok(_) => {
                 debug!(
@@ -900,13 +901,16 @@ mod tests {
     #[test]
     #[ignore = "Uses the login keychain of a real Mac"]
     fn mac_keychain_existing_homes_open_and_new_homes_have_their_own_key() {
-        let mut draw = [0u8; 8];
-        crate::mint_key_material(&mut draw, "a test alias").unwrap();
-        let alias = format!("ciris-verify-test-{}", hex::encode(draw));
+        let alias = keychain::mac_tests::alias();
+        let made = keychain::mac_tests::Made::default();
         let shared = format!("{alias}_blob_ecies_wrapper");
         let root = tempfile::tempdir().unwrap();
         let home = |name: &str| root.path().join(name);
-        let open = |dir: PathBuf| SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+        let open = |dir: PathBuf| {
+            let storage = SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+            made.note(&storage.wrapper_key_tag);
+            storage
+        };
 
         // What the version before this one left: the shared name, no id file.
         std::fs::create_dir_all(home("old")).unwrap();
@@ -917,7 +921,11 @@ mod tests {
             is_secure_enclave: false,
             superseded: Vec::new(),
         };
-        before.generate_wrapper_key().unwrap();
+        made.note(&shared);
+        {
+            let _creation = keychain::creation();
+            before.generate_wrapper_key().unwrap();
+        }
         before.store("seed", b"from before").unwrap();
 
         let old = open(home("old"));
@@ -950,9 +958,49 @@ mod tests {
         assert!(reopened.load("seed").is_err());
         assert!(!home("a").join(format!("{alias}.master.key")).exists());
         assert_eq!(std::fs::read(&blob).unwrap(), kept);
+    }
 
-        for storage in [&old, &a, &moved] {
-            storage.delete_wrapper_key().unwrap();
+    /// Storages opened at the same moment each get a working key, and one home
+    /// opened from several threads gets one (CIRISVerify#411).
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Uses the login keychain of a real Mac"]
+    fn mac_keychain_storages_opened_at_once_all_work() {
+        let made = keychain::mac_tests::Made::default();
+        let root = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(16);
+        let shared_home = keychain::mac_tests::alias();
+        std::thread::scope(|s| {
+            for n in 0..16 {
+                let (made, start, root, shared_home) = (&made, &start, root.path(), &shared_home);
+                s.spawn(move || {
+                    // Eight homes of their own, and one home opened eight times.
+                    let (alias, dir) = if n < 8 {
+                        (keychain::mac_tests::alias(), root.join(format!("home{n}")))
+                    } else {
+                        (shared_home.clone(), root.join("one"))
+                    };
+                    start.wait();
+                    let storage = SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+                    made.note(&storage.wrapper_key_tag);
+                    let id = format!("seed{n}");
+                    storage.store(&id, id.as_bytes()).unwrap();
+                    assert_eq!(storage.load(&id).unwrap(), id.as_bytes());
+                });
+            }
+        });
+        let one =
+            SecureEnclaveSecureBlobStorage::new(&shared_home, root.path().join("one")).unwrap();
+        for n in 8..16 {
+            let id = format!("seed{n}");
+            assert_eq!(one.load(&id).unwrap(), id.as_bytes());
+        }
+        // One name each: eight homes and the one opened eight times. And one
+        // key under each name.
+        let names = made.names();
+        assert_eq!(names.len(), 9);
+        for name in &names {
+            assert_eq!(keychain::mac_tests::keys_named(name), 1, "{name}");
         }
     }
 }
