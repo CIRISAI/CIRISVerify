@@ -1,0 +1,128 @@
+{
+ "_meta": {
+  "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
+  "reads": "valid, or why the bytes are no version 1 chunk manifest",
+  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of 2026-12-23; CC 3.1.3.4; CC 2.6.1.4",
+  "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or installer_pool_v1.json"
+ },
+ "cases": [
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"1f7823783ca07c1845cbf6783e50bc97a5bd202e0582235d57e93b306ca708bb\",\"size\":524288},{\"sha\":\"840a606886ccdb8d47a023d27ba121c0708ddddff32320d0d418bdb80bd69d54\",\"size\":524288},{\"sha\":\"90cdaa9f560c73f0a725eb0d1b618f01c2d2b82bac202fda4ab22405324a1b34\",\"size\":1234}],\"total_size\":1049810,\"v\":1}",
+   "chunks": 3,
+   "description": "The installer above, cut at 512 KiB.",
+   "id": "three_chunks",
+   "reads": "valid",
+   "sha256": "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c",
+   "total_size": 1049810
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1,\"v\":1}",
+   "chunks": 1,
+   "description": "One chunk.",
+   "id": "one_chunk",
+   "reads": "valid",
+   "sha256": "19ce32998d7a1098b6b5f076c700d947ed3c52b797b937b53d38d765f1733321",
+   "total_size": 1
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1},{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":2,\"v\":1}",
+   "chunks": 2,
+   "description": "One chunk twice: an order, not a set.",
+   "id": "same_chunk_twice",
+   "reads": "valid",
+   "sha256": "f860aa0327a676178d761d5b9689f9086a74ff10dd58a7d424b5e1132a96eb4b",
+   "total_size": 2
+  },
+  {
+   "bytes": "{\"chunk_keys\":\"stream_epoch\",\"chunk_tier\":\"community_dek\",\"chunks\":[{\"epoch\":0,\"seq\":0,\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"stream_id\":\"file-x\",\"total_size\":1,\"v\":4}",
+   "description": "The version a private file's store writes.",
+   "id": "version_4",
+   "reads": "version",
+   "sha256": "afd35b4ed3b5c44d585557f8bc951358a716d4d5999babe9b06366a03b856313"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"stream_id\":\"file-x\",\"total_size\":1,\"v\":1}",
+   "description": "A version 1 manifest with a stream_id.",
+   "id": "stream_id",
+   "reads": "malformed",
+   "sha256": "45e195dbbb3e2b37df39a1a32e829484596e99a990efc702f900477907366ab2"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"seq\":0,\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1,\"v\":1}",
+   "description": "A version 1 chunk with a seq.",
+   "id": "seq",
+   "reads": "malformed",
+   "sha256": "829d36c8d6c2155335cd17e624fa616f6356c170544755a464d007af4d793485"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1,\"v\":1}",
+   "description": "A chunk's digest of 62 digits.",
+   "id": "sha_short",
+   "reads": "malformed",
+   "sha256": "3b7d3e592a5cc4d3682a58a5e4fffd3ac0aa1887e3657dc6706be4b12714da58"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1.0}],\"total_size\":1,\"v\":1}",
+   "description": "A chunk's size as 1.0.",
+   "id": "size_float",
+   "reads": "malformed",
+   "sha256": "e96450f97c522f4a907ad01d8a61d40fbb6332324d2bb29c3d9a2b6688d5bb17"
+  },
+  {
+   "bytes": "{\"chunks\":[],\"total_size\":0,\"v\":1}",
+   "description": "No chunk.",
+   "id": "no_chunks",
+   "reads": "no_chunks",
+   "sha256": "f1b744da3ae07774a327d7fe8655ddd8e7b31664a53a48f5cdd443b633fdf46c"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":0}],\"total_size\":0,\"v\":1}",
+   "description": "A chunk of length 0.",
+   "id": "empty_chunk",
+   "reads": "empty_chunk",
+   "sha256": "bc8e59033c56d7c9ab76a944d7a2a9e2b479f9298214341f0753311e50803250"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":2,\"v\":1}",
+   "description": "total_size is not the sum.",
+   "id": "total_size",
+   "reads": "total_size",
+   "sha256": "18ae462718254fc1b68b171d0c1cdceca04302725dd3c226b8d2feeeffd1cbcb"
+  },
+  {
+   "bytes": "{\"v\":1,\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1}",
+   "description": "The one_chunk manifest in another spelling (order_of_members): another address for the same chunk.",
+   "id": "order_of_members",
+   "reads": "not_canonical",
+   "sha256": "7a921e0b19e242281cb79db2a51634701eb937b5c3f2738382eb0468051ce276"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"size\":1,\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"}],\"total_size\":1,\"v\":1}",
+   "description": "The one_chunk manifest in another spelling (order_in_chunk): another address for the same chunk.",
+   "id": "order_in_chunk",
+   "reads": "not_canonical",
+   "sha256": "12bef2a4dbeaf66b602362ec23c87ba195d40b1f6379c010eaebba1815a26765"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1, \"v\":1}",
+   "description": "The one_chunk manifest in another spelling (space): another address for the same chunk.",
+   "id": "space",
+   "reads": "not_canonical",
+   "sha256": "571e0a5639d866346be653bb2e5baedb9a41fbcb1e7f37e4ccebc6485d592958"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"size\":1}],\"total_size\":1,\"v\":1}\n",
+   "description": "The one_chunk manifest in another spelling (newline_at_end): another address for the same chunk.",
+   "id": "newline_at_end",
+   "reads": "not_canonical",
+   "sha256": "d621b4adffb3692ac0ea36128dd4a534080ee42aa29db9a49e0c762c2da91517"
+  },
+  {
+   "bytes": "{\"chunks\":[{\"sha\":\"2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881\",\"size\":1}],\"total_size\":1,\"v\":1}",
+   "description": "The one_chunk manifest with its digest in upper case.",
+   "id": "upper_case",
+   "reads": "not_canonical",
+   "sha256": "e493fbce318182ea89b3918a48ea2df916c4d10ad85e57fd07d49ae3be324fcd"
+  }
+ ]
+}

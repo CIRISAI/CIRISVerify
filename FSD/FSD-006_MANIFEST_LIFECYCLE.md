@@ -104,8 +104,8 @@ members as Verify's `SignedEnvelope` and Registry's `SignedContribution`.
 - **No `on_behalf_of` / `delegation_ref`.** Standing is not a claim the producer makes about
   itself (§5).
 - **Family:** `provenance:build_manifest:{target}:v1` only (CC 3.1.2.1). `agent_files:build:{target}`
-  is the canonical attester's separate "an agent may load this" claim (CC 4.4.3.33) over the same
-  bytes; a pipeline never emits it.
+  is the separate "an agent may load this" claim (CC 4.4.3.33) over the same bytes. A pipeline whose
+  grant reaches it may sign it beside the manifest row (CC 3.1.2.1, "The pipeline's approval").
 - **Size:** `build.manifest_size` (u64 bytes) is required (CC 5.3.2.11).
 - **Cohort:** `federation`; `global` is not in the closed cohort set.
 - **Digests:** `binary_hash` and `manifest_hash` are both bare lowercase hex (CC 2.6.3).
@@ -234,3 +234,30 @@ root scrub-signs a key record for the pipeline's public keys with `roles: [infra
 `POST /v1/builds` with the producer's `.body` returns 201 with `standing: accord_role`, and a second
 registry serves `GET /v1/builds/manifest/{sha}` with matching bytes after replication. The same
 scenario covers delegation standing and an unblessed pipeline (refused, served nowhere).
+
+## 11. An installer
+
+`agent_files:installer:{platform}` (CC 3.1.2.1, "An installer") is a pipeline's statement that one
+file installs the builds it names. It has a build approval's payload and standing, under the scope
+`infra:attest:agent_files:installer`, and differs in what it names:
+
+| Member | On an installer row |
+|---|---|
+| the tree blob | `ciris-file-manifest/1` listing exactly one file; its `target` is the platform |
+| `evidence_refs` | two digests in this order: the blob's, then the installer's own |
+| the installer's own digest | the file's SHA-256 or, for a chunked file, its version 1 chunk manifest's (CC 3.1.3.4) |
+| `refs.also.cites` | the manifest row of each build inside, at least one |
+| `refs.target` | on a `supersedes`: the earlier installer of the project and platform, which the signer MUST name |
+
+Who does what:
+
+| Stage | Owner |
+|---|---|
+| cut, sign, send, continue | Verify: `ciris-build-sign register-installer` (`ciris_build_tool::edition2::installer`) |
+| read the row; hold the blob, the chunk manifest and the joined bytes against it | Verify: `edition2::installer`, `edition2::chunk_manifest` |
+| whether the row stands | the Kernel (CIRISKernel#158) |
+| gather the rows, serve the bytes, resolve the alias | Persist (CIRISPersist#1361) |
+| the build door | the server (CIRISServer#1102) |
+
+Bytes that are not the file the blob lists are no installer (`build_manifest_descriptor_mismatch`);
+the row still stands. A signer cuts at 512 KiB. A reader takes the cut the chunk manifest states.

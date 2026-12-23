@@ -46,8 +46,16 @@ const FM_CASES: &str =
     include_str!("vectors/edition2/build_standing/file_manifest_standing_v1.json");
 const POOL_FM: &str =
     include_str!("vectors/edition2/build_standing/build_standing_pool_fm1_0.json");
+/// The installer's scope token beside the others (`gen_installer_v1.py`).
+const SCOPE_CASES: &str = include_str!("vectors/edition2/installer/pipeline_scopes_v1.json");
+const POOL_INSTALLER: &str = include_str!("vectors/edition2/installer/installer_pool_v1.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 9] = [
+/// `installer_pool_v1.json` is pinned in `edition2_installer_vectors.rs`.
+const PINS: [(&str, &str); 10] = [
+    (
+        SCOPE_CASES,
+        "8343b397be763f92c28c4f625e6bf39af2974597ec4c8dd91527f915d1d03b3e",
+    ),
     (
         CASES,
         "a7a91b58e0fbb3ec04d1f0e0df8c36f1254177fd2c42179354191dd76bd2603a",
@@ -92,7 +100,16 @@ fn key(n: u8) -> CompositeSigningKey {
 
 fn pool() -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
-    for p in [POOL_0, POOL_1, POOL_2, POOL_3, POOL_4, POOL_5, POOL_FM] {
+    for p in [
+        POOL_0,
+        POOL_1,
+        POOL_2,
+        POOL_3,
+        POOL_4,
+        POOL_5,
+        POOL_FM,
+        POOL_INSTALLER,
+    ] {
         let j: J = serde_json::from_str(p).unwrap();
         for (k, v) in j["statements"].as_object().unwrap() {
             out.insert(k.clone(), hex::decode(v.as_str().unwrap()).unwrap());
@@ -186,8 +203,24 @@ fn build_standing_cases() {
 
 #[test]
 fn file_manifest_standing_cases() {
-    let off = replay(FM_CASES, 72);
-    assert!(off.is_empty(), "file-tree answers off the file: {off:#?}");
+    // One answer moved since the file was written (27.2.0): an approval that
+    // cites no row is `edition2_payload_invalid` (CC 3.1.2.1, rc24), where it
+    // read as a malformed member.
+    assert_eq!(
+        replay(FM_CASES, 72),
+        [
+            "approval_no_cites: refused:build_row_malformed:refs.also.cites -> \
+          refused:build_row_statement_invalid:edition2_payload_invalid:refs.also.cites"
+        ]
+    );
+}
+
+/// A pipeline's grant may carry the installer's scope: the rows it signs under
+/// the others are judged as before.
+#[test]
+fn the_installer_scope_beside_the_others() {
+    let off = replay(SCOPE_CASES, 4);
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
 }
 
 /// Replays one case file of `count` cases; returns each case whose verdict

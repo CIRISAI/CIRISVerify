@@ -32,7 +32,8 @@
 //!    this key attest family F" ([`scope_satisfies`]), F =
 //!    `provenance:build_manifest`; a pipeline's grant (one carrying
 //!    `projects`) may carry only [`PIPELINE_SCOPES`] (`infra:attest` and the
-//!    sub-scopes of the two manifest families and of `agent_files:build`);
+//!    sub-scopes of the two manifest families, of `agent_files:build` and of
+//!    `agent_files:installer`);
 //!    `build.project` is among `projects`.
 //! 5. **The owner's answer** ([`read_answer`]): the grantee's owner, read
 //!    from the owner-binding the caller supplies ([`OwnerBinding`]), accepts
@@ -149,13 +150,14 @@ pub const SCOPE_ATTEST_AGENT_FILES: &str = "infra:attest:agent_files:build";
 /// CC 3.1.2.1, the pipeline's approval).
 pub const AGENT_FILES_FAMILY: &str = "agent_files:.kind:.platform_or_target";
 /// The only scopes a pipeline's grant (one carrying `projects`) may carry
-/// (CC 2.6.1.4, the grant's `scope`: `infra:attest`, or any of the three
+/// (CC 2.6.1.4, the grant's `scope`: `infra:attest`, or any of the four
 /// sub-scopes, and no other).
-pub const PIPELINE_SCOPES: [&str; 4] = [
+pub const PIPELINE_SCOPES: [&str; 5] = [
     SCOPE_ATTEST,
     SCOPE_ATTEST_BUILD,
     SCOPE_ATTEST_FILE,
     SCOPE_ATTEST_AGENT_FILES,
+    super::installer::SCOPE_ATTEST_INSTALLER,
 ];
 
 /// Which manifest family a row is read under. The two share every rule of
@@ -570,7 +572,7 @@ macro_rules! valid_or_return {
     };
 }
 
-fn from_family(part: Part, v: FamilyVerdict) -> Reading<VerifiedRow> {
+pub(super) fn from_family(part: Part, v: FamilyVerdict) -> Reading<VerifiedRow> {
     match v {
         FamilyVerdict::Valid { row, .. } => Reading::Valid(*row),
         // A reply's shape is checked by the statement reader
@@ -610,7 +612,7 @@ fn closed(part: Part, p: &Value, allowed: &[&str]) -> Result<(), StandingRefusal
     Ok(())
 }
 
-fn digest_of(v: &Value) -> Option<Digest32> {
+pub(super) fn digest_of(v: &Value) -> Option<Digest32> {
     match v.as_array()? {
         [alg, d] if alg.as_i64() == Some(-16) => d.as_bytes()?.try_into().ok(),
         _ => None,
@@ -624,7 +626,7 @@ fn row_ref_of(v: &Value) -> Option<Digest32> {
     }
 }
 
-fn refs_member(p: &Value, name: &str) -> Option<Digest32> {
+pub(super) fn refs_member(p: &Value, name: &str) -> Option<Digest32> {
     p.get_text("refs")?.get_text(name).and_then(row_ref_of)
 }
 
@@ -795,30 +797,50 @@ impl<T> From<Result<T, StandingRefusal>> for Reading<T> {
     }
 }
 
-fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+/// What every row a pipeline signs about its own work shares: the family, a
+/// `scores` or a `supersedes`, the signer as author and subject, and the
+/// placement.
+pub(super) fn pipeline_row(row: &VerifiedRow, family: &str) -> Result<(), StandingRefusal> {
     let part = Part::BuildRow;
-    let m = |member| StandingRefusal::Malformed { part, member };
-    if row.family != kind.family() || !matches!(row.row_type.as_str(), "scores" | "supersedes") {
+    if row.family != family || !matches!(row.row_type.as_str(), "scores" | "supersedes") {
         return Err(StandingRefusal::WrongRow { part });
     }
-    let p = &row.payload;
     // The family model already holds `author` = `iss`; the subject is the
     // signer too.
     if row.author.as_deref() != Some(row.sub.as_str()) {
-        return Err(m("sub"));
+        return Err(StandingRefusal::Malformed {
+            part,
+            member: "sub",
+        });
     }
     // Every manifest row and approval is placed at `federation` (CC 3.1.2.1,
     // CC 2.1): absent or another placement is `edition2_payload_invalid`
     // naming `cohort_scope`. 23.15 read a build row at another placement
     // Valid.
-    if p.get_text("cohort_scope").and_then(Value::as_text) != Some("federation") {
-        return Err(StandingRefusal::Statement {
-            part,
-            invalid: Invalid::PayloadInvalid {
-                member: "cohort_scope",
-            },
-        });
+    if row
+        .payload
+        .get_text("cohort_scope")
+        .and_then(Value::as_text)
+        != Some("federation")
+    {
+        return Err(payload_invalid("cohort_scope"));
     }
+    Ok(())
+}
+
+/// `edition2_payload_invalid` of a pipeline's row, naming `member`.
+pub(super) fn payload_invalid(member: &'static str) -> StandingRefusal {
+    StandingRefusal::Statement {
+        part: Part::BuildRow,
+        invalid: Invalid::PayloadInvalid { member },
+    }
+}
+
+fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+    let part = Part::BuildRow;
+    let m = |member| StandingRefusal::Malformed { part, member };
+    pipeline_row(&row, kind.family())?;
+    let p = &row.payload;
     if kind == ManifestKind::Approval {
         return approval_shape(row);
     }
@@ -898,16 +920,32 @@ fn build_row_shape(kind: ManifestKind, row: VerifiedRow) -> Result<BuildRow, Sta
     })
 }
 
-/// An approval's own rules (after the family, the row type and the signer):
-/// [`read_approval_row`].
-fn approval_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+/// What a pipeline's `agent_files:` row says of itself: its blob is named by
+/// digest alone (CC 2.6.1.4, a pipeline's approval of an agent's build or
+/// installer).
+pub(super) struct AgentFilesClaim {
+    pub(super) superseding: Option<Digest32>,
+    pub(super) target: String,
+    pub(super) evidence_refs: Vec<Digest32>,
+    pub(super) head: Digest32,
+    pub(super) stands_on: Option<Digest32>,
+    pub(super) cites: Vec<Digest32>,
+}
+
+/// Read the payload of an `agent_files:{kind}:{target}:v1` row, `stem` being
+/// `agent_files:{kind}`, after [`pipeline_row`].
+pub(super) fn agent_files_claim(
+    row: &VerifiedRow,
+    stem: &str,
+) -> Result<AgentFilesClaim, StandingRefusal> {
     let part = Part::BuildRow;
     let m = |member| StandingRefusal::Malformed { part, member };
     let p = &row.payload;
     let target = p
         .get_text("dimension")
         .and_then(Value::as_text)
-        .and_then(|d| d.strip_prefix("agent_files:build:"))
+        .and_then(|d| d.strip_prefix(stem))
+        .and_then(|d| d.strip_prefix(':'))
         .and_then(|d| d.strip_suffix(":v1"))
         .filter(|t| !t.is_empty() && !t.contains(':'))
         .ok_or(m("dimension"))?
@@ -937,21 +975,35 @@ fn approval_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
         .and_then(row_ref_of);
     let cites = cited_rows(p);
     if cites.is_empty() {
-        return Err(m("refs.also.cites"));
+        return Err(payload_invalid("refs.also.cites"));
     }
+    Ok(AgentFilesClaim {
+        superseding,
+        target,
+        evidence_refs,
+        head,
+        stands_on,
+        cites,
+    })
+}
+
+/// An approval's own rules (after the family, the row type and the signer):
+/// [`read_approval_row`].
+fn approval_shape(row: VerifiedRow) -> Result<BuildRow, StandingRefusal> {
+    let c = agent_files_claim(&row, AGENT_FILES_ATTEST_FAMILY)?;
     Ok(BuildRow {
         kind: ManifestKind::Approval,
         row,
-        superseding,
-        stands_on,
-        cites,
-        evidence_refs,
+        superseding: c.superseding,
+        stands_on: c.stands_on,
+        cites: c.cites,
+        evidence_refs: c.evidence_refs,
         project: String::new(),
         version: String::new(),
-        target,
+        target: c.target,
         manifest_hash: [0; 32],
         manifest_size: 0,
-        head,
+        head: c.head,
     })
 }
 

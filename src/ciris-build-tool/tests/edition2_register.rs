@@ -468,6 +468,7 @@ impl Server {
         Reply {
             status,
             body: serde_json::to_vec(body).unwrap(),
+            retry_after: None,
         }
     }
 
@@ -548,10 +549,12 @@ impl Transport for Server {
                 Script::BlobOther => Reply {
                     status: 200,
                     body: b"other bytes".to_vec(),
+                    retry_after: None,
                 },
                 _ => Reply {
                     status: 200,
                     body: blob.clone(),
+                    retry_after: None,
                 },
             });
         }

@@ -1,0 +1,213 @@
+{
+ "_meta": {
+  "format": "as ../build_standing/file_manifest_standing_v1.json",
+  "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
+  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of 2026-12-23; CC 3.1.3.4; CC 2.6.1.4",
+  "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or installer_pool_v1.json"
+ },
+ "binding_signer_seeds": [
+  5,
+  6,
+  7,
+  8,
+  10
+ ],
+ "bundles": [
+  {
+   "description": "The genesis bundle (gen_genesis_bundles_v6 payload()), a predecessor of G2: A, B, C.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "name": "G1",
+   "prev": null,
+   "view": "holders"
+  },
+  {
+   "description": "Version 2 of the lineage (v6 payload, prev G1): A, B, D. The grants are counted here.",
+   "holder_seeds": [
+    1,
+    2,
+    4
+   ],
+   "id": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+   "name": "G2",
+   "prev": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "view": "holders"
+  },
+  {
+   "description": "Version 3 (prev G2), the bundle in force: A, B, D.",
+   "holder_seeds": [
+    1,
+    2,
+    4
+   ],
+   "id": "e80eea31155ba2f8557448ae052381749186dd15083d455a7a14fe351f0e57c8",
+   "name": "G4",
+   "prev": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+   "view": "holders"
+  },
+  {
+   "description": "The genesis of another lineage (family_key_id another-accord): A, B, C.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "071e023228c2dd74207962fc6d915d3b88ed25e86a1d38d022cbcac09aaa8769",
+   "name": "OTHER",
+   "prev": null,
+   "view": "holders"
+  },
+  {
+   "description": "A version-2 rival of G2 on G1: a fork the reader holds void.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "b49b05dda96a7151f4ec56056c2afee1522efda0a648a7d9595f31f0134df2bd",
+   "name": "FORK",
+   "prev": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "view": "void_fork"
+  },
+  {
+   "description": "A version-4 successor of G4 the reader does not hold.",
+   "holder_seeds": [],
+   "id": "d13013eaa727bb46c9b1d6ac45d92f62ecbb45c4f8e942eb4d196cdaa53f5b97",
+   "name": "G3",
+   "prev": "e80eea31155ba2f8557448ae052381749186dd15083d455a7a14fe351f0e57c8",
+   "view": "not_held"
+  }
+ ],
+ "cases": [
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "b8c021a978a31c5e63656b7df49e96af7ecfa9581db15ff244fe908c125f16e9"
+   ],
+   "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+   "build_row": "20f44c67e389602c298a9c826bac172b5bdffee29759d499aa788fc523825fcd",
+   "composers": [],
+   "description": "A grant for builds and installers: the build row stands.",
+   "evaluator": "build",
+   "expect": {
+    "grant_scope": "infra:attest:provenance:build_manifest",
+    "verdict": "stands"
+   },
+   "grant": [
+    "fe97efba36a1f83630b6dff949df5797021752388bade9107cc5dd0f666d616d",
+    "461d56c3daa9c7280141490a50a51d5061869939017cc170b27c4ce48d93d142"
+   ],
+   "grant_withdrawals": [],
+   "id": "build_with_installer_scope",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "b85fcc5573e18502b98a25da4adf40caf5d131b578677b400e1099e696e43a45"
+   ],
+   "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+   "build_row": "638d6453cb86c889206d1cce8ba1993a2d57997decfc7836c4b7755aa42b08ad",
+   "composers": [],
+   "description": "The four sub-scopes of a pipeline.",
+   "evaluator": "build",
+   "expect": {
+    "grant_scope": "infra:attest:provenance:build_manifest",
+    "verdict": "stands"
+   },
+   "grant": [
+    "b4906bacef8874db30782dc5673d58deb8274bc438e461f83572cf5f052697e5",
+    "1cd86df28cb6bc472751f93cd97e4d7d204bb41f12375c7b1f351d6ecde13175"
+   ],
+   "grant_withdrawals": [],
+   "id": "build_with_every_sub_scope",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "2186f2b5749b9d1957444551e0b065b3b97f55acd548f525a89426fcecbf2639"
+   ],
+   "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+   "build_row": "989aad909f9d87f28a9aceeef33bb3a403449fc68c4812f09c66985a7bc4b3ed",
+   "composers": [],
+   "description": "The installer's scope does not reach build manifests.",
+   "evaluator": "build",
+   "expect": {
+    "verdict": "refused:build_manifest_scope_not_granted"
+   },
+   "grant": [
+    "97a8e057e3a6969490c9ce7790f9f7b764edbf05dc8e41556c8a0a3a6888e4a8",
+    "5ac22f395a0a9365524d4313cbced6e78ce5c1ff3fd61b0c3b9b6786f9257c4d"
+   ],
+   "grant_withdrawals": [],
+   "id": "build_installer_scope_only",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  },
+  {
+   "answer_withdrawals": [],
+   "answers": [
+    "72b9e7b9e4934f1c2c12d124823a865a254f789d39242d6baceead6cfae38f16"
+   ],
+   "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+   "build_row": "58dcd68d38aa1c9a25c226fad9625a889c4e7da20e73244119d9f6c440f20757",
+   "composers": [],
+   "description": "infra:attest:agent_files:installer:{platform}: a child, no pipeline scope.",
+   "evaluator": "build",
+   "expect": {
+    "verdict": "refused:pipeline_grant_out_of_role"
+   },
+   "grant": [
+    "bc9541cbd49e9cad469a37b69de6e965e50a3787288d68c6c003e240f341e773",
+    "03c23a0aa8d61787a13bb69dc143b52dce092b0b12abd99cce75de793f5eddc3"
+   ],
+   "grant_withdrawals": [],
+   "id": "build_installer_scope_child",
+   "owner_binding": {
+    "live": [
+     {
+      "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+      "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+     }
+    ],
+    "other_bindings": []
+   }
+  }
+ ],
+ "key_records": [
+  "65bc171fd4802d0d49088e0ef77b3b11fa94deaeebc94e5179b8e7d1d7a5ce79",
+  "7029ca08477eb1a58f6acd4b66bb30b42e67a4e91bdf804744c2e1f7c1ccbb9a",
+  "1f478c2b3d9135d2df19c91c05740d3120a7f8aae8a37425bc82f3245a59fd33",
+  "d9629b5f688920dc657db7a8dcb6cb8a40b6ddbadc9cbdb7219304693e819d09"
+ ],
+ "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+ "pipeline": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM"
+}

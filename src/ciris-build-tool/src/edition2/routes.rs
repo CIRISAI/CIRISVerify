@@ -180,9 +180,20 @@ pub fn fetch_draft(
     pipeline_key_id: &str,
     wait: Wait,
 ) -> Result<ServerDraft> {
-    let body = draft_body(subject, pipeline_key_id);
+    fetch_draft_of(t, &draft_body(subject, pipeline_key_id), wait)
+}
+
+/// [`fetch_draft`] with the request's body given.
+///
+/// # Errors
+/// As [`fetch_draft`].
+pub fn fetch_draft_of(
+    t: &dyn Transport,
+    body: &serde_json::Value,
+    wait: Wait,
+) -> Result<ServerDraft> {
     poll(wait, &format!("POST {DRAFT}"), || {
-        let r = t.post_json(DRAFT, &body)?;
+        let r = t.post_json(DRAFT, body)?;
         match r.status {
             200 | 201 => ServerDraft::from_json(&r.json()).map(Step::Done),
             202 => Ok(Step::Waiting(lacks_of(&r.json()))),
@@ -238,6 +249,22 @@ pub fn register_statement(
     }
 
     eprintln!("[4/4] GET {read_back_path}");
+    await_entry(t, read_back_path, row_id, wait, "blob_held")
+}
+
+/// Ask the read-back until the row's entry `stands` and says `held`
+/// (`blob_held`, or an installer's `bytes_held`).
+///
+/// # Errors
+/// A refused row, one that does not stand, or a wait past the deadline.
+pub fn await_entry(
+    t: &dyn Transport,
+    read_back_path: &str,
+    row_id: &Digest32,
+    wait: Wait,
+    held: &str,
+) -> Result<Registered> {
+    let row_hex = hex::encode(row_id);
     poll(wait, &format!("GET {read_back_path}"), || {
         let r = t.get(read_back_path)?;
         let b = r.json();
@@ -261,13 +288,11 @@ pub fn register_statement(
         }
         let flag = |k: &str| x.get(k).and_then(serde_json::Value::as_bool) == Some(true);
         let lacks = x.get("lacks").filter(|v| !v.is_null());
-        match (flag("stands"), flag("blob_held")) {
+        match (flag("stands"), flag(held)) {
             (true, true) => Ok(Step::Done(Registered {
                 read_back: x.clone(),
             })),
-            (true, false) => Ok(Step::Waiting(
-                lacks.map_or_else(|| "blob_held".to_owned(), shown),
-            )),
+            (true, false) => Ok(Step::Waiting(lacks.map_or_else(|| held.to_owned(), shown))),
             (false, _) => match lacks {
                 Some(l) => Ok(Step::Waiting(shown(l))),
                 None => bail!("row {row_hex} does not stand: {}", shown(x)),
@@ -381,6 +406,8 @@ pub struct Reply {
     pub status: u16,
     /// The body.
     pub body: Vec<u8>,
+    /// The `Retry-After` header, where it is a number of seconds.
+    pub retry_after: Option<u64>,
 }
 
 impl Reply {
@@ -465,8 +492,17 @@ impl HttpTransport {
         };
         let resp = rb.send().with_context(|| what.to_owned())?;
         let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse().ok());
         let body = resp.bytes().map(|b| b.to_vec()).unwrap_or_default();
-        Ok(Reply { status, body })
+        Ok(Reply {
+            status,
+            body,
+            retry_after,
+        })
     }
 }
 
@@ -502,6 +538,16 @@ pub fn clean(s: &str) -> String {
 
 /// A JSON value as text to echo: a string as its text, anything else in its
 /// compact form, cleaned of control characters either way.
+/// What a server sent, for an error: a string as it is, control characters
+/// removed.
+pub(super) struct ServerSaid<'a>(pub(super) &'a serde_json::Value);
+
+impl core::fmt::Display for ServerSaid<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&shown(self.0))
+    }
+}
+
 fn shown(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(t) => clean(t),

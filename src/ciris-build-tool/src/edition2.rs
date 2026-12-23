@@ -44,6 +44,7 @@
 //! CC `file_manifest_max_bytes`) and warns over [`REPLICATION_LIMIT`]
 //! (1 MiB, the replication limit, CIRISEdge#1070).
 
+pub mod installer;
 pub mod routes;
 
 use std::collections::BTreeMap;
@@ -754,6 +755,22 @@ pub fn sign_draft(
     now_ms: u64,
     max_skew_ms: u64,
 ) -> Result<SignedDraft> {
+    sign_draft_with(draft, subject.cites, now_ms, max_skew_ms, |refs| {
+        mint_statement(
+            key,
+            &subject.with_refs(refs.head, refs.stands_on, refs.asserted_at),
+        )
+    })
+}
+
+/// [`sign_draft`] for a row that `mint` writes and signs from the draft's refs.
+fn sign_draft_with(
+    draft: &ServerDraft,
+    cites: &[Digest32],
+    now_ms: u64,
+    max_skew_ms: u64,
+    mint: impl FnOnce(&DraftRefs) -> Result<(Vec<u8>, Digest32)>,
+) -> Result<SignedDraft> {
     if draft.sig_structure
         != ciris_verify_core::edition2::sig_structure(&draft.protected, &draft.payload)
     {
@@ -773,11 +790,10 @@ pub fn sign_draft(
         v.dedup();
         v
     };
-    if set(&refs.cites) != set(subject.cites) {
+    if set(&refs.cites) != set(cites) {
         bail!("the draft's refs.also.cites is not the rows this build cites; not signed");
     }
-    let req = subject.with_refs(refs.head, refs.stands_on, refs.asserted_at);
-    let (statement, row_id) = mint_statement(key, &req)?;
+    let (statement, row_id) = mint(&refs)?;
     let (protected, payload) = statement_parts(&statement)?;
     if protected != draft.protected {
         bail!(

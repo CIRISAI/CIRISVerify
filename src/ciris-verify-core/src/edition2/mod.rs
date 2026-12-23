@@ -30,6 +30,9 @@ pub mod blind;
 pub mod build_manifest;
 // Whether a build pipeline's manifest row stands (FSD-008 Phase 1b).
 pub mod build_standing;
+// The chunk manifest of a public file, version 1 (CC 3.1.3.4); not a signed
+// object.
+pub mod chunk_manifest;
 // The one strict-majority count and the one in-force decision of a counted
 // conferral, over plain ids.
 pub mod count;
@@ -49,6 +52,8 @@ pub mod file_tree;
 #[cfg(feature = "std")]
 pub mod genesis;
 pub mod group;
+// A pipeline's installer row and the bytes it names (CC 3.1.2.1).
+pub mod installer;
 pub mod keys;
 pub mod leaf_vouch;
 pub mod receipt;

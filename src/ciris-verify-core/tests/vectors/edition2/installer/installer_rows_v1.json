@@ -1,0 +1,282 @@
+{
+ "_meta": {
+  "blob": "ok, or the refusal of the blob against the row",
+  "chunks": "ok, or why the chunk manifest is not this installer's; every such refusal of the bytes is build_manifest_descriptor_mismatch and the row still stands",
+  "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
+  "installer": "1049810 bytes; byte i is (i * 7 + i // 251) % 256",
+  "reads": "the row alone: read_installer_row's token",
+  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of 2026-12-23; CC 3.1.3.4; CC 2.6.1.4",
+  "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or installer_pool_v1.json"
+ },
+ "cases": [
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\":[{\"sha\":\"1f7823783ca07c1845cbf6783e50bc97a5bd202e0582235d57e93b306ca708bb\",\"size\":524288},{\"sha\":\"840a606886ccdb8d47a023d27ba121c0708ddddff32320d0d418bdb80bd69d54\",\"size\":524288},{\"sha\":\"90cdaa9f560c73f0a725eb0d1b618f01c2d2b82bac202fda4ab22405324a1b34\",\"size\":1234}],\"total_size\":1049810,\"v\":1}",
+   "chunks": "ok",
+   "description": "A chunked installer: the second digest is its chunk manifest's, whose sizes add up to the entry's.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "chunked",
+   "reads": "valid",
+   "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\":[{\"sha\":\"1f7823783ca07c1845cbf6783e50bc97a5bd202e0582235d57e93b306ca708bb\",\"size\":524288},{\"sha\":\"840a606886ccdb8d47a023d27ba121c0708ddddff32320d0d418bdb80bd69d54\",\"size\":524288},{\"sha\":\"90cdaa9f560c73f0a725eb0d1b618f01c2d2b82bac202fda4ab22405324a1b34\",\"size\":1234}],\"total_size\":1049810,\"v\":1}",
+   "chunks": "not_chunked",
+   "description": "The second digest is the SHA-256 the blob lists: one blob, no chunk manifest.",
+   "file": {
+    "bytes": "whole",
+    "digest": null,
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "whole",
+   "reads": "valid",
+   "statement": "ff4b848529a41e0ce202a23c77b900caa23fedfe84763c6916cc6a84bf6563f3"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "description": "A later installer: a supersedes that names the earlier row.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "supersedes",
+   "reads": "valid",
+   "statement": "9c05b797587d2c7da188764bcc88542ac1db149ef8e8918e328a1a4af1694d63"
+  },
+  {
+   "description": "evidence_refs holds the blob's digest alone.",
+   "id": "one_digest",
+   "reads": "refused:build_row_statement_invalid:edition2_payload_invalid:evidence_refs",
+   "statement": "ba53be96aa3374c9361369bb4dfde48e8bf463b6b83a52643e534d604bee4837"
+  },
+  {
+   "description": "evidence_refs holds a third digest.",
+   "id": "three_digests",
+   "reads": "refused:build_row_statement_invalid:edition2_payload_invalid:evidence_refs",
+   "statement": "1515e63be03c515d02fd718c9ec084cabea3214bf3799fd3622bc884f7e285c5"
+  },
+  {
+   "description": "evidence_refs holds the blob's digest twice.",
+   "id": "same_digest_twice",
+   "reads": "refused:build_row_statement_invalid:edition2_payload_invalid:evidence_refs",
+   "statement": "a7ffe4ab70ce0449b1c58a8f1f0eedacfced01f6e2697cd0869832de0b80fe00"
+  },
+  {
+   "description": "The row names no manifest row under refs.also.cites.",
+   "id": "no_cites",
+   "reads": "refused:build_row_statement_invalid:edition2_payload_invalid:refs.also.cites",
+   "statement": "cbeb9a71a067afef3bd1b1359fc19f6d1d6e3244435da2af9d739f0816a6fa55"
+  },
+  {
+   "description": "An approval's dimension, agent_files:build:{target}.",
+   "id": "dimension_build",
+   "reads": "refused:build_row_malformed:dimension",
+   "statement": "3934ce9994770eb8451f7b7ee0ea30938b1d655c1e296eb2efb1c38f14136da3"
+  },
+  {
+   "description": "The dimension is version 2.",
+   "id": "dimension_v2",
+   "reads": "refused:build_row_malformed:dimension",
+   "statement": "a5c2539b2668fc434cc51f8603ad352d783537376afded9f00209333f531289c"
+  },
+  {
+   "description": "The row carries a `tree` descriptor.",
+   "id": "tree_member",
+   "reads": "refused:build_row_malformed:tree",
+   "statement": "ac46d0c013e102f7dd395b4f8f0f28af09d59a98c7fd4b29c5cb99500f259135"
+  },
+  {
+   "description": "The row carries a `score`.",
+   "id": "score",
+   "reads": "refused:build_row_malformed:score",
+   "statement": "f1e23f22149a0cf2d58f6b72af3fa22366f45f138204c80f6cfb332ebbb650b8"
+  },
+  {
+   "description": "The row is placed at self.",
+   "id": "not_federation",
+   "reads": "refused:build_row_statement_invalid:edition2_payload_invalid:cohort_scope",
+   "statement": "741dd125d71ee0b845ed1d9116d047e116fb1c18fbb1513f51ace64446b23e46"
+  },
+  {
+   "description": "A build manifest row: another family.",
+   "id": "build_row",
+   "reads": "refused:build_row_wrong_row",
+   "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+  },
+  {
+   "blob": "build_manifest_descriptor_mismatch",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657382a3647061746865612e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4a3647061746865622e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "description": "The blob lists two files.",
+   "detail": "files",
+   "id": "two_files",
+   "reads": "valid",
+   "statement": "12e383ef9f6d60f08af89e1401b2aab45c4c354b7c364fd1599019fcfe61cf92"
+  },
+  {
+   "blob": "file_manifest_empty_files",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c65738066666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "description": "The blob lists no file: its own fault, under its own name.",
+   "id": "no_file",
+   "reads": "valid",
+   "statement": "2c49a877f4cb2d946d57cbcec1c7ea03dc56d08f0df68edd49925550b8e08cac"
+  },
+  {
+   "blob": "build_manifest_descriptor_mismatch",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746b6d61636f732d61726d36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "description": "The blob's target is another platform.",
+   "detail": "target",
+   "id": "other_platform",
+   "reads": "valid",
+   "statement": "b5ce6312e377a3a6f0623a8ee4506fc4df85d2d296aabf82388f3c67bf507d12"
+  },
+  {
+   "blob": "build_manifest_descriptor_mismatch",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "description": "The installer's digest stands first: the first digest is not the blob's.",
+   "detail": "evidence_refs",
+   "id": "digests_swapped",
+   "reads": "valid",
+   "statement": "c5d3c13a837dc2a47913c9e6701af628d85729003dc1b58350ab2a862d8fa003"
+  },
+  {
+   "blob": "file_manifest_not_deterministic",
+   "blob_hex": "7b226368756e6b73223a5b7b22736861223a2231663738323337383363613037633138343563626636373833653530626339376135626432303265303538323233356435376539336233303663613730386262222c2273697a65223a3532343238387d2c7b22736861223a2238343061363036383836636364623864343761303233643237626131323163303730386464646466663332333230643064343138626462383062643639643534222c2273697a65223a3532343238387d2c7b22736861223a2239306364616139663536306337336630613732356562306431623631386630316332643262383262616332303266646134616232323430353332346131623334222c2273697a65223a313233347d5d2c22746f74616c5f73697a65223a313034393831302c2276223a317d",
+   "description": "The same row, held against the bytes its first digest names: no tree blob.",
+   "id": "digests_swapped_first_fetched",
+   "reads": "valid",
+   "statement": "c5d3c13a837dc2a47913c9e6701af628d85729003dc1b58350ab2a862d8fa003"
+  },
+  {
+   "blob": "build_manifest_descriptor_mismatch",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e32",
+   "description": "A blob the row does not cite.",
+   "detail": "evidence_refs",
+   "id": "blob_not_cited",
+   "reads": "valid",
+   "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\":[{\"sha\":\"5a67e7e545f6c42a3662c41aa6e0ede53d2a9011915681169310b402a518bf24\",\"size\":300000},{\"sha\":\"2aa3b6813908133f29dc9de3ea3344d42a1c1cd3499a75a3d262c8bb5cb13e32\",\"size\":300000},{\"sha\":\"80edf2616f22ce1b4dd526be5696c3da1137e613486511de3df91a66e6c0f6ce\",\"size\":300000},{\"sha\":\"c2f62f522104b7eee05c188368776b001db3d9295fa9fa9425c07ca1daf62551\",\"size\":149810}],\"total_size\":1049810,\"v\":1}",
+   "chunks": "digest",
+   "description": "The same file cut otherwise: a manifest the row does not cite.",
+   "id": "chunks_other_cut",
+   "reads": "valid",
+   "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\":[{\"sha\":\"5a67e7e545f6c42a3662c41aa6e0ede53d2a9011915681169310b402a518bf24\",\"size\":300000},{\"sha\":\"2aa3b6813908133f29dc9de3ea3344d42a1c1cd3499a75a3d262c8bb5cb13e32\",\"size\":300000},{\"sha\":\"80edf2616f22ce1b4dd526be5696c3da1137e613486511de3df91a66e6c0f6ce\",\"size\":300000},{\"sha\":\"c2f62f522104b7eee05c188368776b001db3d9295fa9fa9425c07ca1daf62551\",\"size\":149810}],\"total_size\":1049810,\"v\":1}",
+   "chunks": "ok",
+   "description": "The same file cut at 300,000 bytes, cited: the cut is the signer's.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "bc34ff315bb6f4bb0b3afd35b65e69427ff53966b7832cb321d16ceb87c19370",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "chunks_other_cut_cited",
+   "reads": "valid",
+   "statement": "aae9c24e06fef2fc3bcf36bec905f7335c317413905e03bedb012c5c7ea73eac"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\":[{\"sha\":\"1f7823783ca07c1845cbf6783e50bc97a5bd202e0582235d57e93b306ca708bb\",\"size\":524288},{\"sha\":\"840a606886ccdb8d47a023d27ba121c0708ddddff32320d0d418bdb80bd69d54\",\"size\":524288},{\"sha\":\"fac9e2832b7f75544b9b8ec0eb5a5cbae7567f2939311a79407ee7e1f5a8e1d2\",\"size\":1233}],\"total_size\":1049809,\"v\":1}",
+   "chunks": "size",
+   "description": "The cited manifest is a byte short of the entry's size. The row still reads; the bytes are no installer.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "f76ee868246a6b37c3a5333eb644b2f31c92da186e5078bd9b1dc66ee90e8bc1",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "chunks_size",
+   "reads": "valid",
+   "statement": "3abebff1d9677f2a854d04f1397c33313ce8ea42053a6d575e08e809fa87a2bc"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "{\"chunks\": [{\"sha\": \"1f7823783ca07c1845cbf6783e50bc97a5bd202e0582235d57e93b306ca708bb\", \"size\": 524288}, {\"sha\": \"840a606886ccdb8d47a023d27ba121c0708ddddff32320d0d418bdb80bd69d54\", \"size\": 524288}, {\"sha\": \"90cdaa9f560c73f0a725eb0d1b618f01c2d2b82bac202fda4ab22405324a1b34\", \"size\": 1234}], \"total_size\": 1049810, \"v\": 1}",
+   "chunks": "manifest:not_canonical",
+   "description": "The cited manifest is spelled with spaces.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "6b817a35ae5c54fd538488520e525dca1f9ee91834c4777c79023f37a30b26be",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "chunks_not_canonical",
+   "reads": "valid",
+   "statement": "5579534d582b2ec592e89ae99907db8de4e7429ebd44c575d03a7d187fcaeb52"
+  },
+  {
+   "blob": "ok",
+   "blob_hex": "a664746f6f6c781863697269732d6275696c642d7369676e2f32332e31362e306566696c657381a36470617468782263697269732d6167656e742d332e312e312d6c696e75782d7838365f36342e62696e6473697a651a001004d26673686132353658205846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a466666f726d61747563697269732d66696c652d6d616e69666573742f31667461726765746c6c696e75782d7838365f36346770726f6a6563746b63697269732d6167656e746776657273696f6e65332e312e31",
+   "chunk_manifest": "another file",
+   "chunks": "manifest:malformed",
+   "description": "The second digest names bytes that are no chunk manifest: it shows once they are held.",
+   "file": {
+    "bytes": "chunked",
+    "digest": "100ef6a71bac925f709fe9c114c60460bf6e472cfdb9d44bd8adf1698135260f",
+    "path": "ciris-agent-3.1.1-linux-x86_64.bin",
+    "platform": "linux-x86_64",
+    "project": "ciris-agent",
+    "sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+    "size": 1049810,
+    "version": "3.1.1"
+   },
+   "id": "second_digest_no_manifest",
+   "reads": "valid",
+   "statement": "02fe3d18ada08a2787cab0213236899afa1d199e64daa1be9d00c41324639e3e"
+  }
+ ],
+ "installer_sha256": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+ "installer_size": 1049810,
+ "key_records": [
+  "65bc171fd4802d0d49088e0ef77b3b11fa94deaeebc94e5179b8e7d1d7a5ce79",
+  "7029ca08477eb1a58f6acd4b66bb30b42e67a4e91bdf804744c2e1f7c1ccbb9a",
+  "1f478c2b3d9135d2df19c91c05740d3120a7f8aae8a37425bc82f3245a59fd33",
+  "d9629b5f688920dc657db7a8dcb6cb8a40b6ddbadc9cbdb7219304693e819d09"
+ ],
+ "pipeline": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM"
+}
