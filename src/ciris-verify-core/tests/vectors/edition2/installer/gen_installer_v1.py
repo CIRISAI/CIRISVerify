@@ -255,19 +255,24 @@ mcase("upper_case", "The one_chunk manifest with its digest in upper case.",
 FACT = {}
 
 
-def fact(r, kind, blob_=None, held=True, codec=None, files=None, project=None, version=None, blob_target=None, **kw):
+def fact(r, kind, blob_=None, held=True, codec=None, files=None, project=None, version=None, blob_target=None,
+         file_digest=None, **kw):
     """The facts of one manifest row: what its statement says, and its blob's."""
     FACT[ROWID[r]] = {"row": ROWID[r].hex(), "statement": put(r), "kind": kind, **kw,
                       "blob": {"held": held, "digest": sha(blob_).hex(), "files": files, "codec": codec,
-                               "project": project, "version": version, "target": blob_target}
+                               "project": project, "version": version, "target": blob_target,
+                               "file_digest": file_digest.hex() if file_digest else None}
                       if held else {"held": False}}
     return FACT[ROWID[r]]
 
 
 def installer_fact(r, b=BLOB, held=True, codec=None, files=1, version=VERSION, target=PLATFORM, evidence=None,
-                   cites=None, supersedes=None, grant=GRANT):
+                   cites=None, supersedes=None, grant=GRANT, data=INSTALLER):
     ev = [sha(BLOB), sha(CHUNKS)] if evidence is None else evidence
-    return fact(r, "installer", b, held, codec, files, PROJECT, version, target, signer=P.iss, target=PLATFORM,
+    # file_digest: the SHA-256 of the one file the blob lists. It differs from the second of evidence_refs wherever that
+    # is a chunk manifest's, which is every case but stands_whole.
+    return fact(r, "installer", b, held, codec, files, PROJECT, version, target, sha(data) if files == 1 else None,
+                signer=P.iss, target=PLATFORM,
                 head=G2.hex(), stands_on=grant[3].hex(),
                 cites=[ROWID[CITED_OK].hex()] if cites is None else [c.hex() for c in cites],
                 evidence_refs=[d.hex() for d in ev], supersedes=supersedes.hex() if supersedes else None)
@@ -297,6 +302,8 @@ def stand(cid, desc, r, verdict, on=None, slot=(), scope=(SCOPE_INSTALLER,), pro
 installer_fact(ROW)
 stand("stands", "One file, its platform the row's, the grant at the installer's scope, the cited build standing.", ROW,
       "stands")
+_r = row(evidence=[sha(BLOB), sha(INSTALLER)]); installer_fact(_r, evidence=[sha(BLOB), sha(INSTALLER)])
+stand("stands_whole", "The second digest is the listed file's own SHA-256: one blob, no chunk manifest.", _r, "stands")
 _g = granted(("infra:attest",), (PROJECT,))
 _r = row(stands_on=_g[3]); installer_fact(_r, grant=_g)
 stand("stands_bare_attest", "The grant holds infra:attest, bare.", _r, "stands", scope=("infra:attest",))
@@ -349,7 +356,7 @@ _other = content(SIZE + 1)
 _bo = blob(files=[listed(_other)])
 _evo = [sha(_bo), sha(jcs(manifest(_other)))]
 _equiv = row(evidence=_evo, at=TB + DAY)
-installer_fact(_equiv, _bo, evidence=_evo)
+installer_fact(_equiv, _bo, evidence=_evo, data=_other)
 stand("equivocation", "Another file at the same project, version and platform, neither superseding.", ROW,
       "refused:build_manifest_equivocation", on=ROWID[ROW], slot=[_equiv])
 
@@ -429,7 +436,9 @@ write("chunk_manifest_v1.json", {"_meta": dict(META, reads="valid, or why the by
 write("installer_standing_v1.json", {
     "_meta": dict(META, facts="each manifest row as facts beside its signed statement: kind, signer, target, head, "
                   "stands_on, cites, evidence_refs, supersedes, and its blob's (held, digest, files, codec, project, "
-                  "version, target)", expect="stands; refused:{token} with the row the line fails on; waits:{part} with "
+                  "version, target, and file_digest: the SHA-256 of the one file it lists)",
+                  cited="a cited row with its own verdict; its blob is given and need not be held, since a build row stands "
+                  "without it", expect="stands; refused:{token} with the row the line fails on; waits:{part} with "
                   "the row", slot="the other rows of the signer held at the platform; no withdrawal is held; every grant "
                   "is counted, accepted by the owner, and not withdrawn; every head is the bundle in force"),
     "key_records": KEY_RECORDS, "bundles": BUNDLES, "owner_binding": BINDING, "cases": standing})

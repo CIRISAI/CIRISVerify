@@ -46,7 +46,7 @@ const PINS: [(&str, &str); 4] = [
     ),
     (
         STANDING,
-        "8709046f97a3eac78f9b9046f239d9778dd1e4f48ea2ba97f20e3ea9cdca2c11",
+        "576dd3f0c96d0e1374fa30e962a8fb84f470387206db9b05010cda296f9f7318",
     ),
     (
         POOL,
@@ -239,7 +239,7 @@ fn standing_facts_are_the_statements() {
     let pool = pool();
     let keys = keys(&f, &pool);
     let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 17);
+    assert_eq!(cases.len(), 18);
     let hexes = |ids: &[[u8; 32]]| -> J { ids.iter().map(hex::encode).collect() };
     let mut read = 0;
     for c in cases {
@@ -272,7 +272,12 @@ fn standing_facts_are_the_statements() {
                 r["supersedes"],
                 "{id}"
             );
+            // Every case but one names a chunk manifest, not the file.
+            if let Some(file) = r["blob"]["file_digest"].as_str() {
+                let whole = hex::encode(row.installer_digest) == file;
+                assert_eq!(whole, id == "stands_whole", "{id}");
+            }
         }
     }
-    assert_eq!(read, 20);
+    assert_eq!(read, 21);
 }

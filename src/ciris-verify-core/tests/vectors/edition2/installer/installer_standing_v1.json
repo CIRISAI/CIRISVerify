@@ -1,7 +1,8 @@
 {
  "_meta": {
+  "cited": "a cited row with its own verdict; its blob is given and need not be held, since a build row stands without it",
   "expect": "stands; refused:{token} with the row the line fails on; waits:{part} with the row",
-  "facts": "each manifest row as facts beside its signed statement: kind, signer, target, head, stands_on, cites, evidence_refs, supersedes, and its blob's (held, digest, files, codec, project, version, target)",
+  "facts": "each manifest row as facts beside its signed statement: kind, signer, target, head, stands_on, cites, evidence_refs, supersedes, and its blob's (held, digest, files, codec, project, version, target, and file_digest: the SHA-256 of the one file it lists)",
   "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
   "slot": "the other rows of the signer held at the platform; no withdrawal is held; every grant is counted, accepted by the owner, and not withdrawn; every head is the bundle in force",
   "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of 2026-12-23; CC 3.1.3.4; CC 2.6.1.4",
@@ -135,6 +136,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -154,6 +156,88 @@
     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
     "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The second digest is the listed file's own SHA-256: one blob, no chunk manifest.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "stands_whole",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "cf5d488af737477a2c60eecac3940cf5864918cef90ef1bd7bfa2c7a7075e161",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "ff4b848529a41e0ce202a23c77b900caa23fedfe84763c6916cc6a84bf6563f3",
     "supersedes": null,
     "target": "linux-x86_64"
    },
@@ -216,6 +300,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -372,6 +457,7 @@
     "blob": {
      "codec": null,
      "digest": "50c644f47521c8cd0f5ba124bb47505e3dba8b1132990ecd27e9aaa622623c65",
+     "file_digest": null,
      "files": 2,
      "held": true,
      "project": "ciris-agent",
@@ -453,6 +539,7 @@
     "blob": {
      "codec": "file_manifest_empty_files",
      "digest": "57dc65a0afbb7ed5939a7b209d29ccf5852543eeef3ec91d10d60d9a665c67b0",
+     "file_digest": null,
      "files": 0,
      "held": true,
      "project": "ciris-agent",
@@ -534,6 +621,7 @@
     "blob": {
      "codec": null,
      "digest": "bcdf7faee3c312576b418f8a34f6e62984efcdcc6ad7960890fd3335472e371c",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -615,6 +703,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -696,6 +785,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -749,6 +839,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -828,6 +919,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -909,6 +1001,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -990,6 +1083,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1071,6 +1165,7 @@
     "blob": {
      "codec": null,
      "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1098,6 +1193,7 @@
      "blob": {
       "codec": null,
       "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
       "files": 1,
       "held": true,
       "project": "ciris-agent",
@@ -1179,6 +1275,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1206,6 +1303,7 @@
      "blob": {
       "codec": null,
       "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
       "files": 1,
       "held": true,
       "project": "ciris-agent",
@@ -1287,6 +1385,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1314,6 +1413,7 @@
      "blob": {
       "codec": null,
       "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
       "files": 1,
       "held": true,
       "project": "ciris-agent",
@@ -1395,6 +1495,7 @@
     "blob": {
      "codec": null,
      "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1422,6 +1523,7 @@
      "blob": {
       "codec": null,
       "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
       "files": 1,
       "held": true,
       "project": "ciris-agent",
@@ -1503,6 +1605,7 @@
     "blob": {
      "codec": null,
      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
      "files": 1,
      "held": true,
      "project": "ciris-agent",
@@ -1530,6 +1633,7 @@
      "blob": {
       "codec": null,
       "digest": "09866a7e73298eda3eda365eeba172b8242bdc2a79d325cff49709e74a2396f5",
+      "file_digest": "69b7e493ec31dca635e2c81dd44e01166fdf089a3d55051518f50ac9405f858c",
       "files": 1,
       "held": true,
       "project": "ciris-agent",
