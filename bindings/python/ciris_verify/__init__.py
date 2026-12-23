@@ -86,6 +86,7 @@ from .types import (
     FileIntegrityResult,
     FileCheckStatus,
     BinaryIntegrityStatus,
+    HostBuild,
     SelfVerificationResult,
     EMBEDDED_NO_MANIFEST,
     HardwareType,
@@ -166,7 +167,7 @@ def get_library_version() -> str:
     return __version__
 
 
-__version__ = "26.2.0"
+__version__ = "26.3.0"
 __all__ = [
     "CIRISVerify",
     "MockCIRISVerify",
@@ -210,6 +211,7 @@ __all__ = [
     "FileIntegrityResult",
     "FileCheckStatus",
     "BinaryIntegrityStatus",
+    "HostBuild",
     "SelfVerificationResult",
     "EMBEDDED_NO_MANIFEST",
     "HardwareType",
