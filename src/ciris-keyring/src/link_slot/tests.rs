@@ -611,6 +611,7 @@ fn the_no_slot_token_is_given_only_without_a_slot() {
     ));
     assert!(p.b.no_slot(ALICE).unwrap().is_some());
 
+    // Dropped answers hold nothing back.
     trade(&p.a, ALICE, &p.b, BOB);
     assert!(p.b.no_slot(ALICE).unwrap().is_none());
     let answer = p.b.hold_to_answer(ALICE).unwrap();
@@ -631,6 +632,74 @@ fn the_no_slot_token_is_given_only_without_a_slot() {
         p.b.hold_to_answer(ALICE),
         Ok(Answering::NoSlot(_))
     ));
+}
+
+/// A session being answered without the link holds the peer: no trade with
+/// that peer completes until every such answer has returned, so none is given
+/// after a slot exists (caller rule 7).
+#[test]
+fn a_trade_waits_for_an_answer_without_the_link() {
+    let p = pair();
+    let theirs = p.a.trade_begin().unwrap();
+    let theirs: [u8; VALUE_LEN] = *theirs.as_bytes();
+    let trade = || {
+        let half = p.b.trade_begin().unwrap();
+        p.b.trade_complete(ALICE, half, &theirs)
+    };
+    let first = p.b.no_slot(ALICE).unwrap().unwrap();
+    let Answering::NoSlot(second) = p.b.hold_to_answer(ALICE).unwrap() else {
+        panic!("no slot yet");
+    };
+    // The trade is tried from inside the answer, as another thread's would be.
+    let tried = first.answer(|_token| trade().err());
+    assert_eq!(tried, Some(LinkSlotError::Busy));
+    // One answer is still out, and another peer's trade is not held back.
+    assert_eq!(trade().err(), Some(LinkSlotError::Busy));
+    let half = p.b.trade_begin().unwrap();
+    assert!(p.b.trade_complete("carol", half, &theirs).is_ok());
+    drop(second);
+    assert!(trade().is_ok());
+    assert!(p.b.no_slot(ALICE).unwrap().is_none());
+}
+
+/// The store's directory renamed while it is open: every write is refused
+/// rather than made where the lock is not (FSD-009 §5.4).
+#[cfg(unix)]
+#[test]
+fn a_store_whose_directory_moved_writes_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("slots");
+    let store = LinkSlots::open("links", &dir, ALICE).unwrap();
+    let theirs = [7u8; VALUE_LEN];
+    let half = store.trade_begin().unwrap();
+    store.trade_complete(BOB, half, &theirs).unwrap();
+
+    let moved = root.path().join("moved");
+    std::fs::rename(&dir, &moved).unwrap();
+    let refused = |s: &LinkSlots| {
+        let half = s.trade_begin().unwrap();
+        assert_eq!(
+            s.trade_complete("carol", half, &theirs).err(),
+            Some(LinkSlotError::StoreMoved)
+        );
+        assert_eq!(s.remove(BOB).err(), Some(LinkSlotError::StoreMoved));
+    };
+    // Gone from its path, and then another directory in its place, where a
+    // second store opens.
+    refused(&store);
+    std::fs::create_dir(&dir).unwrap();
+    refused(&store);
+    let other = LinkSlots::open("links", &dir, ALICE).unwrap();
+    refused(&store);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "the lock file");
+    drop(other);
+
+    // Back at its path, the store is whole.
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::rename(&moved, &dir).unwrap();
+    let half = store.trade_begin().unwrap();
+    assert!(store.trade_complete("carol", half, &theirs).is_ok());
+    assert!(store.remove(BOB).unwrap().existed);
 }
 
 /// A slot gives out one hold at a time (FSD-009 §5.4), and a removal waits

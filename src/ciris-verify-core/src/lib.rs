@@ -71,8 +71,6 @@ pub mod accord_halt_latch;
 pub mod announce_policy;
 pub mod app_attest;
 #[cfg(feature = "host")]
-pub mod attest_bundle;
-#[cfg(feature = "host")]
 pub mod attest_heartbeat;
 #[cfg(feature = "host")]
 pub mod audit;
@@ -135,7 +133,6 @@ pub mod substrate;
 /// relaxation for the local mesh harness (never in a prod artifact).
 #[cfg(feature = "std")]
 pub mod test_anchor;
-pub mod tpm_attest;
 pub mod transparency;
 pub mod transport_binding;
 #[cfg(feature = "host")]
@@ -156,10 +153,6 @@ pub mod validation;
 pub mod watchdog;
 
 #[cfg(feature = "host")]
-pub use attest_bundle::{
-    AttestBundle, AttestationFact, HardwareCustody, ProvenanceBlock, TransparencyLogBlock,
-};
-#[cfg(feature = "host")]
 pub use cache::{CachedLicense, LicenseCache};
 pub use canonical_subject::{
     canonical_subject, canonical_subject_from_triple, classify_subject, parse_canonical_subject,
@@ -172,9 +165,6 @@ pub use config::VerifyConfig;
 #[cfg(feature = "host")]
 pub use engine::LicenseEngine;
 pub use error::VerifyError;
-pub use federation_provenance::{
-    AttestationEntry, FederationProvenance, FederationProvenanceBuilder, Score,
-};
 #[cfg(feature = "host")]
 pub use keys::{
     derive_symmetric_key, derive_transport_identity, DERIVED_KEY_LEN, TRANSPORT_SEED_LEN,

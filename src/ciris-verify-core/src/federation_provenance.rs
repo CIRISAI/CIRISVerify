@@ -1,86 +1,39 @@
-//! Federation provenance — scalar attestation surface.
+//! The registry of the attestation dimensions Verify names ([`dim`]): each
+//! family's string, its version tail, who may gate on it and its consent
+//! disposition (CC 3.1.2, CC 3.4.5).
 //!
-//! The response-shape change that makes verify's `MISSION.md` §1.4
-//! invariant — *every federation primitive authenticates origin; none
-//! confers trust* — **structural** rather than just documented.
+//! **CC part 3 is authoritative.** Dimensions are named for what is measured.
+//! No rung of the L1 to L5 ladder is in a name: the ladder is a consumer's
+//! composition (CC 4.4.3.32).
 //!
-//! In the decentralized
-//! federation (Agent 3.0 — registry / node / lens fold into the agent;
-//! no central authority), no single verdict can be authoritative
-//! because no single party decides policy. Verify must therefore
-//! expose the **composed attestations themselves** — dimension /
-//! score / attester triples — so each consumer applies its own policy
-//! per the eight epistemic axes (FSD-002 §1).
+//! Verify emits no attestation row itself. A node signs its own statements,
+//! and a pipeline its builds' rows; both take the family's string from here.
 //!
-//! ## The dimension namespace — **CC part_3 is authoritative**
-//!
-//! Dimensions are named for what is **measured** — no L1/L2/L3/L4/L5 ladder
-//! numbering in the wire shape, because the ladder is consumer policy, not
-//! verify-side framing. CC part_3 states it explicitly:
-//! *"L-numbers name a verdict-shape (ladder position), not a mechanism — the
-//! L1-L5 ladder lives as consumer-side composition."*
-//!
-//! ### How many dimensions? (the count, stated precisely)
-//!
-//! The number depends on what is counted, so both are given:
-//!
-//! | Count | What it counts |
-//! |---|---|
-//! | **12** | rows in the table below (it lists the `:locale:` sub-form as its own row) |
-//! | **11** | distinct prefix **families** — [`dim::ALL`], the registry below; verify emits every one |
-//!
-//! **Authority note.** Where CC part_3 and CIRISRegistry FSD-002
-//! §3.2 disagree, **CC wins**. FSD-002 §3.2 still specifies the retired
-//! ladder-named prefixes (`attestation:l1:self_verify`, …); CC and this crate
-//! agree on the mechanism-named set. Tracked as CIRISRegistry#132.
-//!
-//! **Retired: the transparency-log families.** CC 3.4.10 retires the three
-//! transparency-log families (inclusion, consistency, cosigned) with no
-//! replacement: a Transparency Service's own signed act is its Receipt, which is
-//! no attestation row and carries no dimension. Verify neither emits nor
-//! recognises them; an entry under one of those names is an unregistered
-//! dimension ([`dim::lookup`] answers `None`). The measured facts survive as
-//! plain fields, [`FederationProvenance::transparency_log`]
-//! ([`TransparencyLogBlock`]).
-//!
-//! Addressable via the [`dim`] module. Every parameterized family carries
-//! the CC 3.1.7 R3 tail `:{version}` = [`dim::DIMENSION_VERSION`]; the bare `attestation:*` constants are R3-exempt.
+//! [`dim::ALL`] holds 11 families. The table lists 12 rows, since the build
+//! manifest's `:locale:` form is one of its family. Every parameterized family
+//! ends in the CC 3.1.7 version tail, [`dim::DIMENSION_VERSION`]; the bare
+//! `attestation:*` constants carry none.
 //!
 //! | Dimension                                  | Polarity         |
 //! |--------------------------------------------|------------------|
 //! | `attestation:self_verify`                  | boolean-via-score |
 //! | `attestation:hardware_rooted`              | boolean-via-score |
-//! | `attestation:registry_consensus`           | boolean-via-score + Indeterminate (future) |
+//! | `attestation:registry_consensus`           | boolean-via-score |
 //! | `attestation:license_validity`             | boolean-via-score |
 //! | `attestation:agent_integrity`              | boolean-via-score |
 //! | `provenance:slsa:{level}:{version}`        | boolean-via-score |
 //! | `provenance:build_manifest:{target}:{version}` | boolean-via-score |
 //! | `provenance:build_manifest:{target}:locale:{lang_code}:{version}` | boolean-via-score |
-//! | `provenance:skill_import:{source}:{version}` | **signed** (per CC part_3) |
-//! | `rollback_detected:{revision_field}:{version}` | **-1 only** (no positive direction) |
+//! | `provenance:skill_import:{source}:{version}` | signed |
+//! | `rollback_detected:{revision_field}:{version}` | -1 only |
 //! | `cert_validity:{authority}:{version}`      | boolean-via-score |
 //! | `hardware_custody:{platform}:{version}`    | boolean-via-score |
 //!
-//! "boolean-via-score" means a 0.0 or 1.0 score; `rollback_detected`
-//! is the one dimension that may legitimately emit a *negative* score
-//! (and only -1.0 — there is no positive direction).
-//! `attestation:registry_consensus` may also emit Indeterminate
-//! (mapped to `Score::Indeterminate`; not yet wired by
-//! [`crate::unified::FullAttestationResult`]).
-//!
-//! ## What this module does NOT do
-//!
-//! It does **not** compose a verdict. Verify *carries* the attestation
-//! list; consumers (CIRISAgent's runtime policy, CIRISPersist's
-//! `secrets-hw` gate, CIRISLensCore's scoring) compose a verdict per
-//! their own named policy. A policy *name* may travel in
-//! [`FederationProvenance::policy`] for auditability, but the
-//! verdict itself is not verify's to declare.
+//! CC 3.4.10 retired the transparency-log families; [`dim::lookup`] answers
+//! `None` for them.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
-
-use serde::{Deserialize, Serialize};
 
 /// Verify-owned canonical dimension strings (FSD-002 §3.2). Stable
 /// wire constants — a change is a cross-repo coordination event.
@@ -426,344 +379,6 @@ pub mod dim {
     }
 }
 
-/// One attestation entry — `dimension`, `score`, who attested.
-///
-/// Per FSD-002 §3.2 the polarity of `score` is dimension-defined:
-/// most dimensions are boolean-via-score (0.0 = fail, 1.0 = pass);
-/// `rollback_detected:*` is **-1 only** (anti-rollback signal).
-/// `attestation:registry_consensus` may emit Indeterminate (see
-/// [`Score::INDETERMINATE`]).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AttestationEntry {
-    /// Canonical dimension string (see [`dim`]).
-    pub dimension: String,
-    /// Score under the dimension's polarity.
-    pub score: f64,
-    /// Who produced the attestation — a `key_id`, a registry steward
-    /// id, the verify binary itself ("ciris-verify"), etc.
-    pub attester: String,
-    /// Optional source reference — a persist row hash, a registry
-    /// URL, a transparency-log STH, an audit-leaf hash. Lets a
-    /// consumer trace the attestation back to its origin.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_ref: Option<String>,
-}
-
-/// Score sentinels — semantic constants for the three legitimate
-/// boolean-via-score values plus Indeterminate.
-pub struct Score;
-impl Score {
-    /// Boolean-via-score: the attestation passed.
-    pub const PASS: f64 = 1.0;
-    /// Boolean-via-score: the attestation failed.
-    pub const FAIL: f64 = 0.0;
-    /// `rollback_detected:*` only — a negative-direction signal.
-    pub const ROLLBACK: f64 = -1.0;
-    /// `registry_consensus` only — verdict undecidable from
-    /// available evidence (encoded as NaN). Tests use
-    /// [`AttestationEntry::is_indeterminate`].
-    pub const INDETERMINATE: f64 = f64::NAN;
-}
-
-impl AttestationEntry {
-    /// Construct an entry with an explicit score (any polarity).
-    #[must_use]
-    pub fn new(dimension: impl Into<String>, score: f64, attester: impl Into<String>) -> Self {
-        Self {
-            dimension: dimension.into(),
-            score,
-            attester: attester.into(),
-            source_ref: None,
-        }
-    }
-
-    /// A passing boolean-via-score entry (1.0).
-    #[must_use]
-    pub fn pass(dimension: impl Into<String>, attester: impl Into<String>) -> Self {
-        Self::new(dimension, Score::PASS, attester)
-    }
-
-    /// A failing boolean-via-score entry (0.0).
-    #[must_use]
-    pub fn fail(dimension: impl Into<String>, attester: impl Into<String>) -> Self {
-        Self::new(dimension, Score::FAIL, attester)
-    }
-
-    /// A rollback-detected entry on the named revision field. Always
-    /// `-1.0` — this dimension has no positive direction.
-    #[must_use]
-    pub fn rollback(revision_field: impl AsRef<str>, attester: impl Into<String>) -> Self {
-        Self::new(
-            dim::rollback_detected(revision_field.as_ref()),
-            Score::ROLLBACK,
-            attester,
-        )
-    }
-
-    /// An indeterminate entry — verdict undecidable. Only legitimate
-    /// on `attestation:registry_consensus` per FSD-002 §3.2.
-    #[must_use]
-    pub fn indeterminate(dimension: impl Into<String>, attester: impl Into<String>) -> Self {
-        Self::new(dimension, Score::INDETERMINATE, attester)
-    }
-
-    /// Attach a source reference (persist row hash, registry URL, …).
-    #[must_use]
-    pub fn with_source_ref(mut self, source_ref: impl Into<String>) -> Self {
-        self.source_ref = Some(source_ref.into());
-        self
-    }
-
-    /// Did the attestation pass under boolean-via-score polarity?
-    #[must_use]
-    pub fn is_pass(&self) -> bool {
-        (self.score - Score::PASS).abs() < f64::EPSILON
-    }
-
-    /// Did the attestation fail under boolean-via-score polarity?
-    #[must_use]
-    pub fn is_fail(&self) -> bool {
-        (self.score - Score::FAIL).abs() < f64::EPSILON
-    }
-
-    /// Is this a rollback-detected entry?
-    #[must_use]
-    pub fn is_rollback(&self) -> bool {
-        self.score < 0.0
-    }
-
-    /// Is the verdict undecidable (Indeterminate)?
-    #[must_use]
-    pub fn is_indeterminate(&self) -> bool {
-        self.score.is_nan()
-    }
-}
-
-/// One measurement fact — the boolean-via-score result of a single
-/// measurement, plus its attester and (optional) source reference. Unlike a
-/// "verdict," a fact only states what was observed; the consumer decides what
-/// (if anything) the fact implies for their trust policy.
-///
-/// Re-exported as [`crate::attest_bundle::AttestationFact`], where the
-/// measurement bundle uses it for every named field.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AttestationFact {
-    /// Did the measurement pass?
-    pub passed: bool,
-    /// Who produced the attestation (e.g., `"ciris-verify"`, a
-    /// registry steward `key_id`).
-    pub attester: String,
-    /// Optional source reference — a persist row hash, registry URL,
-    /// STH hash. Lets the consumer link back to the underlying record.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_ref: Option<String>,
-}
-
-impl AttestationFact {
-    /// A fact with no source reference.
-    #[must_use]
-    pub fn new(passed: bool, attester: impl Into<String>) -> Self {
-        Self {
-            passed,
-            attester: attester.into(),
-            source_ref: None,
-        }
-    }
-}
-
-impl From<&AttestationEntry> for AttestationFact {
-    fn from(e: &AttestationEntry) -> Self {
-        Self {
-            passed: e.is_pass(),
-            attester: e.attester.clone(),
-            source_ref: e.source_ref.clone(),
-        }
-    }
-}
-
-/// Transparency-log proof facts — plain fields, **not** dimensions.
-///
-/// CC 3.4.10 retires the transparency-log dimension families with no
-/// replacement (a Transparency Service's own signed act is its Receipt, which is
-/// no attestation row), so these facts are never carried as
-/// [`AttestationEntry`] items. They ride on
-/// [`FederationProvenance::transparency_log`] and are copied verbatim into the
-/// measurement bundle's `transparency_log` block.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct TransparencyLogBlock {
-    /// RFC 6962 inclusion proof verdict (set from the audit-trail check).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inclusion: Option<AttestationFact>,
-    /// RFC 6962 consistency proof verdict. Verify has no producer for this
-    /// today; it is absent unless a caller sets it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consistency: Option<AttestationFact>,
-}
-
-impl TransparencyLogBlock {
-    /// Neither fact is present.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.inclusion.is_none() && self.consistency.is_none()
-    }
-}
-
-/// The `federation_provenance` block that travels in verify's response
-/// surface — the composed attestation list + optional metadata.
-///
-/// Per `MISSION.md` §1.4 this is **data, not a verdict.** Consumers
-/// compose a verdict under their own policy from the
-/// `attestations_consumed` list; verify does not declare one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct FederationProvenance {
-    /// Optional caller-supplied policy name for audit purposes (e.g.
-    /// `"registry-v1.4-direct-trust"`, `"humanity-accord-only"`).
-    /// Verify *carries* this string; it does not interpret it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub policy: Option<String>,
-
-    /// The composed attestation list — what verify actually checked
-    /// and the verdict per dimension. Empty list is legitimate (e.g.
-    /// no checks ran yet); absent dimensions are *not* implicitly
-    /// passing — they are not-checked.
-    pub attestations_consumed: Vec<AttestationEntry>,
-
-    /// Age of the cached data backing this attestation set, in
-    /// seconds. `None` when the data was freshly fetched.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cache_age_seconds: Option<u64>,
-
-    /// SHA-256 (hex) of the persist row this attestation set derived
-    /// from, when applicable. Lets the consumer trace the response
-    /// back to the underlying storage row.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub persist_row_hash: Option<String>,
-
-    /// Transparency-log proof facts, carried as plain fields rather than
-    /// dimension entries (CC 3.4.10 retired those families). Omitted from the
-    /// JSON when neither fact is present.
-    #[serde(default, skip_serializing_if = "TransparencyLogBlock::is_empty")]
-    pub transparency_log: TransparencyLogBlock,
-}
-
-impl FederationProvenance {
-    /// Fresh builder.
-    #[must_use]
-    pub fn builder() -> FederationProvenanceBuilder {
-        FederationProvenanceBuilder::default()
-    }
-
-    /// Number of `attestations_consumed` entries that passed
-    /// (`score == 1.0`).
-    #[must_use]
-    pub fn count_passing(&self) -> usize {
-        self.attestations_consumed
-            .iter()
-            .filter(|e| e.is_pass())
-            .count()
-    }
-
-    /// Number of `attestations_consumed` entries that failed
-    /// (`score == 0.0`).
-    #[must_use]
-    pub fn count_failing(&self) -> usize {
-        self.attestations_consumed
-            .iter()
-            .filter(|e| e.is_fail())
-            .count()
-    }
-
-    /// Number of indeterminate entries (only legitimate on
-    /// `attestation:registry_consensus`).
-    #[must_use]
-    pub fn count_indeterminate(&self) -> usize {
-        self.attestations_consumed
-            .iter()
-            .filter(|e| e.is_indeterminate())
-            .count()
-    }
-
-    /// Whether the set carries any rollback-detected signal — the one
-    /// negative-direction polarity in the namespace. A non-zero count
-    /// here is a hard signal; consumer policy typically treats it as
-    /// an immediate reject.
-    #[must_use]
-    pub fn has_rollback(&self) -> bool {
-        self.attestations_consumed.iter().any(|e| e.is_rollback())
-    }
-
-    /// Find the first entry on `dimension`, if present.
-    #[must_use]
-    pub fn entry_for(&self, dimension: &str) -> Option<&AttestationEntry> {
-        self.attestations_consumed
-            .iter()
-            .find(|e| e.dimension == dimension)
-    }
-}
-
-/// Builder for [`FederationProvenance`].
-#[derive(Debug, Default)]
-pub struct FederationProvenanceBuilder {
-    inner: FederationProvenance,
-}
-
-impl FederationProvenanceBuilder {
-    /// Set the caller-policy label.
-    #[must_use]
-    pub fn policy(mut self, policy: impl Into<String>) -> Self {
-        self.inner.policy = Some(policy.into());
-        self
-    }
-
-    /// Append one [`AttestationEntry`].
-    #[must_use]
-    pub fn attestation(mut self, entry: AttestationEntry) -> Self {
-        self.inner.attestations_consumed.push(entry);
-        self
-    }
-
-    /// Append many entries at once.
-    #[must_use]
-    pub fn attestations<I: IntoIterator<Item = AttestationEntry>>(mut self, entries: I) -> Self {
-        self.inner.attestations_consumed.extend(entries);
-        self
-    }
-
-    /// Set the cache-age metadata.
-    #[must_use]
-    pub fn cache_age_seconds(mut self, secs: u64) -> Self {
-        self.inner.cache_age_seconds = Some(secs);
-        self
-    }
-
-    /// Set the persist row hash.
-    #[must_use]
-    pub fn persist_row_hash(mut self, hash: impl Into<String>) -> Self {
-        self.inner.persist_row_hash = Some(hash.into());
-        self
-    }
-
-    /// Set the transparency-log inclusion fact.
-    #[must_use]
-    pub fn transparency_log_inclusion(mut self, fact: AttestationFact) -> Self {
-        self.inner.transparency_log.inclusion = Some(fact);
-        self
-    }
-
-    /// Set the transparency-log consistency fact.
-    #[must_use]
-    pub fn transparency_log_consistency(mut self, fact: AttestationFact) -> Self {
-        self.inner.transparency_log.consistency = Some(fact);
-        self
-    }
-
-    /// Finalize.
-    #[must_use]
-    pub fn build(self) -> FederationProvenance {
-        self.inner
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,38 +412,6 @@ mod tests {
         ] {
             assert!(exempt.starts_with("attestation:") && !exempt.ends_with(&tail));
         }
-    }
-
-    #[test]
-    fn pass_and_fail_helpers() {
-        let p = AttestationEntry::pass(dim::LICENSE_VALIDITY, "registry-steward-us");
-        assert!(p.is_pass() && !p.is_fail() && !p.is_rollback() && !p.is_indeterminate());
-        assert_eq!(p.score, 1.0);
-        assert_eq!(p.dimension, "attestation:license_validity");
-
-        let f = AttestationEntry::fail(dim::SELF_VERIFY, "ciris-verify");
-        assert!(f.is_fail() && !f.is_pass());
-        assert_eq!(f.score, 0.0);
-    }
-
-    #[test]
-    fn rollback_is_negative_polarity() {
-        let r = AttestationEntry::rollback("license_revocation_revision", "ciris-verify");
-        assert!(r.is_rollback());
-        assert!(!r.is_pass() && !r.is_fail());
-        assert_eq!(r.score, -1.0);
-        assert_eq!(
-            r.dimension,
-            "rollback_detected:license_revocation_revision:v1"
-        );
-    }
-
-    #[test]
-    fn indeterminate_is_nan() {
-        let i = AttestationEntry::indeterminate(dim::REGISTRY_CONSENSUS, "ciris-verify");
-        assert!(i.is_indeterminate());
-        assert!(!i.is_pass() && !i.is_fail() && !i.is_rollback());
-        assert!(i.score.is_nan());
     }
 
     #[cfg(feature = "host")]
@@ -881,76 +464,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn source_ref_attaches() {
-        let e = AttestationEntry::pass(dim::LICENSE_VALIDITY, "registry-steward-us")
-            .with_source_ref("persist:sha256:deadbeef");
-        assert_eq!(e.source_ref.as_deref(), Some("persist:sha256:deadbeef"));
-    }
-
-    #[test]
-    fn builder_composes_a_full_provenance_block() {
-        let fp = FederationProvenance::builder()
-            .policy("registry-v1.4-direct-trust")
-            .attestation(AttestationEntry::pass(dim::SELF_VERIFY, "ciris-verify"))
-            .attestation(AttestationEntry::pass(
-                dim::LICENSE_VALIDITY,
-                "registry-steward-us",
-            ))
-            .attestation(AttestationEntry::fail(dim::AGENT_INTEGRITY, "ciris-verify"))
-            .cache_age_seconds(47)
-            .persist_row_hash("sha256:cafef00d")
-            .build();
-        assert_eq!(fp.policy.as_deref(), Some("registry-v1.4-direct-trust"));
-        assert_eq!(fp.attestations_consumed.len(), 3);
-        assert_eq!(fp.count_passing(), 2);
-        assert_eq!(fp.count_failing(), 1);
-        assert_eq!(fp.cache_age_seconds, Some(47));
-        assert_eq!(fp.persist_row_hash.as_deref(), Some("sha256:cafef00d"));
-        assert!(!fp.has_rollback());
-    }
-
-    #[test]
-    fn entry_for_dimension_lookup() {
-        let fp = FederationProvenance::builder()
-            .attestation(AttestationEntry::pass(dim::SELF_VERIFY, "ciris-verify"))
-            .attestation(AttestationEntry::fail(dim::AGENT_INTEGRITY, "ciris-verify"))
-            .build();
-        assert!(fp.entry_for(dim::SELF_VERIFY).is_some_and(|e| e.is_pass()));
-        assert!(fp
-            .entry_for(dim::AGENT_INTEGRITY)
-            .is_some_and(|e| e.is_fail()));
-        assert!(fp.entry_for(dim::REGISTRY_CONSENSUS).is_none());
-    }
-
-    #[test]
-    fn has_rollback_detects_negative_polarity() {
-        let fp = FederationProvenance::builder()
-            .attestation(AttestationEntry::pass(dim::SELF_VERIFY, "v"))
-            .attestation(AttestationEntry::rollback(
-                "license_revocation_revision",
-                "ciris-verify",
-            ))
-            .build();
-        assert!(fp.has_rollback());
-        // Rollback entries don't count as pass/fail.
-        assert_eq!(fp.count_passing(), 1);
-        assert_eq!(fp.count_failing(), 0);
-    }
-
-    #[test]
-    fn indeterminate_count() {
-        let fp = FederationProvenance::builder()
-            .attestation(AttestationEntry::indeterminate(
-                dim::REGISTRY_CONSENSUS,
-                "ciris-verify",
-            ))
-            .attestation(AttestationEntry::pass(dim::LICENSE_VALIDITY, "registry"))
-            .build();
-        assert_eq!(fp.count_indeterminate(), 1);
-        assert_eq!(fp.count_passing(), 1);
-    }
-
     /// FSD-002 §3.2 contract: dimension strings are stable wire
     /// constants. If a value here changes, every downstream consumer
     /// that string-matched on it breaks. Lock them.
@@ -961,50 +474,6 @@ mod tests {
         assert_eq!(dim::REGISTRY_CONSENSUS, "attestation:registry_consensus");
         assert_eq!(dim::LICENSE_VALIDITY, "attestation:license_validity");
         assert_eq!(dim::AGENT_INTEGRITY, "attestation:agent_integrity");
-    }
-
-    /// JSON serialization matches the FSD-002 §11.2 example shape.
-    #[test]
-    fn serializes_to_expected_json_shape() {
-        let fp = FederationProvenance::builder()
-            .policy("registry-v1.4-direct-trust")
-            .attestation(AttestationEntry::pass(
-                dim::provenance_slsa(3),
-                "registry-steward-us",
-            ))
-            .attestation(AttestationEntry::pass(
-                dim::LICENSE_VALIDITY,
-                "registry-steward-eu",
-            ))
-            .cache_age_seconds(47)
-            .persist_row_hash("sha256:deadbeef")
-            .build();
-        let j: serde_json::Value = serde_json::to_value(&fp).unwrap();
-        assert_eq!(j["policy"], "registry-v1.4-direct-trust");
-        assert_eq!(
-            j["attestations_consumed"][0]["dimension"],
-            "provenance:slsa:3:v1"
-        );
-        assert_eq!(j["attestations_consumed"][0]["score"], 1.0);
-        assert_eq!(
-            j["attestations_consumed"][0]["attester"],
-            "registry-steward-us"
-        );
-        assert_eq!(j["cache_age_seconds"], 47);
-        assert_eq!(j["persist_row_hash"], "sha256:deadbeef");
-    }
-
-    /// Round-trip via JSON — full equality.
-    #[test]
-    fn json_round_trip() {
-        let fp = FederationProvenance::builder()
-            .policy("p1")
-            .attestation(AttestationEntry::pass(dim::SELF_VERIFY, "v").with_source_ref("ref"))
-            .attestation(AttestationEntry::fail(dim::AGENT_INTEGRITY, "v"))
-            .build();
-        let json = serde_json::to_string(&fp).unwrap();
-        let back: FederationProvenance = serde_json::from_str(&json).unwrap();
-        assert_eq!(fp, back);
     }
 }
 

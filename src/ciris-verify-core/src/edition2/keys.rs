@@ -326,7 +326,9 @@ pub fn check_key_record(payload: &Value) -> Result<KeyRecord, KeyRecordError> {
 /// records. Several statements over one record payload (a rotation record's
 /// own statement by the new key and its predecessor's statement) are filed
 /// together and all kept. [`KeyDirectory::lookup`] reads the key's own
-/// latest statement: each key's own holder signs its record (CC 2.4.1.1), so
+/// statements, whichever arrived first, and the key is live where one of its
+/// records covers the instant: each key's own holder signs its record (CC
+/// 2.4.1.1), so
 /// a record only other keys signed makes the key live nowhere, and the
 /// lookup waits on the key's own voice ([`MissingKey::Voice`]).
 /// [`KeyDirectory::key_of`] reads them all.
@@ -360,7 +362,7 @@ pub fn check_key_record(payload: &Value) -> Result<KeyRecord, KeyRecordError> {
 /// or a rival.
 #[derive(Debug, Default, Clone)]
 pub struct KeyRecordDirectory {
-    records: BTreeMap<Digest32, Vec<u8>>,
+    /// Every statement filed under the key it is about, as given.
     statements: BTreeMap<Digest32, Vec<Vec<u8>>>,
     /// Admitted `identity:occurrence` statements, by the occurrence key.
     occurrences: BTreeMap<Digest32, Vec<Vec<u8>>>,
@@ -397,9 +399,8 @@ impl KeyRecordDirectory {
         let kid = record_kid(&statement)?;
         let all = self.statements.entry(kid).or_default();
         if !all.contains(&statement) {
-            all.push(statement.clone());
+            all.push(statement);
         }
-        self.records.insert(kid, statement);
         Some(kid)
     }
 
@@ -575,40 +576,65 @@ impl KeyRecordDirectory {
             self.seat(kid, iss),
             self.occurrence(kid, iss, at, depth),
         ]) {
-            KeyOf::No if !self.disproved(kid, iss) => KeyOf::Waiting(vec![MissingKey::Proof {
-                kid: *kid,
-                iss: *iss,
-            }]),
+            KeyOf::No if !self.disproved(kid, iss, at, depth) => {
+                KeyOf::Waiting(vec![MissingKey::Proof {
+                    kid: *kid,
+                    iss: *iss,
+                }])
+            },
             other => other,
         }
     }
 
-    /// Whether the bytes held disprove that `kid` is a key of `iss`, where no
-    /// way proves it (CIRISConstitution's ruling for CC 2.6.1.7 step 8): every
-    /// held record of `kid` is of another identity; or a held rotation of
-    /// `kid` under `iss` (a record naming a predecessor in `refs.target`)
-    /// fails on what is held. An eviction disproves nothing (CC 2.6.1.8 step
-    /// 8, rc24 f4b36c48). An occurrence of another identity
-    /// disproves nothing (it is not a row of `iss`), nor does one of `iss`
-    /// whose span begins after the instant (way (d) waits on it). A first
-    /// record of `kid` under `iss` names no predecessor and so is no attempt
-    /// at a chain: it disproves nothing, and the statement waits for the
-    /// occurrence or rotation that proves it.
-    fn disproved(&self, kid: &Digest32, iss: &Digest32) -> bool {
-        let Some(all) = self.statements.get(kid) else {
-            return false;
-        };
-        let under_iss: Vec<&Vec<u8>> = all
-            .iter()
-            .filter(|s| peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss))))
-            .collect();
-        if under_iss.is_empty() {
-            // Records of the key are held and every one is another identity's.
-            return !all.is_empty();
+    /// Whether what is held disproves that `kid` is a key of `iss`, where no
+    /// way proves it (CC 2.6.1.7, rc24 e47784eb; CC 2.6.1.8 step 8). It does
+    /// where
+    ///
+    /// - `kid` is a machine's key and `iss` a person: a `node` or `agent` key
+    ///   is never bound under one;
+    /// - a held row that would link the two fails on what is held: a record of
+    ///   `kid` under `iss` that names another key's record and is no valid
+    ///   rotation, or an occurrence of `iss` that names `kid` and breaks its
+    ///   own rule.
+    ///
+    /// Nothing else does, and the statement waits on the occurrence or
+    /// rotation that links them ("while neither is held the statement
+    /// waits"). A record of `kid` under its own or another identity is no
+    /// evidence: every device's key has one, and it may arrive before the
+    /// occurrence. Nor is a record under `iss` that names no predecessor, an
+    /// occurrence of another identity, one of `iss` whose span does not cover
+    /// the instant, or an eviction (it ends authority, not authorship).
+    ///
+    /// Known difference: a seat ends at the first later bundle in force that
+    /// does not seat its key, and CC answers Invalid where the reader holds
+    /// the earlier bundle that seated it. This directory is given only the
+    /// seats in force, so it waits there. Neither answer gives authority.
+    fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
+        if self.is_machine(kid, depth) && self.is_person(iss, depth) == Some(true) {
+            return true;
         }
-        under_iss
-            .iter()
-            .any(|s| payload_of(s).is_some_and(|p| target_in(&p).is_some()))
+        let records = self.statements.get(kid).map_or(&[][..], Vec::as_slice);
+        let failed_rotation = records.iter().any(|s| {
+            peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss)))
+                && payload_of(s).is_some_and(|p| target_in(&p).is_some())
+        });
+        let occurrences = self.occurrences.get(kid).map_or(&[][..], Vec::as_slice);
+        failed_rotation
+            || occurrences.iter().any(|s| {
+                let names_iss = payload_of(s).is_some_and(|p| {
+                    p.get_text("identity_key_id")
+                        .and_then(Value::as_text)
+                        .and_then(identity_ref_thumbprint)
+                        .is_some_and(|i| ct_eq(&i, iss))
+                });
+                names_iss
+                    && peek(s).is_some_and(|pk| {
+                        matches!(
+                            self.occurrence_row(kid, iss, &pk.row_id, occurrences, at, depth),
+                            KeyOf::No
+                        )
+                    })
+            })
     }
 
     /// Way (c): the bundle in force seats `kid` for `iss`.
@@ -862,88 +888,76 @@ impl KeyRecordDirectory {
         if depth > MAX_RECORD_DEPTH {
             return KeyLookup::Invalid;
         }
-        // The key's own latest statement over a record of it. Each key's own
-        // holder signs its record, and no third party revives a key (CC
-        // 2.4.1.1), so a record only other keys signed makes it live nowhere.
-        let own = self.statements.get(kid).and_then(|all| {
-            all.iter()
-                .rev()
-                .find(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)))
-        });
         // A key the bundle in force seats is held by its seat, ahead of any
         // record filed under it: that standing rides no key record (CC
         // 2.6.1.11), so a bad record never shadows the seat.
         if let Some(k) = self.seats.values().find(|k| ct_eq(&thumbprint(k), kid)) {
             return KeyLookup::Held(Box::new(k.clone()));
         }
-        let Some(st) = own else {
-            // A record held without its key's own voice waits on that voice.
-            return match self.records.get(kid).and_then(|s| peek(s)) {
-                Some(pk) => KeyLookup::Waiting(vec![MissingKey::Voice {
-                    kid: *kid,
-                    row: pk.row_id,
-                }]),
-                None => KeyLookup::NotHeld,
-            };
+        let Some(all) = self.statements.get(kid) else {
+            return KeyLookup::NotHeld;
         };
-        let inner = self.scoped(kid, st, depth);
-        match verify_row_statement(st, &inner) {
-            Verdict::Valid(row) => {
-                if row.family != KEY_RECORD_FAMILY {
-                    return KeyLookup::Invalid;
-                }
-                let Ok(rec) = check_key_record(&row.payload) else {
-                    return KeyLookup::Invalid;
-                };
-                if rec.kid != *kid {
-                    return KeyLookup::Invalid;
-                }
-                // The key's own revocation took effect by the instant: final,
-                // ahead of any wait on a record (CC 2.4.1.1).
-                if self
-                    .revocation_bound(kid, &rec.key)
-                    .is_some_and(|b| at >= b)
-                {
-                    return KeyLookup::Revoked(Box::new(rec.key));
-                }
-                // A record covers [asserted_at, valid_until): the end instant
-                // itself is not covered (CC 2.6.2; CWT `exp`). Where the latest
-                // does not cover the instant, another of the key's own valid
-                // records may; else a record not yet held may, so the row
-                // waits (CC 2.4.1.1: live where one of its records covers).
-                let covers =
-                    |r: &KeyRecord| r.asserted_at <= at && r.valid_until.is_none_or(|u| at < u);
-                if !covers(&rec) {
-                    let older = self
-                        .statements
-                        .get(kid)
-                        .into_iter()
-                        .flatten()
-                        .find_map(|o| {
-                            if core::ptr::eq(o.as_slice(), st.as_slice())
-                                || !peek(o).is_some_and(|pk| ct_eq(&pk.kid, kid))
-                            {
-                                return None;
-                            }
-                            valid_record(o, &self.scoped(kid, o, depth), kid)
-                                .map(|(_, r)| r)
-                                .filter(|r| covers(r))
-                        });
-                    return older.map_or_else(
-                        || KeyLookup::Uncovered {
-                            key: Box::new(rec.key),
-                            missing: vec![MissingKey::CoveringRecord {
-                                kid: *kid,
-                                at_ms: at,
-                            }],
-                        },
-                        |r| KeyLookup::Held(Box::new(r.key)),
-                    );
-                }
-                KeyLookup::Held(Box::new(rec.key))
+        // The key's own statements over its records. Each key's own holder
+        // signs its record, and no third party revives a key (CC 2.4.1.1), so
+        // a record only other keys signed makes it live nowhere: held so, it
+        // waits on the key's own voice.
+        let mut own = all
+            .iter()
+            .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)))
+            .peekable();
+        if own.peek().is_none() {
+            let row = all.iter().filter_map(|s| peek(s)).map(|pk| pk.row_id).min();
+            return row.map_or(KeyLookup::NotHeld, |row| {
+                KeyLookup::Waiting(vec![MissingKey::Voice { kid: *kid, row }])
+            });
+        }
+        // The key is live where one of its records covers the instant (CC
+        // 2.4.1.1), whichever arrived first: every one is read, and one that
+        // waits or is refused hides no other. A record covers `[asserted_at,
+        // valid_until)`: the end instant itself is not covered (CC 2.6.2; CWT
+        // `exp`).
+        let mut key: Option<CompositePublicKey> = None;
+        let mut waits: BTreeMap<Digest32, Vec<MissingKey>> = BTreeMap::new();
+        for st in own {
+            let rec = match verify_row_statement(st, &self.scoped(kid, st, depth)) {
+                Verdict::Valid(row) if row.family == KEY_RECORD_FAMILY => {
+                    match check_key_record(&row.payload) {
+                        Ok(rec) if ct_eq(&rec.kid, kid) => rec,
+                        _ => continue,
+                    }
+                },
+                Verdict::Waiting { missing } => {
+                    if let Some(pk) = peek(st) {
+                        waits.entry(pk.row_id).or_insert(missing);
+                    }
+                    continue;
+                },
+                _ => continue,
+            };
+            // The key's own revocation took effect by the instant: final,
+            // ahead of any wait on a record (CC 2.4.1.1).
+            if self
+                .revocation_bound(kid, &rec.key)
+                .is_some_and(|b| at >= b)
+            {
+                return KeyLookup::Revoked(Box::new(rec.key));
+            }
+            if rec.asserted_at <= at && rec.valid_until.is_none_or(|u| at < u) {
+                return KeyLookup::Held(Box::new(rec.key));
+            }
+            key = Some(rec.key);
+        }
+        match (key, waits.into_values().next()) {
+            // A record not yet held may cover the instant.
+            (Some(key), _) => KeyLookup::Uncovered {
+                key: Box::new(key),
+                missing: vec![MissingKey::CoveringRecord {
+                    kid: *kid,
+                    at_ms: at,
+                }],
             },
-            Verdict::Waiting { missing } => KeyLookup::Waiting(missing),
-            Verdict::Invalid(_) => KeyLookup::Invalid,
+            (None, Some(missing)) => KeyLookup::Waiting(missing),
+            (None, None) => KeyLookup::Invalid,
         }
     }
 

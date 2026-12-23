@@ -57,7 +57,7 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 4.2.2.1	CLM-tpm-vendor-anchors	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#TPM_VENDOR_ROOTS	ciris-verify-core@v13.0.0	cb18ccdda7984ae2085a51f8e18da43ce1b7e4d9f8919a6abbc715872bc2ffd1
 3.4.5	CLM-classification-frame	CIRISVerify	src/ciris-verify-core/src/classification.rs#Arity	ciris-verify-core@v13.0.0	b9e5512b354464f31c3c28567f661c5a637ae95297ce70c0963828bbe4349901
 3.4.5	CLM-binding-disposition-split	CIRISVerify	src/ciris-verify-core/src/classification.rs#Gating	ciris-verify-core@v13.0.0	7c10f85d6876603dd0e94f24509989c716e0aafd4d6cc8651ecbd97e2f1b9464
-3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::resolve	ciris-verify-core@v24.0.0	59da2c68e975276f3e9b5e3a5c0b7dba43919c632d7498b04fc14a3efd478e95
+3.3.6	CLM-subject-binding-keyrecord	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::resolve	ciris-verify-core@v24.0.0	13cd07ac8b86c67679433750d54d0d56a3a486a5159d663cce3ce999fdf10993
 5.4.6	CLM-scope-destination	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_destination	ciris-crypto@v13.4.0	03bf980fb4e553c7e8051fdaa6de0eda0f53b5cb058633cd6059c29e3f146a9d
 5.4.6	CLM-announce-suppress	CIRISVerify	src/ciris-verify-core/src/announce_policy.rs#may_announce	ciris-verify-core@v13.6.0	569aa21d308a3c9aaa397e116f31cfe6dc078d0467f90720a4757c82cf7f120a
 2.1	CLM-key-validity-window	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#check_key_record	ciris-verify-core@v24.0.0	6a322bdb5dda4e2329d292d9b44e39f332fdaa6ffe6a836d0fc948620c6d0429
@@ -83,3 +83,8 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 # proves a rotated key the issuer's (CC 2.6.1.7, CC 2.4.1.1, CC 3.1.3).
 2.6.1	CLM-signed-object-cose-planned	CIRISVerify	src/ciris-verify-core/src/edition2/mod.rs#read_row_statement	ciris-verify-core@v23.3.0	d8653e4453b5b11361860db6e09e869e03e23a2609e101ee784a3090781c314a
 2.6.1	CLM-signed-object-cose-planned	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::chain	ciris-verify-core@v23.3.0	f0b479dda8f2755ff7a7f4d620d1a2bbea0b4cd8fac9b388449c50c4a0d99dab
+6.1.1	CLM-member-commitment-unique	CIRISVerify	src/ciris-verify-core/src/substrate/wholeness_witness.rs#compute_merkle_root	ciris-verify-core@v27.0.0	92adf5d10ffaeb0395aaaa098a1852599c0ebf8c1c7f89f01a0cd417e1e178de
+6.1.1	CLM-member-commitment-unique	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#member_commitment	ciris-verify-core@v27.0.0	b0256b03a1ee3d98b5f081402cf0f5d1111177662a61ba331f2eb2a76fe888fb
+3.1.2.1	CLM-file-manifest	CIRISVerify	src/ciris-verify-core/src/edition2/file_manifest.rs#decode	ciris-verify-core@v27.0.0	f88b33d6e47f28311e8a9b7103f0007c68890d38fac1ef57170261de7c49df04
+3.1.2.1	CLM-file-manifest	CIRISVerify	src/ciris-verify-core/src/edition2/build_standing.rs#evaluate_file_manifest_standing	ciris-verify-core@v27.0.0	d685935ddbdc251c875db46bbc7a8672d1f47e7279490152ae9d87077181be5a
+3.1.2.1	CLM-file-manifest	CIRISVerify	src/ciris-verify-core/src/edition2/file_tree.rs#check_file_tree	ciris-verify-core@v27.0.0	d353a408a44378453fcc0f5df55d74c4d4dfc32d4ed88a40e9272708905c3368

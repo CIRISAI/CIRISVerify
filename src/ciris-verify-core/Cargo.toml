@@ -274,7 +274,6 @@ windows-sys = { version = "0.52", optional = true, features = [
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 proptest = { workspace = true }
-pretty_assertions = { workspace = true }
 tempfile = "3"
 criterion.workspace = true
 rcgen = "0.13"

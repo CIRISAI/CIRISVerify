@@ -28,6 +28,8 @@
 //! ends authority, not authorship. v5's `evictions_hex` are carried and not
 //! read, and its one answer that moves (`occurrence_evicted`, now valid) is
 //! recorded in [`every_case_gives_its_outcome`]; the file stays byte-identical.
+//! So are the answers that move from `kid_not_of_iss` to a wait where nothing
+//! held links the key to its `iss`.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -77,13 +79,32 @@ fn cases() -> Vec<J> {
     out
 }
 
+/// One statement a case's directory is given.
+enum Held {
+    Record(Vec<u8>),
+    Occurrence(Vec<u8>),
+}
+
+fn held(c: &J) -> Vec<Held> {
+    let of = |m: &str| c[m].as_array().unwrap().iter().map(hx).collect::<Vec<_>>();
+    let records = of("records_hex").into_iter().map(Held::Record);
+    let occurrences = of("occurrences_hex").into_iter().map(Held::Occurrence);
+    records.chain(occurrences).collect()
+}
+
 fn record_directory(c: &J) -> KeyRecordDirectory {
+    let held = held(c);
+    directory_of(c, &held.iter().collect::<Vec<_>>())
+}
+
+/// The case's directory over the statements given, in the order given.
+fn directory_of(c: &J, given: &[&Held]) -> KeyRecordDirectory {
     let mut d = KeyRecordDirectory::new();
-    for r in c["records_hex"].as_array().unwrap() {
-        d.insert(hx(r)).expect("a key record");
-    }
-    for o in c["occurrences_hex"].as_array().unwrap() {
-        d.insert_occurrence(hx(o)).expect("an occurrence");
+    for h in given {
+        match h {
+            Held::Record(r) => d.insert(r.clone()).expect("a key record"),
+            Held::Occurrence(o) => d.insert_occurrence(o.clone()).expect("an occurrence"),
+        };
     }
     let seats: Vec<_> = c["seats"]
         .as_array()
@@ -191,6 +212,77 @@ fn label_family(v: &FamilyVerdict) -> (String, Option<Digest32>) {
     }
 }
 
+/// The case's statement read under `d`.
+fn read(c: &J, d: &dyn KeyDirectory) -> (String, Option<Digest32>) {
+    let st = hx(&c["statement_hex"]);
+    match c["level"].as_str().unwrap() {
+        "family" => label_family(&verify_row_in_family(&st, d, &VendoredFamilyModel)),
+        "statement" => label_statement(&verify_row_statement(&st, d)),
+        other => panic!("level {other}"),
+    }
+}
+
+/// The cases read from a directory of records that holds more than one
+/// statement.
+fn record_cases() -> Vec<J> {
+    let all = cases().into_iter();
+    all.filter(|c| c["directory"] == "records" && held(c).len() > 1)
+        .collect()
+}
+
+/// The order in which a node came to hold its rows changes no answer: each
+/// case's statements are given in every turn of their order, both ways round
+/// (CIRISVerify#369).
+#[test]
+fn answers_do_not_depend_on_the_order_of_arrival() {
+    let cases = record_cases();
+    assert!(cases.len() > 20, "{}", cases.len());
+    for c in &cases {
+        let held = held(c);
+        let n = held.len();
+        let want = read(c, &record_directory(c));
+        for turn in 0..n {
+            let mut order: Vec<usize> = (0..n).map(|i| (i + turn) % n).collect();
+            for _ in 0..2 {
+                let given: Vec<&Held> = order.iter().map(|i| &held[*i]).collect();
+                let got = read(c, &directory_of(c, &given));
+                assert_eq!(got, want, "{} in the order {order:?}", c["id"]);
+                order.reverse();
+            }
+        }
+    }
+}
+
+/// What is not held is waited for and never refused (CC 2.7, 2.6.1.9): where
+/// a statement is Valid under all a case holds, it is Valid or Waiting with
+/// any one of them missing, with any one of them alone, and with none
+/// (CIRISVerify#369).
+#[test]
+fn holding_less_never_refuses_what_holding_all_admits() {
+    let mut waited = 0;
+    for c in &record_cases() {
+        if read(c, &record_directory(c)).0 != "valid" {
+            continue;
+        }
+        let held = held(c);
+        let n = held.len();
+        let without = (0..n).map(|x| (0..n).filter(|i| *i != x).collect());
+        let alone = (0..n).map(|x| vec![x]);
+        let parts: Vec<Vec<usize>> = without.chain(alone).chain([vec![]]).collect();
+        for part in parts {
+            let given: Vec<&Held> = part.iter().map(|i| &held[*i]).collect();
+            let got = read(c, &directory_of(c, &given)).0;
+            assert!(
+                got == "valid" || got.starts_with("waiting:"),
+                "{}: {got} holding {part:?} of {n}",
+                c["id"]
+            );
+            waited += usize::from(got != "valid");
+        }
+    }
+    assert!(waited > 20, "{waited}");
+}
+
 #[test]
 fn every_case_gives_its_outcome() {
     let cases = cases();
@@ -199,18 +291,17 @@ fn every_case_gives_its_outcome() {
     for c in &cases {
         let id = c["id"].as_str().unwrap();
         let d = directory(c);
-        let st = hx(&c["statement_hex"]);
-        let (got, on) = match c["level"].as_str().unwrap() {
-            "family" => {
-                assert_eq!(c["model"].as_str(), Some("vendored"), "{id}");
-                label_family(&verify_row_in_family(&st, d.as_ref(), &VendoredFamilyModel))
-            },
-            "statement" => label_statement(&verify_row_statement(&st, d.as_ref())),
-            other => panic!("{id}: level {other}"),
-        };
-        // CC 2.6.1.8 step 8, rc24 f4b36c48: an eviction is no fault here.
+        if c["level"] == "family" {
+            assert_eq!(c["model"].as_str(), Some("vendored"), "{id}");
+        }
+        let (got, on) = read(c, d.as_ref());
+        // CC 2.6.1.8 step 8, rc24: an eviction is no fault here (f4b36c48),
+        // and where nothing held links the key to `iss` the statement waits
+        // on the occurrence or rotation that would, a held record of the key
+        // under another identity being no evidence (e47784eb).
         let want = match id {
             "occurrence_evicted" => "valid",
+            "a_iss_b_records" | "occurrence_of_other_identity" | "seat_ended" => "waiting:proof",
             _ => c["expect"].as_str().unwrap(),
         };
         if got != want {

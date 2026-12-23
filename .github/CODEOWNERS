@@ -20,6 +20,3 @@
 /docs/FEDERATION_THREAT_MODEL.md   @emooreatx
 /docs/THREAT_MODEL.md              @emooreatx
 /MISSION.md                        @emooreatx
-
-# The bootstrap trust anchor.
-/src/ciris-verify-ffi/data/bootstrap_stewards.json   @emooreatx

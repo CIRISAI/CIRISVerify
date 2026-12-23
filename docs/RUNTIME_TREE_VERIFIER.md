@@ -162,7 +162,7 @@ to the registered `file_manifest_hash` is locked by two test sets:
 
 - **In-crate**: `tree_verify::tests::algorithm_a_parity_with_build_sign`
   (in `ciris-verify-core`). Asserts the walk + hash matches the same
-  primitives `ciris-build-sign register` consumes when writing the
+  primitives the pipeline used when it wrote the
   registered manifest.
 - **Cross-crate**: `parity_with_verify_tree.rs` (in `ciris-build-tool`'s
   test suite). Builds a fake source tree, runs `build_file_tree_extras`

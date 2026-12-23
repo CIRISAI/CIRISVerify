@@ -19,9 +19,8 @@ use chacha20poly1305::{
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tracing::{debug, trace, warn};
+use tracing::{trace, warn};
 
-use crate::error::VerifyError;
 use crate::license::LicenseDetails;
 
 /// XChaCha20-Poly1305 nonce size (24 bytes)
@@ -37,10 +36,6 @@ pub struct LicenseCache {
     default_ttl: Duration,
     /// Encryption key (derived from deployment ID).
     encryption_key: [u8; 32],
-    /// Highest-seen revocation revision (anti-rollback).
-    last_seen_revision: RwLock<u64>,
-    /// Revision history for audit trail: (timestamp, revision).
-    revision_history: RwLock<Vec<(i64, u64)>>,
 }
 
 /// A cached license entry.
@@ -87,15 +82,6 @@ struct PersistedEntry {
     last_verified: i64,
 }
 
-/// Serializable revision state for anti-rollback persistence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedRevisionState {
-    /// Highest-seen revocation revision.
-    last_seen_revision: u64,
-    /// Revision history: (timestamp, revision).
-    revision_history: Vec<(i64, u64)>,
-}
-
 impl LicenseCache {
     /// Create a new license cache.
     ///
@@ -113,17 +99,11 @@ impl LicenseCache {
 
         let storage = cache_dir.map(|dir| StorageBackend { cache_dir: dir });
 
-        // Load persisted revision state if available
-        let (last_seen_revision, revision_history) =
-            Self::load_revision_state(&storage, &encryption_key);
-
         Self {
             memory: RwLock::new(HashMap::new()),
             storage,
             default_ttl,
             encryption_key,
-            last_seen_revision: RwLock::new(last_seen_revision),
-            revision_history: RwLock::new(revision_history),
         }
     }
 
@@ -236,191 +216,6 @@ impl LicenseCache {
         if let Some(ref storage) = self.storage {
             let _ = std::fs::remove_dir_all(&storage.cache_dir);
             let _ = std::fs::create_dir_all(&storage.cache_dir);
-        }
-    }
-
-    /// Check a new revocation revision against the last seen value.
-    ///
-    /// Rejects if the new revision is lower than the last seen (rollback attack).
-    /// Updates the stored revision if the new value is higher or equal.
-    ///
-    /// # Errors
-    ///
-    /// Returns `VerifyError::RollbackDetected` if `new_revision < last_seen`.
-    pub fn check_and_update_revision(&self, new_revision: u64) -> Result<(), VerifyError> {
-        // Use a scope to ensure write locks are released before calling persist_revision_state
-        // (persist_revision_state needs read locks, so we'd deadlock if we held write locks)
-        {
-            let mut last_seen =
-                self.last_seen_revision
-                    .write()
-                    .map_err(|_| VerifyError::CacheError {
-                        message: "Failed to acquire revision lock".into(),
-                    })?;
-
-            if new_revision < *last_seen {
-                return Err(VerifyError::RollbackDetected {
-                    current: new_revision,
-                    last_seen: *last_seen,
-                });
-            }
-
-            // Update if newer
-            if new_revision > *last_seen {
-                *last_seen = new_revision;
-            }
-        } // Write lock on last_seen_revision released here
-
-        // Record in history (separate scope to release this lock too)
-        {
-            if let Ok(mut history) = self.revision_history.write() {
-                let ts = current_timestamp();
-                history.push((ts, new_revision));
-
-                // Cap at 1000 entries
-                if history.len() > 1000 {
-                    let drain_count = history.len() - 1000;
-                    history.drain(..drain_count);
-                }
-            }
-        } // Write lock on revision_history released here
-
-        // Persist revision state (non-fatal if this fails)
-        // Now safe to call - no write locks are held
-        self.persist_revision_state();
-
-        Ok(())
-    }
-
-    /// Get the highest-seen revocation revision.
-    #[must_use]
-    pub fn last_seen_revision(&self) -> u64 {
-        self.last_seen_revision.read().map(|r| *r).unwrap_or(0)
-    }
-
-    /// Get the revision history for audit purposes.
-    #[must_use]
-    pub fn revision_history(&self) -> Vec<(i64, u64)> {
-        self.revision_history
-            .read()
-            .map(|h| h.clone())
-            .unwrap_or_default()
-    }
-
-    /// Load persisted revision state from storage.
-    fn load_revision_state(
-        storage: &Option<StorageBackend>,
-        encryption_key: &[u8; 32],
-    ) -> (u64, Vec<(i64, u64)>) {
-        let storage = match storage {
-            Some(s) => s,
-            None => return (0, Vec::new()),
-        };
-
-        let path = storage.cache_dir.join("revision_state.enc");
-        let encrypted = match std::fs::read(&path) {
-            Ok(data) => data,
-            Err(e) => {
-                debug!("Cache: no revision state file ({})", e);
-                return (0, Vec::new());
-            },
-        };
-
-        // Decrypt using XChaCha20-Poly1305
-        if encrypted.len() < NONCE_SIZE {
-            warn!("Cache: revision state file too small");
-            return (0, Vec::new());
-        }
-
-        let (nonce_bytes, ciphertext) = encrypted.split_at(NONCE_SIZE);
-        let nonce = XNonce::from_slice(nonce_bytes);
-
-        let cipher = match XChaCha20Poly1305::new_from_slice(encryption_key) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Cache: failed to create cipher for revision state: {}", e);
-                return (0, Vec::new());
-            },
-        };
-
-        let decrypted = match cipher.decrypt(nonce, ciphertext) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!(
-                    "Cache: failed to decrypt revision state (possibly tampered): {}",
-                    e
-                );
-                return (0, Vec::new());
-            },
-        };
-
-        match serde_json::from_slice::<PersistedRevisionState>(&decrypted) {
-            Ok(state) => {
-                debug!(
-                    last_seen_revision = state.last_seen_revision,
-                    history_len = state.revision_history.len(),
-                    "Cache: loaded revision state"
-                );
-                (state.last_seen_revision, state.revision_history)
-            },
-            Err(e) => {
-                warn!("Cache: failed to parse revision state: {}", e);
-                (0, Vec::new())
-            },
-        }
-    }
-
-    /// Persist the current revision state to storage.
-    fn persist_revision_state(&self) {
-        let storage = match &self.storage {
-            Some(s) => s,
-            None => return,
-        };
-
-        if let Err(e) = std::fs::create_dir_all(&storage.cache_dir) {
-            warn!("Cache: failed to create cache directory: {}", e);
-            return;
-        }
-
-        let last_seen = self.last_seen_revision.read().map(|r| *r).unwrap_or(0);
-        let history = self
-            .revision_history
-            .read()
-            .map(|h| h.clone())
-            .unwrap_or_default();
-
-        let history_len = history.len();
-        let state = PersistedRevisionState {
-            last_seen_revision: last_seen,
-            revision_history: history,
-        };
-
-        let data = match serde_json::to_vec(&state) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("Cache: failed to serialize revision state: {}", e);
-                return;
-            },
-        };
-
-        // Encrypt using XChaCha20-Poly1305
-        let encrypted = match self.encrypt(&data) {
-            Some(e) => e,
-            None => {
-                warn!("Cache: failed to encrypt revision state");
-                return;
-            },
-        };
-
-        let path = storage.cache_dir.join("revision_state.enc");
-        if let Err(e) = std::fs::write(&path, &encrypted) {
-            warn!("Cache: failed to write revision state: {}", e);
-        } else {
-            debug!(
-                last_seen_revision = last_seen,
-                history_len = history_len,
-                "Cache: persisted revision state"
-            );
         }
     }
 
@@ -700,87 +495,5 @@ mod tests {
         let decrypted = cache.decrypt(&encrypted).unwrap();
 
         assert_eq!(plaintext.to_vec(), decrypted);
-    }
-
-    #[test]
-    fn test_revision_monotonic_increase() {
-        let cache = LicenseCache::new("test-deploy", None, Duration::from_secs(300));
-
-        // Increasing revisions should be accepted
-        assert!(cache.check_and_update_revision(1).is_ok());
-        assert!(cache.check_and_update_revision(2).is_ok());
-        assert!(cache.check_and_update_revision(5).is_ok());
-        assert!(cache.check_and_update_revision(100).is_ok());
-
-        // Equal revision should be accepted (idempotent)
-        assert!(cache.check_and_update_revision(100).is_ok());
-
-        assert_eq!(cache.last_seen_revision(), 100);
-    }
-
-    #[test]
-    fn test_revision_rollback_detected() {
-        let cache = LicenseCache::new("test-deploy", None, Duration::from_secs(300));
-
-        // Set initial revision
-        assert!(cache.check_and_update_revision(50).is_ok());
-
-        // Rollback attempt should be rejected
-        let err = cache.check_and_update_revision(49).unwrap_err();
-        assert!(
-            err.is_restricted(),
-            "Rollback should trigger restricted mode"
-        );
-
-        match err {
-            VerifyError::RollbackDetected { current, last_seen } => {
-                assert_eq!(current, 49);
-                assert_eq!(last_seen, 50);
-            },
-            other => panic!("Expected RollbackDetected, got {:?}", other),
-        }
-
-        // Last seen should still be 50 (not updated on rollback)
-        assert_eq!(cache.last_seen_revision(), 50);
-    }
-
-    #[test]
-    fn test_revision_history_audit_trail() {
-        let cache = LicenseCache::new("test-deploy", None, Duration::from_secs(300));
-
-        cache.check_and_update_revision(1).unwrap();
-        cache.check_and_update_revision(5).unwrap();
-        cache.check_and_update_revision(10).unwrap();
-
-        let history = cache.revision_history();
-        assert_eq!(history.len(), 3);
-        assert_eq!(history[0].1, 1);
-        assert_eq!(history[1].1, 5);
-        assert_eq!(history[2].1, 10);
-
-        // All timestamps should be reasonable
-        for (ts, _) in &history {
-            assert!(*ts > 0, "Timestamps should be positive");
-        }
-    }
-
-    #[test]
-    fn test_revision_history_capped() {
-        let cache = LicenseCache::new("test-deploy", None, Duration::from_secs(300));
-
-        // Add 1050 entries
-        for i in 1..=1050 {
-            cache.check_and_update_revision(i).unwrap();
-        }
-
-        let history = cache.revision_history();
-        assert!(
-            history.len() <= 1000,
-            "History should be capped at 1000, got {}",
-            history.len()
-        );
-
-        // Should have the most recent entries
-        assert_eq!(history.last().unwrap().1, 1050);
     }
 }

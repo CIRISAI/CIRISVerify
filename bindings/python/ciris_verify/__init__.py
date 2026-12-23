@@ -54,10 +54,6 @@ def _point_at_bundled_tpm_plugin() -> None:
 _point_at_bundled_tpm_plugin()
 
 from .client import CIRISVerify, MockCIRISVerify, verify_tree, DEFAULT_REGISTRY_URL
-from ._rns_dest_hash import rns_destination_hash
-from . import _scope_privacy as scope_privacy
-from ._epoch_key import derive_epoch_key, derive_epoch_stream_nonce
-from ._stream_dek import STREAM_DEK_LABEL, av_stream_id, stream_dek
 from ._self_enc import (
     EncryptionPubkeys,
     SelfEncKeys,
@@ -65,16 +61,8 @@ from ._self_enc import (
     self_enc_pubkeys,
     self_enc_respond,
 )
-from ._evm_tx import keccak256, checksum_address
-from ._raw_verify import verify_ed25519, verify_p256
 from ._accord_invocation import accord_latch_status
 from ._test_anchor import test_anchor_compiled_in
-from ._canonical_subject import (
-    CanonicalSubjectError,
-    canonical_subject,
-    canonical_subject_from_triple,
-    parse_canonical_subject,
-)
 from .types import (
     LicenseStatus,
     LicenseTier,
@@ -167,33 +155,18 @@ def get_library_version() -> str:
     return __version__
 
 
-__version__ = "26.3.0"
+__version__ = "27.0.0"
 __all__ = [
     "CIRISVerify",
     "MockCIRISVerify",
     "verify_tree",
-    "rns_destination_hash",
-    "keccak256",
-    "checksum_address",
-    "verify_ed25519",
-    "verify_p256",
-    "scope_privacy",
     "SelfEncKeys",
     "derive_self_enc",
-    "derive_epoch_key",
-    "derive_epoch_stream_nonce",
-    "STREAM_DEK_LABEL",
-    "av_stream_id",
-    "stream_dek",
     "EncryptionPubkeys",
     "self_enc_pubkeys",
     "self_enc_respond",
     "accord_latch_status",
     "test_anchor_compiled_in",
-    "canonical_subject",
-    "canonical_subject_from_triple",
-    "parse_canonical_subject",
-    "CanonicalSubjectError",
     "DEFAULT_REGISTRY_URL",
     "TreeVerifyRequest",
     "TreeVerifyResult",

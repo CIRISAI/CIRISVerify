@@ -186,10 +186,8 @@ chacha20poly1305 = { version = "0.10", optional = true }
 oqs = { version = "0.11", default-features = false, features = ["std", "ml_kem", "ml_dsa"], optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 hex = "0.4"
 proptest = { workspace = true }
-pretty_assertions = { workspace = true }
 criterion = { workspace = true }
 # v4.4.0: key-grant tests round-trip the KeyGrantWrap struct through JSON.
 serde_json = "1"

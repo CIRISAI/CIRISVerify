@@ -214,8 +214,7 @@ changes that consumer too. Tracked as CIRISVerify#300.
 
 Removed in 23.3.3 except the first bullet; listed as the shape the earlier surface had.
 
-- `dim::DIMENSION_VERSION` on every emitted family; `attest_bundle` splits the tail once and
-  projects only the emitted rule version.
+- `dim::DIMENSION_VERSION` on every family Verify names.
 - `sign_build_manifest_contribution(pipeline, build, asserted_at)` emits §3 exactly.
 - `verify_build_manifest_contribution(obj, pipeline_member, &PipelineBlessing)` with
   `PipelineStanding` (§5).

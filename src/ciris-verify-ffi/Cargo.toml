@@ -102,10 +102,5 @@ webpki-roots = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
-# Mock YubiKey PIV attestation chains for the accord custody FFI tests (#91).
-rcgen = "0.13"
 # Seal a temp identity seed for the by-alias self-enc custody FFI tests (#183).
 tempfile = "3"
-
-[build-dependencies]
-cbindgen = "0.26"

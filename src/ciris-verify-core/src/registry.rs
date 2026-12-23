@@ -582,109 +582,6 @@ impl RegistryClient {
         Ok(manifest)
     }
 
-    /// Fetch a signed function manifest published by any CIRIS PoB peer.
-    ///
-    /// This is the v1.8.4+ Path A read endpoint (per
-    /// `CIRISRegistry/docs/TRUST_CONTRACT.md` shipped at `9f8e1d7`).
-    /// Hits `GET /v1/verify/function-manifest/{ver}/{target}?project=ciris-<name>`,
-    /// no auth — public read of registry-served manifests.
-    ///
-    /// Returns the legacy `FunctionManifest` shape regardless of which
-    /// POST endpoint produced the underlying record. Inspect
-    /// `manifest.signature.key_id` to distinguish:
-    ///
-    /// - `key_id == "<primitive>-steward-YYYY"` → original CI signature
-    ///   preserved (new POST endpoint), trust chain to that primitive's
-    ///   steward key.
-    /// - `key_id` matches the registry's own steward → legacy POST path,
-    ///   registry-resigned, trust chain only to registry's pubkey.
-    ///
-    /// # Arguments
-    ///
-    /// - `project` — primitive's project name (`"ciris-verify"`,
-    ///   `"ciris-persist"`, etc. — must match the slug rule
-    ///   `^[a-z][a-z0-9-]{0,63}$` enforced server-side).
-    /// - `version` — binary version string (e.g., `"1.8.4"`).
-    /// - `target` — target triple as the runtime returns it (e.g.,
-    ///   `"x86_64-unknown-linux-gnu"`).
-    ///
-    /// # Errors
-    ///
-    /// `VerifyError::HttpsError` on transport failure or non-2xx response.
-    /// Caller is responsible for verifying the returned manifest's
-    /// signature against the appropriate trusted public key (see
-    /// `function_integrity::verify_manifest_signature`).
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self), fields(project = %project, version = %version, target = %target))]
-    pub async fn get_signed_function_manifest(
-        &self,
-        project: &str,
-        version: &str,
-        target: &str,
-    ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
-        let url = format!(
-            "{}/v1/verify/function-manifest/{}/{}?project={}",
-            self.base_url, version, target, project
-        );
-        debug!("Fetching signed function manifest from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Signed function manifest request failed: {}", e),
-            })?;
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!(
-                    "Signed function manifest HTTP error: {} (project={}, version={}, target={})",
-                    response.status(),
-                    project,
-                    version,
-                    target
-                ),
-            });
-        }
-
-        let manifest = response
-            .json::<crate::security::function_integrity::FunctionManifest>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse signed function manifest: {}", e),
-            })?;
-
-        info!(
-            project = %project,
-            version = %manifest.binary_version,
-            target = %manifest.target,
-            function_count = manifest.functions.len(),
-            key_id = %manifest.signature.key_id,
-            "Fetched signed function manifest from registry"
-        );
-
-        Ok(manifest)
-    }
-
-    /// Mobile blocking variant of `get_signed_function_manifest`.
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(project = %project, version = %version, target = %target))]
-    pub async fn get_signed_function_manifest(
-        &self,
-        project: &str,
-        version: &str,
-        target: &str,
-    ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
-        let url = format!(
-            "{}/v1/verify/function-manifest/{}/{}?project={}",
-            self.base_url, version, target, project
-        );
-        debug!("Fetching signed function manifest from {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
     /// List available target triples for function manifests.
     ///
     /// `project` selects the registry namespace.
@@ -1044,50 +941,6 @@ impl RegistryClient {
         Ok(result)
     }
 
-    /// Verify an App Attest assertion (post-attestation ongoing verification).
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self, assertion, client_data))]
-    pub async fn verify_app_attest_assertion(
-        &self,
-        assertion: &str,
-        key_id: &str,
-        client_data: &str,
-        nonce: &str,
-    ) -> Result<crate::app_attest::AppAttestAssertionResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/assert", self.base_url);
-        debug!("Verifying App Attest assertion at {}", url);
-
-        let request = crate::app_attest::AppAttestAssertionRequest {
-            assertion: assertion.to_string(),
-            key_id: key_id.to_string(),
-            client_data: client_data.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let response = self
-            .client
-            .post(&url)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("App Attest assertion request failed: {}", e),
-            })?;
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("App Attest assertion HTTP error: {}", response.status()),
-            });
-        }
-
-        response
-            .json::<crate::app_attest::AppAttestAssertionResponse>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse App Attest assertion response: {}", e),
-            })
-    }
-
     // =========================================================================
     // App Attest - Mobile (blocking ureq)
     // =========================================================================
@@ -1133,114 +986,9 @@ impl RegistryClient {
         Ok(result)
     }
 
-    /// Verify an App Attest assertion (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self, assertion, client_data))]
-    pub async fn verify_app_attest_assertion(
-        &self,
-        assertion: &str,
-        key_id: &str,
-        client_data: &str,
-        nonce: &str,
-    ) -> Result<crate::app_attest::AppAttestAssertionResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/assert", self.base_url);
-        debug!("Verifying App Attest assertion at {} (mobile)", url);
-
-        let request = crate::app_attest::AppAttestAssertionRequest {
-            assertion: assertion.to_string(),
-            key_id: key_id.to_string(),
-            client_data: client_data.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let (_, result): (u16, crate::app_attest::AppAttestAssertionResponse) =
-            mobile_http::post_json_async(&self.agent, &url, &request).await?;
-
-        Ok(result)
-    }
-
     // =========================================================================
     // TPM Attestation - Desktop (Linux/Windows)
     // =========================================================================
-
-    /// **Delegates** TPM attestation verification to the registry over the
-    /// network — it does **not** verify anything locally.
-    ///
-    /// # ⚠ Do NOT use this for admission decisions (CIRISPersist#519)
-    ///
-    /// This POSTs the quote + EK certificate to `/v1/integrity/tpm/verify` and
-    /// returns the registry's verdict. Adopting it as an admission gate makes
-    /// an **online third party load-bearing** for that decision — a materially
-    /// different trust story from every other hardware-custody path here, all
-    /// of which are local chain walks to a pinned root.
-    ///
-    /// The name is a hazard and is worth reading twice: *"same name, different
-    /// substance"*. For **local** TPM verification use
-    /// [`crate::device_attestation::verify_tpm_ek_certificate`] (v12.2.0) —
-    /// pure, no network, walks EK → intermediates → a pinned vendor root.
-    ///
-    /// ## What each one actually covers
-    ///
-    /// | | this (remote) | `verify_tpm_ek_certificate` (local) |
-    /// |---|---|---|
-    /// | EK cert chain → vendor root | registry does it | **local** |
-    /// | PCR quote / boot state | registry does it | **not covered** |
-    /// | Quote freshness (nonce) | registry does it | **not covered** — an EK cert is a long-lived credential |
-    /// | Network required | **yes** | no |
-    ///
-    /// So the local validator answers *"is this a genuine TPM, and does it hold
-    /// this key"* — which is what accord-holder admission needs — but **not**
-    /// *"what did this machine boot"*. There is no local PCR-quote verifier;
-    /// that half still has no offline path.
-    ///
-    /// This remains the desktop analogue of Play Integrity / App Attest, and
-    /// like those it is an **advisory** signal, not an admission gate.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self, request))]
-    pub async fn verify_tpm_attestation(
-        &self,
-        request: &crate::tpm_attest::TpmAttestVerifyRequest,
-    ) -> Result<crate::tpm_attest::TpmAttestVerifyResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/tpm/verify", self.base_url);
-        debug!("Verifying TPM attestation at {}", url);
-
-        let response = self
-            .client
-            .post(&url)
-            .json(request)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("TPM attestation verify request failed: {}", e),
-            })?;
-
-        if response.status().as_u16() == 503 {
-            return Err(VerifyError::HttpsError {
-                message: "TPM attestation not configured on registry".to_string(),
-            });
-        }
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("TPM attestation verify HTTP error: {}", response.status()),
-            });
-        }
-
-        let result = response
-            .json::<crate::tpm_attest::TpmAttestVerifyResponse>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse TPM attestation response: {}", e),
-            })?;
-
-        info!(
-            verified = result.verified,
-            summary = %result.summary(),
-            "TPM attestation verification complete"
-        );
-
-        Ok(result)
-    }
 
     // =========================================================================
     // Key Verification - Desktop
@@ -2612,27 +2360,6 @@ mod tests {
         assert_eq!(
             resilient.cooldowns[1].load(std::sync::atomic::Ordering::Acquire),
             0
-        );
-    }
-
-    #[tokio::test]
-    async fn signed_function_manifest_url_shape() {
-        let (addr, captured, _server) = one_shot_url_capture().await;
-        let client =
-            RegistryClient::new(&format!("http://{}", addr), Duration::from_secs(5)).unwrap();
-
-        let _ = client
-            .get_signed_function_manifest("ciris-verify", "1.8.4", "x86_64-unknown-linux-gnu")
-            .await;
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let urls = captured.lock().unwrap().clone();
-        let url = urls.first().expect("URL captured");
-        assert!(
-            url.contains(
-                "GET /v1/verify/function-manifest/1.8.4/x86_64-unknown-linux-gnu?project=ciris-verify"
-            ),
-            "URL did not match documented Path A shape: got '{url}'"
         );
     }
 

@@ -498,8 +498,9 @@ pub enum KeyOf {
     /// the issuer's genesis key reaches it, or a roster seats it for that
     /// issuer.
     Yes,
-    /// It does not: the key is another identity's, its chain is broken or
-    /// contested, or the directory has nothing to prove it by.
+    /// It does not: a held row that would link the key to the issuer fails or
+    /// is contested, a machine's key claims a person, or the directory is one
+    /// of bare keys and has nothing to prove it by.
     No,
     /// A link of the chain is not held; the statement waits on it.
     Waiting(Vec<MissingKey>),

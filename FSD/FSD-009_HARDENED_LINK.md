@@ -8,7 +8,7 @@ caller rule 7), the store's directory and lock (§5.4, §5.7), unreadable slots 
 (§5.8), frames that overtake `msg4` (§4.4, §7), and wording the reads found too wide.
 Released in Verify 24.1.0 (phases 1 to 3, §11). The constitution session reviewed it against
 `LINK.md` and the reference on 2026-12-13. The CC text that goes with it is not yet written
-(§12.4).
+(§12.5).
 
 **It has not survived outside attack.** The design it ports was read blind eight times, each read
 made for it. The fifth to the seventh (`reports/LINK_REPORT_5.md` to `LINK_REPORT_7.md`) found one
@@ -422,8 +422,13 @@ a cloned disk (§9.2).
   A second process is refused. It does not wait.
 - **Within a process:** the slot gives out one hold at a time. A second is refused (`Busy`).
 - **One path.** `open` and `remove_store` resolve the directory to its canonical path, and every
-  later read and write uses it, so a change of the working directory, or of a link on the path,
-  moves no write away from the lock.
+  later read and write uses it, so a change of the working directory, or of a link on the path as
+  the caller gave it, moves no write away from the lock.
+- **A directory that moves.** A rename or a replacement of a level of the canonical path while the
+  store is open leaves the lock behind. On Unix every write first checks that the lock file at the
+  path is the one held (device and inode), and is refused where it is not (`StoreMoved`): nothing
+  is written, and a session that was settling is not released. A change between the check and the
+  write is not seen (§9.2).
 - **Child processes.** On Unix the lock is `flock` on an open file description, which a child
   forked by any thread holds until it execs. The host MUST NOT fork without exec while a store or a
   hold is alive: the child would share the lock and hold a copy of every live secret. While the
@@ -543,19 +548,22 @@ match slots.hold_to_answer(peer)? {
         let (attempt, proof_r) = hold.answer(&f_i, &x, &caller_part)?;
         match attempt.settle(&proof_i)? { … }
     }
-    Answering::NoSlot(token) => opened.answer(token, …),   // no link flag; the initiator refuses
+    Answering::NoSlot(a) => a.answer(|token| opened.answer(token, …)),   // no link flag; the initiator refuses
 }
 
 // responder, after id_ct opens: a msg1 that did not offer
 match slots.no_slot(peer)? {
-    Some(token) => opened.answer(token, …),        // no slot: answers as today
+    Some(a) => a.answer(|token| opened.answer(token, …)),   // no slot: answers as today
     None => { /* a slot exists, in any state: refuse (LinkRequired) */ }
 }
 ```
 
 The only answer without the link, transit's `ResponderOpened::answer`, takes a `NoSlot` token. It
 is not `Clone` or `Copy`. The keyring gives it only where no slot exists for the peer, readable,
-refused or held: `hold_to_answer` for a `msg1` that offered, `no_slot` for one that did not. Its one
+refused or held: `hold_to_answer` for a `msg1` that offered, `no_slot` for one that did not. It gives
+it inside a hold on the peer (`NoSlotAnswer::answer`), and `trade_complete` with that peer is refused
+(`Busy`) until every such hold has ended, so no session is answered without the link after a slot
+exists. Its one
 public constructor, `NoSlot::for_a_build_with_no_slot_store()`, is for a build with no slot store.
 A build that links the keyring's slot store MUST NOT call it. Where it is called, caller rule 7 is
 the caller's, as it is for `Responder::accept` and `Initiator::start` (§8.7).
@@ -659,7 +667,7 @@ Verify cannot check these. Where a call keeps one, it says so.
    refuses a session without it: an initiator that offered refuses a `msg2` with no link
    (`InitiatorOffer::finish`), and `require_link` and `answer_link` refuse a `msg1` with no offer.
    The only answer without the link takes a `NoSlot`, which the keyring gives only where no slot
-   exists (§6.1). The rest is the caller's choice of call, made from its slot lookup: an end that
+   exists, and no slot comes to exist until that answer is made (§6.1). The rest is the caller's choice of call, made from its slot lookup: an end that
    holds a slot and calls `Initiator::start` or `Responder::accept`, or answers with a token made by
    `NoSlot::for_a_build_with_no_slot_store()`, completes a session without the link, and nothing
    refuses it. A build that links the keyring's slot store MUST NOT call that constructor, and
@@ -715,6 +723,8 @@ Verify cannot check these. Where a call keeps one, it says so.
 - **A store's directory deleted whole reads as a store that never traded.** Whoever can delete
   files on a device ends its links at that end. Each far end still holds its slot and refuses, so
   a session without the link needs the slot gone at both ends.
+- **A directory renamed under an open store** is seen before a write, on Unix, and not between that
+  look and the write. Whoever can rename it can also read and delete its files.
 - **A lost or refused slot is not repaired from afar** in this cut. The two people meet again.
 
 ### 9.3 In names
@@ -837,7 +847,15 @@ hardware can erase.
   (§6.2); the hash functions' state (§3.5); "no secret value" (§4.1); the wait row (§6.1); §5.5
   narrowed to `link_slot`'s calls; any-bytes property tests, not fuzzing (§3.5, §10).
 
-### 12.4 Open
+### 12.4 Settled after the automated review of the CIRISLock copy (2026-12-22)
+
+- **The answer without the link holds the peer** (§6.1, caller rule 7): a trade that completes on
+  another thread no longer falls between the lookup and the answer (CIRISVerify#396).
+- **A store whose directory moves writes nothing** (§5.4, §9.2; CIRISVerify#397).
+
+Both are in Verify 27.0.0.
+
+### 12.5 Open
 
 For the CC text, which waits on Eric's word:
 

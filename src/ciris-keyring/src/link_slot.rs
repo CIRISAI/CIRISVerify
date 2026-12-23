@@ -293,12 +293,18 @@ impl SlotRefusal {
 pub enum LinkSlotError {
     /// The slot's hold is out, or (FSD-009 §6.3) this end keeps its own offer
     /// and refuses to answer. A removal is refused while any hold of the slot
-    /// is out, and the caller retries it.
+    /// is out, and a trade while a session with the peer is being answered
+    /// without the link ([`NoSlotAnswer`]); the caller retries it.
     #[error("link slot: busy")]
     Busy,
     /// The slot's stored state was refused when loaded.
     #[error("link slot: refused ({})", .0.code())]
     Refused(SlotRefusal),
+    /// The store's path no longer leads to the directory it was opened in: a
+    /// level of the path was renamed or replaced. Nothing is written; the
+    /// caller drops the store and opens it again.
+    #[error("link slot: the store's directory has moved")]
+    StoreMoved,
     /// `trade_complete` never replaces a slot.
     #[error("link slot: a slot exists for this peer")]
     SlotExists,
@@ -366,6 +372,7 @@ impl LinkSlotError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Busy => "busy",
+            Self::StoreMoved => "store_moved",
             Self::Refused(_) => "refused",
             Self::SlotExists => "slot_exists",
             Self::NotDurable => "not_durable",
@@ -864,6 +871,10 @@ impl Entry {
 struct Index {
     name_recorded: bool,
     slots: HashMap<String, Arc<Mutex<Entry>>>,
+    /// The peers being answered without the link now, by slot name, and how
+    /// many answers are out for each ([`NoSlotAnswer`]). No trade with such a
+    /// peer completes meanwhile.
+    unlinked: HashMap<String, usize>,
 }
 
 struct Inner {
@@ -880,7 +891,7 @@ struct Inner {
     next_hold: AtomicU64,
     answer_memory_ms: AtomicU64,
     /// The directory's lock, held while the store is open.
-    _lock: File,
+    lock: File,
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>, LinkSlotError> {
@@ -958,6 +969,12 @@ impl Inner {
                 return Err(LinkSlotError::Link(error));
             },
         };
+        if let Err(moved) = self.in_place() {
+            drop(key);
+            drop(s);
+            self.load_into(e);
+            return Err(moved);
+        }
         let state = s.save();
         match self.storage.store_durable(&e.name, state.as_bytes()) {
             Ok(()) => {
@@ -981,6 +998,25 @@ impl Inner {
                 })
             },
         }
+    }
+
+    /// Whether the store's path still leads to the directory locked at
+    /// `open`: the lock file there is the one held (device and inode). A
+    /// rename or a replacement of a level of the path leaves the lock behind,
+    /// and a write would land where another store can open. Asked before
+    /// every write; a change between the answer and the write is not seen.
+    /// Unix only: elsewhere it always holds.
+    fn in_place(&self) -> Result<(), LinkSlotError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let held = self.lock.metadata().map_err(|e| storage_error(&e))?;
+            let there = std::fs::symlink_metadata(self.dir.join(LOCK_FILE));
+            if !there.is_ok_and(|t| (t.dev(), t.ino()) == (held.dev(), held.ino())) {
+                return Err(LinkSlotError::StoreMoved);
+            }
+        }
+        Ok(())
     }
 
     fn new_hold(&self) -> u64 {
@@ -1136,12 +1172,13 @@ impl LinkSlots {
                 index: Mutex::new(Index {
                     name_recorded,
                     slots,
+                    unlinked: HashMap::new(),
                 }),
                 next_hold: AtomicU64::new(1),
                 answer_memory_ms: AtomicU64::new(
                     u64::try_from(DEFAULT_ANSWER_MEMORY.as_millis()).unwrap_or(u64::MAX),
                 ),
-                _lock: lock,
+                lock,
             }),
         })
     }
@@ -1318,7 +1355,9 @@ impl LinkSlots {
     ///
     /// # Errors
     ///
-    /// [`LinkSlotError::SlotExists`]; [`LinkSlotError::NotDurable`];
+    /// [`LinkSlotError::SlotExists`]; [`LinkSlotError::Busy`] while a session
+    /// with `peer` is being answered without the link ([`NoSlotAnswer`]);
+    /// [`LinkSlotError::StoreMoved`]; [`LinkSlotError::NotDurable`];
     /// [`LinkSlotError::InvalidName`] (also for the local name itself);
     /// `Link(Malformed)` for two equal strings; [`LinkSlotError::WriteFailed`],
     /// after which [`Self::has_slot`] says whether the slot's file was left.
@@ -1343,6 +1382,10 @@ impl LinkSlots {
             );
             return Err(LinkSlotError::SlotExists);
         }
+        if index.unlinked.contains_key(&name) {
+            return Err(LinkSlotError::Busy);
+        }
+        self.inner.in_place()?;
         let secret = Secret::trade(half.as_bytes(), theirs).map_err(LinkSlotError::Link)?;
         drop(half);
         if !index.name_recorded {
@@ -1413,10 +1456,12 @@ impl LinkSlots {
     /// [`LinkSlotError::Busy`] while a hold is out; [`LinkSlotError::Storage`]
     /// when the directory cannot be listed or a file cannot be deleted. The
     /// slot then stays in the store and its state is read again from the
-    /// disk at its next hold. [`LinkSlotError::InvalidName`].
+    /// disk at its next hold. [`LinkSlotError::StoreMoved`],
+    /// [`LinkSlotError::InvalidName`].
     pub fn remove(&self, peer: &str) -> Result<SlotRemoved, LinkSlotError> {
         let name = self.peer_slot(peer)?;
         let mut index = lock(&self.inner.index)?;
+        self.inner.in_place()?;
         let listing =
             Listing::read(&self.inner.alias, &self.inner.dir).map_err(|e| storage_error(&e))?;
         let files = listing.files_of(&name);
@@ -1497,8 +1542,8 @@ impl LinkSlots {
     /// The responder's hold on the slot for `peer`, made after `id_ct` opened
     /// and showed an offer (FSD-009 §4.4 step 2).
     ///
-    /// [`Answering::NoSlot`]: no slot; answer without the link flag, with the
-    /// token this gives (transit's `ResponderOpened::answer`). When this end's own
+    /// [`Answering::NoSlot`]: no slot; answer without the link flag, through
+    /// the hold this gives ([`NoSlotAnswer::answer`]). When this end's own
     /// offer to `peer` is out (an initiator's hold not yet opened), FSD-009
     /// §6.3 applies: if this end's name sorts second it gives its offer up
     /// (that offer then finds nothing to open, [`LinkSlotError::GaveWay`]) and
@@ -1510,8 +1555,13 @@ impl LinkSlots {
     ///
     /// As listed, [`LinkSlotError::Refused`] and [`LinkSlotError::InvalidName`].
     pub fn hold_to_answer(&self, peer: &str) -> Result<Answering, LinkSlotError> {
+        // A slot that came between two looks: the caller asks again.
+        let without = |slots: &Self| match slots.no_slot(peer)? {
+            Some(answer) => Ok(Answering::NoSlot(answer)),
+            None => Err(LinkSlotError::Busy),
+        };
         let Some(entry) = self.entry(peer)? else {
-            return Ok(Answering::NoSlot(no_slot_token()));
+            return without(self);
         };
         let mut e = lock(&entry)?;
         self.inner.ensure_loaded(&mut e);
@@ -1539,7 +1589,9 @@ impl LinkSlots {
             },
             Live::Gone => {
                 e.live = Live::Gone;
-                return Ok(Answering::NoSlot(no_slot_token()));
+                // The index is locked before an entry, never after.
+                drop(e);
+                return without(self);
             },
             other => {
                 e.live = other;
@@ -1566,17 +1618,30 @@ impl LinkSlots {
         }))
     }
 
-    /// The responder's token for a `msg1` that did not offer (FSD-009 §4.4
+    /// The responder's answer to a `msg1` that did not offer (FSD-009 §4.4
     /// step 2): `Some` where this end holds no slot for `peer`, to answer
-    /// without the link (transit's `ResponderOpened::answer`); `None` where a
-    /// slot exists in any state, readable, refused or held, and the session
-    /// is refused (transit's `require_link`, caller rule 7). Takes no hold.
+    /// without the link; `None` where a slot exists in any state, readable,
+    /// refused or held, and the session is refused (transit's
+    /// `require_link`, caller rule 7).
+    ///
+    /// While the answer is out no trade with `peer` completes
+    /// ([`LinkSlotError::Busy`]), so no session is answered without the link
+    /// once a slot exists. Several may be out for one peer.
     ///
     /// # Errors
     ///
     /// [`LinkSlotError::InvalidName`], [`LinkSlotError::Poisoned`].
-    pub fn no_slot(&self, peer: &str) -> Result<Option<NoSlot>, LinkSlotError> {
-        Ok((!self.has_slot(peer)?).then(no_slot_token))
+    pub fn no_slot(&self, peer: &str) -> Result<Option<NoSlotAnswer>, LinkSlotError> {
+        let name = self.peer_slot(peer)?;
+        let mut index = lock(&self.inner.index)?;
+        if index.slots.contains_key(&name) {
+            return Ok(None);
+        }
+        *index.unlinked.entry(name.clone()).or_default() += 1;
+        Ok(Some(NoSlotAnswer {
+            inner: Arc::clone(&self.inner),
+            name,
+        }))
     }
 
     fn peer_slot(&self, peer: &str) -> Result<String, LinkSlotError> {
@@ -1784,11 +1849,47 @@ impl LinkOffer {
     }
 }
 
-/// The token, made where this store's lookup found no slot for the peer. A
-/// build that links this store takes its `NoSlot` from here only: transit's
-/// public constructor is for a build with no slot store.
-const fn no_slot_token() -> NoSlot {
-    NoSlot::for_a_build_with_no_slot_store()
+/// The responder's answer without the link: this end holds no slot for the
+/// peer, and gets none while this value lives ([`LinkSlots::no_slot`],
+/// [`LinkSlots::hold_to_answer`]).
+#[must_use = "dropped, it answers nothing and lets a trade with the peer complete"]
+pub struct NoSlotAnswer {
+    inner: Arc<Inner>,
+    name: String,
+}
+
+impl core::fmt::Debug for NoSlotAnswer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("NoSlotAnswer { .. }")
+    }
+}
+
+impl NoSlotAnswer {
+    /// Answer the session: `answer` is given the token transit's
+    /// `ResponderOpened::answer` takes, and calls it. A trade with the peer
+    /// completes only after `answer` has returned.
+    ///
+    /// A build that links this store takes its `NoSlot` from here only:
+    /// transit's public constructor is for a build with no slot store.
+    pub fn answer<T>(self, answer: impl FnOnce(NoSlot) -> T) -> T {
+        answer(NoSlot::for_a_build_with_no_slot_store())
+    }
+}
+
+impl Drop for NoSlotAnswer {
+    fn drop(&mut self) {
+        let mut index = self
+            .inner
+            .index
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(n) = index.unlinked.get_mut(&self.name) {
+            *n -= 1;
+            if *n == 0 {
+                index.unlinked.remove(&self.name);
+            }
+        }
+    }
 }
 
 /// What the responder answers under, after a `msg1` that offered
@@ -1799,8 +1900,8 @@ pub enum Answering {
     /// `answer_link`).
     Slot(AnswerHold),
     /// This end holds no slot for the peer: answer without the link
-    /// (transit's `ResponderOpened::answer`, which takes this token).
-    NoSlot(NoSlot),
+    /// ([`NoSlotAnswer::answer`]).
+    NoSlot(NoSlotAnswer),
 }
 
 impl Answering {

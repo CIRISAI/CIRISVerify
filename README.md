@@ -3,26 +3,29 @@
 **Decide whether evidence about a machine, a build, or a key is worth
 believing — and say exactly how much.**
 
-v21.0.0 · Rust + Python · AGPL-3.0 · Post-quantum from day one
+Rust + Python · AGPL-3.0 · Hybrid post-quantum signatures ·
+[releases](https://github.com/CIRISAI/CIRISVerify/releases)
 
 CIRISVerify is an embeddable Rust library (with C FFI and a Python wheel) for
 **hardware attestation verification, trust-anchor management, and artifact
 integrity**. It walks device-attestation chains to pinned vendor roots, stores
 those roots in a constrained IETF-CoTS-shaped anchor store, verifies build and
-binary integrity against signed manifests, records verifications in an RFC 6962
-transparency log, and signs everything with hybrid Ed25519 + ML-DSA-65.
+binary integrity against signed manifests, reads and signs CBOR/COSE rows, and
+signs with the composite of ML-DSA-65 and Ed25519.
 
-It is used as the trust anchor for the CIRIS agent ecosystem — but nothing
-above is CIRIS-specific, and the four capability areas are usable standalone.
+It is the trust anchor of the CIRIS stack, and the first four capability areas
+below are usable without the rest of it.
 
 ## What it actually does
 
 | | Capability | Concretely |
 |---|---|---|
 | 1 | **Device attestation** | Android Key Attestation, Apple App Attest, TPM 2.0 EK, YubiKey PIV — each walked to a pinned vendor root, with the attested key bound to the key you hold and the challenge bound to the one you issued |
-| 2 | **Constrained trust anchors** | `draft-ietf-rats-concise-ta-stores-02` realized in Rust. Anchors resolve on **(purpose, environment)** together, fail-closed on omission. 44 roots baked, each tagged with how it was sourced |
-| 3 | **Artifact integrity** | RFC 6962 Merkle log with composite-signed heads, deterministic CBOR (CC 2.6.1), per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
-| 4 | **Hybrid PQC crypto** | Ed25519 + ML-DSA-65 (FIPS 204) with *bound* signatures, X25519 + ML-KEM-768 KEX, HPKE over X-Wing, SP 800-90B fail-secure RNG |
+| 2 | **Constrained trust anchors** | An anchor store modelled on `draft-ietf-rats-concise-ta-stores-02` (the data model; no CBOR codec). Anchors resolve on **(purpose, environment)** together, fail-closed on omission. 44 roots baked, each tagged with how it was sourced |
+| 3 | **Artifact integrity** | Installed files against a file-tree manifest (`edition2::file_tree`), the running module against its build manifest, file and code in memory (`running_build`), RFC 6962 Merkle log with composite-signed heads |
+| 4 | **Hybrid PQC crypto** | The ML-DSA-65-Ed25519 composite of the IETF LAMPS draft (one 3373-byte signature, neither half verifies alone), X25519 + ML-KEM-768 KEX, HPKE over X-Wing, SP 800-90B fail-secure RNG |
+| 5 | **Signed rows** | The edition 2 reader (`edition2`): `COSE_Sign1` over deterministic CBOR, with three answers (Valid, Invalid, Waiting on a named key or row), key records and rotations, genesis bundles, SD-CWT disclosures, SCITT receipts |
+| 6 | **Substrate and node runtime** | Wholeness, aggregation and replication verifiers (`substrate`), and the WASM node's host interface and executor (`ciris-host-abi`, `ciris-rt`) |
 
 **The organizing stance: verify emits measurements, never verdicts.** It
 reports what a chain proved and what it did not. Turning that into an admission
@@ -44,11 +47,11 @@ Three consequences worth internalizing before using it:
 
 | Area | Field | CIRISVerify |
 |---|---|---|
-| Concise trust-anchor stores | Veraison / `Azure/corim` — CoTS **not modeled** | **First Rust implementation** |
-| Signature crypto | Mostly classical; PQ migration underway | **Hybrid day one**, FIPS 204, PQC binds the classical half |
+| Concise trust-anchor stores | `veraison/corim` (Go) carries the format | The data model in Rust, constrained by purpose and environment; **no codec** |
+| Signature crypto | Mostly classical; PQ migration underway | The ML-DSA-65-Ed25519 composite everywhere; its COSE algorithm id is a **private value** |
 | Device attestation | Per-platform verifiers, hardcoded roots | Four platforms, **one constrained store** |
 | Transparency log | RFC 6962 — Trillian, Sigstore Rekor | RFC 6962-correct, **hybrid-signed heads**; not sharded |
-| Selective disclosure | SD-JWT, ISO mdoc, BBS+ | SD-JWT salted-digest; **no unlinkability yet** |
+| Selective disclosure | SD-JWT, ISO mdoc, BBS+ | SD-CWT on signed rows and a salted-digest commitment; **no unlinkability** |
 | Supply-chain provenance | Sigstore, in-toto, SLSA | Signed manifests + presenter binding; **far smaller ecosystem** |
 | Boot-state attestation | Keylime, `go-attestation` (PCR quotes) | **Absent** — device identity only |
 | External security audit | — | **None to date** |
@@ -56,7 +59,7 @@ Three consequences worth internalizing before using it:
 Full analysis, including where verify loses and what to use instead:
 [`docs/STANDARDS_COMPARISON.md`](docs/STANDARDS_COMPARISON.md).
 
-**Honest read:** ahead on post-quantum posture and CoTS, at parity on device
+**Honest read:** ahead on post-quantum posture, at parity on device
 attestation with an unusually unified store, behind on ecosystem, scale, and
 external review. Verify has had internal adversarial audits — one found 1
 CRITICAL and 3 HIGH, all in *wiring* rather than primitives — but no
@@ -68,15 +71,14 @@ third-party audit.
 pip install ciris-verify        # platform wheel bundles the Rust binary
 ```
 
-```python
-from ciris_verify import CIRISVerify
-import os
+```rust
+// Is the program that is running the one its pipeline published?
+use ciris_verify_core::edition2::build_manifest;
+use ciris_verify_core::running_build::check_running_build;
 
-status = CIRISVerify().get_license_status(challenge_nonce=os.urandom(32))
-if status.allows_licensed_operation():
-    ...                          # capabilities available
-else:
-    print(status.mandatory_disclosure.text)
+let manifest = build_manifest::decode(&blob)?;       // ciris-binary-manifest/1
+let reading = check_running_build(&manifest);
+println!("{reading}");   // equal: file matched; code matched (96 of 96 functions match)
 ```
 
 ```rust
@@ -90,17 +92,31 @@ let verdict = verify_android_key_attestation_with_store(
 // `Ok(None)` = no anchor for that class = no hardware evidence. NOT a refusal.
 ```
 
+```python
+# The full attestation of this install, as an agent reads it.
+from ciris_verify import CIRISVerify
+import os
+
+result = CIRISVerify().run_attestation_sync(challenge=os.urandom(32))
+print(result["self_verification"], result["sources"])
+```
+
 Build from source: `cargo build --release`, then `pip install -e bindings/python/`.
 
 ## In the CIRIS ecosystem
 
-Within CIRIS, verify answers *is this agent who and what it claims to be?* — it
-binds an agent's identity to secure hardware, gates professional capabilities
-behind a licensed-human accountability chain, and **mints federation
-identities**: a hybrid hardware-rooted key (Ed25519 in a YubiKey / Secure
-Enclave / StrongBox / TPM, ML-DSA-65 seed sealed at rest) plus the signed
-objects and shareable identity codes (`fedcode`) the rest of the federation
-consumes.
+The whole is [CEWP](https://ciris.ai/cewp). Verify sits at the bottom of it:
+
+| Layer | Repository | What it does |
+|---|---|---|
+| Rules | [CIRISConstitution](https://github.com/CIRISAI/CIRISConstitution) | The text every reader implements; cited here as CC |
+| Bytes and keys | **CIRISVerify** | Decodes, checks and signs; holds keys in hardware where there is any |
+| Decisions | CIRISKernel, CIRISPersist | What stands, what is in force; the store and its door |
+| Transport | CIRISEdge | Links, rooms, calls, replication |
+| Applications | CIRISAgent, CIRISServer, CIRISClient | The agent, the node, the app |
+
+It answers *is this what it claims to be?* for keys, rows, builds and devices,
+and leaves what follows from the answer to the layers above.
 
 Its trust root is the genesis bundle the HUMANITY_ACCORD holders signed (CC
 5.3.4, CC 2.6.1.11), carried in the binary and read against the holders' key
@@ -123,7 +139,7 @@ ciris-verify fedcode new --kind user --label eric-moore     # software keys, wit
 |---|---|
 | [`docs/STANDARDS_COMPARISON.md`](docs/STANDARDS_COMPARISON.md) | **Peer analysis** — Veraison, Keylime, Sigstore, in-toto/SLSA, Trillian, SD-JWT, TUF; what verify wins, ties, and loses |
 | [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) | How verification works, end to end |
-| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Threat model (AV-1…AV-51) |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Threat model |
 | [`docs/FEDERATION_THREAT_MODEL.md`](docs/FEDERATION_THREAT_MODEL.md) | Federation-tier threat model (F-AV-*, HNDL/PQC) |
 | [`docs/TPM_ANCHOR_PROVENANCE.md`](docs/TPM_ANCHOR_PROVENANCE.md) | How the 40 TPM vendor roots were sourced — four attempts, three dead ends |
 | [`docs/HARDWARE_ATTESTATION.md`](docs/HARDWARE_ATTESTATION.md) | Platform attestation details |

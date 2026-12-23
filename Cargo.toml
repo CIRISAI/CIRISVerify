@@ -14,7 +14,7 @@ members = [
 exclude = ["vendor/tss-esapi"]
 
 [workspace.package]
-version = "26.3.0"
+version = "27.0.0"
 edition = "2021"
 rust-version = "1.89"
 license = "AGPL-3.0-or-later"
@@ -110,7 +110,6 @@ ctor = "0.2"
 # Testing (workspace dev-dependencies)
 proptest = "1.5"
 test-case = "3.3"
-pretty_assertions = "1.4"
 tokio-test = "0.4"
 criterion = { version = "0.5", features = ["html_reports"] }
 

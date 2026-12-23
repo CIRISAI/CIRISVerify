@@ -294,8 +294,7 @@ pub struct ProofChain {
 /// The signature covers the canonical bytes of the head fields
 /// (`log_id`, `tree_size`, `root_hash`, `timestamp`).
 /// `witness_signatures` carries independent cosignatures by witness
-/// nodes — reserved for the future witness-cosigning protocol;
-/// v2.3.0 ships this empty.
+/// nodes ([`WitnessSignature`]); a head may carry none.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignedTreeHead {
     /// Identifier of the log this head describes.
@@ -311,8 +310,8 @@ pub struct SignedTreeHead {
     /// timestamp). Standard padded base64 in serde.
     #[serde(with = "b64")]
     pub signature: Vec<u8>,
-    /// Independent cosignatures by witness nodes. Empty in v2.3.0; the
-    /// witness protocol lands later.
+    /// Independent cosignatures by witness nodes ([`Self::cosign`],
+    /// [`Self::witness_quorum_met`]).
     #[serde(default)]
     pub witness_signatures: Vec<WitnessSignature>,
 }
