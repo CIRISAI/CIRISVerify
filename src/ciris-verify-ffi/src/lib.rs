@@ -123,6 +123,7 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_import_key as usize;
     acc ^= ciris_verify_init as usize;
     acc ^= ciris_verify_accord_latch_status as usize;
+    acc ^= ciris_verify_keychain_wait as usize;
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
@@ -3144,6 +3145,47 @@ pub unsafe extern "C" fn ciris_verify_accord_latch_status(
         let out = latch_status(req.latch.unwrap_or_default(), FuseMeter::new().read(), fuse);
         write_json_out(&out.to_string(), result_out, result_len_out)
     })
+}
+
+/// Whether a call of this process is waiting for the macOS keychain
+/// (CIRISVerify#411).
+///
+/// macOS may ask the person at the computer for permission to use a key, and
+/// the call that needs the key returns only after the answer. Ask this from
+/// another thread while such a call runs, `ciris_verify_init` included: it
+/// takes no handle, asks the keychain nothing and never waits. An ordinary
+/// keychain call is over in milliseconds, so show the person a word once
+/// `waiting_ms` passes a second or two.
+///
+/// Output JSON: `{"waiting": <bool>, "key": <name of the key or null>,
+/// "waiting_ms": <u64>}`. Always `false`, `null` and `0` on platforms without
+/// a keychain.
+///
+/// # Safety
+///
+/// `result_out` and `result_len_out` must be valid pointers. The buffer is
+/// freed with `ciris_verify_free`.
+#[no_mangle]
+pub unsafe extern "C" fn ciris_verify_keychain_wait(
+    result_out: *mut *mut u8,
+    result_len_out: *mut usize,
+) -> i32 {
+    ffi_guard!("ciris_verify_keychain_wait", {
+        if result_out.is_null() || result_len_out.is_null() {
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        let out = keychain_wait_json(ciris_keyring::keychain_wait());
+        write_json_out(&out.to_string(), result_out, result_len_out)
+    })
+}
+
+fn keychain_wait_json(wait: Option<ciris_keyring::KeychainWait>) -> serde_json::Value {
+    let waiting = wait.is_some();
+    let (key, waiting_ms) = wait.map_or((None, 0), |w| {
+        let ms = u64::try_from(w.waiting.as_millis()).unwrap_or(u64::MAX);
+        (Some(w.key), ms)
+    });
+    serde_json::json!({ "waiting": waiting, "key": key, "waiting_ms": waiting_ms })
 }
 
 /// Get diagnostic information about the Ed25519 signer state.
@@ -8534,6 +8576,34 @@ mod tests {
     /// The act gate through the FFI: a persisted latch holding a lone halt is
     /// paused until receipt + fuse, a confirmed one past it, and a clear latch
     /// is not paused.
+    #[test]
+    fn keychain_wait_is_reported_as_json() {
+        let mut out = std::ptr::null_mut();
+        let mut len = 0usize;
+        // SAFETY: valid out-pointers; the buffer is freed once below.
+        let json: serde_json::Value = unsafe {
+            assert_eq!(ciris_verify_keychain_wait(&mut out, &mut len), 0);
+            let read = serde_json::from_slice(std::slice::from_raw_parts(out, len)).unwrap();
+            libc::free(out.cast());
+            assert_ne!(
+                ciris_verify_keychain_wait(std::ptr::null_mut(), &mut len),
+                0
+            );
+            read
+        };
+        let idle = serde_json::json!({ "waiting": false, "key": null, "waiting_ms": 0 });
+        assert_eq!(json, idle);
+        assert_eq!(
+            keychain_wait_json(Some(ciris_keyring::KeychainWait {
+                key: "named_keys_blob_ecies_wrapper".into(),
+                waiting: std::time::Duration::from_millis(2500),
+            })),
+            serde_json::json!({
+                "waiting": true, "key": "named_keys_blob_ecies_wrapper", "waiting_ms": 2500
+            })
+        );
+    }
+
     #[test]
     fn accord_latch_status_reads_a_persisted_latch() {
         use ciris_verify_core::accord_halt_latch::{HaltLatch, MonotonicReading};

@@ -16,6 +16,7 @@
 //! ┌─────────────────────────────────────┐
 //! │  Secure Enclave (P-256)             │
 //! │  Tag: {alias}_blob_ecies_wrapper    │
+//! │  (macOS: ciris_….{id of this home}) │
 //! │  ECIES encrypt (public) / decrypt   │
 //! └──────────────┬──────────────────────┘
 //!                │ SecKeyCreateDecryptedData
@@ -27,6 +28,7 @@
 //! ```
 
 use crate::error::KeyringError;
+use crate::keychain;
 use crate::storage::SecureBlobStorage;
 use std::path::PathBuf;
 use tracing::{debug, info, warn};
@@ -81,6 +83,13 @@ pub struct SecureEnclaveSecureBlobStorage {
     superseded: Vec<crate::storage::SupersededLegacyKey>,
 }
 
+/// Whether `storage_dir` holds blobs encrypted under `alias`'s wrapper key.
+fn holds_blobs(alias: &str, storage_dir: &std::path::Path) -> bool {
+    crate::storage::alias_files(alias, storage_dir)
+        .iter()
+        .any(|name| name.ends_with(".blob"))
+}
+
 impl SecureEnclaveSecureBlobStorage {
     /// Create a new Secure Enclave-backed storage.
     ///
@@ -96,7 +105,18 @@ impl SecureEnclaveSecureBlobStorage {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let storage_dir = storage_dir.into();
-        let wrapper_key_tag = format!("{}_blob_ecies_wrapper", alias);
+        // Ensure storage directory exists
+        std::fs::create_dir_all(&storage_dir).map_err(|e| KeyringError::StorageFailed {
+            reason: format!("Failed to create storage directory: {}", e),
+        })?;
+
+        let wrapper_key_tag = keychain::wrapper_tag(
+            &alias,
+            keychain::BLOB_WRAPPER,
+            &storage_dir,
+            holds_blobs(&alias, &storage_dir),
+            keychain::NAME_PER_HOME,
+        )?;
 
         info!(
             alias = %alias,
@@ -104,11 +124,6 @@ impl SecureEnclaveSecureBlobStorage {
             wrapper_key_tag = %wrapper_key_tag,
             "Creating SecureEnclaveSecureBlobStorage"
         );
-
-        // Ensure storage directory exists
-        std::fs::create_dir_all(&storage_dir).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to create storage directory: {}", e),
-        })?;
 
         let mut storage = Self {
             alias,
@@ -157,15 +172,16 @@ impl SecureEnclaveSecureBlobStorage {
     /// Ensure the ECIES wrapper key exists, creating it if needed.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn ensure_wrapper_key(&mut self) -> Result<(), KeyringError> {
+        let _creation = keychain::creation();
         match self.query_wrapper_private_key() {
-            Ok(key) => {
+            Ok(_) => {
                 debug!(
                     tag = %self.wrapper_key_tag,
                     "SE ECIES wrapper key already exists"
                 );
-                // Where the key lives, read from the key itself: a key minted
-                // in the keychain fallback is not hardware-backed.
-                self.is_secure_enclave = key_in_secure_enclave(&key);
+                // Where the key lives, read from the item's attributes: a key
+                // minted in the keychain fallback is not hardware-backed.
+                self.is_secure_enclave = self.wrapper_in_secure_enclave();
                 Ok(())
             },
             Err(KeyringError::KeyNotFound { .. }) => {
@@ -250,16 +266,81 @@ impl SecureEnclaveSecureBlobStorage {
                 CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
             );
 
+            let _asking = keychain::asking(&self.wrapper_key_tag);
             let mut result: core_foundation::base::CFTypeRef = std::ptr::null();
             let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
 
             if status != 0 || result.is_null() {
-                return Err(KeyringError::KeyNotFound {
-                    alias: self.wrapper_key_tag.clone(),
-                });
+                return Err(keychain::query_error(
+                    &self.wrapper_key_tag,
+                    status,
+                    holds_blobs(&self.alias, &self.storage_dir),
+                ));
             }
 
             Ok(SecKey::wrap_under_create_rule(result as _))
+        }
+    }
+
+    /// Whether the wrapper key lives in the Secure Enclave, read from the
+    /// attributes the keychain stores beside it.
+    ///
+    /// The key itself is not asked. `SecKeyCopyAttributes` exports a key that
+    /// lives in the login keychain, and macOS asks the person for permission
+    /// first when another program created it, so opening a storage stood still
+    /// until somebody answered (CIRISVerify#411).
+    ///
+    /// Anything but a stored Secure Enclave token reads as "not in the
+    /// enclave": the claim is made only where the keychain states it.
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    fn wrapper_in_secure_enclave(&self) -> bool {
+        use core_foundation_sys::base::{CFEqual, CFGetTypeID, CFRelease, CFTypeRef};
+        use core_foundation_sys::dictionary::{
+            CFDictionaryGetTypeID, CFDictionaryGetValueIfPresent,
+        };
+        use security_framework_sys::item::*;
+        use security_framework_sys::keychain_item::SecItemCopyMatching;
+
+        // SAFETY: the query outlives the call. `result` is owned here and
+        // released once, after the value read from it (not retained) is last
+        // used. The constants are CFStrings the Security framework exports.
+        unsafe {
+            let mut query = self.build_wrapper_key_query();
+            query.set(
+                CFString::wrap_under_get_rule(kSecReturnAttributes).as_CFTypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            );
+            query.set(
+                CFString::wrap_under_get_rule(kSecMatchLimit).as_CFTypeRef(),
+                CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
+            );
+
+            let _asking = keychain::asking(&self.wrapper_key_tag);
+            let mut result: CFTypeRef = std::ptr::null();
+            let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
+            if status != 0 || result.is_null() {
+                debug!(
+                    tag = %self.wrapper_key_tag,
+                    status,
+                    "wrapper key attributes not returned; reported as not in the Secure Enclave"
+                );
+                if !result.is_null() {
+                    CFRelease(result);
+                }
+                return false;
+            }
+
+            let mut token: *const std::ffi::c_void = std::ptr::null();
+            let in_enclave = CFGetTypeID(result) == CFDictionaryGetTypeID()
+                && CFDictionaryGetValueIfPresent(result.cast(), kSecAttrTokenID.cast(), &mut token)
+                    != 0
+                && !token.is_null()
+                && CFEqual(
+                    token as CFTypeRef,
+                    kSecAttrTokenIDSecureEnclave as CFTypeRef,
+                ) != 0;
+            CFRelease(result);
+            in_enclave
         }
     }
 
@@ -352,6 +433,7 @@ impl SecureEnclaveSecureBlobStorage {
                 private_attrs.as_CFTypeRef(),
             );
 
+            let _asking = keychain::asking(&self.wrapper_key_tag);
             let mut cf_error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();
             let key = security_framework_sys::key::SecKeyCreateRandomKey(
                 params.as_concrete_TypeRef(),
@@ -386,11 +468,22 @@ impl SecureEnclaveSecureBlobStorage {
         Ok(())
     }
 
-    /// Encrypt data using ECIES with the wrapper key.
+    /// Encrypt data using ECIES with the wrapper key, and open it once before
+    /// it is handed on to be written ([`keychain::opened_once`]).
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
+        let sealed = self.seal(plaintext)?;
+        keychain::opened_once(&self.wrapper_key_tag, plaintext, sealed, |s| {
+            self.decrypt(s)
+        })
+    }
+
+    /// ECIES to the public half of the wrapper key.
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateEncryptedData;
 
+        let _asking = keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let public_key = private_key
             .public_key()
@@ -432,6 +525,7 @@ impl SecureEnclaveSecureBlobStorage {
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, KeyringError> {
         use security_framework_sys::key::SecKeyCreateDecryptedData;
 
+        let _asking = keychain::asking(&self.wrapper_key_tag);
         let private_key = self.query_wrapper_private_key()?;
         let ciphertext_cf = CFData::from_buffer(ciphertext);
         let mut cf_error: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();
@@ -495,38 +589,6 @@ impl SecureEnclaveSecureBlobStorage {
     #[must_use]
     pub fn superseded_legacy_keys(&self) -> &[crate::storage::SupersededLegacyKey] {
         &self.superseded
-    }
-}
-
-/// Whether `key` lives in the Secure Enclave: its `kSecAttrTokenID` is
-/// `kSecAttrTokenIDSecureEnclave`. Unknown is `false`.
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-fn key_in_secure_enclave(key: &SecKey) -> bool {
-    use core_foundation_sys::base::{CFEqual, CFRelease, CFTypeRef};
-    use core_foundation_sys::dictionary::CFDictionaryGetValueIfPresent;
-    use security_framework_sys::item::{kSecAttrTokenID, kSecAttrTokenIDSecureEnclave};
-    use security_framework_sys::key::SecKeyCopyAttributes;
-
-    // SAFETY: `key` is a live SecKey. The dictionary SecKeyCopyAttributes
-    // returns is owned here and released once, after the value read from it
-    // (not retained) is last used. The two constants are CFStrings the
-    // Security framework exports.
-    unsafe {
-        let attributes = SecKeyCopyAttributes(key.as_concrete_TypeRef());
-        if attributes.is_null() {
-            return false;
-        }
-        let mut token: *const std::ffi::c_void = std::ptr::null();
-        let present =
-            CFDictionaryGetValueIfPresent(attributes, kSecAttrTokenID.cast(), &mut token) != 0;
-        let in_enclave = present
-            && !token.is_null()
-            && CFEqual(
-                token as CFTypeRef,
-                kSecAttrTokenIDSecureEnclave as CFTypeRef,
-            ) != 0;
-        CFRelease(attributes as CFTypeRef);
-        in_enclave
     }
 }
 
@@ -829,5 +891,129 @@ mod tests {
 
         // Cleanup
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A home made before homes had their own names opens as before, two new
+    /// homes under the same alias have two keys, and a moved home keeps its
+    /// own (CIRISVerify#411). Every key is made by this process under an alias
+    /// of its own, so macOS has nothing to ask.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Uses the login keychain of a real Mac"]
+    fn mac_keychain_existing_homes_open_and_new_homes_have_their_own_key() {
+        let alias = keychain::mac_tests::alias();
+        let made = keychain::mac_tests::Made::default();
+        let shared = format!("{alias}_blob_ecies_wrapper");
+        let root = tempfile::tempdir().unwrap();
+        let home = |name: &str| root.path().join(name);
+        let open = |dir: PathBuf| {
+            let storage = SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+            made.note(&storage.wrapper_key_tag);
+            storage
+        };
+
+        // What the version before this one left: the shared name, no id file.
+        std::fs::create_dir_all(home("old")).unwrap();
+        let mut before = SecureEnclaveSecureBlobStorage {
+            alias: alias.clone(),
+            storage_dir: home("old"),
+            wrapper_key_tag: shared.clone(),
+            is_secure_enclave: false,
+            superseded: Vec::new(),
+        };
+        made.note(&shared);
+        {
+            let _creation = keychain::creation();
+            before.generate_wrapper_key().unwrap();
+        }
+        before.store("seed", b"from before").unwrap();
+
+        let old = open(home("old"));
+        assert_eq!(old.wrapper_key_tag, shared);
+        assert_eq!(old.load("seed").unwrap(), b"from before");
+        assert_eq!(old.is_secure_enclave, before.is_secure_enclave);
+
+        let (a, b) = (open(home("a")), open(home("b")));
+        assert_ne!(a.wrapper_key_tag, shared);
+        assert_ne!(a.wrapper_key_tag, b.wrapper_key_tag);
+        a.store("seed", b"of a").unwrap();
+        b.store("seed", b"of b").unwrap();
+        assert_eq!(open(home("a")).load("seed").unwrap(), b"of a");
+
+        std::fs::rename(home("b"), home("moved")).unwrap();
+        let moved = open(home("moved"));
+        assert_eq!(moved.wrapper_key_tag, b.wrapper_key_tag);
+        assert_eq!(moved.load("seed").unwrap(), b"of b");
+        // The new homes left the old one's key alone.
+        assert_eq!(open(home("old")).load("seed").unwrap(), b"from before");
+
+        // A home whose key is gone from the keychain is not reopened in the
+        // software tier, and its blob is still there.
+        a.delete_wrapper_key().unwrap();
+        let blob = home("a").join(format!("{alias}.seed.blob"));
+        let kept = std::fs::read(&blob).unwrap();
+        assert!(a.store("seed", b"not written").is_err());
+        assert_eq!(std::fs::read(&blob).unwrap(), kept);
+        let reopened = crate::storage::create_platform_storage(&alias, home("a")).unwrap();
+        assert!(reopened.load("seed").is_err());
+        assert!(!home("a").join(format!("{alias}.master.key")).exists());
+        assert_eq!(std::fs::read(&blob).unwrap(), kept);
+    }
+
+    /// Storages opened at the same moment each get a working key, and one home
+    /// opened from several threads gets one (CIRISVerify#411).
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Uses the login keychain of a real Mac"]
+    fn mac_keychain_storages_opened_at_once_all_work() {
+        let made = keychain::mac_tests::Made::default();
+        let root = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(16);
+        let shared_home = keychain::mac_tests::alias();
+        std::thread::scope(|s| {
+            for n in 0..16 {
+                let (made, start, root, shared_home) = (&made, &start, root.path(), &shared_home);
+                s.spawn(move || {
+                    // Eight homes of their own, and one home opened eight times.
+                    let (alias, dir) = if n < 8 {
+                        (keychain::mac_tests::alias(), root.join(format!("home{n}")))
+                    } else {
+                        (shared_home.clone(), root.join("one"))
+                    };
+                    start.wait();
+                    let storage = SecureEnclaveSecureBlobStorage::new(&alias, dir).unwrap();
+                    made.note(&storage.wrapper_key_tag);
+                    let id = format!("seed{n}");
+                    storage.store(&id, id.as_bytes()).unwrap();
+                    assert_eq!(storage.load(&id).unwrap(), id.as_bytes());
+                });
+            }
+        });
+        let one =
+            SecureEnclaveSecureBlobStorage::new(&shared_home, root.path().join("one")).unwrap();
+        for n in 8..16 {
+            let id = format!("seed{n}");
+            assert_eq!(one.load(&id).unwrap(), id.as_bytes());
+        }
+        // One name each: eight homes and the one opened eight times. And one
+        // key under each name.
+        let names = made.names();
+        assert_eq!(names.len(), 9);
+        for name in &names {
+            assert_eq!(keychain::mac_tests::keys_named(name), 1, "{name}");
+        }
+
+        // Erasing one home removes its key and no other.
+        let done = keychain::erase_home_keys(&root.path().join("one")).unwrap();
+        assert_eq!(
+            (done.removed, done.failed.len()),
+            (1, 0),
+            "{:?}",
+            done.failed
+        );
+        for name in &names {
+            let left = isize::from(*name != one.wrapper_key_tag);
+            assert_eq!(keychain::mac_tests::keys_named(name), left, "{name}");
+        }
     }
 }

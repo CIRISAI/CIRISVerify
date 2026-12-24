@@ -62,6 +62,7 @@ from ._self_enc import (
     self_enc_respond,
 )
 from ._accord_invocation import accord_latch_status
+from ._keychain import keychain_wait
 from ._test_anchor import test_anchor_compiled_in
 from .types import (
     LicenseStatus,
@@ -155,7 +156,7 @@ def get_library_version() -> str:
     return __version__
 
 
-__version__ = "27.0.0"
+__version__ = "27.1.0"
 __all__ = [
     "CIRISVerify",
     "MockCIRISVerify",
@@ -166,6 +167,7 @@ __all__ = [
     "self_enc_pubkeys",
     "self_enc_respond",
     "accord_latch_status",
+    "keychain_wait",
     "test_anchor_compiled_in",
     "DEFAULT_REGISTRY_URL",
     "TreeVerifyRequest",
