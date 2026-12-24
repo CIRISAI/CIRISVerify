@@ -60,15 +60,15 @@ this README are updated by hand). By hand: `git -C ../CIRISConstitution show <co
 evaluated by `edition2::family::select`, the port of CC's reference evaluator
 `tools/cc_family_select.py`, against the row's leaf (its `dimension` bound under the
 family by `namespace_match::bind_leaf`) and the caller's `SelectContext`. CC's replay
-vectors `manifests/family_select_vectors.json` (279 vectors) are vendored at
+vectors `manifests/family_select_vectors.json` (283 vectors) are vendored at
 `tests/vectors/cc/family_select_vectors.json` (SHA-256
-`831934a3cae6919e64cd30a2b9c6fcaa7865948522c22513b04ef2570228a5fd`) and run by
+`f492de9f8fd8f53686313f0de42b02d5c6de578649e4083f9a50e7335aa9027b`) and run by
 `tests/family_select_vectors.rs`, which pins both digests, the commit and the source
 model digest. The `count` cells those vectors also exercise are not in CC's extract:
 `tests/vectors/cc/family_count_cells.json` carries the count cells written as arms, cut
 from the same model (test-only; not embedded):
 
-    git -C ../CIRISConstitution show ee06cae:manifests/family_model.json > /tmp/fm.json
+    git -C ../CIRISConstitution show 5134916:manifests/family_model.json > /tmp/fm.json
     python3 -I -c 'import hashlib,json,sys; raw=open(sys.argv[1],"rb").read(); m=json.loads(raw); print(json.dumps({"_meta":{"source":"manifests/family_model.json","source_sha256":hashlib.sha256(raw).hexdigest(),"cells":"count"},"families":{r["family"]:{"value":r["count"].get("value"),"source":r["count"].get("source"),"arms":[{"when":a["when"],"doors":a["doors"]} for a in r["count"]["arms"]]} for r in m["rows"] if r["count"].get("arms")}},indent=1,sort_keys=True))' /tmp/fm.json > family_count_cells.json
 
 To refresh the family files: `git -C ../CIRISConstitution show <commit>:manifests/family_authorship.json`
@@ -96,5 +96,5 @@ vendored model carries it as the role `edition2::family::AUTHOR_IS_SUBJECT` on a
 
 `family_blind.json` is embedded by `src/edition2/blind.rs` (`include_str!`, `FAMILY_BLIND_JSON`):
 the members of each family's rows that are minted blind (CC 2.6.1.10; at rc24, blind members
-for 181 of the 195 families). The row reader refuses a row that carries one of them clear,
+for 185 of the 199 families). The row reader refuses a row that carries one of them clear,
 `blind_member_sealed`. `scripts/revendor_cc.py` cuts it from the model with the other files.

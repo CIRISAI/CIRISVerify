@@ -177,6 +177,21 @@ sign and verify will fail loudly at test time.
 
 ## Network behavior
 
+`verify_tree` compares against the `file_manifest_json` of the build record
+it reads from `GET {registry_url}/v1/builds/{binary_version}?project={project}`
+(`RegistryClient::get_build_by_version`). That record is plain JSON over TLS:
+no signature over it is checked, so the comparison rests on the host that
+served it. The record has the shape of the build records of the registry
+service retired on 2026-12-22. Whether the hosts now behind its names answer
+this path is outside this repository.
+
+The edition-2 counterpart is `edition2::file_tree::check_file_tree`, which
+compares an installed tree with a `ciris-file-manifest/1` blob (one entry per
+file: path, size and SHA-256; no total hash). That blob is made by
+`ciris-build-sign file-manifest` or `register-edition2 --tree`, and is cited
+by a signed `provenance:file_manifest:{target}` row. `verify_tree` does not read
+it.
+
 - **Registry reachable, version exists** → `TreeVerifyResult.registry_error == None`,
   `expected_total_hash` populated. `valid` reflects the per-file diff.
 - **Registry reachable, version missing (404)** → `registry_error`
@@ -196,7 +211,7 @@ fallback (`us.registry.ciris-services-1.ai`,
 
 ## Relationship to legacy `python_hashes` (Algorithm B)
 
-`UnifiedAttestationEngine::full_attest` still accepts the legacy
+`UnifiedAttestationEngine::run_attestation` accepts the legacy
 `python_hashes` JSON parameter — a pre-walked
 `{total_hash, module_hashes, module_count, agent_version, computed_at}`
 shape produced by

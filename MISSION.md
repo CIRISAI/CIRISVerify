@@ -6,12 +6,11 @@
 > file. Methodology: `~/CIRISAgent/FSD/MISSION_DRIVEN_DEVELOPMENT.md`
 > and the overview at [ciris.ai/mdd](https://ciris.ai/mdd).
 
-**Version**: 1.6 (2026-12-22, the removal pass for 27.0.0: §1.4 names the readings Verify gives today in place of the removed `AttestBundle` and `AttestationEntry` shapes, its rule unchanged; §1.5 anchors self-verification to `running_build::check_running_build`, since the start-up check against a baked build key is removed with that key; the anti-rollback entry names what enforces it, the baked genesis and the revocation bound of `edition2::keys`, in place of a revision guard that had no caller since 21.0.0; `bootstrap_stewards.json` and `BuildManifest::to_attestation_entries` leave the inventory. No mission claim changes). Earlier: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed; `QuorumPolicy`, `verify_quorum_policy` and `verify_founder_quorum` are removed, so the threshold verifier has one evaluator; the v4 GenesisBundle trust root is replaced by the baked edition-2 genesis (`trust_root`), and `accord_genesis`, `threshold` and `jcs` are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
-**Status**: Active — tracking `main` at v6.11.0. v1.2 adds the HUMANITY_ACCORD
-kill-switch as a first-class mission pillar (§1.7) — the most direct realization
-of the Accord's halt mandate, which had grown from a one-line M-of-N use to a
-major surface since v1.1.
-**Date**: 2026-06-21
+**Version**: 1.7 (2026-12-23, the quality pass for the 27.2 line: the claims are brought in line with the code, the principles unchanged. §1.4 names the `level` field the attestation result carries; §1.5 names both sources of the self-check and that the registry's are unsigned; §1.5.1 drops two examples whose code is gone; §1.6 states what each failure returns; §1.7 and §7 state that recovery under decimation is on `main`; §3 names the composite as the signature of the forward model and the `ciris-binary-manifest/1` blob as the build wire contract; §4 names the dimension strings as the code has them, the trust root as the baked genesis with no source count, the composite-signed tree heads and the one suite in place of a removed agility gate; §7 marks the CEG 0.2 surfaces that are removed). Earlier: 1.6 (2026-12-22, the removal pass for 27.0.0: §1.4 names the readings Verify gives today in place of the removed `AttestBundle` and `AttestationEntry` shapes, its rule unchanged; §1.5 anchors self-verification to `running_build::check_running_build`, since the start-up check against a baked build key is removed with that key; the anti-rollback entry names what enforces it, the baked genesis and the revocation bound of `edition2::keys`, in place of a revision guard that had no caller since 21.0.0; `bootstrap_stewards.json` and `BuildManifest::to_attestation_entries` leave the inventory. No mission claim changes). Earlier: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed; `QuorumPolicy`, `verify_quorum_policy` and `verify_founder_quorum` are removed, so the threshold verifier has one evaluator; the v4 GenesisBundle trust root is replaced by the baked edition-2 genesis (`trust_root`), and `accord_genesis`, `threshold` and `jcs` are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
+**Status**: Active — tracking `main` on the 27.2 line. The HUMANITY_ACCORD
+kill-switch is a first-class mission pillar (§1.7) — the most direct realization
+of the Accord's halt mandate.
+**Date**: 2026-12-23
 
 This is the reverse-engineered MDD charter for CIRISVerify: it maps the
 four pillars — Mission (WHY) / Protocols (WHO) / Schemas (WHAT) / Logic
@@ -153,15 +152,26 @@ anything in verify's response.** Tier / level / ladder mapping is the
 consumer's policy. A new response shape that emits a verdict, a tier, or a
 level from verify-side state fails review on mission grounds.
 
+One existing field does not meet this rule: the full attestation result
+(`unified.rs::FullAttestationResult`, returned by `run_attestation` through
+the FFI and Python) carries `level` (0 to 5) and `level_pending`, computed
+from its readings as the cascade in `CLAUDE.md` §Attestation Levels. The
+readings themselves are carried beside it. The field is open against this
+rule.
+
 ### 1.5 Recursive golden rule — the watchman submits to its own check
 
 The verifier must itself be verifiable. CIRISVerify's
 **`attestation:self_verify` measurement** ("who watches the
-watchmen", `CLAUDE.md` §Attestation Measurements) is the recursive
+watchmen", `CLAUDE.md` §Attestation Levels) is the recursive
 golden rule in this domain: the running CIRISVerify binary attests
-*itself* against its own build manifest before it attests anything else
-(`src/ciris-verify-core/src/running_build.rs::check_running_build`,
-`src/ciris-verify-core/src/security/function_integrity.rs::verify_functions`).
+*itself* against its own build manifest before it attests anything else:
+the host's `ciris-binary-manifest/1` blob where the host gives one, with
+the standing of its row from the host's store
+(`src/ciris-verify-core/src/running_build.rs::check_running_build`), else
+the registry's binary and function manifests, which are unsigned
+(`src/ciris-verify-core/src/security/function_integrity.rs::verify_functions`;
+`docs/THREAT_MODEL.md` AV-5, `docs/BINARY_SELF_VERIFICATION.md`).
 **If `self_verify` fails, every other measurement is UNRELIABLE** —
 a compromised watchman could lie about everything else, so it is not
 permitted to speak until it has proven itself by the same rule it
@@ -174,11 +184,10 @@ Cartesian default" (v4.0.0+ adopted as a verify-side reading
 discipline). **Self at every scale is the already-relationally-
 constituted entity speaking.** A reviewer (LLM or human) trained on
 PGP / X.509 / DID atomic-principal frames will see verify-side
-constructs like `witness_relation: self`, attester-supplied
-`confidence`, self-signed `federation_keys`, the genesis-case
+constructs like self-signed key records, the genesis-case
 `WitnessConsistencyProof` (no prior view to chain from), or a
-deployed steward emitting `cert_validity:{steward_id}` over its own
-chain — and want to add **cross-attestation admission gates** as a
+`WitnessSignature` reporting its own prior tree size — and want to
+add **cross-attestation admission gates** as a
 condition for verify accepting the self-attestation. That instinct
 is the misread.
 
@@ -198,11 +207,6 @@ watchman's first speech on a witness's pre-relational endorsement.
 
 **Concretely for verify-side reviews:**
 
-- A proposal to require "cross-witness admission" before verify
-  accepts a steward's `cert_validity:{steward_id}` self-attestation
-  is the misread. CEG §10.2's deployed-only gate is the
-  cross-attestation; once it passes, the self-attestation IS the
-  cross-composition speaking.
 - A proposal to reject the genesis-case `WitnessConsistencyProof`
   (empty path, `prior_tree_size == 0`) on grounds that "the witness
   hasn't proven anything yet" is the misread. The witness's prior
@@ -228,10 +232,17 @@ applies trust policy on top of the authenticated relational locus.
 Under uncertainty, CIRISVerify degrades to *more* restrictive, never
 less (`CLAUDE.md` §Key Design Principles):
 
-- Binary tampered → LOCKDOWN
-- Sources disagree → RESTRICTED
-- Verification failed → COMMUNITY mode
+- Integrity check failed (debugger or hooks detected) → community tier
+  (`engine.rs`; the engine does not return `ErrorBinaryTampered`)
+- Trust-root fork (two Valid first bundles under the anchor) →
+  `ErrorSourcesDisagree`: no trust root, a critical disclosure (the
+  Python client reports it as `LOCKDOWN_ATTACK_DETECTED`, 501)
+- Verification failed (no trust root selected) → `ErrorVerificationFailed`,
+  community mode
 - Software-only attestation → capped at the `UNLICENSED_COMMUNITY` tier
+
+Verify returns the status; what an agent stops doing is the consumer's
+policy.
 
 Denying capability when authenticity is in doubt is a mission choice:
 an unprovable claim must never be allowed to act as a proven one. Note
@@ -288,11 +299,13 @@ human ability to halt it.**
 a safety one.** Verify's job is to keep it *authentic* (real, accountable humans on
 real hardware) and *fail-secure* — **never** to make it wieldable as a weapon. The
 seize-and-suppress residual and the coercion/duress open problem are **named, not
-assumed away** (`FSD-004` §8 / Q3), and the decimation-recovery quorum-bypass is
-**gated on CC ratification** (CIRISRegistry#108) and is deliberately **NOT on
-`main`** — an un-grounded halt authority would itself violate the mission. The
-discipline of refusing to ship power before it is constitutionally falsifiable *is*
-the mission working.
+assumed away** (`FSD-004` §8 / Q3). Recovery under decimation is on `main` only in
+the form CC 4.2.6 ratified: a holder recovers its own seat under its pre-committed
+recovery key, and a roster change counts at a strict majority of the standing roster
+(`edition2::genesis`, `edition2::recovery::recovery_commitment`). There is no quorum
+bypass and no steward backstop — an un-grounded halt authority would itself violate
+the mission. The discipline of refusing to ship power before it is constitutionally
+falsifiable *is* the mission working.
 
 ---
 
@@ -339,16 +352,20 @@ proves nothing if two honest implementations disagree on what bytes
 were signed; ambiguity in canonicalization is how a forgery or a buggy
 peer claims something an entity never said.
 
-- **Hybrid signature binding** — `src/ciris-crypto/src/hybrid.rs`:
-  `HybridSigner` signs `data || classical_sig` with the PQC key, so the
-  ML-DSA-65 signature *covers* the Ed25519 signature. Stripping the PQC
-  half is not possible without breaking the classical half. Both must
-  verify.
+- **Composite signature** — `src/ciris-crypto/src/composite.rs`: every
+  forward-model signature (edition-2 rows and objects, transparency tree
+  heads and witness cosignatures, substrate objects) is the CC 2.6.1.7
+  ML-DSA-65-Ed25519 composite, one signature over both halves, never
+  checked on one half. The earlier bound pair (`HybridSigner` in
+  `hybrid.rs`: the ML-DSA-65 signature covers `data || classical_sig`)
+  is still read for the registry's JSON build manifest
+  (`security/build_manifest.rs`).
 - **`SignedTreeHead::signing_bytes`**, **`TransparencyEntry::canonical_bytes`**
   (`transparency.rs`) — RFC 6962 leaf/node domain prefixes (`0x00` /
   `0x01`); enum fields hash as explicit `u8` wire tags, never `Debug`
   strings (a variant rename must not silently rewrite a leaf hash).
-- **`CanonicalBuild`** — the per-target build wire contract.
+- **`ciris-binary-manifest/1`** (`edition2::build_manifest`, `encode` /
+  `decode`) — the per-target build wire contract.
 - **Accord invocation + lifecycle rows** (`edition2/accord_halt.rs`) — on
   edition 2 the kind is the row's family (COSE header -70002) and the row id
   reads it, so a `notify`/`drill` statement can never verify as a
@@ -363,17 +380,17 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
 
 ## 4. LOGIC (HOW)
 
-- **The five attestation measurements** (FSD-002 §3.2 canonical
-  dimensions) — `self_verification`, `hardware_attestation`,
-  `registry_consensus`, `license_validity`, `agent_integrity`.
-  Orchestrated by `UnifiedAttestationEngine`
-  (`src/ciris-verify-core/src/unified.rs`); the wire-string dimension
-  identifiers (`attestation:l1:self_verify` …
-  `attestation:l5:agent_integrity`) retain their v3.2.0 stable
-  prefixes but the response-shape field names verify exposes are
-  measurement-named (§1.4). `CLAUDE.md` §Attestation Levels still
-  documents the historical L1–L5 ladder for operator reference — that
-  ladder is internal mnemonic, not an output structure.
+- **The attestation readings** — orchestrated by
+  `UnifiedAttestationEngine` (`src/ciris-verify-core/src/unified.rs`):
+  `run_attestation` returns `FullAttestationResult` with the readings
+  `self_verification`, `key_attestation`, `device_attestation`, `sources`,
+  `module_integrity` and `audit_trail`, and the `level` / `level_pending`
+  fields that §1.4 names as open. The dimension names of the five families
+  are `attestation:self_verify`, `attestation:hardware_rooted`,
+  `attestation:registry_consensus`, `attestation:license_validity` and
+  `attestation:agent_integrity` (`federation_provenance::dim`); Verify
+  emits no entries under them. `CLAUDE.md` §Attestation Levels documents
+  the L1–L5 cascade the `level` field computes.
 - **The dimension registry** (`federation_provenance::dim`): the
   attestation families Verify names, each with its owner, version and consent
   disposition.
@@ -381,11 +398,13 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   Algorithm A: walks a source tree byte-for-byte against its registered
   manifest, the runtime integrity check downstream consumers reach
   `agent_integrity` through.
-- **Multi-source consensus** (`src/ciris-verify-core/src/validation.rs`,
-  `registry.rs`) — HTTPS-authoritative, DNS-advisory; 2-of-3
-  geo-distributed sources. Disagreement degrades to RESTRICTED (§1.6).
-  Third structurally-independent source post Agent 3.0 fold tracked at
-  CIRISNodeCore#14.
+- **Trust root** (`src/ciris-verify-core/src/trust_root.rs`,
+  `validation.rs::select_over`) — the root is the edition-2 genesis baked
+  into the binary (`BAKED_GENESIS`), read under the holders' composite-key
+  thumbprints (`BAKED_HOLDER_THUMBPRINTS`) with no host. Each trust-root
+  host's answer is read on its own (`trust_root::read_source`); hosts add
+  availability, not trust, and DNS is not a source. A second Valid first
+  bundle under the anchor is a fork: `SourcesDisagree`, no root (§1.6).
 - **M-of-N count** — the federation's *one* quorum rule is **strict
   majority** (`2M > N`, no `M==1` escape), `edition2::strict_majority`,
   counted over distinct composite statements by the genesis and halt
@@ -393,7 +412,7 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   Mitigates single-steward compromise. The generic hybrid M-of-N verifier
   (`threshold.rs`, v3.1.0) was removed in 24.0.0 with the v4 trust root.
 - **The HUMANITY_ACCORD kill-switch surface** (v6.x, §1.7) — the Accord's halt
-  mandate as logic, on the threshold primitive:
+  mandate as logic, counted by `edition2::count`:
   - `accord_custody_attestation.rs` — hardware-unforgeable holder custody
     (`verify_yubikey_piv_attestation`, #91, real-hardware-validated);
     fail-closed `CustodyError`.
@@ -409,13 +428,14 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   entry in the namespace.
 - **Transparency log** (`transparency.rs`) — append-only RFC 6962
   Merkle tree; O(1) root, O(log N) inclusion/consistency proofs;
-  hybrid-signed tree heads. Witness cosigning receiver shipped v2.12.0
+  composite-signed tree heads. Witness cosigning receiver shipped v2.12.0
   (`SignedTreeHead::cosign`, `TrustedWitness`); registry-side emitter
   endpoint tracked at CIRISRegistry#24.
 - **Hybrid Ed25519 + ML-DSA-65** — post-quantum on day one (FIPS 204).
-  Both axes covered: SHA-256 Merkle (PQ-resistant) + hybrid signing.
-  Algorithm-agility gate at `HybridSignature::meets_federation_policy()`
-  + A/B/C migration protocol in `docs/CRYPTO_AGILITY.md` (v2.11.0).
+  Both axes covered: SHA-256 Merkle (PQ-resistant) + composite signing.
+  The forward model has one suite: an edition-2 `alg` other than the
+  composite's `-70100` is `malformed:alg` (`edition2`); how an algorithm
+  changes is in `docs/CRYPTO_AGILITY.md`.
 - **Hardware-rooted signing** — TPM 2.0 / Android Keystore / iOS Secure
   Enclave via `ciris-keyring`; the seed never leaves secure hardware.
 - **Transport-identity binding** (AV-42 §3.9) — the signed
@@ -497,22 +517,21 @@ CIRISVerify does not stand alone. The authoritative federation map is
   admitting store's and the transport's.
 - **CEG 0.2 conformance landed v4.0.0** (#38): §5.2 mechanism-only
   wire strings; §0.5/§0.6 canonicalization discipline on
-  `SkillImportManifest` + `steward_key`; §10.0.1 typed error envelope
+  `SkillImportManifest` + `steward_key` (both removed: `skill_import` in
+  23.4.0, the steward key in 21.0.0); §10.0.1 typed error envelope
   (`ceg_error::CegErrorCode` with 13 stable wire codes; removed in
   24.0.0); §10.1.1 full-SHA verification with §0.6 hex enforcement
   before hashing (closes the short-prefix attack on the
   `holds_bytes:sha256:{prefix}` directory dimension; the verifier was
-  removed in 24.0.0); §10.2
-  multi-steward response verifier (deployed-only signing gate +
-  `cert_validity:{steward_id}` emission per deployed steward only);
+  removed in 24.0.0); §10.2 multi-steward response verifier (removed;
+  `cert_validity` remains only as a name in `federation_provenance::dim`);
   §10.3.1 STH witness consistency-proof requirement (wire-break on
   `WitnessSignature`, the major-version-justifying change —
-  "quorum on log consistency, not on a string"). The 3 remaining
-  cross-repo asks needed to populate the bundle in production are
-  filed: CIRISRegistry#24 (provenance / cert_validity / witness
-  cosigning), CIRISAgent#801 (periodic `run_attestation` cadence +
-  AV-42 cutover commitment + bundle UI surfacing), CIRISNodeCore#14
-  (structurally-independent 3rd `registry_consensus` source).
+  "quorum on log consistency, not on a string"; `WitnessSignature`
+  still carries `consistency_proof`). The attestation bundle those
+  surfaces fed (`AttestBundle`) was removed in 27.0.0; Verify's readings
+  in its place are `running_build::RunningBuildReading` and
+  `edition2::file_tree::FileTreeReading`.
 - **The CEG 0.2 redesign workshop** is the forward channel for any
   canonical-bytes tightening (TupleHash128 / domain-separation
   labels per §5.2.1 scaffold note; strict JCS on §10.2 body
@@ -522,9 +541,8 @@ CIRISVerify does not stand alone. The authoritative federation map is
   root); the rest is coordinated: CIRISServer adopts the admission gate
   (CIRISServer#64) + roster=`family.members` rule (#61, shipped server-side) +
   the genesis bake; CIRISPersist seeds `federation_keys`/`federation_families`
-  from the baked genesis (#249); CIRISRegistry holds the two constitutional
-  ratifications — the `accord:lifecycle` preimage (#109) and the live-quorum
-  decimation recovery (#108). The **safe-mesh floor** discipline holds: no
+  from the baked genesis (#249). The rules Verify reads are ratified in the
+  CIRIS Constitution (CC 4.2.1, CC 4.2.6). The **safe-mesh floor** discipline holds: no
   canonical-mesh bootstrap until the kill-switch is enforceable under genuine
   distributed-human custody.
 
@@ -563,7 +581,7 @@ code.
 - `~/CIRISAgent/ACCORD.md` — Meta-Goal M-1 + the six principles (canonical)
 - `~/CIRISAgent/FSD/PROOF_OF_BENEFIT_FEDERATION.md` — the federation primitive + threat model
 - `FSD/FSD-001_CIRISVERIFY_PROTOCOL.md` — full protocol specification
-- `FSD/FSD-004_ACCORD_DECIMATION_RECOVERY.md` — live-quorum kill-switch recovery (design, gated on ratification)
+- `FSD/FSD-004_ACCORD_DECIMATION_RECOVERY.md` — live-quorum kill-switch recovery (normative)
 - `docs/ACCORD_KEY_GENESIS_RUNBOOK.md` — the HUMANITY_ACCORD provisioning ceremony (the human + hardware roots of §1.7)
 - `docs/THREAT_MODEL.md`, `docs/FEDERATION_THREAT_MODEL.md` — adversary model + AVs
 - `docs/HOW_IT_WORKS.md` — end-to-end verification walkthrough

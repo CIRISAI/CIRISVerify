@@ -11,9 +11,13 @@ state of the art.
 # build_manifest (ciris-verify-core); storage_descriptor (ciris-keyring)
 cargo bench --workspace
 
-# Federation crypto authority — needs the v2.0+ feature set
+# Federation crypto authority — needs its required-features set
 cargo bench -p ciris-crypto --bench federation_crypto \
-  --features aes-gcm,kdf,hmac,pqc-ml-dsa
+  --features aes-gcm,kdf,hmac,pqc-ml-dsa,ml-kem,x25519,hybrid-kex,key-grant
+
+# liboqs cross-check — off by default; builds liboqs with cmake
+cargo bench -p ciris-crypto --bench liboqs_comparison \
+  --features bench-liboqs,ml-kem,pqc-ml-dsa
 ```
 
 CI:
@@ -37,7 +41,8 @@ CI:
 | `transparency_merkle` | ciris-verify-core | Merkle append / inclusion proof / consistency proof / root / verifiers |
 | `key_derivation` | ciris-verify-core | `derive_symmetric_key` (storage load + HKDF) |
 | `build_manifest` | ciris-verify-core | canonical-bytes + hybrid-signature verify |
-| `federation_crypto` | ciris-crypto | hybrid Ed25519+ML-DSA-65 sign/verify, AES-256-GCM, HKDF, PBKDF2, HMAC |
+| `federation_crypto` | ciris-crypto | hybrid Ed25519+ML-DSA-65 sign/verify, AES-256-GCM, HKDF, PBKDF2, HMAC, ML-KEM-768 keygen / encapsulate / decapsulate, hybrid and classical KEX initiate / respond, `key_grant` wrap / unwrap |
+| `liboqs_comparison` | ciris-crypto | the same ML-KEM-768 and ML-DSA-65 operations against liboqs (feature `bench-liboqs`, off by default) |
 | `storage_descriptor` | ciris-keyring | keyring descriptor construction / serde / helpers |
 
 ## Reading the curves — clean and fully explained

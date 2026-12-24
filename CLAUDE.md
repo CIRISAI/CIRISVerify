@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-CIRISVerify is the **hardware-rooted license verification module** for the CIRIS ecosystem. It is an **open-source (AGPL-3.0) Rust binary** that provides cryptographic proof of license status, ensuring that community agents (CIRISCare) cannot masquerade as licensed professional agents (CIRISMedical, CIRISLegal, CIRISFinancial).
+CIRISVerify is the **hardware-rooted verification module** for the CIRIS ecosystem. It is an **open-source (AGPL-3.0) Rust workspace** that reads the trust root and edition-2 signed rows (CC 5.3.4, CC 2.6.1), keeps keys in hardware where the platform has it, checks hardware attestation chains, and compares a running build and its files with their manifests. It reports what it measured; the consumer applies policy.
+
+Its first purpose is proof of licence status, so that a community agent (CIRISCare) cannot pass as a licensed professional one (CIRISMedical, CIRISLegal, CIRISFinancial). A licence is a `licensure` row (CC 4.4.3.34) that Verify does not yet evaluate, so every deployment is community.
 
 **This repository contains the full source code, protocol documentation, and specifications for CIRISVerify.**
 
@@ -15,16 +17,16 @@ CIRISVerify is the **hardware-rooted license verification module** for the CIRIS
 | `FSD/FSD-001_CIRISVERIFY_PROTOCOL.md` | Full technical specification (authoritative) |
 | `FSD/FSD-004_ACCORD_DECIMATION_RECOVERY.md` | Accord **live-quorum** operation & recovery under decimation (quorum floats over who proves life; proof-of-life modifies the quorum + carries a vote; always leans toward firing; adversarial-AGI first-strike threat model). Ratified (CC 0.3 §4.2.6). The earlier-form `accord_live_quorum` module was removed in 23.3.3; roster changes and holder recovery are read on edition 2 by `edition2::genesis` (later bundles counted at a strict majority of the standing roster, recovery under a pre-committed key, `edition2::recovery::recovery_commitment`), and the halt is `edition2::accord_halt` + `accord_halt_latch` (CC 4.2.6). There is no steward backstop. Server state is downstream. |
 | `FSD/FSD-005_HUMANITY_ACCORD.md` | **The Humanity Accord — what & why** (descriptive): the constitutional kill-switch rooted in hardware-attested human custody. Recognition root (no-TOFU baked genesis) + custody attestation (YubiKey PIV → pinned Yubico root) + invocation rules (CC 4.2.1). Precise crypto (M-of-N not threshold; PQC at the authority layer, Ed25519-strength custody), boundaries, prior-art delta, verifiable-claim receipts. |
-| `FSD/FSD-006_MANIFEST_LIFECYCLE.md` | **The build-manifest lifecycle end to end** — the 15 stages a public blob passes through (bytes → claim → sign → admit → store → holds_bytes → replicate → standing → fetch → size/SHA check → consume → present → retire), each mapped to its owner and CC clause, as the template the encyclopedia / NodeCore blob path inherits. Covers rotation (`supersedes`) and the presenter claim (trust ladder). |
+| `FSD/FSD-006_MANIFEST_LIFECYCLE.md` | **The build-manifest lifecycle end to end** — the 15 stages a public blob passes through (bytes → address → claim → sign → admit → store → announce holder → replicate → standing → discover → fetch → size/SHA check → consume → present → retire), each mapped to its owner and CC clause, as the template the encyclopedia / NodeCore blob path inherits. Covers retirement (`supersedes`, `withdraws`) and the presenter claim (trust ladder). |
 | `FSD/FSD-009_HARDENED_LINK.md` | **The hardened link, Verify's part** (locked 2026-12-14): the session part over a traded secret (`ciris_crypto::link`, pinned to CIRISLock's `cirislink.rs` at f3b78bf, link version 10), its binding to `CTKX` v2 (`ciris_crypto::transit`), and the keyring slot that stores it (`ciris_keyring::link_slot`). Normative for phases 1 to 3; the lock's pads, rounds and the clear are not in it. It has not survived outside attack. |
 | `protocol/ciris_verify.proto` | Public API contract (gRPC/protobuf) |
 | `docs/THREAT_MODEL.md` | Formal threat model (attack vectors, mitigations) |
-| `docs/SUBSTRATE.md` | CEG §19 / §19.7 holonomic verifiers — threat model, module map, conformance status (§19 + §19.7 cross-impl-proven) |
+| `docs/SUBSTRATE.md` | The CC 6.1 substrate verifiers (`ciris_verify_core::substrate`; CEG §19 / §19.7) — threat model, module map, conformance status (§19 + §19.7 cross-impl-proven) |
 | `docs/TPM_ANCHOR_PROVENANCE.md` | How the 40 baked TPM EK vendor roots were sourced, why the tier is `CommunityAggregated` not `VendorOfficial`, what was excluded and why, and what would justify promotion |
 | `docs/HOW_IT_WORKS.md` | How CIRISVerify works |
-| `docs/REGISTRY_BINARY_MANIFEST.md` | Binary manifest spec for registry team |
+| `docs/REGISTRY_BINARY_MANIFEST.md` | The registry manifest routes Level 1 falls back to (unsigned) |
 | `src/ciris-keyring/` | Cross-platform hardware keyring (extends Veilid pattern) |
-| `src/ciris-crypto/` | Hybrid cryptography (ECDSA P-256 + ML-DSA-65) |
+| `src/ciris-crypto/` | Cryptography: the ML-DSA-65-Ed25519 composite, Ed25519, ECDSA P-256, ML-DSA-65, X-Wing and ML-KEM-768, AEAD, HKDF, the transit and link handshakes |
 | `src/ciris-verify-core/` | Core verification logic (engine, trust root, transparency log) |
 | `src/ciris-verify-ffi/` | C FFI and mobile bindings (incl. attestation export) |
 | `bindings/python/` | Python SDK (ciris-verify PyPI package) |
@@ -39,7 +41,7 @@ cargo build --release
 # Run tests
 cargo test
 
-# Run tests with PQC support (when ml-dsa stabilizes)
+# Run tests with PQC support
 cargo test --features pqc-ml-dsa
 
 # Build for specific target
@@ -73,8 +75,8 @@ See [`docs/DEV_HYGIENE.md`](docs/DEV_HYGIENE.md) for the layered self-cleaning p
 | Crate | Status | Notes |
 |-------|--------|-------|
 | `ciris-keyring` | Released | Default-on `fs` feature holds `dirs`, every file-backed signer and storage tier, the platform factory and the hardware backends (`keyring-storage`, `tpm-plugin`, `pkcs11`, `tpm-windows`, `android`, `ios` imply it); without it the crate is the slim WASM-node profile (`wasm32-unknown-unknown`, no wasm-bindgen): signer traits, custody types, `hw_token`, `SecureBlobStorage` trait, in-memory `SoftwareSigner::from_seed_bytes` / `generate_in_memory`, `Ed25519SoftwareSigner`, `MlDsa65SoftwareSigner::from_seed_bytes`, all `SoftwareOnly`. `HardwareSigner` trait, `SoftwareSigner`, Android Keystore, TPM 2.0 via the runtime-loaded plugin (seal/unseal, ECDSA P-256 signer, quote), `SecureBlobStorage` tiers, `PqcSigner` + `MlDsa65SoftwareSigner` (feature `pqc-ml-dsa`), `TransportIdentityKeystore` + `BlobTransportKeystore` (keyring-backed RNS transport identity), `SealedEd25519Signer` + `get_platform_ed25519_signer` (TPM/SE-sealed Ed25519 federation key, 32-byte pubkey), `SealedMlDsa65Signer` + `get_platform_sealed_mldsa65_signer` (sealed ML-DSA-65 seed; signing in software), `self_enc_keys::SelfEncKeys` (content-enc pubkeys and KEX respond from inside custody), `hw_token` interface-keyed token taxonomy + CEG §9.4 `hardware_class` resolver, `pkcs11` PKCS#11 / YubiKey PIV signer, `usb_wrapped_mldsa65::UsbWrappedMlDsa65Signer` (ML-DSA-65 seed AES-256-GCM-wrapped on a USB key under `HKDF(Ed25519_sign("ciris.accord.mldsa-usb-wrap.v1"‖key_id), salt)`; needs the USB, the YubiKey, PIN and touch; YubiKey stays signing-only per CC §9.2; its `--portable-usb` CLI went with the `accord` ceremony commands in 23.3.3), `HardwareType::as_platform()` / `from_platform()` / `ALL_PLATFORMS` (the closed 13-token `hardware_custody:{platform}` vocabulary), storage factory that opens the tier a key already lives in and never falls back, `link_slot` (feature `link`, FSD-009 §5–§6: per-peer slots under an exclusive directory lock, `settle` = accept + finish + durable write, never exported) over `SecureBlobStorage::store_durable` (write, flush, rename, flush the directory), `restore_stranded_software_key`, `storage::HigherTierMint` + `superseded_legacy_keys()`, key-material draws gated by the RNG health latch |
-| `ciris-crypto` | Released | ECDSA P-256, Ed25519 (strict verification by default; `verify_permissive` and `verify_strict` named variants), ML-DSA-65 (FIPS 204), hybrid signer with bound signatures, secp256k1 wallet signing, AES-256-GCM (with and without associated data) / HKDF / HMAC, X25519 + ML-KEM-768 hybrid KEX, `key_grant` wrap v1/v2 (CEG §10.5.3), `random` SP 800-90B RNG health check + fail-secure, scope-native privacy (HKDF-SHA3-256, HMAC-SHA3-256, `xchacha` XChaCha20-Poly1305, `hpke` RFC 9180 mode_base and mode_psk over X-Wing, `scope_privacy` record_id / symbol-key / destination / witness-cover-leaf derivations; see [`docs/SCOPE_PRIVACY_NOTES.md`](docs/SCOPE_PRIVACY_NOTES.md)), `self_enc` deterministic X25519 + ML-KEM-768 from the Ed25519 seed, `epoch_key` per-`(stream_id, epoch)` DEK + nonce (CC 5.1), `stream_dek` per-stream call DEK under the MLS exporter (`av-{64 hex}` stream ids, CC 5.1), `composite` ML-DSA-65-Ed25519 (LAMPS -19 as JOSE -06 profiles it, COSE alg -70100, CC 2.6.1.7), `stream_seal::stream_nonce` (CC 5.3.3.1), `transit` CTKX v2, the mutual X-Wing link handshake (CC 5.3.3.10; `no_std`, decapsulations to statics as caller closures, KATs from an independent Python generator) and its hardened-link binding (FSD-009 §4, `Initiator::start_link` / `Responder::open`, `LinkReport`), `link` (FSD-009 phase 1: the session part over a traded secret, `Secret` / `Offer` / `Attempt` and their owning forms, 78-byte stored state; feature `link`, `no_std`), EVM transaction construction (`keccak256`, EIP-55 `checksum_address`, RLP, `legacy_tx_signing_bytes` / `_hash`, `sign_legacy_transaction` with EIP-155 `v`, `encode_signed_legacy_tx`, `signed_legacy_tx_hash`) |
-| `ciris-verify-core` | Released | Verification engine, edition-2 trust root (`trust_root`: the baked genesis and anchor; `validation::TrustRootValidator`, CC 5.3.4), transparency log (Merkle), file integrity, remote attestation export, `running_build` (the running module against its build manifest, Level 1 from the host's `HostBuild`), `edition2::file_tree` (installed files against a file-tree manifest), hardware vulnerability detection, offline manifest cache, `cde` CBOR deterministic codec, `edition2` signed-row reader (COSE_Sign1 + composite, row/statement/object ids, SD-CWT disclosures, `key:record` end rule + `KeyRecordDirectory`, family model (caller-supplied, CC's vendored `authorship` / `second_signers` columns as the default), non-row object headers; row-refs of edition 2 only (clean mesh); CC 2.6.1), `namespace_match` (port of CC's dimension matcher, vendored registry), `boundary_degraded`, `device_attestation` (Android Key Attestation with `AndroidChallengePolicy::{Bound, GenerationOnly}`, TPM EK certificate validation), `app_attest` (Apple App Attest), `trust_anchor_store` (CoTS-shaped constrained anchor store with baked Yubico, Google, Apple and TPM roots), `holonomic` CEG §19 / §19.7 verifiers (see [`docs/SUBSTRATE.md`](docs/SUBSTRATE.md)), `edition2::accord_halt` + `accord_halt_latch` (`HaltLatch::apply_forward`; CC 4.2.6: one holder halts, a lone halt lapses unless a majority confirms, a majority resumes), `accord_custody_attestation` (`verify_yubikey_piv_attestation`: YubiKey PIV 9c → f9 → pinned Yubico root, FIPS + touch=always → `YubiKey_5_FIPS`; `test_support::MockYubicoCa`), `security::wheel` wheel-identity check, `canonical_subject` (CC 2.3.2.1), `classification`, `announce_policy`, `fedcode`, the `ciris-verify token` / `fedcode` CLI |
+| `ciris-crypto` | Released | ECDSA P-256, Ed25519 (strict verification by default; `verify_permissive` and `verify_strict` named variants), ML-DSA-65 (FIPS 204), hybrid signer with bound signatures, secp256k1 wallet signing, AES-256-GCM (with and without associated data) / HKDF / HMAC, X25519 + ML-KEM-768 hybrid KEX, `key_grant` wrap v1/v2 (CEG §10.5.3), `random` SP 800-90B RNG health check + fail-secure, scope-native privacy (HKDF-SHA3-256, HMAC-SHA3-256, `xchacha` XChaCha20-Poly1305, `hpke` RFC 9180 mode_base and mode_psk over X-Wing, `scope_privacy` record_id / symbol-key / destination / witness-cover-leaf derivations; see [`docs/SCOPE_PRIVACY_NOTES.md`](docs/SCOPE_PRIVACY_NOTES.md)), `self_enc` deterministic X25519 + ML-KEM-768 from the Ed25519 seed, `epoch_key` per-`(stream_id, epoch)` DEK + nonce (CC 5.1), `stream_dek` per-stream call DEK under the MLS exporter (`av-{64 hex}` stream ids, CC 5.1), `composite` ML-DSA-65-Ed25519 (LAMPS -19 as JOSE -06 profiles it, COSE alg -70100, CC 2.6.1.7), `stream_seal::stream_nonce` (CC 5.3.3.1), `transit` CTKX v2, the mutual X-Wing link handshake (CC 5.3.3.10; `no_std`, decapsulations to statics as caller closures, KATs from an independent Python generator) and its hardened-link binding (FSD-009 §4, `Initiator::start_link` / `Responder::open`, `LinkReport`), `link` (FSD-009 phase 1: the session part over a traded secret, `Secret` / `Offer` / `Attempt` and their owning forms, 78-byte stored state; feature `link`, `no_std`), EVM transaction construction (`keccak256`, EIP-55 `checksum_address`, RLP, `legacy_tx_signing_bytes` / `_hash`, `sign_legacy_transaction` with EIP-155 `v` (chain id at most `MAX_CHAIN_ID`, EIP-2294), `encode_signed_legacy_tx`, `signed_legacy_tx_hash`) |
+| `ciris-verify-core` | Released | Verification engine, edition-2 trust root (`trust_root`: the baked genesis and anchor; `validation::TrustRootValidator`, CC 5.3.4), transparency log (Merkle), file integrity, remote attestation export, `running_build` (the running module against its build manifest, Level 1 from the host's `HostBuild`), `edition2::file_tree` (installed files against a file-tree manifest), hardware vulnerability detection, offline manifest cache, `cde` CBOR deterministic codec, `edition2` signed-row reader (COSE_Sign1 + composite, row/statement/object ids, SD-CWT disclosures, `key:record` end rule + `KeyRecordDirectory`, family model (caller-supplied, CC's vendored `authorship` / `second_signers` columns as the default), non-row object headers; row-refs of edition 2 only (clean mesh); CC 2.6.1), `namespace_match` (port of CC's dimension matcher, vendored registry), `boundary_degraded`, `device_attestation` (Android Key Attestation with `AndroidChallengePolicy::{Bound, GenerationOnly}`, TPM EK certificate validation), `app_attest` (Apple App Attest), `trust_anchor_store` (CoTS-shaped constrained anchor store with baked Yubico, Google, Apple and TPM roots; `check_issuers` / `IssuerRule`: every certificate above a leaf must be allowed to issue, checked in each attestation chain walk), `holonomic` CEG §19 / §19.7 verifiers (see [`docs/SUBSTRATE.md`](docs/SUBSTRATE.md)), `edition2::accord_halt` + `accord_halt_latch` (`HaltLatch::apply_forward`; CC 4.2.6: one holder halts, a lone halt lapses unless a majority confirms, a majority resumes), `accord_custody_attestation` (`verify_yubikey_piv_attestation`: YubiKey PIV 9c → f9 → pinned Yubico root, FIPS + touch=always → `YubiKey_5_FIPS`; `test_support::MockYubicoCa`), `security::wheel` wheel-identity check, `canonical_subject` (CC 2.3.2.1), `classification`, `announce_policy`, `fedcode`, the `ciris-verify token` / `fedcode` CLI |
 | `ciris-verify-ffi` | Released | C FFI, JNI bindings (Android full attestation), Swift wrapper (iOS full attestation), wallet signing, named key storage, JSON surfaces for the hybrid KEX responder / key_grant, `ciris_verify_accord_latch_status`, `ciris_verify_keychain_wait`, `ciris_verify_self_enc_derive` (mint-time only) / `_pubkeys` / `_respond`, `ciris_verify_sign_evm_transaction_fields` (amounts as decimal strings), `ciris_verify_test_anchor_compiled_in`, `ciris_verify_ffi_link_anchor` |
 | `bindings/python` | Released | ciris-verify on PyPI with platform wheels, wallet signing, named key storage, `accord_latch_status`, `keychain_wait`, `HostBuild`, `derive_self_enc` / `self_enc_pubkeys` / `self_enc_respond`, `CIRISVerify.sign_evm_transaction_fields`, `test_anchor_compiled_in`; `SourceDetails` carries `sources` / `trust_root` |
 | `bindings/swift` | Released | CIRISVerify.swift wrapper + bridging header, XCFramework build script |
@@ -83,13 +85,13 @@ See [`docs/DEV_HYGIENE.md`](docs/DEV_HYGIENE.md) for the layered self-cleaning p
 
 **Licensing**: a licence is a cosigned `licensure:{authority}:v1` row honoured through the reader's own trust set (CC 4.4.3.34). Verify does not yet evaluate those rows, so **every deployment is community**. Revocation is persist's `federation_revocations` quorum rows.
 
-**ML-DSA-65**: Implemented using `ml-dsa` 0.1.1 (RustCrypto, seed zeroize). Bound dual signatures operational.
+**ML-DSA-65**: Implemented using `ml-dsa` 0.1.1 (RustCrypto, seed zeroize). It signs as one half of the CC 2.6.1.7 composite.
 
 **TPM 2.0**: Reached only through the runtime-loaded plugin `libciris_tpm_plugin.so` over a versioned C ABI (seal/unseal, ECDSA P-256 signer, quote/attestation); the keyring links no `tss-esapi` on any target. The x86_64-linux wheel bundles the plugin; elsewhere TPM is opportunistic and falls back to software.
 
-**Hardware Vulnerability Detection**: Detects SoC-level vulnerabilities (CVE-2026-20435 MediaTek, CVE-2026-21385 Qualcomm) and caps attestation to SOFTWARE_ONLY for affected devices.
+**Hardware Vulnerability Detection**: Detects SoC-level vulnerabilities (CVE-2026-20435 MediaTek, CVE-2026-21385 Qualcomm) and reports them through `ciris_verify_get_hardware_info` (`hardware_trust_degraded`, `VulnerableSoC`). Verify reports the flag; the tier and the attestation level do not read it, so capping an affected device is the consumer's.
 
-**Offline Manifest Cache**: Hardware-signed cache for self-verification when registry is unreachable. No expiration - valid as long as hardware key exists.
+**Offline Manifest Cache**: `SignedManifestCache`, a copy of the registry's manifests signed by the device key, written and read through the FFI (`ciris_verify_save_manifest_cache`, `ciris_verify_load_manifest_cache`, `ciris_verify_manifest_cache_exists`). No expiration: it is valid as long as the hardware key exists. The attestation run does not read it.
 
 **secp256k1 Wallet Signing**: Deterministic EVM wallet key derivation from Ed25519 root identity using HKDF. Supports EIP-155 transaction signing, EIP-712 typed data, and address recovery. Key hierarchy: `Ed25519 Seed → HKDF-SHA256("CIRIS-wallet-v1", "secp256k1-evm-signing-key") → secp256k1 Private Key → EVM Address (keccak256)`.
 
@@ -197,8 +199,8 @@ This project extends Veilid's `keyring-manager` pattern. To maintain compatibili
 **Hybrid Cryptography (Day-1)**: All signatures use Ed25519 + ML-DSA-65. Both must verify.
 
 **Fail-Secure**: Always degrades to MORE restrictive mode:
-- Binary tampered → LOCKDOWN
-- Sources disagree → RESTRICTED
+- Binary integrity check failed (a debugger or a hook found at start) → COMMUNITY MODE
+- A fork of the genesis (two first bundles the same holders signed) → RESTRICTED
 - Verification failed → COMMUNITY MODE
 - License expired/revoked → COMMUNITY MODE
 - Licensure rows not yet evaluated (CC 4.4.3.34) → COMMUNITY MODE for every deployment
@@ -211,10 +213,9 @@ Per CEG 0.2 README "How to read this spec without Cartesian default"
 (adopted as verify-side discipline in MISSION.md §1.5.1): **self at
 every scale is the already-relationally-constituted entity speaking**.
 A reviewer trained on PGP / X.509 / DID atomic-principal frames will
-look at `witness_relation: self`, attester-supplied `confidence`,
-self-signed `federation_keys` (a key record signed by the key it records), the genesis-case
-`WitnessConsistencyProof`, or a deployed steward emitting
-`cert_validity:{steward_id}` self-attestation — and want to add
+look at self-signed `federation_keys` (a key record signed by the key it records), the genesis-case
+`WitnessConsistencyProof`, or a `WitnessSignature` reporting its own
+prior tree size — and want to add
 **cross-attestation admission gates**. That is the misread.
 Cross-attestations are upstream of the self-attestation, not
 downstream gates on it. See MISSION.md §1.5.1 for the full framing
@@ -224,7 +225,7 @@ and concrete review-time examples.
 
 - Never expose individual integrity check results (use opaque failure)
 - Always use constant-time cryptographic comparisons
-- No certificate pinning (removed in 23.0.0, #321): trust comes from signatures checked against baked keys, never from the TLS channel. Until the edition-2 signed build record is published, Level 1 and Level 5 read an unsigned registry manifest over TLS; state that limitation (THREAT_MODEL AV-5) rather than claim more. Where the host gives its own build manifest (`running_build::HostBuild`), Level 1 reads no registry record
+- No certificate pinning (removed in 23.0.0, #321): trust comes from signatures checked against baked keys, never from the TLS channel. Until the edition-2 signed build record is published, Level 1 and Level 4 read an unsigned registry manifest over TLS; state that limitation (THREAT_MODEL AV-5) rather than claim more. Where the host gives its own build manifest (`running_build::HostBuild`), Level 1 reads no registry record
 - Nonces must be 32+ bytes from cryptographic RNG
 - Hybrid signatures must be bound so neither half verifies alone. Every forward-model signature (edition-2 rows and objects, transparency STHs and witness cosignatures, CC Part 6 substrate objects) is the CC 2.6.1.7 ML-DSA-65-Ed25519 composite (`ciris_crypto::composite`), never checked on one half. The bound-hybrid form (PQC covering the classical signature) survives only in the registry build and function manifests (`security::build_manifest`, `security::function_integrity::verify_hybrid_signature`) until the edition-2 signed build record and boot manifest replace them; nothing reads earlier-form rows (`earlier_form` was removed in 24.0.0)
 - A key's revocation bound (`revoked_after`) is only ever lowered, and a held recovery commitment never dropped (anti-rollback)
@@ -378,7 +379,7 @@ Newest first, **one release per line**, so adding a release is a one-line diff.
 - **6.4.1** — Accord genesis quorum is 2/3 of distinct keys.
 - **6.4.0** — HUMANITY_ACCORD genesis producer and `ciris-verify accord` CLI.
 - **6.1.x** — `delegate` CLI and per-platform CEG manifests.
-- **6.0** — `ciris-verify token probe` / `token sign-test` / `identity create`, `ceg_outbox`, `federation_self_record`, `sign_occurrence_revocation`; see [`docs/FEDERATION_IDENTITY.md`](docs/FEDERATION_IDENTITY.md). (#63)
+- **6.0** — `ciris-verify token probe` / `token sign-test` / `identity create`, `ceg_outbox`, `federation_self_record`, `sign_occurrence_revocation`. (#63)
 - **v5.14.0** — `SelfSigner`, `HardwareRootedIdentity`, `*_async` producers, `PresencePolicy` / `verify_presence` (WebAuthn unlock), `perform_self_at_login`. (#63)
 - **v5.13.0** — cryptoki PKCS#11 / YubiKey backend. (#80)
 - **v5.12.0** — WebAuthn passkey assertion verifier (origin exact-match, signCount surfaced).
@@ -426,11 +427,13 @@ cargo build --release -p ciris-verify-core --features pkcs11
 
 | Level | Name | What it Proves |
 |-------|------|----------------|
-| 1 | Self-Verification | THIS CIRISVerify binary + functions match registry manifest ("who watches the watchmen") |
-| 2 | Hardware | TPM/Secure Enclave key valid |
+| 1 | Self-Verification | THIS CIRISVerify build matches its manifest ("who watches the watchmen"): the registry's, which is unsigned, or the one the host gives (`running_build::HostBuild`), whose row standing is the host's report |
+| 2 | Hardware | A hardware-backed key and device attestation (Play Integrity or App Attest on mobile, a TPM on desktop); a virtual machine does not pass |
 | 3 | Trust Root | A trust root was selected: the genesis bundle reads Valid under the baked anchor and no source showed a fork (CC 5.3.4) |
-| 4 | License Validity | Licensure rows (CC 4.4.3.34); not yet evaluated, so every deployment is community |
-| 5 | Agent Integrity | Tripwire file hashes match |
+| 4 | Agent Integrity | The agent's files match the registry's build record, which is unsigned |
+| 5 | Audit Trail and Key | The agent's audit trail verifies and its signing key is active in the registry |
+
+The levels cascade (`FullAttestationResult.level`: a failure caps the level at the one below). Licence validity is not a level: licensure rows (CC 4.4.3.34) are not yet evaluated, so every deployment is community.
 
 **CRITICAL**: If Level 1 fails, ALL other levels are UNVERIFIED (yellow). A compromised CIRISVerify binary could lie about everything else.
 

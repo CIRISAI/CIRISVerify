@@ -98,6 +98,41 @@ Hardware attestation for Android, iOS, TPM.
 
 **Upstream contribution potential**: Medium - specific to verification use cases.
 
+### 5. PqcSigner Trait
+
+**Status**: Not in Veilid
+
+`PqcSigner` (feature `pqc-ml-dsa`) is an async ML-DSA-65 signer trait parallel to
+`HardwareSigner`, with `sign_with_context` for FIPS 204 context signing.
+`MlDsa65SoftwareSigner` is the software implementation; `get_platform_pqc_signer`
+returns one through the same factory pattern as `get_platform_signer`.
+
+**Upstream contribution potential**: Medium - tied to the PQC divergence above.
+
+### 6. SecureBlobStorage and Sealed Signers
+
+**Status**: Not in Veilid
+
+`SecureBlobStorage` (`store`, `load`, `exists`, `delete`, `list_keys`) holds key
+material under the platform's protection: `AndroidKeystoreSecureBlobStorage`,
+`SecureEnclaveSecureBlobStorage`, `PluginTpmSecureBlobStorage`, and
+`SoftwareSecureBlobStorage` as the fallback. Absence of a blob is `KeyNotFound`; a
+present but unreadable blob is `StorageFailed`. The storage factory opens the tier a
+key already lives in and never falls back. `SealedEd25519Signer` and
+`SealedMlDsa65Signer` keep their seeds sealed in this storage.
+
+**Upstream contribution potential**: Medium - useful for any app that needs sealed key material.
+
+### 7. Runtime-Loaded TPM Plugin
+
+**Status**: Not in Veilid
+
+TPM 2.0 is reached only through `libciris_tpm_plugin`, loaded at run time over a
+versioned C ABI (`ciris_keyring::tpm_plugin`; the path comes from `CIRIS_TPM_PLUGIN`
+when set). The keyring links no TPM library on any target.
+
+**Upstream contribution potential**: Low - specific to this deployment's packaging.
+
 ## Sync Process
 
 ### Checking for Upstream Changes
@@ -137,7 +172,7 @@ When preparing changes for upstream contribution:
 |---------|----------|--------|-------|
 | HardwareSigner trait | High | Planning | Abstract away CIRIS-specific parts first |
 | ECDSA P-256 support | Medium | Planning | Discuss with Veilid maintainers |
-| TPM integration | Medium | Planning | Server-side hardware binding |
+| TPM integration | Medium | Planning | Server-side hardware binding, through the runtime-loaded TPM plugin |
 | Mobile attestation | Low | Planning | Very specific to verification |
 
 ## Contact
@@ -148,5 +183,5 @@ When preparing changes for upstream contribution:
 
 ---
 
-**Last Updated**: 2026-01-26
+**Last Updated**: 2026-12-23
 **Document Owner**: CIRIS Engineering

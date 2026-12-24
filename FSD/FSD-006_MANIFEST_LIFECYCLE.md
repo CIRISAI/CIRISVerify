@@ -4,22 +4,17 @@
 
 | Owner | Owns |
 |---|---|
-| CIRISConstitution | the wire grammar: dimension, envelope members, blob rules, authority planes |
-| CIRISPersist | admission, row mirror, blob store, `holds_bytes`, capability walk |
-| CIRISServer / CIRISRegistry | the `/v1/builds` submit and read doors |
-| CIRISEdge | blob fetch, presenter-bundle gate |
-| CIRISVerify | none since 23.3.3 (see the note below) |
+| CIRISConstitution | the wire grammar: families, payload members, blob rules, the standing rule |
+| CIRISKernel | whether a manifest, approval or installer row stands |
+| CIRISPersist | admission, gathering the rows, the blob store and holder directory, serving the bytes |
+| CIRISServer / hosts | the `/v1/builds` submit and read doors, taking uploads |
+| CIRISEdge | blob fetch between nodes |
+| CIRISVerify | the blob codecs; reading a row and checking a blob against it; comparing installed or running bytes with a blob; signing and sending a pipeline's rows (`ciris-build-sign`); an independent standing walk replayed against the vectors (§9) |
 
-> **23.3.3:** verify's earlier-form (bound Ed25519 + ML-DSA-65 pair) surfaces in this lifecycle were
-> removed: the manifest Contribution producer and verifier (`manifest_contribution`,
-> `sign_build_manifest_contribution`, `verify_build_manifest_contribution`, FFI
-> `ciris_verify_build_manifest_contribution`, wheel `verify_build_manifest_contribution`,
-> `ciris-verify manifest sign`, `ciris-build-sign sign --emit-contribution` and `release.yml`'s
-> `CIRIS_EMIT_BUILD_CONTRIBUTION` outbox upload), the presenter bundle (`build_attestation_bundle`,
-> FFI `ciris_verify_build_attestation_bundle_{envelope,assemble,verify}`, wheel equivalents) and the
-> grant producer (`ciris-verify delegate`, `self_at_login::sign_delegation_grant`). On edition 2 a
-> presented build is one `attestation:agent_integrity` row (CC). The stages and owners below are
-> kept as the lifecycle's specification; rows that name a removed Verify surface are marked.
+> **The form in force is edition 2** (CBOR / COSE, CC 2.6.1): a blob is a deterministic CBOR
+> object, a row is a `COSE_Sign1` statement under the pipeline's ML-DSA-65-Ed25519 composite key
+> (CC 2.6.1.7), and standing is a grant counted by the accord holders (§5). The stages below are
+> the lifecycle's specification; the State column says what reads or writes each stage today.
 
 ---
 
@@ -47,68 +42,52 @@ the serving node.**
 
 | # | Stage | Manifest instance | General public-blob form | Owner | CC | State |
 |---|---|---|---|---|---|---|
-| 1 | Bytes | the canonical file manifest (JSON) | article body, media, package | producer | 3.1.2.1 | ✅ |
-| 2 | Address | `manifest_hash` = sha256(bytes), bare lowercase hex | `content_sha256` | producer | 5.3.2.11 | ✅ |
-| 3 | Claim | `scores` on `provenance:build_manifest:{target}:v1`, `evidence_refs: [manifest_hash]` | `scores` on `encyclopedia:article:{…}:v1`, `evidence_refs: [sha]` | producer | 2.1, 3.1.7 R3 | ✅ |
-| 4 | Sign | bound-hybrid over JCS(envelope); **row mirror + `asserted_at` inside the bytes** | same | Verify (`sign_build_manifest_contribution`, removed in 23.3.3) | 2.6.1, 5.3.2.6 | ❌ no Verify producer |
-| 5 | Admit | `put_attestation`: R3, row↔column binding, instant binding, hybrid; pipeline key registered on the admitting node; `attestation_id` a UUID; `asserted_at` not future-dated. No admission gate checks standing | same door | Persist | 5.3.2.8 | ✅ |
-| 6 | Store bytes | `put_blob_signing(sha, bytes, …, author_key_id)`: `author` is whose content it is; the holder claim is the **serving node's**, signed by it | same | Persist (via submit door) | 3.1.9.1 | ✅ holder is the serving node; body ≤ 1 MiB; holder row carries `size` |
-| 7 | Announce holder | `holds_bytes:sha256:{prefix}` auto-emitted | same | Persist | 3.1.9.1, 5.3.2.1 | ✅ |
-| 8 | Replicate | claim + holder rows via anti-entropy | same | Persist / Edge | 5.3.2.3 | ⚠️ **conditional**: crosses only if (a) the consent grant covers `provenance:` (persist projects a non-root author's row as Cohort), (b) both owners accept a common root, else edge withholds it as "Attributed but not Rooted", (c) the pipeline's key record and grant replicate too |
-| 9 | **Standing** | accord role on the pipeline's key record (production), or a `trust:confers:v1` grant the reader's walk finds | the author's standing for the family (editor-consensus for `encyclopedia:*`) | Persist (`is_infra_attest_effective` / `capability_roots_to_trusted_root`) | 3.2 T2, 4.2.1 | ✅ §5 |
-| 9a | Grant producer | `ciris-verify delegate` mints the blessing | the root's conferral for any content family | Verify (`sign_delegation_grant`, removed in 23.3.3) | 3.2 T2 | ❌ no producer — §8 |
-| 10 | Discover | `holds_bytes` directory → `list_holders` (persist) / `resolve_holders` (edge) | same | Persist / Edge | 5.3.2 | ✅ |
-| 11 | Fetch | `ContentFetch`, ≤2 holders in parallel, `ContentMiss` → `withdraws` | same | Edge | 5.3.2.1 | ⚠️ `ContentMiss`→`withdraws` is implemented; edge does not enforce the ≤2-holder cap, and its chunked path is an adaptive multi-peer scheduler. Edge declines commons blobs unless the operator consents and the holder is allow-listed, so only registry-conferred nodes hold manifest bytes and **an agent reads them over HTTP from a registry node, not over the swarm** |
-| 12 | Check | **size first**, then full SHA, before any consumer sees a byte | same | consumer | 5.3.2.11 | ✅ `build.manifest_size`; registry submit door refuses `manifest_size_mismatch` before hashing |
-| 13 | Consume | agent loader / L4 file integrity; render tier from sniffed bytes | renderer, render tier | consumer | 5.3.2.12 | ⚠️ the read door returns the claim + `standing` (§6); Verify has no agent-side consumer of it |
-| 14 | Present | presenter bundle: node K's trust-ladder attestation citing M's claim | citing an article in a downstream claim | Verify (`build_attestation_bundle`, removed in 23.3.3) | 3.1.2.1 | ❌ §7 |
-| 15 | Retire | `supersedes` (rebuild, rotation) · `withdraws` (bad build, compromise) · quorum role withdrawal | `supersedes` revision chain, takedown | producer / root | 2.3, 2.4.1.1, 3.2 T2, 4.5.3 | ✅ §5 |
+| 1 | Bytes | a `ciris-binary-manifest/1` blob (a binary's hash and function table) or a `ciris-file-manifest/1` blob (each file of a tree by path, size and SHA-256) | article body, media, package | producer: `ciris-manifest-tool generate-blob`, `ciris-build-sign file-manifest` | 3.1.2.1 | ✅ codecs `edition2::build_manifest`, `edition2::file_manifest` |
+| 2 | Address | `manifest_hash` = SHA-256 of the blob | `content_sha256` | producer | 5.3.2.11 | ✅ |
+| 3 | Claim | a `scores` row of `provenance:build_manifest:{target}` (or `provenance:file_manifest:{target}`) carrying the descriptor and `evidence_refs` naming the blob | `scores` on `encyclopedia:article:{…}:v1`, `evidence_refs: [sha]` | producer | 2.1, 3.1.7 R3 | ✅ §3 |
+| 4 | Sign | composite `COSE_Sign1` over the deterministic CBOR payload | same | Verify: `ciris-build-sign register-edition2`, `register-installer` (`ciris_build_tool::edition2`) | 2.6.1, 2.6.1.7, 5.3.2.6 | ✅ |
+| 5 | Admit | the row passes the door's statement reader | same door | Persist, the server's door | 5.3.2.8 | ✅ (outside this repository) |
+| 6 | Store bytes | the blob held against the row that names it | same | Persist (via the submit door) | 3.1.9.1 | ✅ (outside this repository) |
+| 7 | Announce holder | a holder claim for the blob (`custody:ack:v1`, CC 3.1.3.3) | same | Persist | 3.1.3.3, 5.3.2.1 | outside this repository |
+| 8 | Replicate | claim + holder rows | same | Persist / Edge | 5.3.2.3 | outside this repository |
+| 9 | **Standing** | a `trust:confers` grant counted at a strict majority of the accord holders, accepted by the pipeline's owner (§5) | the author's standing for the family (editor-consensus for `encyclopedia:*`) | the reader: the Kernel's verdict; Verify's `edition2::build_standing` reads the same rule | 3.2 T2, 4.2.1 | ✅ §5 |
+| 9a | Grant producer | the holders' counted `trust:confers` row | the root's conferral for any content family | outside Verify (§8) | 3.2 T2 | outside this repository |
+| 10 | Discover | the holder directory | same | Persist / Edge | 5.3.2 | outside this repository |
+| 11 | Fetch | the blob from a holder | same | Edge, the server's read door | 5.3.2.1 | outside this repository |
+| 12 | Check | **size first**, then full SHA, before any consumer sees a byte | same | consumer | 5.3.2.11 | ✅ `build_standing::check_blob` / `check_file_blob` (length is `manifest_size`, checked before hashing) |
+| 13 | Consume | Level 1 on the running module; the installed tree | renderer, render tier | consumer | 3.1.2.1, 5.3.2.12 | ✅ Verify measures: `running_build::check_running_build` (read by Level 1 from a host's blob, FSD-008 §4.5) and `edition2::file_tree::check_file_tree` (a library call; Level 4 does not call it) |
+| 14 | Present | the node's own trust-ladder row citing the manifest row (§7) | citing an article in a downstream claim | the running node | 3.1.2.1 | outside this repository |
+| 15 | Retire | `supersedes` (rebuild, rotation) · `withdraws` (bad build, compromise) · counted withdrawal of the grant | `supersedes` revision chain, takedown | producer / holders / owner | 2.3, 2.4.1.1, 3.2 T2, 4.5.3 | ✅ §5 |
 
 ## 3. The wire object (normative)
 
-```json
-{
-  "asserted_at": "2026-10-01T14:50:29.308Z",
-  "build": {
-    "target": "python-source-tree",
-    "build_id": "…",
-    "binary_hash": "<64 hex>",
-    "binary_version": "…",
-    "manifest_hash": "<64 hex>",
-    "manifest_size": 41237
-  },
-  "delegation_scope": "infra:attest",
-  "dimension": "provenance:build_manifest:python-source-tree:v1",
-  "evidence_refs": ["<manifest_hash>"],
-  "row": {
-    "attestation_id": "<uuid v4, minted before signing>",
-    "attestation_type": "scores",
-    "attested_key_id": "<pipeline key_id>",
-    "attesting_key_id": "<pipeline key_id>",
-    "cohort_scope": "federation",
-    "subject_key_ids": []
-  },
-  "score": 1
-}
-```
+The row `ciris-build-sign register-edition2` writes (`ciris_build_tool::edition2::row_payload`), as
+Verify's reader reads it (`edition2::build_standing::read_build_row`, `read_file_manifest_row`,
+`read_approval_row`):
 
-Carried as `{signed_envelope, ed25519_signature_base64, mldsa65_signature_base64}`: the same three
-members as Verify's `SignedEnvelope` and Registry's `SignedContribution`.
+- `author`: the pipeline's identity reference, also the CWT `iss` and `sub`.
+- `dimension`: `{family}:{target}:v1`, the family `provenance:build_manifest:{target}`,
+  `provenance:file_manifest:{target}`, or the pipeline's approval `agent_files:build:{target}`.
+- The descriptor: `build` (build manifest) or `tree` (file tree), each a closed map of exactly
+  `project`, `version`, `manifest_hash` and `manifest_size` (at least 1); an approval carries none.
+- `evidence_refs`: the blob's digest.
+- `cohort_scope`: `federation`.
+- `refs`: `head` (the bundle in force when it was signed), `also.stands_on` (the owner's acceptance
+  of the pipeline's grant), and on an approval `also.cites` (the manifest rows it composes).
+- `asserted_at`: milliseconds.
 
-- **Identity is stated once, in `row`.** There are no top-level `attesting_key_id` /
-  `subject_key_ids` / `signed_at` that could disagree with the mirror.
-- **`subject_key_ids` is empty.** CC 2.3.2.1 admits only canonical key_ids, and a build id is not
-  one. The build is named by `build` and the blob by `evidence_refs`.
-- **`asserted_at` is the one signed instant**, millisecond `Z` (CC 2.6.2), truncated before
-  rendering so the signed string and the derived column are the same instant.
-- **No `on_behalf_of` / `delegation_ref`.** Standing is not a claim the producer makes about
-  itself (§5).
-- **Family:** `provenance:build_manifest:{target}:v1` only (CC 3.1.2.1). `agent_files:build:{target}`
-  is the separate "an agent may load this" claim (CC 4.4.3.33) over the same bytes. A pipeline whose
-  grant reaches it may sign it beside the manifest row (CC 3.1.2.1, "The pipeline's approval").
-- **Size:** `build.manifest_size` (u64 bytes) is required (CC 5.3.2.11).
+The statement is one `COSE_Sign1` under the pipeline's composite key. Rules that are design, not
+encoding:
+
+- **The build is named by the descriptor and the blob by `evidence_refs`.**
+- **`asserted_at` is the one signed instant** (CC 2.6.2).
+- **No `on_behalf_of`.** Standing is not a claim the producer makes about itself (§5).
+- **Family:** `provenance:build_manifest:{target}` for a binary, `provenance:file_manifest:{target}`
+  for a tree (CC 3.1.2.1). `agent_files:build:{target}` is the separate "an agent may load this"
+  claim (CC 4.4.3.33) over the same bytes. A pipeline whose grant reaches it may sign it beside the
+  manifest row (CC 3.1.2.1, "The pipeline's approval").
+- **Size:** `manifest_size` is required (CC 5.3.2.11).
 - **Cohort:** `federation`; `global` is not in the closed cohort set.
-- **Digests:** `binary_hash` and `manifest_hash` are both bare lowercase hex (CC 2.6.3).
 
 The encyclopedia form differs only in `dimension`, the descriptor member (`build` ↔ the article /
 media Source struct, CC 3.3.13), and `cohort_scope`.
@@ -117,123 +96,108 @@ media Source struct, CC 3.3.13), and `cohort_scope`.
 
 CC 3.1.7 R3's version grammar is **global**: every non-exempt family ends in exactly one `:vN`,
 whatever that family's own `segments` array says; only the four bare `attestation:*` constants are
-exempt. Every family Verify emits carries `dim::DIMENSION_VERSION`: `provenance:build_manifest`
-(+ `:locale:`), `provenance:slsa`, `provenance:skill_import`, `rollback_detected`, `cert_validity`,
-`hardware_custody`. The three transparency-log families are retired (CC 3.4.10: a Transparency
-Service's own signed act is its Receipt, which carries no dimension); Verify neither emits nor
-recognises them, and carries the inclusion / consistency facts as plain fields. CI checks out CIRISConstitution at a pinned commit, replays every emitted
+exempt. Every parameterized family Verify names in its registry (`federation_provenance::dim`)
+carries `dim::DIMENSION_VERSION`: `provenance:build_manifest` (+ `:locale:`), `provenance:slsa`,
+`provenance:skill_import`, `rollback_detected`, `cert_validity`, `hardware_custody`. Verify emits no
+attestation row itself; a node or a pipeline takes the family's string from the registry. The three
+transparency-log families are retired (CC 3.4.10: a Transparency Service's own signed act is its
+Receipt, which carries no dimension); Verify does not name them. CI checks out CIRISConstitution at a pinned commit, replays every emitted
 family through CC's matcher (`tools/cc_namespace_match.py`) with negative controls, fails if the
 matcher is absent (`CIRIS_CC_REQUIRED`), and runs CC's `tools/audit_emitted_dimensions.py` over
 `src/` and `bindings/`. Any repo that emits dimensions should run the same replay rather than
 reading the registry JSON family by family.
 
-## 5. Standing: the substrate decides, by one of two authorities
+## 5. Standing: a grant counted by the holders, accepted by the owner
 
-Whether a pipeline may attest builds is answered by persist over the **reader's own directory**,
-by one of two authorities. Verify re-derives neither.
+Whether a pipeline may attest builds is the reader's to decide, never a member the producer writes
+about itself (CC 3.1.2.1). There is one root, the genesis bundle's lineage, and one authority over a
+pipeline: a grant. The rule (CC 3.2, CC 3.1.2.1, as `edition2::build_standing` states it; FSD-008 §4
+gives the full chain):
 
-| Standing | Persist authority | Shape | Reader-relative | Retirement | Reach (federation scope) |
-|---|---|---|---|---|---|
-| **Accord role** (production) | `admission::is_infra_attest_effective(dir, pipeline)` | `infra:attest` inside the pipeline's accord-co-scrubbed key record, at quorum. Written by CIRISServer `/v1/accord/ci-key/{propose,cosign}` | no | quorum role withdrawal; `supersedes` naming a successor key is the rotate-in | Global |
-| **Conferred**: Delegation | `trust_root::capability_roots_to_trusted_root(dir, reader, pipeline, "infra:attest")` | `delegates_to(root → pipeline)`, `dimension: trust:confers:v1`, `scope ∋ infra:attest` | yes | `supersedes` on the grant = rotation, earlier claims keep standing; `withdraws` = compromise, everything ends (CC 3.2 T2) | Cohort |
-| **Conferred**: FamilyQuorum | same walk | the same grant, whose scrub set reaches a constitutional family's quorum; root = the **family id** | yes | as above | Cohort |
+1. The build row: its shape (§3), and `refs.head` the bundle the grant names or a later bundle of
+   that bundle's lineage.
+2. Row against blob: the blob's length is `manifest_size` (checked first), its SHA-256 is
+   `manifest_hash`, it decodes, and its project, version and target are the row's.
+3. The grant: a `delegates_to` row of dimension `trust:confers:v1`, counted at a strict majority of
+   the holders of the bundle it names and at least two voices where two or more are seated
+   (`edition2::count`), each voice under the key that bundle seats.
+4. Scope and projects: the grant reaches the family (CC 4.5.5); a pipeline's grant carries only the
+   pipeline scopes (`build_standing::PIPELINE_SCOPES`) and names the build's project.
+5. The owner's answer: the pipeline's owner accepts the grant with a `membership:acceptance` row,
+   which the build row names in `refs.also.stands_on`, citing the owner-binding it is made under. A
+   decline alone ends that grant; an acceptance and a decline both standing are contested.
+6. How a grant ends: a counted `withdraws` of the grant, or the owner's `withdraws` of the
+   acceptance.
+7. Row state: the pipeline's `withdraws` of the build row, a `supersedes` of it, or an
+   equivocating row at the same (project, version, target).
 
-The walk's third arm, **AccordCoScrub**, makes the subject itself the candidate root and requires
-`trust_root_valid` on it (self-charter, recovery commitment, fresh heartbeat), which a pipeline
-does not have. The accord co-scrub reaches a pipeline through the *role* authority instead.
+**Who evaluates it.** Whether a manifest, approval or installer row stands is the Kernel's answer;
+a host that runs the Kernel hands that verdict to Verify for Level 1 (FSD-008 §4.5). Verify also
+implements the rule as a pure walk (`evaluate_build_standing`, `evaluate_file_manifest_standing`,
+`evaluate_approval_standing`, with `fold_cited` for builds that compose), replayed against
+independent vectors; it has no walk for an installer row (§11).
 
-The accord-role bless is an enumerated power of a root's conferring roster (CC 4.2.1, "Blessing a
-build pipeline is in scope"), bounded to `infra:attest`: a co-scrub bearing any other role on a
-pipeline record is out of role. The pipeline key holds no seat. The bless ends by revocation of the
-record or un-trust of the root. **A reader MUST evaluate both planes before finding a pipeline
-without standing** (CC 3.1.2.1).
-
-**Retirement (CC 2.4.1.1, 3.2 T2).** A rebuild of the same `build_id` is a `supersedes` on the
-prior Contribution. A bad build is withdrawn by the **pipeline**; the root cannot reach the row
-(`subject_key_ids` is empty), and its levers are the grant and the key. Rotation is a `supersedes`
-on the grant: the root issues the successor grant, the lineage is kept, and a claim made under the
-superseded grant with `asserted_at` before the successor's keeps its standing. A `withdraws` has no
-successor: standing ends at once for everything under it. Key-plane `revoked_after` composes with
-both. For the accord-role standing, retirement is the quorum role withdrawal on the key record.
-
-**Reach.** A pipeline blessed only by delegation has its manifests projected to Cohort; Global reach
-needs the accord-co-scrubbed `infra:attest` role on the pipeline's key record.
-
-**Verify (removed in 23.3.3):** `verify_build_manifest_contribution(obj, pipeline_member, &PipelineBlessing)`,
-where `PipelineBlessing { pipeline_key_id, standing: Conferred { root_key_id,
-grant_attestation_id, plane: Delegation | FamilyQuorum } | AccordRole }`. The walk's
-co-scrub arm is unrepresentable. Verify checks the signature and shape and that the blessing
-names the signing pipeline; the caller asks persist. The FFI/wheel take and return
-`standing: "delegation" | "family_quorum" | "accord_role"`, with root and grant present only for the
-walk standings. Registry's door asks the walk first, then the role, and refuses only if both say no;
-its read response carries the same discriminator. Verify holds no authority model of its own: a
-local copy could not see a quorum role withdrawal, a tombstone or an expiry.
+**Retirement (CC 2.4.1.1, 3.2 T2).** A rebuild at the same (project, version, target) is a
+`supersedes` naming the earlier row. A bad build is withdrawn by the **pipeline**. The holders'
+lever is the grant: a counted `withdraws` of it ends standing for everything under it; the owner's
+lever is withdrawing its acceptance. Key-plane revocation composes with both.
 
 **Generalisation for public blobs:** each content family names its standing authority once (builds
-→ accord role or `infra:attest` conferral; encyclopedia → editor-consensus per CC 3.3.11). The
-reader asks the substrate, never a field the producer wrote about itself.
+→ an `infra:attest` conferral counted by the holders; encyclopedia → editor-consensus per CC
+3.3.11). The reader evaluates it, never a field the producer wrote about itself.
 
 ## 6. The read door returns the claim, not a summary of it
 
-`GET /v1/builds/{version}` returns `contribution` (the stored `SignedContribution`), `standing
-{scope, root_key_id, grant_attestation_id, walked_by}` and `manifest_size`. A reader re-verifies the
-signature and shape locally and checks size + full SHA of the manifest bytes (CC 5.3.2.11) before
-file integrity consumes them; standing comes from the serving node's walk, and the response says
-whose walk it was. CC 5.3.4: nothing a serving install signs on its own account is a root. The same
-rule applies to every public blob read: **return the claim with the bytes.**
+The server's door takes a pipeline's statement (`POST /v1/builds`) and its blob
+(`PUT /v1/builds/{row}/manifest`) and serves them back (`GET /v1/builds/{project}/{version}?target=`,
+as `ciris-build-sign register-edition2` reads them; the paths are the server's). A reader re-verifies
+the statement and checks size + full SHA of the blob (CC 5.3.2.11) before anything consumes it, and
+takes standing from its own evaluation, never from the serving node. CC 5.3.4: nothing a serving
+install signs on its own account is a root. The same rule applies to every public blob read:
+**return the claim with the bytes.**
 
 ## 7. Presenting a build
 
 A node's "I run build M" is the trust-ladder attestation it already carries (CC 3.1.2.1):
 `attestation:self_verify` for the verifier's own binary, `attestation:agent_integrity` for an
-agent's tree, signed by the running node about itself and citing the manifest's Contribution. It
-does not reuse `provenance:build_manifest:{target}`, which is the pipeline's claim. The citation
-is `references_attestation_id` = the manifest Contribution's row id and `evidence_refs` = the
-manifest blob's digest. `build_attestation_bundle` (removed in 23.3.3) implemented it with `PresentedBuild { SelfVerify,
-AgentIntegrity }` (closed); the bundle carries its own row mirror, and both scoring projections use
-the ladder dimension. A target no ladder row fits is a ladder gap for CC, not a presenter's choice.
+agent's tree, signed by the running node about itself and citing the manifest row. It does not
+reuse `provenance:build_manifest:{target}`, which is the pipeline's claim. The citation names the
+manifest row and carries the blob's digest in `evidence_refs`. Verify signs no such row; it
+supplies the measurements (§2 stage 13). A target no ladder row fits is a ladder gap for CC, not a
+presenter's choice.
 
 The walk roots in the trust root (FSD-001 §5): the edition-2 genesis bundle read under the accord
-holders' key thumbprints baked into the binary. The founders of `ciris-canonical` are A1/B1/C1 directly and shipped
-roots are minted with `witness_quorum: 0`, so a consumer does not expect a witness directory.
+holders' key thumbprints baked into the binary.
 
-## 8. Known gap: the grant producer
+## 8. The grant producer
 
-There is no grant producer in Verify since 23.3.3. The removed one, `ciris-verify delegate` →
-`self_at_login::sign_delegation_grant`, emitted `dimension: "delegates_to"`
-(refused by R3 as `missing_version_segment`), `delegated_scope: […]`, top-level `subject_key_ids`,
-and no row mirror. Persist's walk counts a conferral only as `row.attestation_type: delegates_to`,
-attesting = root, `row.attested_key_id` = the subject, federation tier, `scope` (string or array)
-containing the token, and `dimension` `trust:confers:v1` or absent (reference: persist's fixture
-`confer_scope_from_trusted_root`, admission.rs). So no grant this producer mints can bless a
-pipeline. Production standing does not depend on it (accord role). The self-at-login delegation
-reads `delegated_scope`, so moving the producer to `trust:confers:v1` + `scope` + row mirror
-changes that consumer too. Tracked as CIRISVerify#300.
+Verify has no grant producer. A grant is a counted `trust:confers` row signed by the accord holders
+at their ceremony, outside this repository; Verify reads it (§5 step 3).
 
 ## 9. Verify's surface
 
-Removed in 23.3.3 except the first bullet; listed as the shape the earlier surface had.
-
+- Blob codecs: `edition2::build_manifest` (`ciris-binary-manifest/1`), `edition2::file_manifest`
+  (`ciris-file-manifest/1`), `edition2::chunk_manifest`; producers `ciris-manifest-tool
+  generate-blob` and `ciris-build-sign file-manifest`.
+- Row readers and blob checks: `edition2::build_standing::{read_build_row, read_file_manifest_row,
+  read_approval_row, check_blob, check_file_blob}`; `edition2::installer` (§11).
+- Standing walk: `edition2::build_standing::{evaluate_build_standing,
+  evaluate_file_manifest_standing, evaluate_approval_standing, fold_cited}`, replayed by
+  `tests/edition2_build_standing_vectors.rs` (`build_standing_v4.json`,
+  `file_manifest_standing_v1.json`).
+- Measurement against a blob: `running_build::check_running_build` (the running module, read by
+  Level 1 from a host's `HostBuild`, FSD-008 §4.5) and `edition2::file_tree::check_file_tree` (an
+  installed tree).
+- Producer: `ciris-build-sign register-edition2` and `register-installer` sign a pipeline's rows
+  with its composite key, read each back through Verify's own reader before sending, and send it.
+  `.github/workflows/register-builds.yml` runs it for Verify's own releases.
 - `dim::DIMENSION_VERSION` on every family Verify names.
-- `sign_build_manifest_contribution(pipeline, build, asserted_at)` emits §3 exactly.
-- `verify_build_manifest_contribution(obj, pipeline_member, &PipelineBlessing)` with
-  `PipelineStanding` (§5).
-- `verify_build_attestation_bundle` takes the blessing; the bundle's claim rides the trust ladder
-  (§7): `BundleInputs.presents`, the row mirror, `references_attestation_id`, `evidence_refs`,
-  `asserted_at`; `BundleRejection::to_attestation_entry` takes the `PresentedBuild`.
-- FFI / wheel (`verified`, `standing`, `manifest_size`), CLI `manifest sign --manifest-size`,
-  `ciris-build-sign sign --emit-contribution`, and `release.yml`'s opt-in
-  `CIRIS_EMIT_BUILD_CONTRIBUTION`.
-- A holder-co-signed `delegates_to` grant from the accord ceremony (FamilyQuorum plane) is optional:
-  it adds the reader-relative un-trust lever, not standing.
 
-## 10. Reproducing the mesh path
+## 10. Reproducing the path
 
-CIRISServer `harness/mesh-repro`, `MAN_EXTERNAL_PIPELINE=<dir> ./run_scenario.sh manifest`: a test
-root scrub-signs a key record for the pipeline's public keys with `roles: [infra:attest]`;
-`POST /v1/builds` with the producer's `.body` returns 201 with `standing: accord_role`, and a second
-registry serves `GET /v1/builds/manifest/{sha}` with matching bytes after replication. The same
-scenario covers delegation standing and an unblessed pipeline (refused, served nowhere).
+Verify's part is reproduced offline by the vectors above and by `ciris-build-sign register-edition2
+--dry-run`, which signs and checks a row and sends nothing. The end-to-end mesh scenario (submit,
+replicate, read back from a second node) is CIRISServer's.
 
 ## 11. An installer
 

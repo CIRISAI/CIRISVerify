@@ -15,9 +15,9 @@ Enclave OR YubiKey OR HSM", etc.). There is no single boolean
 `is_truly_hardware_attested` flag in verify — a flag would be verify
 making the policy decision, which it must not.
 
-This is the same shape as [`ProvenanceChain`](./THREAT_MODEL.md#av-8)
-verification: verify *exposes* the chain, the consumer pins which
-trust root is trusted.
+The same holds for the chain validators below: verify walks a chain to
+an anchor that the caller's trust-anchor store resolves, and the caller
+chooses the store.
 
 ## The two methods to ask about, on the trait
 
@@ -98,7 +98,7 @@ call into the keyring returns only after the answer.
 
 ## The hardware-class taxonomy
 
-[`HardwareType`](../src/ciris-keyring/src/types.rs) — twelve variants,
+[`HardwareType`](../src/ciris-keyring/src/types.rs) — thirteen variants,
 ordered roughly by security tier:
 
 | Variant | What |
@@ -114,6 +114,7 @@ ordered roughly by security tier:
 | `AzureHsm` | Azure Dedicated / Managed HSM |
 | `GcpCloudHsm` | Google Cloud HSM |
 | `YubiHsm` | Yubico YubiHSM 2 |
+| `ExternalSecureElement` | User-held token over PKCS#11 (YubiKey PIV, smartcard) |
 | `SoftwareOnly` | No hardware — capped at UNLICENSED_COMMUNITY |
 
 `HardwareType::supports_professional_license()` returns `true` for
@@ -189,6 +190,30 @@ Consumer policy example: *"TPM signer accepted iff `discrete == true`
 AND `ek_cert` chains to a recognized manufacturer CA AND the quote's
 PCR digests match a known-good measurement set."*
 
+### `PlatformAttestation::ExternalSecureElement(ExternalSecureElementAttestation)`
+
+```rust
+pub struct ExternalSecureElementAttestation {
+    /// The §9.4 hardware class established (e.g. "YubiKey_5_FIPS").
+    pub hardware_class: String,
+    /// The token's leaf attestation certificate (DER); for a YubiKey
+    /// PIV key, the slot-9c attestation certificate.
+    pub attestation_cert_der: Vec<u8>,
+    /// The chain above the leaf, leaf-first, up to but excluding the
+    /// pinned root (DER each). For a YubiKey: [f9, …intermediates…].
+    pub attestation_chain_der: Vec<Vec<u8>>,
+    pub firmware: Option<String>,
+    pub serial: Option<u32>,
+    pub fips_certified: bool,
+    pub touch_always: bool,
+}
+```
+
+Maps to `HardwareType::ExternalSecureElement`. A consumer validates
+`attestation_cert_der` through `attestation_chain_der` to its pinned
+Yubico root (`verify_yubikey_piv_attestation`, below) before it relies on
+`fips_certified` / `touch_always`.
+
 ### `PlatformAttestation::Software(SoftwareAttestation)`
 
 The honest variant — no hardware evidence to verify. A consumer that
@@ -211,6 +236,7 @@ match attestation {
     }
     PlatformAttestation::Ios(i) => { /* … */ }
     PlatformAttestation::Tpm(t) => { /* … */ }
+    PlatformAttestation::ExternalSecureElement(e) => { /* … */ }
     PlatformAttestation::Software(_) => {
         // Reject if policy requires hardware.
     }
@@ -266,6 +292,11 @@ environment together):
 | YubiKey PIV | `accord_custody_attestation::verify_yubikey_piv_attestation` | attested key = holder Ed25519; FIPS + touch policy |
 
 A store miss returns `Ok(None)` — no hardware evidence, never a refusal.
+Each validator checks that every certificate above the leaf may issue
+(`trust_anchor_store::check_issuers`): `basicConstraints` with `cA = TRUE`
+on every issuer for Android, App Attest and TPM EK, and on each issuer
+that states its constraints for the YubiKey chain; a `pathLenConstraint`
+is enforced, and a `keyUsage`, where present, must have `keyCertSign`.
 No validator checks revocation. The `play_integrity` /
 `app_attest` modules are request/response types for the registry's
 attestation endpoints; their verdicts are an online third party's and are

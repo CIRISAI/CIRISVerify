@@ -2,7 +2,24 @@
 
 **Status:** Implemented (`ciris_verify_core::security::build_manifest`, `ciris-build-tool`).
 **Builds on:** `FunctionManifest` in `src/ciris-verify-core/src/security/function_integrity.rs`.
-**See also:** FSD-006 — the CC-native build-manifest Contribution (`provenance:build_manifest:{target}:v1`) and how a pipeline key gets standing.
+**See also:** FSD-006 (the build-manifest lifecycle) and [The edition-2 build record](#the-edition-2-build-record) below.
+
+## Where this shape is used
+
+`BuildManifest` is a JSON manifest signed with the bound Ed25519 + ML-DSA-65
+pair. Its uses in this repository:
+
+- The release workflow (`.github/workflows/release.yml`) signs each target's
+  function manifest as a `BuildPrimitive::Verify` `BuildManifest` with
+  `ciris-build-sign` and publishes it as a release artifact.
+  `register-builds.yml` compares the blobs it registers with the record of those
+  manifests in `tools/release/known_builds.json`.
+- `ciris-build-verify` and `verify_build_manifest` let a caller check such a
+  manifest against a public key the caller supplies.
+
+Verify's own attestation does not read a `BuildManifest`: no engine path calls
+`verify_build_manifest`. A build's signed record on the federation is the
+edition-2 row described at the end of this document.
 
 ## Why this exists
 
@@ -12,7 +29,7 @@ PoB §2.3's score-as-pure-function only holds if every peer (lens, persist, regi
 
 - The catalog-style `BinaryManifest` in `registry.rs` (target → binary hash). That's a different artifact.
 - New cryptographic primitives. Hybrid Ed25519 + ML-DSA-65 stays the only signing mode (PoB §1.4 precedent).
-- Replacement of CIRISRegistry. The registry still publishes manifests; we publish the validator.
+- Publishing. This module verifies a manifest it is given; it fetches none.
 - PoB-domain naming inside CIRISVerify. We use `BuildPrimitive`, not `PoBPrimitive`.
 
 ## Types
@@ -20,8 +37,8 @@ PoB §2.3's score-as-pure-function only holds if every peer (lens, persist, regi
 ### `BuildPrimitive`
 
 ```rust
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "primitive", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BuildPrimitive {
     /// CIRISVerify itself. Self-check uses this discriminator.
     Verify,
@@ -82,6 +99,7 @@ pub struct BuildManifest {
     /// `ExtrasValidator` for `primitive` parses + validates this.
     /// `None` if the primitive has no extras (some lightweight primitives
     /// may only need build_id + binary_hash).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extras: Option<serde_json::Value>,
 
     /// Hybrid signature over the canonical bytes (everything above
@@ -99,7 +117,7 @@ pub struct BuildManifest {
 
 ### `ManifestSignature`
 
-Reuse the existing `ManifestSignature` struct unchanged (`function_integrity.rs:149`). Hybrid Ed25519 + ML-DSA-65, `pqc` covers `data || classical_signature`.
+Reuse the existing `ManifestSignature` struct unchanged (`function_integrity.rs:159`). Hybrid Ed25519 + ML-DSA-65, `pqc` covers `data || classical_signature`.
 
 ### `ExtrasValidator`
 
@@ -108,9 +126,9 @@ pub trait ExtrasValidator: Send + Sync {
     /// Which primitive's extras this validator handles.
     fn primitive(&self) -> BuildPrimitive;
 
-    /// Parse and validate the extras blob.
-    /// Errors here are returned to the caller of `verify_build_manifest`
-    /// as `VerifyError::InvalidExtras { reason }`.
+    /// Parse and validate the extras blob. An error here is returned
+    /// unchanged to the caller of `verify_build_manifest`; the shipped
+    /// validators return `VerifyError::IntegrityError { message }`.
     fn validate(&self, extras: &serde_json::Value) -> Result<(), VerifyError>;
 }
 
@@ -125,13 +143,11 @@ pub fn register_extras_validator(
     v: Box<dyn ExtrasValidator>,
 ) -> Option<Box<dyn ExtrasValidator>>;
 
-/// Look up the registered validator for a primitive, if any.
-pub fn extras_validator_for(
-    primitive: &BuildPrimitive,
-) -> Option<&'static dyn ExtrasValidator>;
+/// Register the Verify primitive's validator (`VerifyExtrasValidator`).
+pub fn register_default_validators();
 ```
 
-The registry is a `RwLock<HashMap<BuildPrimitive, Box<dyn ExtrasValidator>>>` behind a `OnceLock`. Registration at startup; lookup at validation time.
+The registry is a `RwLock<HashMap<BuildPrimitive, Box<dyn ExtrasValidator>>>` behind a `OnceLock`. Registration at startup; lookup at validation time, by the private `dispatch_extras`. There is no public lookup function.
 
 **Opt-in dispatch.** If `extras` is present on the manifest AND a validator is registered for the primitive, the validator runs. If `extras` is present but no validator is registered, the manifest is still considered valid — CIRISVerify does not refuse to validate a manifest just because it doesn't recognize the primitive's extras schema. This is deliberate: it lets new primitives ship manifests through `verify_build_manifest` before their extras crate exists, treating extras as opaque for now.
 
@@ -153,18 +169,21 @@ Steps:
 2. Verify `manifest.primitive == expected_primitive`. Reject otherwise (defends against cross-primitive replay).
 3. Compute canonical bytes (see "Canonical bytes" below).
 4. Verify the hybrid signature over canonical bytes against `trusted_pubkey`. Reject if either signature fails.
-5. If `manifest.extras.is_some()` AND `extras_validator_for(&expected_primitive).is_some()`, dispatch to the validator. Reject if it errors.
+5. If `manifest.extras.is_some()` and a validator is registered for `expected_primitive`, dispatch to it. Reject if it errors.
 6. Return the parsed manifest.
 
-Error cases use existing `VerifyError` variants where they exist; new variants:
-- `VerifyError::ManifestPrimitiveMismatch { expected, found }`
-- `VerifyError::InvalidExtras { primitive, reason }`
+Every failure (parse, primitive mismatch, signature, extras) is
+`VerifyError::IntegrityError { message }`; the message names the step.
 
 ### Trust roots
 
-CIRISVerify embeds its own manifest-signing key for `BuildPrimitive::Verify` (self-check). For all other primitives, the caller provides the trusted public key. CIRISVerify does **not** bundle trust anchors for primitives we don't author.
+The caller provides the trusted public key for every primitive, `Verify`
+included. CIRISVerify bundles no manifest-signing key and no trust anchor for
+any primitive.
 
-For the CC-native Contribution, whether a pipeline key may attest builds is answered by the substrate (delegation or the accord role on the pipeline's key record), not by a pinned key list — see FSD-006 §5.
+On edition 2, whether a pipeline key may attest builds is answered by a counted
+`trust:confers` grant, not by a pinned key list (`edition2::build_standing`; see
+FSD-006).
 
 ## Canonical bytes
 
@@ -189,9 +208,16 @@ struct CanonicalBuildManifest<'a> {
 
 **Note on extras determinism.** If a primitive's extras includes nested objects, the primitive is responsible for choosing a deterministic representation. We recommend `serde_json::Value` arrays for ordered collections and `serde_json::Map` (which preserves insertion order in Rust) — but for cross-language stability primitives should serialize their extras through a `BTreeMap` first.
 
-## Migration from `FunctionManifest`
+## Relation to `FunctionManifest`
 
-`FunctionManifest` becomes a thin wrapper over `BuildManifest` + a registered `VerifyExtras` validator.
+`FunctionManifest` (`function_integrity.rs:83`) is its own struct: the
+function table, offset metadata and a `ManifestSignature`, as
+`ciris-manifest-tool` writes it. `impl From<&FunctionManifest> for BuildManifest`
+converts one structurally: `primitive` is `Verify`, `build_id` the binary
+version, and `extras` a `VerifyExtras` holding the function table and metadata.
+The signature is carried over as it is, so the converted manifest does not
+verify through `verify_build_manifest` (the canonical bytes differ); a manifest
+meant for that path is signed over `BuildManifest::canonical_bytes`.
 
 ### Verify primitive's extras
 
@@ -201,81 +227,41 @@ pub struct VerifyExtras {
     /// Critical functions with their hashes (the `FunctionManifest` shape).
     pub functions: BTreeMap<String, FunctionEntry>,
     /// Metadata about offset computation (as in `FunctionManifest`).
+    #[serde(default)]
     pub metadata: ManifestMetadata,
 }
 
 pub struct VerifyExtrasValidator;
-
-impl ExtrasValidator for VerifyExtrasValidator {
-    fn primitive(&self) -> BuildPrimitive {
-        BuildPrimitive::Verify
-    }
-
-    fn validate(&self, extras: &serde_json::Value) -> Result<(), VerifyError> {
-        // Parse into typed struct. Errors propagate as InvalidExtras.
-        let _: VerifyExtras = serde_json::from_value(extras.clone())
-            .map_err(|e| VerifyError::InvalidExtras {
-                primitive: "verify".into(),
-                reason: format!("VerifyExtras parse failed: {}", e),
-            })?;
-        // No further semantic checks at this layer; the runtime
-        // function-integrity check (function_integrity::verify_functions)
-        // does the actual hash comparison.
-        Ok(())
-    }
-}
 ```
 
-### Compatibility shim
+`VerifyExtrasValidator` parses the extras into `VerifyExtras` and returns
+`VerifyError::IntegrityError` if they do not parse. It makes no other check.
+`FunctionLevelExtras` and `FunctionLevelExtrasValidator` are public aliases of
+the two.
 
-```rust
-/// Compatibility alias for `FunctionManifest` callers.
-///
-/// New code should use `BuildManifest` + `verify_build_manifest`. The
-/// `FunctionManifest` shape is preserved by treating its `functions` and
-/// `metadata` fields as the `Verify` primitive's `extras`.
-pub type FunctionManifest = BuildManifest;
-```
+### Self-check
 
-If the wire format diverges (the registry still serves the old shape for some endpoints), we do a runtime translation in `RegistryClient`:
+`registry::verify_self_against_manifest(&BinaryManifest)` compares this
+binary's hash with the entry for `current_target()` in a `BinaryManifest` (the
+target → hash map). That map is unsigned; it does not go through
+`verify_build_manifest`.
 
-```rust
-impl From<LegacyFunctionManifest> for BuildManifest {
-    fn from(legacy: LegacyFunctionManifest) -> Self {
-        BuildManifest {
-            manifest_schema_version: "1.0".into(),
-            primitive: BuildPrimitive::Verify,
-            build_id: legacy.binary_version.clone(),
-            target: legacy.target,
-            binary_hash: legacy.binary_hash,
-            binary_version: legacy.binary_version,
-            generated_at: legacy.generated_at,
-            manifest_hash: legacy.manifest_hash,
-            extras: Some(serde_json::to_value(VerifyExtras {
-                functions: legacy.functions,
-                metadata: legacy.metadata,
-            }).unwrap()),
-            signature: legacy.signature,
-        }
-    }
-}
-```
+## Other public surface
 
-The legacy struct stays in the codebase under `legacy::FunctionManifest` for one release cycle, then gets removed.
-
-### Self-check refactor
-
-```rust
-pub fn verify_self_against_manifest(manifest: &BuildManifest) -> Result<bool, VerifyError> {
-    // Now goes through the generic path:
-    // 1. Confirm manifest.primitive == BuildPrimitive::Verify
-    // 2. Compare manifest.binary_hash to compute_self_hash() for current_target()
-    // 3. Hybrid signature was already verified by verify_build_manifest()
-    // ...
-}
-```
-
-The function stays in `registry.rs` for backwards compat, but its body becomes a wrapper around the generic API.
+- `FileTreeExtras { file_tree_hash, file_count, files, exempt_rules }` and
+  `ExemptRules { include_roots, exempt_dirs, exempt_extensions }`: the
+  file-tree shape. `FileTreeExtras::compute_tree_hash` is the canonical total
+  (`path:sha256:hex\n` over the sorted map). `FileTreeExtrasValidator`
+  (registered under `Agent`) checks that `file_count` and `file_tree_hash`
+  agree with `files`.
+- `walk_file_tree(fs_root, &rules)` walks a tree under `ExemptRules`;
+  `verify_file_tree(&extras, fs_root)` compares a tree with `FileTreeExtras`
+  and fails on the first missing, extra or changed file.
+- `verify_function_level(&manifest)` checks the running binary's functions
+  against a `Verify` manifest's function table.
+- `verify_binary_blob(&manifest, &bytes)` checks an artifact's bytes against
+  `binary_hash`; `verify_wheel_blob` also checks that a wheel's own version and
+  platform tag match the manifest.
 
 ## Worked examples per primitive
 
@@ -396,12 +382,14 @@ Until the PoB §3.1 collapse, lens has its own primitive. After the collapse, le
 ## CLI tools (`ciris-build-tool` crate)
 
 Two binaries ship for use in CI pipelines and
-manual operator workflows:
+manual operator workflows. `ciris-build-sign --help` lists every option.
 
 ### `ciris-build-sign`
 
 ```bash
-# Generate a fresh test keypair (ed25519 + ML-DSA-65, 4 files in dir)
+# Generate a fresh test keypair (ed25519 + ML-DSA-65, 4 files in dir).
+# The two secret files are created owner-only; a key file already in the
+# directory is not replaced (the command fails).
 ciris-build-sign generate-keys --output-dir ./keys/
 
 # Sign a Persist build manifest
@@ -417,9 +405,34 @@ ciris-build-sign sign \
     --key-id "persist-steward-2026" \
     --output build-manifest.json
 
+# Sign a source tree: walk it, put a FileTreeExtras in `extras` and the
+# canonical tree hash in `binary_hash`
+ciris-build-sign sign --primitive agent --tree ./src \
+    --tree-include ciris_engine ciris_adapters \
+    --tree-exempt-dir __pycache__ --tree-exempt-ext pyc ...
+
+# Sign a function table written by ciris-manifest-tool (FunctionLevelExtras)
+ciris-build-sign sign --primitive verify --manifest-from function-manifest.json ...
+
+# Print the public halves of an existing seed pair (JSON on stdout)
+ciris-build-sign pubkey --ed25519-seed keys/ed25519.seed \
+    --mldsa-secret keys/mldsa65.secret --key-id ciris-verify-build-pipeline
+
 # Self-test (sanity-check the embedded crypto primitives)
 ciris-build-sign self-test
 ```
+
+Edition-2 subcommands (rows signed with the composite, see
+[The edition-2 build record](#the-edition-2-build-record)):
+
+- `file-manifest --tree DIR --project P --version V --target T -o OUT`: write
+  the `ciris-file-manifest/1` blob of a tree (path, size and SHA-256 per file).
+- `register-edition2 --project P --version V --target T (--manifest BLOB | --tree DIR | --tree-manifest BLOB)`:
+  sign a `provenance:build_manifest:{target}` or `provenance:file_manifest:{target}`
+  row over the blob and register it with a node (`--dry-run` sends nothing).
+- `register-installer`: sign a released installer as an
+  `agent_files:installer:{platform}` row and send it with its chunks to one or
+  more nodes.
 
 `--binary` (path) and `--binary-hash` (`sha256:...`) are mutually
 exclusive. Use `--binary` if the CLI should compute the hash; use
@@ -449,35 +462,37 @@ ciris-build-verify \
 
 The verifier rejects manifests where the `primitive` field doesn't
 match `--primitive`, where either signature fails, or where the
-registered `ExtrasValidator` for the primitive errors. Three failure
-modes empirically demonstrated in the lib tests (`tests::verify_*`).
+registered `ExtrasValidator` for the primitive errors.
 
 ## Extras schema versioning
 
-Each primitive's extras carry their own schema version, and each primitive's `ExtrasValidator` decides what versions it accepts. The on-disk JSON shape above is the registry response for `GET /v1/verify/build-manifest/{primitive}/{build_id}/{target}`.
+Each primitive's extras carry their own schema version, and each primitive's `ExtrasValidator` decides what versions it accepts. A breaking change to the canonical-bytes layout (field order, a new required field) bumps `manifest_schema_version` past `"1.0"`, so verifiers can dispatch on it.
 
-## Wire-format stability contract
+## The edition-2 build record
 
-**Registry vendors a copy of `BuildManifest`**, not a `ciris-verify-core` dependency. The reason is a `rusqlite` ↔ `sqlx-sqlite` linker conflict on the registry side that prevents direct dependency. Their vendored copy in `rust-registry/src/build_manifest.rs` matches this wire format byte-for-byte; their `ciris-crypto` dep gives them the verifier primitives directly.
+On edition 2 a build is recorded as a signed row citing a blob, not as a
+`BuildManifest`:
 
-**Implication**: when we change the `BuildManifest` wire format, the registry team needs to be told so they can update their vendored copy. Coordination protocol:
-
-1. **Backwards-compatible additive changes** (new optional `extras` shapes, new `BuildPrimitive` variants via `Other(String)`, new fields with `serde(default)`) — registry is unaffected; their canonical-bytes computation stays valid for old manifests, and new manifests they don't understand fall through to opaque-extras handling.
-
-2. **Breaking changes to canonical-bytes layout** (field order changes, new required fields, schema-version bump) — coordinate via:
-   - File a CIRISRegistry issue with the proposed wire-format diff and a `manifest_schema_version` bump (currently `"1.0"`).
-   - Their AV-26 closure machinery (`build_manifest::verify_uploaded_manifest`) needs to either accept both old and new schemas during a transition window OR coordinate a synchronized cutover.
-   - Bump `BuildManifest::manifest_schema_version` past `"1.0"` so verifiers can dispatch on schema version.
-
-3. **Hybrid signature changes** (e.g., adding a third PQC algorithm slot) — registry's `ciris-crypto` dep already provides Ed25519 + ML-DSA-65 verifiers; if we add a third algorithm, both sides need the new verifier. Coordinate the `ciris-crypto` version bump.
-
-The vendored-not-dependency choice means registry is also forced to ship hybrid-sig verification matching ours — they can't lag behind by depending on an old `ciris-verify-core`. Operationally this enforces version-lockstep on signature math.
-
-Tracked operationally via: every CIRISVerify minor-version bump triggers a check on the registry team's side ("is your `BuildManifest` still byte-compatible?"). If not, the CIRISRegistry issue is the coordination artifact.
+- `edition2::build_manifest`: the `ciris-binary-manifest/1` blob (binary hash
+  and function table, deterministic CBOR, no signature of its own), cited by a
+  `provenance:build_manifest:{target}` row signed with the composite.
+- `edition2::file_manifest`: the `ciris-file-manifest/1` blob (path, size and
+  SHA-256 of each installed file), cited by a `provenance:file_manifest:{target}`
+  row.
+- `edition2::build_standing::evaluate_build_standing`: whether such a row stands
+  on a `trust:confers` grant counted at a strict majority of the genesis
+  bundle's holders, accepted by the key's owner.
+- `running_build::check_running_build` and `HostBuild`: compare the running
+  module with a binary manifest the host supplies. Level 1 is decided from a
+  `HostBuild`; the standing of its row is what the host reports, not something
+  Verify reads.
+- `edition2::file_tree::check_file_tree`: compare an installed tree with a file
+  manifest.
 
 ## References
 
-- `src/ciris-verify-core/src/security/function_integrity.rs` (`FunctionManifest`, `verify_hybrid_signature`)
+- `src/ciris-verify-core/src/security/function_integrity.rs` (`FunctionManifest`, `ManifestSignature`, `verify_hybrid_signature`)
 - Self-check entry point: `src/ciris-verify-core/src/registry.rs`
-- FSD-006 (the CC-native Contribution and standing)
+- FSD-006 (the build-manifest lifecycle)
+- `src/ciris-verify-core/src/edition2/build_manifest.rs`, `file_manifest.rs`, `build_standing.rs`, `src/ciris-verify-core/src/running_build.rs`
 - Driver FSD: `CIRISAgent/FSD/PROOF_OF_BENEFIT_FEDERATION.md` §1.4 (hybrid sig precedent), §2.3 (score-as-pure-function), §7 (non-goals)

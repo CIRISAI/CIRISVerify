@@ -10,7 +10,7 @@ CIRISVerify is an embeddable Rust library (with C FFI and a Python wheel) for
 **hardware attestation verification, trust-anchor management, and artifact
 integrity**. It walks device-attestation chains to pinned vendor roots, stores
 those roots in a constrained IETF-CoTS-shaped anchor store, verifies build and
-binary integrity against signed manifests, reads and signs CBOR/COSE rows, and
+binary integrity against manifests, reads and signs CBOR/COSE rows, and
 signs with the composite of ML-DSA-65 and Ed25519.
 
 It is the trust anchor of the CIRIS stack, and the first four capability areas
@@ -48,11 +48,11 @@ Three consequences worth internalizing before using it:
 | Area | Field | CIRISVerify |
 |---|---|---|
 | Concise trust-anchor stores | `veraison/corim` (Go) carries the format | The data model in Rust, constrained by purpose and environment; **no codec** |
-| Signature crypto | Mostly classical; PQ migration underway | The ML-DSA-65-Ed25519 composite everywhere; its COSE algorithm id is a **private value** |
+| Signature crypto | Mostly classical; PQ migration underway | The ML-DSA-65-Ed25519 composite on every signed row and object; its COSE algorithm id is a **private value**. The registry's earlier JSON build manifest is still read as a bound Ed25519 + ML-DSA-65 pair |
 | Device attestation | Per-platform verifiers, hardcoded roots | Four platforms, **one constrained store** |
-| Transparency log | RFC 6962 — Trillian, Sigstore Rekor | RFC 6962-correct, **hybrid-signed heads**; not sharded |
+| Transparency log | RFC 6962 — Trillian, Sigstore Rekor | RFC 6962-correct, **composite-signed heads**; not sharded |
 | Selective disclosure | SD-JWT, ISO mdoc, BBS+ | SD-CWT on signed rows and a salted-digest commitment; **no unlinkability** |
-| Supply-chain provenance | Sigstore, in-toto, SLSA | Signed manifests + presenter binding; **far smaller ecosystem** |
+| Supply-chain provenance | Sigstore, in-toto, SLSA | Build manifests whose signed rows the Kernel reads, compared with the running module; **far smaller ecosystem** |
 | Boot-state attestation | Keylime, `go-attestation` (PCR quotes) | **Absent** — device identity only |
 | External security audit | — | **None to date** |
 

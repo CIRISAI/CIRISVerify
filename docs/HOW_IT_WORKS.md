@@ -1,6 +1,6 @@
 # How CIRISVerify Works
 
-**Last Updated**: 2026-10-28 (v21.0.0)
+**Last Updated**: 2026-12-23 (the 27.2 line)
 
 > **Disclaimer**: This is research software exploring approaches to AI agent verification and accountability. It is not a complete security solution. No software can provide absolute protection against determined adversaries. This documentation is provided for educational and research purposes to inform the broader AI alignment community. We make no warranties and accept no liability.
 
@@ -23,7 +23,7 @@ Every car on the road needs three things to legally operate. Every CIRIS agent n
 | **Vehicle Inspection** | Binary integrity + file hash verification | **Your vehicle is safe** — software hasn't been modified or tampered with |
 | **Insurance** | License certificate with org ID & human contact | **Who's responsible** — which organization and human are accountable |
 
-And just like a DMV doesn't trust a single piece of ID, CIRISVerify queries **3 independent sources** and requires them to agree.
+And just like a DMV's authority comes from its charter, not from the clerk at the window, CIRISVerify reads its trust root from the genesis baked into the binary. The registry hosts serve the same statements; each answer is read on its own, and they add availability, not trust.
 
 ---
 
@@ -33,21 +33,21 @@ Before verifying anything else, CIRISVerify must prove **it hasn't been tampered
 
 ### How Binary Self-Verification Works
 
-1. **Hash Yourself**: CIRISVerify computes a SHA-256 fingerprint of its own binary
-2. **Check the Registry**: Fetches the official fingerprint from CIRISRegistry
-3. **Compare**: If they match, the binary is authentic
+1. **Find Yourself**: CIRISVerify finds the file its own code runs from, by the address of one of its functions
+2. **Hash Yourself**: It hashes that file, and each listed function as it sits in memory
+3. **Compare**: Against the host's build manifest, where the host gives one (`HostBuild`, with the standing of its row from the host's store), else against the registry's binary and function manifests
 
-The tricky part? Finding "yourself" when you're a library loaded inside another program.
+The tricky part? Finding "yourself" when you're a library loaded inside another program, or folded into a host binary.
 
 ### Platform-Specific Detection
 
 | Platform | How We Find Ourselves |
 |----------|----------------------|
-| **Linux** | Parse `/proc/self/maps` to find `libciris_verify_ffi.so` in memory |
-| **Android** | Same as Linux — Android is Linux under the hood |
-| **macOS** | Iterate Apple's `dyld` image list to find our loaded `.dylib` |
-| **iOS** | Same as macOS, plus special handling for code-signed binaries |
-| **Windows** | Standard executable path lookup |
+| **Linux** | The `/proc/self/maps` entry whose address range holds our code, then `dladdr` |
+| **Android** | Same as Linux; a library mapped straight out of the APK has no file of its own and is not found |
+| **macOS** | `dladdr` on the address of our code |
+| **iOS** | Same as macOS; the file hash covers the Mach-O `__TEXT` region, which code signing leaves alone |
+| **Windows** | `GetModuleHandleExW` from the address of our code, then `GetModuleFileNameW` |
 
 *For the full technical details, see [Binary Self-Verification Deep Dive](./BINARY_SELF_VERIFICATION.md).*
 
@@ -61,7 +61,7 @@ CIRISVerify holds a hardware-bound Ed25519 signing key that **is** the agent's i
 
 **Storage descriptor (v1.7+):** Every signer declares where its identity material lives via `HardwareSigner::storage_descriptor()`. Surfaced through the FFI as `ciris_verify_signer_storage_descriptor()` and through the Python/Swift bindings. Four variants:
 
-- `Hardware { hardware_type, blob_path }` — HSM-protected. `blob_path`, when present (Android Keystore-wrapped seed, Linux TPM `.tpm` envelope), is informational; the file is useless without the HSM.
+- `Hardware { hardware_type, blob_path }` — HSM-protected. `blob_path`, when present (for example the TPM plugin signer's sealed key, `<alias>.tpmplugin_signer`), is informational; the file is useless without the HSM.
 - `SoftwareFile { path }` — software seed on disk. **This is the path ephemeral-storage heuristics must check.** A path under `/tmp`, `/var/cache`, or a container writable layer without a mounted volume means the identity churns every restart and the federation's longitudinal score (PoB §2.4 S-factor, 30-day decay window) cannot accumulate.
 - `SoftwareOsKeyring { backend, scope }` — secret-service / Keychain / DPAPI. `scope` distinguishes user-session-bound (disappears at logout) from system-scoped (survives reboot).
 - `InMemory` — RAM-only by design. The signer has no persistent storage of its own; a higher-level wrapper provides persistence.
@@ -81,7 +81,7 @@ if desc.kind == StorageKind.SOFTWARE_FILE:
 
 ### 2. Registration & Inspection — Software and Hardware Integrity
 
-**Software integrity (Tripwire):** Every file in the CIRISAgent distribution is SHA-256 hashed at build time and registered in CIRISRegistry as a signed manifest. At runtime, CIRISVerify hashes files on disk and compares. **Any modification whatsoever** — except `.env`, logs, and runtime data — triggers immediate forced shutdown.
+**Software integrity (Tripwire):** Every file in the CIRISAgent distribution is SHA-256 hashed at build time and registered in CIRISRegistry as a manifest (plain JSON, not signed). At runtime, CIRISVerify hashes files on disk and compares. **Any modification whatsoever** — except `.env`, logs, and runtime data — is reported. Verify does not stop the agent; what follows is the agent's policy.
 
 **Hardware attestation:** Validates the execution environment via platform-specific secure hardware. Software-only environments are capped at COMMUNITY tier — like driving with a learner's permit.
 
@@ -99,7 +99,7 @@ An unlicensed community agent is like an uninsured driver — it can still opera
 
 ### 4. The DMV — Trust-Root Validation
 
-The DMV's authority comes from the HUMANITY_ACCORD holders. The binary carries the genesis bundle the three holders signed, and their key thumbprints; CIRISVerify reads that genesis against those thumbprints, checking each holder's ML-DSA-65-Ed25519 composite signature, so the trust root needs no network (CC 5.3.4). Each registry host is then asked for its copy of the statements, and each answer is read on its own: a host that is down or does not serve them takes nothing away. A second genesis signed by the same holders is a fork — a security alert, no trust root, and the agent enters restricted mode.
+The DMV's authority comes from the HUMANITY_ACCORD holders. The binary carries the genesis bundle the three holders signed, and their key thumbprints; CIRISVerify reads that genesis against those thumbprints, checking each holder's ML-DSA-65-Ed25519 composite signature, so the trust root needs no network (CC 5.3.4). Each registry host is then asked for its copy of the statements, and each answer is read on its own: a host that is down or does not serve them takes nothing away. A second genesis signed by the same holders is a fork — a security alert and no trust root: the status is `ErrorSourcesDisagree` with a critical disclosure (the Python client reports it as `LOCKDOWN_ATTACK_DETECTED`, 501).
 
 A licence is a cosigned `licensure:{authority}:v1` row (CC 4.4.3.34). CIRISVerify does not yet evaluate licensure rows, so every agent currently operates in community mode.
 
@@ -113,7 +113,10 @@ Every verification returns a `LicenseStatusResponse` containing:
 - **Capability grants** — What the license allows (if licensed)
 - **Hardware attestation** — Proof of hardware-rooted verification
 - **Source validation** — Per-host trust-root results and the selected root
-- **File integrity** — Result of Tripwire agent file check
+- **Runtime validation** — when the request names a running template or active actions
+- **Shutdown directive** — when one is pending for the deployment, or runtime validation finds a critical violation
+
+Agent file integrity and Level 1 are read by `run_attestation`, not by this response.
 
 ---
 
@@ -171,6 +174,7 @@ CIRISVerify includes a standalone CLI (`ciris-verify`) for running inspections m
 |---------|--------------|-------------|
 | `ciris-verify` | Show help | Read the DMV handbook |
 | `ciris-verify info` | Show system capabilities | Check what your car supports |
+| `ciris-verify attest` | Run the full attestation | Full DMV visit |
 | `ciris-verify self-check` | Verify binary integrity | Is this inspection station certified? |
 | `ciris-verify sources` | Read the baked trust root; report each host | Check the DMV's charter |
 | `ciris-verify function-check` | Verify FFI functions | Check individual inspection equipment |
@@ -178,30 +182,35 @@ CIRISVerify includes a standalone CLI (`ciris-verify`) for running inspections m
 | `ciris-verify audit-trail` | Verify audit log integrity | Review complete service history |
 | `ciris-verify list-manifests` | List available manifests | Check what records exist |
 
-### Attestation Measurements
+### Attestation Readings
 
-Verify carries measurements, not levels. The five attestation
-dimensions in `federation_provenance::dim` (FSD-002 §3.2):
+`run_attestation` (CLI `attest`) returns a `FullAttestationResult`. It carries
+one reading per check, and a `level` field computed from them:
 
-| Dimension | The Check | Car Analogy | CLI Command |
-|-----------|-----------|-------------|-------------|
-| `attestation:self_verify` | Binary + functions match registry manifest | Is this a real inspection station? | `self-check` |
-| `attestation:hardware` | Hardware-rooted key valid | Genuine VIN-locked tools | (in attest flow) |
-| `attestation:registry_consensus` | A trust root was selected (the baked genesis reads Valid under the baked holder thumbprints, and no source showed a fork) | The DMV's charter is genuine | `sources` |
-| `attestation:license_validity` | A licensure row is honoured (not emitted until the licensure gate exists) | Current driver's licence on file | (in attest flow) |
-| `attestation:agent_integrity` | Agent source-tree byte-equal vs manifest | Vehicle hasn't been modified since manufacture | `agent-files` |
+| Reading | The Check | Car Analogy | CLI Command |
+|---------|-----------|-------------|-------------|
+| `self_verification` | The running module's file and code in memory against its build manifest (Level 1) | Is this a real inspection station? | `self-check`, `function-check` |
+| `key_attestation`, `device_attestation` | Hardware-rooted key; Play Integrity / App Attest | Genuine VIN-locked tools | (in attest flow) |
+| `sources` | A trust root was selected (the baked genesis reads Valid under the baked holder thumbprints, and no source showed a fork) | The DMV's charter is genuine | `sources` |
+| (licence) | A licensure row is honoured (not evaluated yet, so every deployment is community) | Current driver's licence on file | (in attest flow) |
+| `module_integrity` | Agent files against the registered manifest | Vehicle hasn't been modified since manufacture | `agent-files` |
+| `audit_trail` | The audit log's hash chain and signatures | Complete service history | `audit-trail` |
 
-Each measurement is a `boolean-via-score` pass/fail with an attester.
-**Consumers compose tiers, ladders, verdicts from these data points;
-verify does not.** An L1-L5 ladder is consumer-side framing, not part of
-the wire shape.
+The dimension names for these families are in `federation_provenance::dim`
+(`attestation:self_verify`, `attestation:hardware_rooted`,
+`attestation:registry_consensus`, `attestation:license_validity`,
+`attestation:agent_integrity`); Verify emits no entries under them.
 
-**Critical**: If `attestation:self_verify` fails, every other
-measurement is UNRELIABLE — a compromised inspection station could lie
-about everything else. The recursive golden rule: the watchman submits
-to its own check first.
+`level` (0 to 5) and `level_pending` are a cascade over the readings: each
+level needs the one below it (see `CLAUDE.md`, "Attestation Levels"). The
+readings are carried beside it, and a consumer can compose its own policy from
+them.
 
-*Technical detail: See [Binary Self-Verification](./BINARY_SELF_VERIFICATION.md) for how `attestation:self_verify` works on each platform.*
+**Critical**: If `self_verification` fails, every other reading is
+UNRELIABLE — a compromised inspection station could lie about everything else.
+The recursive golden rule: the watchman submits to its own check first.
+
+*Technical detail: See [Binary Self-Verification](./BINARY_SELF_VERIFICATION.md) for how `self_verification` works on each platform.*
 
 ### Example Usage
 
@@ -227,8 +236,8 @@ ciris-verify agent-files --version 2.0.0 --agent-root /path/to/agent
 # Verify audit trail
 ciris-verify audit-trail --db-path /path/to/ciris_audit.db
 
-# JSON output for automation
-ciris-verify sources --format json
+# JSON output for automation (--format is an option of the top-level command)
+ciris-verify --format json sources
 ```
 
 ---
@@ -239,9 +248,9 @@ CIRISRegistry hosts three types of manifests — think of them as official DMV r
 
 ### 1. Binary Manifest — "Is This a Real Inspection Station?"
 
-SHA-256 fingerprints of CIRISVerify binaries for each platform. Used to verify the verifier itself (Level 1).
+SHA-256 fingerprints of CIRISVerify binaries for each platform. Used to verify the verifier itself (Level 1) when the host gives no build manifest of its own.
 
-**Known limitation (until edition 2).** The binary manifest is plain JSON fetched over TLS with the bundled web-PKI roots. It is not signed and no certificate is pinned, so whoever controls the registry host, or can present a web-PKI certificate for it, can serve a manifest that names a replaced binary. The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this; Level 1 will verify that record instead.
+**Known limitation.** The binary manifest is plain JSON fetched over TLS with the bundled web-PKI roots. It is not signed and no certificate is pinned, so whoever controls the registry host, or can present a web-PKI certificate for it, can serve a manifest that names a replaced binary. A host that gives verify its own `ciris-binary-manifest/1` blob and the standing of its row (`running_build::HostBuild`, 26.3.0) decides Level 1 from that and not from the registry; see [Binary Self-Verification](./BINARY_SELF_VERIFICATION.md).
 
 **Route**: `GET /v1/verify/binary-manifest/{version}`
 
@@ -260,7 +269,7 @@ SHA-256 fingerprints of CIRISVerify binaries for each platform. Used to verify t
 
 ### 2. File Manifest
 
-SHA-256 hashes of all CIRISAgent files for Tripwire-style verification.
+SHA-256 hashes of all CIRISAgent files for Tripwire-style verification. Plain JSON, not signed.
 
 **Route**: `GET /v1/builds/{version}`
 
@@ -282,7 +291,7 @@ SHA-256 hashes of all CIRISAgent files for Tripwire-style verification.
 
 ### 3. Function Manifest (Runtime)
 
-SHA-256 hashes of FFI export functions at the bytecode level, with hybrid signatures.
+SHA-256 hashes of FFI export functions at the bytecode level. The record carries a `signature` field, and nothing on the Level 1 path verifies it: the function manifest is read unsigned, like the binary manifest.
 
 **Route**: `GET /v1/verify/function-manifest/{version}/{target}`
 
@@ -312,11 +321,9 @@ SHA-256 hashes of FFI export functions at the bytecode level, with hybrid signat
 }
 ```
 
-**Security Properties**:
-- Hybrid signatures (Ed25519 + ML-DSA-65) for post-quantum security
-- PQC signature covers (manifest || classical_sig) - bound signature pattern
+**Properties**:
 - Opaque failure reporting (never reveals WHICH function failed)
-- Constant-time hash comparison
+- Each read is bounds-checked against the module's mapped image
 
 ---
 
@@ -372,27 +379,25 @@ ciris-verify audit-trail --db-path ./ciris_audit.db --portal-key-id "portal-key-
 
 ## Status Codes
 
-The `LicenseStatus` enum determines agent operating mode:
+The core `LicenseStatus` has nine values. The Python client maps each to a
+numbered `LicenseStatus` (`client.py`, `_RUST_STATUS_MAP`):
 
-| Code | Name | Meaning | Agent Mode |
-|------|------|---------|------------|
-| 100 | `LICENSED_PROFESSIONAL` | Valid professional license | Full licensed capabilities |
-| 101 | `LICENSED_PROFESSIONAL_GRACE` | License valid, in offline grace period | Licensed (time-limited) |
-| 200 | `UNLICENSED_COMMUNITY` | No license, verification succeeded | Community mode |
-| 201 | `UNLICENSED_COMMUNITY_OFFLINE` | No license, offline | Community mode |
-| 300 | `RESTRICTED_VERIFICATION_FAILED` | Verification failed | Restricted |
-| 301 | `RESTRICTED_SOURCES_DISAGREE` | Trust-root equivocation | Restricted |
-| 302 | `RESTRICTED_PARTIAL_AGREEMENT` | Root selected, some hosts failed or lag | Restricted |
-| 400 | `ERROR_BINARY_TAMPERED` | Binary integrity check failed | Error/degraded |
-| 401 | `ERROR_REVOKED` | License revoked | Error/degraded |
-| 402 | `ERROR_EXPIRED` | License expired | Error/degraded |
-| 403 | `ERROR_HARDWARE_MISMATCH` | Hardware changed since license | Error/degraded |
-| 404 | `ERROR_VERIFICATION_FAILED` | General verification failure | Error/degraded |
-| 405 | `ERROR_SOURCES_DISAGREE` | Trust-root equivocation (possible attack) | Error/degraded |
-| 500 | `LOCKDOWN_INTEGRITY_FAILURE` | Critical integrity failure | Lockdown |
-| 501 | `LOCKDOWN_ATTACK_DETECTED` | Attack pattern detected | Lockdown |
+| Core status (Rust) | Python | Code | When the engine returns it |
+|--------------------|--------|------|----------------------------|
+| `LicensedProfessional` | `LICENSED_PROFESSIONAL` | 100 | A professional licence is honoured. Not returned today: licensure rows are not evaluated |
+| `LicensedCommunityPlus` | `LICENSED_PROFESSIONAL_GRACE` | 101 | Not returned today |
+| `UnlicensedCommunity` | `UNLICENSED_COMMUNITY` | 200 | The normal answer: community mode, including every capped case (software-only key, VM or emulator, rooted device, debugger or hooks detected, failed agent-integrity check) |
+| `UnlicensedUnverified` | `RESTRICTED_VERIFICATION_FAILED` | 300 | A licence not yet valid. Not returned today |
+| `ErrorBinaryTampered` | `LOCKDOWN_INTEGRITY_FAILURE` | 500 | Not returned: an integrity failure degrades to community |
+| `ErrorSourcesDisagree` | `LOCKDOWN_ATTACK_DETECTED` | 501 | Trust-root fork: two Valid first bundles under the anchor; no trust root, critical disclosure |
+| `ErrorVerificationFailed` | `ERROR_VERIFICATION_FAILED` | 404 | No trust root selected, or the call timed out; community mode |
+| `ErrorLicenseRevoked` | `ERROR_REVOKED` | 401 | Not returned today |
+| `ErrorLicenseExpired` | `ERROR_EXPIRED` | 402 | A licence past expiry. Not returned today |
 
-**Fail-secure intent**: The system is designed to degrade to MORE restrictive modes on failure—though bugs may exist.
+The Python enum also defines 201, 301, 302, 400, 403 and 405; the client maps
+no core status to them.
+
+**Fail-secure intent**: The system is designed to degrade to MORE restrictive modes on failure—though bugs may exist. Verify returns the status; what an agent stops doing is the agent's policy.
 
 ---
 
@@ -635,29 +640,36 @@ from ciris_verify import CIRISVerify
 verifier = CIRISVerify()
 
 # Get wallet info (address, public key)
-wallet = verifier.get_wallet_info_sync()
+wallet = verifier.get_wallet_info()
 print(f"EVM Address: {wallet['evm_address']}")
 # Output: 0x1234...abcd (checksummed)
 
 # Sign a message hash
 message_hash = bytes.fromhex("a1b2c3..." * 8)  # 32 bytes
-signature = verifier.sign_secp256k1_sync(message_hash)
+signature = verifier.sign_secp256k1(message_hash)
 # Returns 65-byte signature (r || s || v)
 
 # Sign an EVM transaction
 tx_hash = bytes.fromhex("d4e5f6..." * 8)  # 32 bytes
 chain_id = 8453  # Base mainnet
-signature = verifier.sign_evm_transaction_sync(tx_hash, chain_id)
+signature = verifier.sign_evm_transaction(tx_hash, chain_id)
 # Returns signature with v = 27 or 28 (legacy format)
+
+# Sign a legacy transaction from its fields, with an EIP-155 v
+signed = verifier.sign_evm_transaction_fields(
+    nonce=0, gas_price=1_000_000_000, gas_limit=21_000,
+    value=10**15, chain_id=chain_id, to=bytes.fromhex("11" * 20),
+)
+# signed["raw_tx_hex"] is what you broadcast; signed["tx_hash_hex"] is the txid
 
 # Sign EIP-712 typed data
 domain_hash = bytes.fromhex("...")  # 32 bytes
 struct_hash = bytes.fromhex("...")  # 32 bytes
-signature = verifier.sign_typed_data_sync(domain_hash, struct_hash)
+signature = verifier.sign_typed_data(domain_hash, struct_hash)
 
 # Recover address from signature
-recovered = verifier.recover_evm_address_sync(message_hash, signature)
-assert recovered == wallet['evm_address']
+recovered = verifier.recover_evm_address(message_hash, signature)  # 20 bytes
+assert recovered == bytes.fromhex(wallet['evm_address'][2:])
 ```
 
 ### Hardware Binding
@@ -677,9 +689,9 @@ CIRISVerify validates that the CIRISAgent's Python files have not been tampered 
 
 ### How It Works
 
-1. **At build time**: A manifest is generated containing the SHA-256 hash of every file in the distribution (version 2.0.0+). CIRISRegistry stores these manifests per version.
-2. **At runtime**: CIRISVerify hashes files on disk and compares against the signed manifest.
-3. **Any mismatch = forced shutdown**: Modified files, missing files, or unexpected `.py` files all trigger immediate shutdown.
+1. **At build time**: A manifest is generated containing the SHA-256 hash of every file in the distribution (version 2.0.0+). CIRISRegistry stores these manifests per version, as plain JSON (not signed).
+2. **At runtime**: CIRISVerify hashes files on disk and compares against the manifest.
+3. **Any mismatch is reported**: Modified files, missing files, or unexpected `.py` files make the result fail. Verify does not stop the agent; acting on the result is the agent's policy.
 
 ### Check Modes
 
@@ -715,10 +727,23 @@ result = await verifier.check_agent_integrity(
 )
 
 if not result.integrity_valid:
-    # FORCED SHUTDOWN — agent files have been tampered with
+    # Agent files differ from the manifest: the agent's policy decides what follows
     print(f"Integrity failure: {result.failure_reason}")
     # failure_reason is one of: "modified", "missing", "unexpected", "manifest"
 ```
+
+### The edition-2 file-tree check
+
+`edition2::file_tree::check_file_tree` (26.1.0) compares the files under a
+directory with a `ciris-file-manifest/1` blob. It reads no network and no
+registry; whether the blob's row stands is read elsewhere and handed in with
+it. Each listed file is matched, missing, not a file, mismatched (size, then
+SHA-256) or unreadable, and every entry the blob does not list is reported,
+with no exemptions by name. `.pyc` files under `__pycache__` are counted apart
+(`unlisted_cache_files`) but still make the tree unequal. The verdict is
+`equal`, `not_equal` or `not_checked:{reason}`, and `not_checked` is never a
+pass. `TreeWalk::WholeRoot` walks every entry under the root;
+`TreeWalk::ListedDirectories` (a root shared with other trees, such as `site-packages`) walks only the top-level directories the list names.
 
 ---
 
@@ -756,7 +781,7 @@ In a persist-bearing stack:
 In a verify-only stack:
 
 - One process means one verify instance. No race.
-- Multiple processes (uncommon) means operator-managed serialization until v1.9 ships verify-side `flock` guards around mutation operations.
+- Multiple processes (uncommon) means operator-managed serialization: verify holds no file lock around key generation, deletion or stale-marker recovery.
 
 ### Same-alias rule (unchanged regardless of stack)
 
@@ -764,15 +789,9 @@ When multiple CIRIS primitives coexist on one host (in a persist-bearing stack, 
 
 The default alias is `ciris_verify_key` (per `KeyGenConfig::default()`). Override only if you have a deliberate reason.
 
-### Implication for the v2.0 daemon plan
+### No verify daemon
 
-The earlier v2.0 plan called for an out-of-process verify daemon to provide singleton semantics across multiple consumers. With persist as the interface, **the daemon is unnecessary**: persist's process *is* the singleton already. There's no second consumer to coordinate with because the design pattern is "go through persist."
-
-v2.0 work pivots to "formalize what's already structurally true" — possibly add runtime warnings if a process detects multiple verify Engines instantiated against the same alias (a hint that someone is bypassing persist when they shouldn't), and document persist's role explicitly in the API surface persist exposes.
-
-### v1.9 verify-side flock guards
-
-Still useful as defense-in-depth for verify-only multi-process stacks (the third row above). Lower priority than originally framed because the dominant production pattern doesn't need them. Implementation when prioritized: filesystem `flock` around `generate_key`, `delete_key`, and stale-marker recovery in `factory.rs` / `software.rs`. ~30 LoC.
+There is no out-of-process verify daemon. With persist as the interface, persist's process is the singleton: there is no second consumer to coordinate with, because the design pattern is "go through persist." For a verify-only multi-process stack (the third row above), the operator serializes key generation, deletion and stale-marker recovery, for example with a filesystem `flock`.
 
 ---
 
@@ -840,7 +859,11 @@ CIRISVerify/
 │   │   └── src/
 │   │       ├── bin/
 │   │       │   └── ciris_verify.rs  # CLI binary
-│   │       ├── engine.rs       # License engine + multi-source validation
+│   │       ├── engine.rs       # License engine
+│   │       ├── trust_root.rs   # Baked genesis trust root, per-host reading
+│   │       ├── validation.rs   # Trust-root selection over the hosts' reports
+│   │       ├── unified.rs      # Full attestation (run_attestation)
+│   │       ├── running_build.rs # Level 1 against a build manifest blob
 │   │       ├── registry.rs     # Registry client for manifests
 │   │       ├── audit.rs        # Audit trail verification
 │   │       ├── config.rs       # Infrastructure endpoints
@@ -873,8 +896,7 @@ CIRISVerify/
 ├── docs/
 │   ├── HOW_IT_WORKS.md         # This document
 │   ├── THREAT_MODEL.md         # Security threat analysis
-│   ├── REGISTRY_BINARY_MANIFEST.md    # Binary manifest spec
-│   └── REGISTRY_FUNCTION_MANIFEST_API.md  # Function manifest spec
+│   └── REGISTRY_BINARY_MANIFEST.md    # The registry manifest routes Level 1 falls back to
 ├── FSD/
 │   └── FSD-001_CIRISVERIFY_PROTOCOL.md  # Full specification
 └── scripts/

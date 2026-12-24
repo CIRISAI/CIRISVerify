@@ -1,27 +1,70 @@
-# Edition-2 row statement known answers
+# Edition-2 known answers
 
-`row_statements_v4.json` holds CC 2.6.1 row statements (CIRISConstitution rc20
-0c9e17c, the clean mesh; `manifests/signed_object_v2.cddl`), with its family
-cases read under CC's family model at the released tag v1.0-rc20 (d4bd2a6), for
-CIRISVerify#326, and two rc21 rulings (see [What changed from v3](#what-changed-from-v3)).
-`tests/edition2_row_vectors_v4.rs` replays it. It supersedes
-`row_statements_v3.json`, `row_statements_v2.json` (see [What changed from v2](#what-changed-from-v2)) and
-`row_statements_v1.json` (see [What changed from v1](#what-changed-from-v1)),
-which stay beside it byte for byte, with their generators, for the readers that
-pinned them; none is replayed.
-
-`gen_row_statements_v4.py` wrote v4 (`gen_row_statements_v3.py` v3,
-`gen_row_statements_v2.py` v2 and `gen_row_statements.py` v1) without
-verify's code. It has its own CBOR deterministic encoder (RFC 8949 §4.2.1,
-bytewise key order) and signs with the composite ML-DSA-65-Ed25519 through
-dilithium-py (FIPS 204, deterministic variant, the label as the ML-DSA context)
-and pyca/cryptography (Ed25519):
+Every file here was written by a generator beside it (or vendored, where the
+table says so) without verify's code: each generator has its own CBOR
+deterministic encoder (RFC 8949 §4.2.1, bytewise key order) and signs with the
+composite ML-DSA-65-Ed25519 through dilithium-py (FIPS 204, deterministic
+variant, the label as the ML-DSA context) and pyca/cryptography (Ed25519):
 
     pip install dilithium-py cryptography
-    python3 -I gen_row_statements_v4.py > row_statements_v4.json
-    python3 -I gen_row_statements_v3.py > row_statements_v3.json   # unchanged
-    python3 -I gen_row_statements_v2.py > row_statements_v2.json   # unchanged
-    python3 -I gen_row_statements.py > row_statements_v1.json      # unchanged
+    python3 -I gen_row_statements_v8.py --out .
+
+## Files and their replay
+
+A file marked "not replayed" is kept byte for byte for the readers that pinned
+it; its successor is the replayed one. Tests are under
+`src/ciris-verify-core/tests/`.
+
+| File | Generator | Replayed by |
+|---|---|---|
+| `row_statements_v8.json`, `row_statements_v8_refusals.json` | `gen_row_statements_v8.py` | `edition2_row_vectors_v8.rs` |
+| `row_statements_v1.json` … `_v7.json`, `_v5_refusals.json`, `_v7_refusals.json` | `gen_row_statements.py`, `_v2.py` … `_v7.py` | not replayed |
+| `key_of_iss_v5.json`, `key_of_iss_v5_1.json`, `key_of_iss_v5_2.json` (three parts of one set) | `gen_key_of_iss_v5.py` | `edition2_key_of_iss_vectors.rs` |
+| `key_of_iss_v1.json` … `_v4.json` | `gen_key_of_iss.py`, `_v2.py` … `_v4.py` | not replayed |
+| `key_of_iss_model.tsv` | CIRISConstitution's KeyOfIss model (`formal/key_of_iss`) | `edition2_key_of_iss_model.rs` |
+| `composer_v2.json` | `gen_composer_v2.py` | `edition2_composer_vectors.rs` |
+| `composer_v1.json` | `gen_composer_v1.py` | not replayed |
+| `conferral_end_v2.json` | `gen_conferral_end_v2.py` | `edition2_conferral_end_vectors.rs` |
+| `conferral_end_v1.json` | `gen_conferral_end_v1.py` | not replayed |
+| `group_id_v3.json` | `gen_group_id_v3.py` | `edition2_group_id_vectors.rs` |
+| `group_id_v1.json`, `group_id_v2.json` | `gen_group_id_v1.py`, `_v2.py` | not replayed |
+| `reply_shapes_v2.json` | `gen_reply_shapes_v2.py` | `edition2_reply_shapes_vectors.rs` |
+| `reply_shapes_v1.json` | `gen_reply_shapes_v1.py` | not replayed |
+| `window_rows_v1.json` | `gen_window_rows_v1.py` | `edition2_private_room_vectors.rs` |
+| `build_manifest/binary_manifest_v1_vectors.json` (+ `binary_manifest_v1.cddl`) | `build_manifest/gen_binary_manifest_v1.py` | `edition2_build_manifest_vectors.rs` |
+| `file_manifest/file_manifest_v1_vectors.json` (+ `file_manifest_v1.cddl`) | `file_manifest/gen_file_manifest_v1.py` | `edition2_file_manifest_vectors.rs` |
+| `build_standing/build_standing_v4.json`, `file_manifest_standing_v1.json` and every `build_standing_pool_*.json` | `build_standing/gen_build_standing_v4.py`, `gen_file_manifest_standing_v1.py` | `edition2_build_standing_vectors.rs` |
+| `build_standing/build_standing_v1.json` … `_v3.json` | `gen_build_standing_v1.py` … `_v3.py` | not replayed (their pool files are read beside v4's) |
+| `installer/*.json` | `installer/gen_installer_v1.py` | `edition2_installer_vectors.rs` (`pipeline_scopes_v1.json` and `installer_pool_v1.json` also by `edition2_build_standing_vectors.rs`) |
+| `kernel_cases/seats_minted*.json`, `keyview_minted*.json`, `persons_081_minted*.json`, `voices_minted*.json`, `minter_selftest_cases_minted*.json` with their `*_expected.txt` | `kernel_cases/mint_cases.py` over CIRISKernel's cases (`kernel_*.json`, `minter_selftest_cases.json`) | `edition2_kernel_cases_minted.rs` |
+| `kernel_cases/persons_minted*.json`, `persons_074_minted*.json` | `kernel_cases/mint_cases.py` | not replayed |
+| `receipts/receipts_v1.json`, `receipts_v2.json` | `receipts/gen_receipts.py`, `gen_receipts_v2.py` | `edition2_receipt_vectors.rs` |
+| `receipts/stream_heads_v1.json` | `receipts/gen_stream_heads.py` | `edition2_stream_head_vectors.rs` |
+| `room/private_room_v1.json`, `room/private_room_rows_v3.json` | `room/gen_private_room_v1.py`, `gen_private_room_v3.py` | `edition2_private_room_vectors.rs` |
+| `room/private_room_rows_v1.json`, `_v2.json` | `room/gen_private_room_v1.py`, `_v2.py` | not replayed |
+| `room/leaf_vouch_suites_v1.json` | `room/gen_leaf_vouch_suites_v1.py` | `edition2_leaf_vouch_suites_vectors.rs` |
+| `room/mls_welcome_v1.json` | `room/gen_mls_welcome_v1.py` | `edition2_mls_welcome_vectors.rs` |
+| `room/mls_xwing_derive_keypair_v1.json` | `room/gen_mls_xwing_derive_keypair_v1.py` | `edition2_mls_xwing_derive_vectors.rs` |
+| `room/chat_body_v1.json` | `room/gen_chat_body_v1.py` | `edition2_chat_body_vectors.rs` |
+| `room/kernel_room_keys.json` | vendored from CIRISKernel (af1cc43) | `edition2_kernel_room_keys.rs` |
+| `genesis/*` | see [`genesis/README.md`](genesis/README.md) | |
+
+Each test's module docs state what the file covers and which answers moved
+from its predecessor.
+
+## Row statements
+
+`row_statements_v8.json` (with its refusals in `row_statements_v8_refusals.json`)
+holds CC 2.6.1 row statements (`manifests/signed_object_v2.cddl`), with its
+family cases read under CC's family model at the released tag v1.0-rc20
+(d4bd2a6). It keeps v4's levels and sections, described below, and adds: the `group:roster` payload table
+and the derived group id (v5, CC rc22); two statements that differ only in their
+unprotected header (v6); every row stating its placement, `cohort_scope` with
+its group id, an accord row stating none, and a `key:record` or
+`identity:occurrence` that states none waiting on a genesis bundle that names
+it, `waiting:placement:<row id>` (v7, CIRISConstitution v1.0-rc23-pre12, CC 2.1,
+CC 2.6.1.11); and `mls = {gen, suite}` on every `group:roster` version (v8,
+CIRISConstitution rc23 977c8c46).
 
 Key `n` is ML-DSA-65 seed `[n]*32` and Ed25519 seed `[n+100]*32`; its `kid` is the
 RFC 9679 thumbprint of `{1: 7, 3: -70100, -1: pub}` and its `iss` the identity
@@ -29,7 +72,7 @@ reference of that thumbprint.
 
 ## Levels
 
-Every v4 case states the `level` it is read at:
+Every case states the `level` it is read at:
 
 - `statement`: `edition2::verify_row_statement`, no family model (`valid`,
   `refusals`; `key_directory` through a `KeyRecordDirectory`);
@@ -51,8 +94,8 @@ Every `valid` case is valid at both levels: its `family_vendored_expect` is
 
 Rc20 (the namespace registry vendored at `data/cc/namespace_registry.json`):
 
-- `valid`: four statements, each with its `kid`, `iss`, row id and statement id,
-  re-minted byte for byte by `edition2::sign_row_statement`:
+- `valid`: statements, each with its `kid`, `iss`, row id and statement id,
+  re-minted byte for byte by `edition2::sign_row_statement`. Among them:
   - `authored_score`: an authored scores row (`evidence:*`, authored in CC's
     model) signed by its author;
   - `counted_with_refs`: a counted row with `refs`, a salt, `nbf`/`exp` and both
@@ -190,36 +233,28 @@ v1 history: the 23.0.0 release shipped it with the first eight
 
 ## The key of `iss`
 
-`key_of_iss_v1.json` holds 23 cases of the key check in CC 2.6.1's
-verification order (rc20, CC 2.6.1.8 steps 6 to 8): a row statement's signing
-key must be a key of its CWT `iss`, the key `iss` names or one reached from it
-by rotation records (CC 2.6.1.7, CC 2.4.1.1, CC 3.1.3); otherwise
-`kid_not_of_iss`. Each case states its directory (`raw` keys, or `records`
-inserted in order into a key-record directory), its level and its outcome.
-`tests/edition2_key_of_iss_vectors.rs` replays it. `gen_key_of_iss.py` wrote it
-with the same independent encoder and signers:
+`key_of_iss_v5.json`, `key_of_iss_v5_1.json` and `key_of_iss_v5_2.json` are
+three parts of one set (each under 1000 KB), written by `gen_key_of_iss_v5.py`
+and replayed by `tests/edition2_key_of_iss_vectors.rs`. They hold the cases of
+the key check in CC 2.6.1's verification order (CC 2.6.1.8 step 8): a row
+statement's signing key must be a key of its CWT `iss`, by (a) the thumbprint
+inside `iss`, (b) a rotation chain, (c) a key the bundle in force seats, or (d)
+an admitted `identity:occurrence`; otherwise `kid_not_of_iss`. What is not held
+waits (a named record, a voice a rotation or an occurrence lacks, the bundle in
+force, the proof of a key nothing held disproves). The set also covers
+half-open coverage `[asserted_at, valid_until)`, step 4's
+`valid_until_not_after_asserted_at`, `location_proof` authored by its subject
+alone, and the placement rule (CC 2.1, CC 2.6.1.11): a key record or occurrence
+that states no `cohort_scope` waits on a genesis bundle that names it. Each
+case states its directory, its level and its outcome. v5's `evictions_hex` are
+carried and not read (an eviction is no input to step 8); the test records the
+one answer that moves (`occurrence_evicted`).
 
-    python3 -I gen_key_of_iss.py > key_of_iss_v1.json
+    python3 -I gen_key_of_iss_v5.py
 
-`key_of_iss_v3.json` is v2 with an occurrence key's proof of possession signed as itself (CIRISConstitution
-rc21 90d537b: way (a), `iss` the occurrence key, since it is not yet an occurrence; CC 3.3.6, 3.3.6.4),
-plus `possession_signed_as_identity` (v2's form, which waits on the key's own voice). 32 cases.
-`tests/edition2_key_of_iss_vectors_v3.rs` replays it; `gen_key_of_iss_v3.py` wrote it:
-
-    python3 -I gen_key_of_iss_v3.py > key_of_iss_v3.json
-
-`key_of_iss_v2.json` (no longer replayed) holds 31 cases of step 8 as CIRISConstitution v1.0-rc21-wire states it, and
-of step 4's end rule: the four ways a key is a key of `iss` ((a) the thumbprint inside `iss`,
-(b) a rotation chain, (c) a key the bundle in force seats, (d) an admitted `identity:occurrence`),
-Waiting on what is not held (a named record, a voice a rotation or an occurrence lacks, the bundle
-in force), half-open coverage `[asserted_at, valid_until)`, `valid_until_not_after_asserted_at`,
-the guard that never binds a machine's key under a person's identity, eviction, and
-`location_proof` authored by its subject alone. Each case states its directory: key records,
-admitted occurrences, evictions, the bundle in force's seats (`[issuer seed, seated key seed]`) and
-a pending bundle. `gen_key_of_iss_v2.py`
-(the v1 generator's helpers, copied; independent of verify) wrote it:
-
-    python3 -I gen_key_of_iss_v2.py > key_of_iss_v2.json
+`key_of_iss_v1.json` (`gen_key_of_iss.py`), `key_of_iss_v2.json`,
+`key_of_iss_v3.json` and `key_of_iss_v4.json` (`gen_key_of_iss_v2.py` … `_v4.py`)
+are not replayed: their rows state no `cohort_scope`.
 
 `key_of_iss_model.tsv` is the expected output of CIRISConstitution's KeyOfIss model
 (`formal/key_of_iss`, TLA+ and its Python twin); `tests/edition2_key_of_iss_model.rs` signs each

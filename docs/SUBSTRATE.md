@@ -18,8 +18,8 @@ where the conformance vectors are *authored*.
 - **Graceful reconstitution** — a witnessed, trust-anchored corpus re-establishes
   from any sufficient fragment.
 
-Several enforcement gates live where Verify already sits (hybrid verification,
-Merkle, threshold). An edge-produced object that violates a guardrail is *rejected
+Several enforcement gates live where Verify already sits (composite signature
+verification, Merkle). An edge-produced object that violates a guardrail is *rejected
 here*.
 
 ## The canonicalization boundary (the shared foundation)
@@ -46,6 +46,7 @@ wire-carried `verified` flag is forgeable and is never trusted.
 | `substrate::durable_storage` | durable storage: per-item replication and swarm rarity (CC 6.1.5; CEG §19.3) | retention respects revocation (revoked → descent below floor regardless of rarity); possession-bound (unverified claims can't force-evict); per-symbol integrity; `symbol_ids` sorted |
 | `substrate::alm` | ALM relay tree (CEG §19.4) | capacity authenticity (verify `SignedRelayCapacity` *before* scoring); bounded capacity score (anti-eclipse); deterministic integer-only snapshot canonicalizer; one signing preimage shared with CIRISEdge, pinned by a golden vector |
 | `substrate::av_chunk` | realtime A/V framing (CC 5.3.3) | `SealedAvChunk` header parse; the outer nonce; the inner nonce is the CC 5.3.3.1 STREAM nonce (`av_inner_nonce` → `ciris_crypto::stream_seal::stream_nonce`) |
+| `substrate::storage_contention` | storage contention (CC 6.1.5.2 §Q) | `StorageBudgetV1` (per-scope `budget_bytes` / `pin_reserve_bytes`, sorted `pinned_class`, `supersedes` only at a strictly higher `revision` from the same node) and `CorpusWantV1` (`admits` only a wanted `content_id` within `size_cap_bytes`); `self` / `family` scopes refused; structure checked, then the composite signature (`verify_storage_budget_v1`, `verify_corpus_want_v1`) |
 | `substrate::aggregation` | **noise floor / aggregation pyramid** (CC 6.1.2; CEG §19.7) | `AggregationMetaV1` PQC-mandatory ingest gate; `member_commitment` descent integrity (reuses the wholeness-witness Merkle verbatim); signed `n_eff` dominance gate; content-similarity multiplicity gate and `mass_commitment` (v3); `EjectionVerdict` tier-aware retirement (revoked → hard-delete, never tier-shed) |
 
 ## The noise floor and the aggregation pyramid (CC 6.1.2)
@@ -99,16 +100,26 @@ Verify verifies the aggregation-tier metadata that tags that pyramid:
 
 The vector family is the cross-impl byte-equality proof for these shapes:
 
-- **Witness / bootstrap / holding claim + compress request / A/V** — vectors in
-  `tests/vectors/substrate_v19/`, checked by `tests/conformance_vectors_v19.rs`,
-  reproduced byte-for-byte by both CIRISEdge and CIRISVerify. The holding-claim and
-  compress-request vector directories keep their vendored `fountain_*` names.
+- **Witness / bootstrap / holding claim + compress request** — vectors in
+  `tests/vectors/substrate_v19/` (`domain_separators.json`,
+  `merkle_root/`, `wholeness_witness/`, `signed_claim/`, `fountain_holding_claim/`,
+  `fountain_compress_request/`, `relay_capacity/`), checked by
+  `tests/conformance_vectors_v19.rs`, reproduced byte-for-byte by both CIRISEdge and
+  CIRISVerify. The holding-claim and compress-request vector directories keep their
+  vendored `fountain_*` names. There are no A/V vectors here.
 - **ALM relay capacity** — `relay_capacity/canonical_bytes.json`, derived from the
   layout independently of the Rust builder.
 - **Aggregation pyramid** — authored by CIRISVerify (`tests/vectors/substrate_v19_7/`,
   emit-or-verify in `tests/conformance_vectors_v19_7.rs`), reproduced by CIRISEdge.
   The v3 vector is internally reproducible: `n_eff` and `mass_commitment` recompute
   from its own published fields.
+- **Storage contention** — `storage_budget/` and `corpus_want/` in
+  `tests/vectors/substrate_v19_7/`, checked by the same `conformance_vectors_v19_7.rs`.
+- **Composite signatures** — `tests/vectors/substrate_composite/composite_signatures_v1.json`
+  (written by `gen.py` beside it without verify's code) signs each §19 / §19.7 golden
+  preimage under one composite key, with four refusals;
+  `tests/substrate_composite_vectors.rs` checks every case against
+  `substrate::verify_composite`.
 
 A wire-shape drift in either implementation fails the conformance suite.
 

@@ -8,8 +8,8 @@ and CC's answers of 2026-11-22 (§14). The build descriptor, the one manifest bl
 `projects` set are accepted by CC (2026-11-22); their text rides CC's next pre tag, with CC 3.1.2.1
 rewritten to the one standing act of §4.2. **Phase 1a (the blob codec) and Phase 1b (the standing
 walk) are built in 23.6.0**, the comparison of §4.5 in 26.2.0 (`running_build`), and Level 1 from the
-host's own manifest in 26.3.0; the rest of Phase 2 (host fetch and wiring, verify's own self-check on the row path, retiring the baked key) is
-not (§12).
+host's own manifest in 26.3.0, with the standing handed in by the host (§4.5). The baked build key
+was removed in 27.0.0. Verify's own self-check on the row path is not built (§12).
 
 **Cites:** CC 3.1.2.1 (the build-manifest Contribution), CC 3.1.3 (`key:record`), CC 3.2 (the
 owner-binding; T2 / T3, conferral and the un-trust lever), CC 4.2.1 (blessing a build pipeline),
@@ -18,8 +18,7 @@ CC 2.6.1.2 (sets), CC 2.6.1.9 (counted rows), CC 2.7.5 (named answers), CC 2.7.7
 CC 3.1.3.2 (contested replies), CC 5.3.2.11 (size, then digest), CC 5.3.4 (nothing a serving
 install signs on its own account is a root), CC 4.4.3.32 (the ladder is consumer composition).
 
-**Builds on:** FSD-001 (protocol, Level 1), FSD-006 (the manifest lifecycle; its §5 standing model
-and its Verify surfaces are the earlier form, removed in 23.3.3 and 23.4.0), FSD-007 (trusted
+**Builds on:** FSD-001 (protocol, Level 1), FSD-006 (the manifest lifecycle), FSD-007 (trusted
 time), CIRISKernel's two-standings model (fa1dc1d, §J), and the edition-2 readers in
 `src/ciris-verify-core/src/edition2/`.
 
@@ -39,9 +38,10 @@ the file is not one of its own artifacts (`registry::is_embedded_in_host`), and 
 `SelfVerificationResult.module_path`, `.embedded_in_host`, and `error = EMBEDDED_NO_MANIFEST`
 (`"embedded_in_host: no manifest for host binary"`, `src/ciris-verify-core/src/unified.rs`). That is
 not a pass. `unified.rs` computes `l1_pass = binary_valid && functions_valid`, every later level
-chains on the one below, and the attestation level of an embedded install is 0.
+chains on the one below, and the attestation level of an embedded install that hands in no host
+build (§4.5) is 0.
 
-It cannot pass on the current Level 1 path for three reasons.
+On the registry path it cannot pass, for three reasons.
 
 **Lookup.** Verify fetches `GET {registry}/v1/verify/binary-manifest/{version}?project={p}` and
 `GET {registry}/v1/verify/function-manifest/{version}/{target}?project={p}`
@@ -74,13 +74,14 @@ server on 2026-11-22, the final `_native*` files of the shipped `ciris-server` 0
 | win_amd64 | PE32+ DLL | 187.8 MB | 96 in the PE export table |
 | macosx x86_64 / arm64 | Mach-O | 132.5 / 115.3 MB | 96, each with an offset and a size (`ciris-manifest-tool list-functions` on the shipped files; the same 96 names on both) |
 
-Android carries 95 because `ciris_verify_tpm_attestation` is gated off there by design
-(`#[cfg(not(any(target_os = "android", target_os = "ios")))]` in the FFI: no TPM path on mobile).
+In that build Android carried 95 because the FFI's `ciris_verify_tpm_attestation` was gated off on
+mobile (no TPM path there); that function is not in the 27.x FFI.
 No function is internalized on any ELF, PE or Mach-O target, so generating the manifest from the
 final shipped file holds on all seven.
 
-**Where it can land.** No server route serves a build manifest yet, and nobody holds a pipeline
-grant. The 22.2.x LTS line is edition 1 (persist 61.x) and cannot serve edition-2 Contributions.
+**Where it can land.** `ciris-build-sign register-edition2` registers an edition-2 build row and its
+blob with a server 0.7.0 node (`POST /v1/builds`, `PUT /v1/builds/{row}/manifest`); whether a
+pipeline grant is held is outside this repository. The 22.2.x LTS line is edition 1 (persist 61.x) and cannot serve edition-2 Contributions.
 Host Level 1 is a persist v62 / server 0.6 feature. **An LTS embedded install stays at
 `embedded_in_host`, not a pass.**
 
@@ -96,9 +97,11 @@ Verify's bootstrap build key is gone (27.0.0); Phase 2 retires its registry JSON
 (§12).
 
 **P2. The reader evaluates standing.** Standing is "not a member the producer writes about itself"
-(CC 3.1.2.1), and nothing a serving install signs on its own account is a root (CC 5.3.4). Verify
-counts the grant itself, over signed statements, against the holders of the bundle the grant names.
-A `standing` member in any response is never read.
+(CC 3.1.2.1), and nothing a serving install signs on its own account is a root (CC 5.3.4). The
+standing is the reader's: either Verify's own walk (`edition2::build_standing::evaluate_build_standing`,
+which counts the grant over signed statements against the holders of the bundle the grant names) or
+the Kernel's verdict that the host hands in. Level 1 today uses the latter (§4.5). A `standing`
+member in any response is never read.
 
 **P3. A host cannot attest itself into a pass.** What the host says about itself (project,
 version) is a lookup key (§5). The pass is decided by the bytes of the file verify runs from, the
@@ -139,11 +142,11 @@ view is always reported beside the verdict (§7.5), so no pass is silent about i
 | 3 | Grant | `trust:confers:v1`, counted at a strict majority of the holders of the bundle in `refs.head` | accord holders (2 of 3) | 3.2 T2, 4.2.1, 4.5.5, 2.6.1.9 | `grant_counted`, `grant_confers_build`, `count::strict_majority` | built |
 | 4 | Acceptance | the owner's `membership:acceptance:v1`, `refs.answers` the grant, citing the binding | owner | 3.2 T3, 2.4.1.1, 3.1.3.2 | `read_answer`, `grant_in_force`, `count::conferral_in_force` | built |
 | 5 | Manifest blob | the final shipped file: binary hash, `functions_root`, optional table | CIRISServer CI | 5.3.2.11 | `edition2::build_manifest`, `ciris-manifest-tool generate-blob` | built |
-| 6 | Build row | `provenance:build_manifest:{target}:v1`, `build` descriptor, `refs.head`, `refs.also.stands_on` the acceptance | CIRISServer CI | 3.1.2.1, 2.4.1.1 | `read_build_row`, `check_blob` | reader built; producer is the server's |
+| 6 | Build row | `provenance:build_manifest:{target}:v1`, `build` descriptor, `refs.head`, `refs.also.stands_on` the acceptance | CIRISServer CI | 3.1.2.1, 2.4.1.1 | `read_build_row`, `check_blob` | reader built; producer `ciris-build-sign register-edition2`, run by the pipeline |
 | 7 | Ends and state | counted withdrawal of the grant; owner's withdrawal of the acceptance; withdrawn, superseded, equivocating build rows | holders, owner, pipeline | 2.4.1.1, 2.7.7 | `read_grant_withdrawal`, `read_reply_withdrawal`, `build_row_state` | built |
 | 8 | Fetch | the offline set from `GET /v1/provenance/build/{project}/{version}/{target}` | CIRISServer / CIRISEdge | 5.3.4 | route client | Phase 2 |
 | 9 | Compare | the running module's canonical hash and function hashes against the blob | host | — | `running_build::check_running_build` | built, 26.2.0; read by Level 1 from 26.3.0 |
-| 10 | Result | flat fields on `SelfVerificationResult`; `l1_pass` | host | 4.4.3.32 | `unified.rs` | Phase 2 |
+| 10 | Result | flat fields on `SelfVerificationResult`; `l1_pass` | host | 4.4.3.32 | `unified.rs` | host-build path built, 26.3.0 (`SelfVerificationResult.host_build`, `l1_pass`); the flat fields of §8 Phase 2 |
 | 11 | Present | the node's own `attestation:self_verify` citing the build row | the running node | 3.1.2.1 | — | not in this FSD |
 
 `edition2::build_standing::evaluate_build_standing` runs links 3 to 7 over link 1's directory and
@@ -284,7 +287,7 @@ on it (`waiting:row`). The binding's `sub` must be the grantee, which must be th
 ### 4.5 Comparison against the running module
 
 Built in 26.2.0 as `running_build::check_running_build(&BinaryManifest)` (`host` tier). It reads no
-row and no standing, and nothing in Level 1 calls it yet. It answers `equal`, `not_equal` or
+row and no standing. It answers `equal`, `not_equal` or
 `not_checked:{reason}`, with the file and the code apart:
 
 - the file is the one behind the module holding verify's code; where that file is not found, or was
@@ -305,15 +308,16 @@ host therefore needs no fetch, route client or owner-binding fold in Verify, and
 not needed on this path. What each half measures:
 
 
-- **Binary.** `registry::compute_self_hash` hashes the file `self_module_path` names with
-  `binary_format::canonical_binary_hash` (whole file on ELF and PE; the page-aligned `__TEXT` region
-  on Mach-O), compared in constant time with the blob's `binary_hash`.
-- **Functions.** `function_integrity::verify_functions` resolves the code base of the module holding
-  `self_code_address`, which for a host is the host's image. Every entry must match; the
-  opaque-failure rule of FSD-001 holds. The Android path still reads `text_section_offset`; the
-  blob's offsets are base-relative (§6), so that path moves to the Linux base resolution with it.
-- **iOS.** Function hashes do not survive App Store re-signing. The FFI's existing compensation
-  (App Attest standing in for function integrity at L1) is unchanged.
+- **Binary.** `binary_format::canonical_binary_hash` of the file behind the module that holds
+  verify's code, found by address (`registry::self_module_path`): the whole file on ELF and PE, the
+  page-aligned `__TEXT` region on Mach-O, compared with the blob's `binary_hash`.
+- **Functions.** Each entry of the blob's table, hashed as mapped at its base-relative offset (§6),
+  read only inside the module's own mapped image (on ELF the executable segment holding verify's
+  code, on Windows the module's committed readable pages, on macOS the image). Every entry must
+  match; the opaque-failure rule of FSD-001 holds. This path does not call
+  `function_integrity::verify_functions` and reads no `text_section_offset`.
+- **iOS.** The code is `not_checked:code_moved_by_platform`, so `functions_valid` is false on the
+  host-build path; nothing stands in for it there.
 
 ### 4.6 Presenting
 
@@ -324,6 +328,9 @@ carries the manifest blob's digest, and the named row is the Contribution's row 
 supplies the verified inputs (`manifest_row_id`, `manifest_hash`); the node signs.
 
 ## 5. How the host names itself (Phase 2)
+
+The 26.3.0 host-build path (§4.5) does not use this section: the host hands in its blob and the
+standing, so no lookup pair is configured. None of the names below exists in the code.
 
 **Configuration.** `VerifyConfig` gains `host: Option<HostIdentity>`, `HostIdentity { project:
 String, version: String }`, under the descriptor's rules (§4.4). `VerifyConfig.project` keeps naming
@@ -479,10 +486,14 @@ Waits (`waiting:{token+token}`, sorted, once each):
 
 ### 7.3 Vectors
 
-`src/ciris-verify-core/tests/vectors/edition2/build_standing/build_standing_v2.json` (120 cases,
-statement pools `build_standing_pool_v1_{0,1}.json` and `build_standing_pool_v2_0.json`) from
-`gen_build_standing_v2.py` (v1's case file is kept byte-identical and no longer replayed), independent of
-verify, over the v5 row-statement, binary-manifest and v6 genesis-bundle generators. Holders A, B,
+`src/ciris-verify-core/tests/vectors/edition2/build_standing/build_standing_v4.json` (130 cases)
+from `gen_build_standing_v4.py`, independent of verify, replayed by
+`tests/edition2_build_standing_vectors.rs` with the pool files of v1 to v4. v4 carries every v3 case
+with every row stating its placement, and adds the `placement_*` cases; the case files of v1, v2 and
+v3 are kept byte-identical and are not replayed. The same test replays
+`file_manifest_standing_v1.json` (`gen_file_manifest_standing_v1.py`): the file-tree manifest row
+(`evaluate_file_manifest_standing`) and the pipeline approval (`evaluate_approval_standing`). The
+description below is of the cases v2 introduced, which v4 carries. Holders A, B,
 C, D; pipeline P (`node`); owners O, O2 (`user`); a second machine key Q; a stranger X and an owner
 O3 with no key record. Its `kernel_counterparts` map ten cases to CIRISKernel's two-standings cases
 (fa1dc1d §J: `grant_ended`, `names_bundle_alone`, `names_the_binding`, `under_the_new_owner`,
@@ -556,9 +567,14 @@ bare lowercase hex: the walk's fields above, and `host_project_claimed` / `host_
 `functions_in_manifest`. `binary_hash` stays the measured hash and `expected_hash` becomes the
 blob's; `binary_version` and `target` stay verify's own.
 
+As built (26.3.0), the host-build path carries `SelfVerificationResult.host_build`
+(`running_build::HostBuildReading`); the fields above are not added.
+
 **`l1_pass`** stays `binary_valid && functions_valid`, for an embedded host and verify's own
-artifact alike: `binary_valid` iff the walk `stands` and the measured hash matches the blob;
-`functions_valid` iff `binary_valid` and every function matches. With no set for the host (and on
+artifact alike: `binary_valid` iff the row stands and the measured file matches the blob;
+`functions_valid` iff the row stands and every function matches. On the host-build path (26.3.0)
+"the row stands" is the host's `HostBuild.stands`, the Kernel's verdict; Verify's own walk would
+give the same answer from the rows. With no set for the host (and on
 every LTS install) an embedded install reports `embedded_in_host: true`, `error:
 EMBEDDED_NO_MANIFEST`; otherwise `error` names the walk's token. `embedded_in_host` stays a
 measurement of where verify runs and never implies a result.
@@ -589,7 +605,8 @@ it.
 | std | `BundleRoster::from_placement` over `edition2::genesis::GenesisPlacement` | built |
 | tool | `ciris-manifest-tool generate-blob` | built |
 | host | `running_build::check_running_build`: measuring the running module and comparing it with the blob | built, 26.2.0 |
-| host | route client; module measurement; owner-binding fold; cache (§10.1); config, FFI, Python, result assembly | Phase 2 |
+| host | `running_build::HostBuild` / `set_host_build`, `FullAttestationRequest.host_build`, `SelfVerificationResult.host_build`: Level 1 from a host's blob and the standing it hands in | built, 26.3.0 |
+| host | route client; owner-binding fold; cache (§10.1); config, result assembly for verify's own artifacts | Phase 2 |
 
 The pure tier reads no clock and does no I/O. Revocation of keys enters as the signed snapshot of
 #338 (`ceg-revocation-snapshot/2`); row withdrawals enter as rows (§7.5).
@@ -714,7 +731,8 @@ not a regression to unsigned trust.
 |---|---|---|
 | 1a | The blob codec `edition2::build_manifest` (encode, decode, the function-table root and generic Merkle tree), its CDDL and known answers for CC's `manifests/`, `ciris-manifest-tool generate-blob` | built, 23.6.0 |
 | 1b | The standing walk `edition2::build_standing`, the shared count `edition2::count`, the owner-binding and reply shapes in `family_shapes`, `also.stands_on` in `check_refs`; the independent vectors `build_standing_v1.json` and their replay | built, 23.6.0 |
-| 2 | Host fetch and wiring for **both** embedded hosts and verify's own artifacts: `HostIdentity`, `ciris_verify_init_with_config`, Python args, the route client, the owner-binding fold, module comparison (with the Android base change in `verify_functions`), the §8 fields, `l1_pass` in `unified.rs` and the FFI, the cache of §10.1; verify's pipeline key record and `release.yml` publishing edition-2 rows and blobs. Removed in the same release, a hard cut: `constructor::early_verify` and `bootstrap_keyset` (the baked build key), the registry JSON self-manifest reads for Level 1 and the old cache format. AV-5's Level 1 limitation closes | to come |
+| 2 (built) | Module comparison `running_build::check_running_build` (26.2.0). Level 1 for an embedded host from its own blob (26.3.0): `running_build::HostBuild` handed in through `set_host_build` or `FullAttestationRequest.host_build`, read into `SelfVerificationResult.host_build`; the standing is the Kernel's verdict the host hands in, so this path has no route client and no owner-binding fold in Verify. The baked build key and its start-up check removed (27.0.0) | built, 26.2.0 to 27.0.0 |
+| 2 (to come) | Verify's own artifacts on the row path: `HostIdentity`, `ciris_verify_init_with_config`, Python args, the route client, the owner-binding fold, the §8 fields, the cache of §10.1; verify's pipeline key record and `release.yml` publishing edition-2 rows and blobs; removing the registry JSON self-manifest reads for Level 1 and the old cache format. AV-5's Level 1 limitation closes | to come |
 
 **Ordering consequence.** From the Phase 2 release, no install passes Level 1 until both the counted
 grant and the published rows for that release exist (HB-15). The ceremony and the first rows come
@@ -770,9 +788,9 @@ Open: the new-owner decline of §7.6 is not written in CC.
 - **(b)** `release.yml` passes no `--filter` to `ciris-manifest-tool generate`; `ciris_verify_` is
   the tool's default.
 - **(c)** `holds_bytes:sha256:{prefix}` is retired in rc22; the holder directory is `custody:ack:v1`
-  (CC 3.1.3.3). FSD-006 stages 7 and 10 still name it.
-- **(d)** FSD-006 §5 / §6 take standing from the serving node's walk; CC 3.1.2.1 and CC 5.3.4 make the
-  reader evaluate it. This FSD replaces that model for Level 1.
+  (CC 3.1.3.3).
+- **(d)** CC 3.1.2.1 and CC 5.3.4 make the reader evaluate standing, never the serving node; FSD-006
+  §5 and §6 state that model, which this FSD uses for Level 1.
 - **(e)** `edition2::build_standing`'s module docs and `OwnerBinding`'s doc say verify has no
   edition-2 owner-binding reader; `read_owner_binding` reads the row (its shape through
   `check_owner_binding`). `grant_counted`'s doc names a `grant_no_voice` refusal that does not exist:

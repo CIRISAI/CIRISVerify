@@ -1,34 +1,42 @@
 # `ceg-genesis-bundle/2` known answers
 
-Three versions live here.
+## Files and their replay
 
-- **v3** (replayed): `genesis_bundles_v3.json` (the cases) and `pool_v3_0.json` .. `pool_v3_7.json` (the
-  statements they name), written by `gen_genesis_bundles_v3.py` against CIRISConstitution v1.0-rc21-wire e6fd7c6
-  (CC 2.6.1.11, CC 4.2.6, CC 4.2.2.1, CC 3.3.6.2, CC 3.2 T3, CC 5.3.4). `tests/genesis_bundle_v4_vectors.rs`
-  replays them through `ciris_verify_core::edition2::genesis::read_genesis_bundles`.
-- **v2** (kept byte-identical, no longer replayed): `genesis_bundles_v2.json` and `pool_v2_0.json` ..
-  `pool_v2_7.json`, written by `gen_genesis_bundles_v2.py` against rc20 64c5918. At v1.0-rc21-wire e6fd7c6 a seat's
-  binding is the seat's own `identity:occurrence`, checked by that family's payload rule as it is alone, with
-  `identity_key_id` = `occurrence_key_id` = the seat's identity reference and `device_class` `server`. None
-  of v2's bindings carries those members, so v2's valid bundles no longer verify.
-- **v1** (kept byte-identical, no longer replayed): `genesis_bundles_v1.json` and `pool_0.json` ..
-  `pool_3.json`, written by `gen_genesis_bundles.py` against rc20 ae09856. CC cites v1 at verify 1658f33. At
-  64c5918 a seat's binding must name its key record in `refs`, which none of v1's bindings does, so v1's
-  valid bundles no longer verify.
+Tests are under `src/ciris-verify-core/tests/`. A file marked "not replayed" is
+kept byte for byte for the readers that pinned it; its successor is the
+replayed one, and the test's module docs say which answers moved.
 
-Beside them, an additive set: `genesis_reseat_v2.json` (cases and their statements in one file), written by
-`gen_genesis_reseat_v2.py` over `gen_genesis_bundles_v3.py`'s machinery (loaded as a module, its own outputs
-sent to a throwaway directory) against v1.0-rc21-wire e6fd7c6 (CC 2.6.1.11, CC 2.6.1.7, CC 3.3.6.2), and replayed by
-`tests/genesis_reseat_v2_vectors.rs`. A later bundle over v3's `first_valid` (repeated as its first case)
-re-seats S1 at a new key S1N (Key 13): S1's new key record and its binding carry `iss` = `author` = S1's
-identity reference and are signed by S1N; the binding's `identity_key_id` and `occurrence_key_id` are S1's
-identity reference too, never S1N's. `reseat_seat_new_key` is Valid, S1 placed at S1N's key, record,
-binding and X-Wing keys; the same bundle with the binding signed by S1's previous key
-(`reseat_binding_signed_by_old_key`) or by an unrelated key U, Key 14 (`reseat_binding_signed_by_unrelated_key`)
-concludes nothing, `genesis_bundle_row_invalid` / `row_signer`; and with a binding whose `identity_key_id` and
-`occurrence_key_id` name S1N (`reseat_binding_names_new_key`), `genesis_bundle_row_invalid` / `row_invalid`.
-`genesis_reseat_v1.json` (`gen_genesis_reseat_v1.py`, rc20, over v2) stays byte-identical and is no longer
-replayed.
+| File | Generator | Replayed by |
+|---|---|---|
+| `genesis_bundles_v7.json`, `pool_v7_0.json` … `pool_v7_7.json` (142 cases) | `gen_genesis_bundles_v7.py` | `genesis_bundle_v6_vectors.rs` (`every_case_gives_its_verdict`, `cc_samples`) |
+| `genesis_join_v2.json`, `pool_join_v2_0.json` … `_3.json` | `gen_genesis_join_v2.py` | `genesis_bundle_v6_vectors.rs` (`join_cases`) |
+| `genesis_suites_v3.json`, `pool_suites_v3_0.json`, `_1.json` | `gen_genesis_suites_v3.py` | `genesis_bundle_v6_vectors.rs` (`suites_cases`) |
+| `genesis_suites_v1.json`, `pool_suites_v1.json` | `gen_genesis_suites_v1.py` | `genesis_bundle_v6_vectors.rs` (`suites_v1_under_three_member_rule`, which records the answers the three-member rule moves) |
+| `genesis_suites_v2.json`, `pool_suites_v2.json` | `gen_genesis_suites_v2.py` | digest pinned by `cc_pre11_rules.rs`; not replayed |
+| `genesis_holder_device_v2.json` | `gen_genesis_holder_device_v2.py` | `genesis_bundle_v6_vectors.rs` (`holder_device_cases`) |
+| `genesis_commitments_v2.json` | `gen_genesis_commitments_v2.py` | `genesis_bundle_v6_vectors.rs` (`recovery_commitment_cases`) |
+| `genesis_reseat_v5.json` | `gen_genesis_reseat_v5.py` | `genesis_reseat_v4_vectors.rs` |
+| `kernel_root_reader.json`, `kernel_root.json` | vendored from CIRISKernel | `edition2_root_fold_kernel.rs` |
+| `genesis_bundles_v1.json` … `_v6.json` with `pool_0.json` … `pool_3.json` and `pool_v2_*` … `pool_v6_*` | `gen_genesis_bundles.py`, `_v2.py` … `_v6.py` | not replayed |
+| `genesis_join_v1.json`, `pool_join_v1_*` | `gen_genesis_join_v1.py` | not replayed |
+| `genesis_holder_device_v1.json`, `genesis_commitments_v1.json` | `gen_genesis_holder_device_v1.py`, `gen_genesis_commitments_v1.py` | not replayed |
+| `genesis_reseat_v1.json` … `_v4.json` | `gen_genesis_reseat_v1.py` … `_v4.py` | not replayed |
+
+Some pool files of earlier versions are also read by other tests as a source
+of statements: `pool_0.json` … `pool_2.json` by `edition2_kernel_cases_minted.rs`,
+and `pool_v2_0.json`, `pool_v3_0.json`, `pool_v3_1.json` and `pool_v4_0.json`
+by `edition2_build_standing_vectors.rs` and `edition2_installer_vectors.rs`.
+
+`genesis_bundles_v7.json` is v6 with every row that only a later bundle names
+(an added holder's record, a recovery's two records, a rotated key's record)
+stating `cohort_scope` `federation` (CIRISConstitution v1.0-rc23-pre12 8bf8e0d;
+CC 2.1, CC 3.1); the rows a lineage's first bundle names may state none (CC
+2.6.1.11). v6 is v5 with the charter names of CIRISConstitution
+v1.0-rc22-pre2 (`transparency_services`, `receipt_quorum`,
+`receipt_cadence_secs`), and v5 is v4 with every bundle statement carrying a CWT
+`sub` equal to the payload's `family_key_id` (`statement_sub_not_family`).
+Versions 1 to 4 are described below. The holder-device, commitments, join,
+suites and reseat files are built over the bundle generator of their version.
 
 Each pool is split by the first hex digit of its keys so every file stays under the repository's 1000 KB
 limit.
@@ -39,14 +47,36 @@ X25519, X.509) and kyber-py (ML-KEM-768, so the seats' X-Wing keys are real keys
 expansion from the seeds the file states):
 
     pip install dilithium-py kyber-py cryptography
-    git -C /path/to/CIRISConstitution show v1.0-rc21-wire:tools/build_cc_signed_object_v2.py > /tmp/cc_tool.py
-    python3 -I gen_genesis_bundles_v3.py --cc /tmp/cc_tool.py --out .
-    python3 -I gen_genesis_reseat_v2.py --out .
+    git -C /path/to/CIRISConstitution show 8bf8e0d:tools/build_cc_signed_object_v2.py > /tmp/cc_tool.py
+    python3 -I gen_genesis_bundles_v7.py --cc /tmp/cc_tool.py --out .
+    python3 -I gen_genesis_join_v2.py --out .
+    python3 -I gen_genesis_suites_v3.py --out .
+    python3 -I gen_genesis_reseat_v5.py --out .
+    python3 -I gen_genesis_holder_device_v2.py > genesis_holder_device_v2.json
+    python3 -I gen_genesis_commitments_v2.py > genesis_commitments_v2.json
 
-With `--cc` the generator also loads CC's tool (at v1.0-rc21-wire e6fd7c6), embeds its broken samples, and runs CC's
+With `--cc` the bundle generator also loads CC's tool (v7: at v1.0-rc23-pre12 8bf8e0d), embeds its broken samples, and runs CC's
 reference bundle reader over every case it can model, writing its answer beside ours (`cc.reader`). Later
 bundles are read over the reference reader's own placement of their predecessor. Without `--cc` the `cc`
 section is absent and the Rust test's `cc_samples` fails, so regenerate with it.
+
+## A re-seated serve node (`genesis_reseat_v5.json`)
+
+A later bundle over `first_valid` (repeated as its first case) re-seats S1 at a
+new key S1N (Key 13): S1's new key record and its binding carry `iss` =
+`author` = S1's identity reference and are signed by S1N; the binding's
+`identity_key_id` and `occurrence_key_id` are S1's identity reference too,
+never S1N's. Both rows, named first by the later bundle, state `cohort_scope`
+`federation`. `reseat_seat_new_key` is Valid, S1 placed at S1N's key, record,
+binding and X-Wing keys. The same bundle with the binding signed by S1's
+previous key (`reseat_binding_signed_by_old_key`) or by an unrelated key U, Key
+14 (`reseat_binding_signed_by_unrelated_key`) concludes nothing,
+`genesis_bundle_row_invalid` / `row_signer`; with a binding whose
+`identity_key_id` and `occurrence_key_id` name S1N
+(`reseat_binding_names_new_key`), or with the new record or binding stating no
+placement (`reseat_seat_new_key_record_unplaced`,
+`reseat_seat_new_key_binding_unplaced`), `genesis_bundle_row_invalid` /
+`row_invalid`.
 
 ## Parties
 
@@ -75,7 +105,8 @@ recovery key; a recovery bundle names it in `cites` beside the holder's new sign
 
 ## Layout
 
-- `pool_v3_*.json`: every statement, by a 16-hex-digit prefix of its SHA-256; cases name statements from it.
+- `pool_v7_*.json` (and each earlier version's pools): every statement, by a 16-hex-digit prefix of its SHA-256;
+  cases name statements from it.
 - `seat_xwing`: each seat's two X-Wing public keys in full (placements carry their SHA-256).
 - `cases`: in order. Each has `statements`, `rows` (`{id, statement}`: the rows held, by row id), `anchor`
   (`{thumbprints}`, `{object_id}` or null), `predecessors` (`{case}`: the Valid placement of an earlier case,
@@ -195,8 +226,8 @@ extension (`1.3.6.1.4.1.41482.3.7`, a DER INTEGER) and eight first-bundle cases:
 
 The device is read only from a leaf that passed the custody gate. A leaf that names no device is not
 compared, because CC 4.2.3 binds only where a leaf names one. A serial extension that is present but is not one DER INTEGER fitting u32 is not read as naming no device: it fails the custody gate. The file has the v4 case file's shape,
-with its statements inline under `pool`. `holder_device_cases` in `tests/genesis_bundle_v4_vectors.rs`
-replays it.
+with its statements inline under `pool`. `genesis_holder_device_v2.json` carries the same cases over a
+later generator, and `holder_device_cases` in `tests/genesis_bundle_v6_vectors.rs` replays that file.
 
     python3 -I gen_genesis_holder_device_v1.py > genesis_holder_device_v1.json
 
@@ -213,8 +244,9 @@ every bundle, the first one included:
 CIRISServer's trust-root audit found the gap. It has 7 cases: a valid first bundle, three
 first-bundle refusals, a valid later bundle that moves a commitment to a fresh key, and two
 later-bundle refusals. A commitment hashes a key set, so a reader sees only an equal set;
-overlapping sets are for the ceremony to refuse when the bundle is minted. `recovery_commitment_cases`
-in `tests/genesis_bundle_v4_vectors.rs` replays it.
+overlapping sets are for the ceremony to refuse when the bundle is minted. `genesis_commitments_v2.json`
+carries the same cases over a later generator, and `recovery_commitment_cases` in
+`tests/genesis_bundle_v6_vectors.rs` replays that file.
 
 ## Version 4 (`genesis_bundles_v4.json`, `pool_v4_*.json`)
 
@@ -254,3 +286,9 @@ no bundle (its caller reports the node behind); a recovery that names suites is 
 
 `genesis_suites_v1.json` (any non-empty map, contents unread) stays byte-identical and is no longer replayed;
 `tests/genesis_bundle_v6_vectors.rs` records the six of its twelve answers the three-member rule moves.
+
+`genesis_suites_v3.json` (`gen_genesis_suites_v3.py`, over `gen_genesis_join_v2.py` and
+`gen_genesis_bundles_v7.py`) is v2 with every row only a later bundle names stating `cohort_scope`
+`federation`, and one new case (`recovery_adds_suites` with A's new record stating no placement concludes
+nothing, `row_invalid`): 31 cases, replayed by `suites_cases` in `tests/genesis_bundle_v6_vectors.rs`.
+`genesis_suites_v2.json` is not replayed; `tests/cc_pre11_rules.rs` pins its digest, which CC cites.

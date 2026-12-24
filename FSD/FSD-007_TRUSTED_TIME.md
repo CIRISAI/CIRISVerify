@@ -4,13 +4,14 @@
 component reads instead of its own clock. Tracks CIRIS Constitution 1.0-rc20: CC 2.6.7 (time and
 clocks), CC 4.2.1.1 (the halt fuse counts from receipt), CC 3.2 T4 / T4a (liveness is not validity;
 attaching is gated on witness freshness), CC 5.3.1 (witness cosignature `signed_at`), CC 5.3.6
-(`X-CEG-Server-Time`) and CC 5.3.6.1 (`CLOCK_SKEW_VIOLATION`). Nothing in it is implemented yet;
-§10 gives the phases, and Phase 0 (the halt fuse) ships first, in 23.5.0.
+(`X-CEG-Server-Time`) and CC 5.3.6.1 (`CLOCK_SKEW_VIOLATION`). Phase 0 (§3, the halt fuse) is
+implemented (23.5.0; §3.4 states what was built). Nothing else in it is implemented; §10 gives the
+phases.
 
 **Builds on:** FSD-001 (protocol), FSD-004 (the accord's "always lean toward firing" posture),
 FSD-005 (the halt latch), the host ABI `ciris:node@0.1.0` (`src/ciris-host-abi/wit/ciris-node.wit`,
-`interface clock`), and the public-instant types of the chrono replacement (POSIX milliseconds as
-`u64`; `Timestamp { secs, nanos }` for signed tree heads).
+`interface clock`), and the public instant type of the chrono replacement,
+`ciris_verify_core::utc::UtcDateTime` (23.4.1; also the type of `SignedTreeHead.timestamp`).
 
 **Replaces:** the CIRISAgent `TimeService`
 (`ciris_engine/logic/services/lifecycle/time/service.py`), whose clock and drift report the agent
@@ -101,13 +102,14 @@ the node's own clock and is the one no operator command moves.
    **zero** and records a tamper signal (§6.1) for the second case. An unknown gap only ever extends
    a halt.
 3. **The accumulator travels in the latch state the caller already keeps.** Verify is stateless
-   at the latch today: the host persists the latch JSON and passes it to every
-   `ciris_verify_accord_latch_*` call. Phase 0 keeps that: `elapsed_ms`, `m_prev` and `b_prev` ride
-   in that JSON, and verify itself reads the monotonic clock and boot identity on each call, so the
-   caller never supplies a time. The caller persists at every transition and at least every
-   `FUSE_CHECKPOINT_SECS` (60 s) while a lone halt is latched; a crash loses at most one interval,
-   which extends the halt. A caller able to edit that JSON could equally delete the halt, so Phase 0
-   adds no integrity claim over the state; sealing it through `SecureBlobStorage` is Phase 1.
+   at the latch today: the host persists the latch JSON and passes it to
+   `ciris_verify_accord_latch_status`. Phase 0 keeps that: each halt's `elapsed_ms` and the latch's
+   `checkpoint: {monotonic_ms, boot}` ride in that JSON, and verify itself reads the monotonic clock
+   and boot identity on each call, so the caller never supplies a time. The caller persists at every
+   transition and at least every 60 s while a lone halt is latched (a caller duty; verify has no
+   constant or timer for it); a crash loses at most one interval, which extends the halt. A caller
+   able to edit that JSON could equally delete the halt, so Phase 0 adds no integrity claim over
+   the state; sealing it through `SecureBlobStorage` is Phase 1.
 4. **Lost or old state extends; it never shortens.** A latch blob that is absent (`KeyNotFound`) or
    unreadable (`StorageFailed`) is read as no elapsed time. On start the host re-applies every
    accord row its store holds (`edition2::accord_halt` readings, then `apply_forward`), so a halt
@@ -143,6 +145,9 @@ honest lapse).
 Where the platform gives no boot identity, every process start is treated as a new boot (rule 2
 adds zero across it). `CLOCK_MONOTONIC` is not used on Linux: it stops during suspend.
 
+The table is the design. The clocks the 23.5.0 build reads (`FuseMeter`) are listed in §3.4 and
+differ on Android, Apple and Windows.
+
 ### 3.4 Shape changes (23.5.0, as built)
 
 - `LatchedHalt { halt_id, halt_row: Digest32, elapsed_ms: u64, received_wall_ms: Option<u64>,
@@ -169,8 +174,8 @@ adds zero across it). `CLOCK_MONOTONIC` is not used on Linux: it stops during su
   like any other replaced wire form (the 23.0.0 hard-cut rule; ruled 2026-11-21). A host that
   upgrades with a halt latched re-applies its held accord rows (§3.2 rule 4), which re-latches the
   halt with `elapsed_ms = 0`.
-- The latch module header cited `formal/accord_halt/AccordHaltFuse.tla`, which exists in neither
-  repository; it now cites CC's `AccordHaltRow.tla` and `AccordHaltReach.tla` and this section. CC
+- The latch module header cites CC's `AccordHaltRow.tla` and `AccordHaltReach.tla` and this
+  section; there is no `AccordHaltFuse.tla` in either repository. CC
   will add the fuse model to its `formal/` after the ceremony (the accumulator as a variable; no
   wall-clock action changes `paused`; no sequence of restarts lapses a lone halt before
   `halt_fuse_secs` of counted time). CC 4.2.1.1 carries the fuse sentence (CC `bab3653`).
@@ -189,14 +194,15 @@ All of §4 is `no_std` + `alloc` in `ciris-verify-core` (proposed module `time`)
 
 ### 4.1 Instants
 
-- `WallMs(u64)`: POSIX milliseconds, UTC. The public instant type of the chrono replacement. A
+- `WallMs(u64)`: POSIX milliseconds, UTC, converted from and to
+  `ciris_verify_core::utc::UtcDateTime`, the public instant type of the chrono replacement. A
   negative value (WIT `wall-ms` is `s64`) is refused at the boundary as `pre_epoch`.
 - `MonoUs(u64)`: a monotonic reading in microseconds, meaningful only against another reading of
   the same `Boot`.
 - `Boot([u8; 16])`: the boot identity of §3.3, or a fresh random value per process where none
   exists.
-- `Timestamp { secs, nanos }` (signed tree heads) converts to `WallMs` by truncation toward zero;
-  the conversion is the only place nanoseconds are dropped.
+- A `UtcDateTime` (for example a signed tree head's `timestamp`) converts to `WallMs` by
+  truncation toward zero; the conversion is the only place sub-millisecond digits are dropped.
 
 ### 4.2 Sample
 
@@ -643,10 +649,10 @@ host keeps returning the last Trusted `mid_ms` extrapolated, with a radius that 
 
 | Phase | Release | Scope |
 |---|---|---|
-| 0 | 23.5.0 | §3: halt fuse on accumulated monotonic time, carried in the caller's latch state; latch shape and FFI change (no caller time); agent act gate unchanged in shape; the TLA+ fuse model is CC's, after the ceremony |
-| 1 | 23.5 | §4 pure core (samples, Marzullo, state, helpers); OS clock and monotonic sources; §6.1 wall/monotonic, §6.2 high-water mark; TPM plugin ABI v4 (`read_clock`, NV counter) and §6.3; §7 report; FFI and Python surface; `stamp()`; agent `TimeService` replacement (P1 enforced: drift fabrication removed) |
-| 2 | 23.6 | Roughtime client with chaining and malfeasance proofs; baked Roughtime set (per Q3); §5.3 lower-bound samples from receipts, STHs, cosignatures and verified rows; persist switches its admission checks to the helpers; `halt_received_after` on trusted time |
-| 3 | 24.x | NTS-NTPv4 client; peer time and seat time once CC has the object (Q1, Q2); WIT 0.2.0 `clock-untrusted` |
+| 0 | 23.5.0 (shipped) | §3: halt fuse on accumulated monotonic time, carried in the caller's latch state; latch shape and FFI change (no caller time); agent act gate unchanged in shape; the TLA+ fuse model is CC's, after the ceremony |
+| 1 | unscheduled | §4 pure core (samples, Marzullo, state, helpers); OS clock and monotonic sources; §6.1 wall/monotonic, §6.2 high-water mark; TPM plugin ABI v4 (`read_clock`, NV counter) and §6.3; §7 report; FFI and Python surface; `stamp()`; agent `TimeService` replacement (P1 enforced: drift fabrication removed) |
+| 2 | unscheduled | Roughtime client with chaining and malfeasance proofs; baked Roughtime set (per Q3); §5.3 lower-bound samples from receipts, STHs, cosignatures and verified rows; persist switches its admission checks to the helpers; `halt_received_after` on trusted time |
+| 3 | unscheduled | NTS-NTPv4 client; peer time and seat time once CC has the object (Q1, Q2); WIT 0.2.0 `clock-untrusted` |
 
 Phase 0 depends on nothing else here. Phases 1 to 3 do not change the fuse.
 
