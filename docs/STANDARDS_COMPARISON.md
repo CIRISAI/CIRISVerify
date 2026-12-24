@@ -3,7 +3,8 @@
 **Version**: 3.0
 **Date**: 2026-08-06
 **Author**: CIRIS L3C
-**Baseline release**: v13.0.0
+**Baseline release**: v13.0.0 for the peer survey; the statements about
+CIRISVerify itself were corrected for v27.0.0 (2026-12-22)
 **Scope**: attestation verification, trust-anchor management, artifact integrity, hybrid PQC signing
 **Out of scope**: federated mesh transport — that is
 [CIRISEdge/docs/STANDARDS_COMPARISON.md](https://github.com/CIRISAI/CIRISEdge/blob/main/docs/STANDARDS_COMPARISON.md)'s
@@ -54,8 +55,8 @@ Sigstore), or a horizontally-sharded transparency log (use Trillian).
 
 | Area | Where verify sits |
 |---|---|
-| **CoTS (concise trust-anchor stores)** | **First Rust implementation.** A 2026-08-01 survey found none to adopt |
-| **Hybrid PQC signing** | **Ahead.** Day-one hybrid with bound signatures, where most peers are classical or mid-migration |
+| **CoTS (concise trust-anchor stores)** | **A data model in Rust, no codec.** A 2026-08-01 survey found no Rust one to adopt; `veraison/corim` (Go) carries the format |
+| **Hybrid PQC signing** | **Ahead.** Every signature is the ML-DSA-65-Ed25519 composite, where most peers are classical or mid-migration |
 | **Cross-platform device attestation** | **Parity, unusually unified.** Peers do one platform well; verify does four behind one store |
 | **Transparency log** | **Parity on algorithm, behind on scale.** RFC 6962-correct, hybrid-signed heads; not sharded |
 | **Selective disclosure** | **Parity.** SD-JWT salted-digest construction, correctly salted |
@@ -63,8 +64,8 @@ Sigstore), or a horizontally-sharded transparency log (use Trillian).
 | **Revocation** | **Absent everywhere.** Stated plainly rather than implied |
 | **TPM boot state (PCR quotes)** | **Absent.** Verify does device *identity*, not boot *state* |
 
-Two claims are made and defended below — first Rust CoTS, and a hybrid posture
-ahead of the field. Everything else is parity or a deficit, and the deficits
+One claim is made and defended below: a hybrid signature posture ahead of the
+field. Everything else is parity or a deficit, and the deficits
 are enumerated in Part VI.
 
 ---
@@ -80,8 +81,8 @@ CoSWID, CoTL, EAT.
 |---|---|---|
 | Shape | Services + Go/Rust libraries | Embeddable Rust library (+ C FFI, Python wheel) |
 | RATS coverage | CoRIM, CoMID, CoSWID, CoTL, EAT | **CoTS**, plus device-chain validators |
-| CoTS | **Not modeled** — `Azure/corim` states it is a separate draft; none of Veraison's seven Rust repos implement it | **Implemented** — the gap this fills |
-| Wire encoding | CBOR/COSE throughout | **Model only — no CBOR/COSE yet.** Verify's clearest deficit |
+| CoTS | `veraison/corim` (Go) has it; `Azure/corim` states it is a separate draft, and none of Veraison's Rust repositories did in the 2026-08-01 survey | The data model, tracking draft -02 (-03 is out) |
+| Wire encoding | CBOR/COSE throughout | CBOR/COSE for signed rows, receipts and disclosures; **none for the anchor store** |
 | PQC | Classical | Hybrid day-one |
 
 **Verdict: complementary, not competitive.** Verify's `trust_anchor_store` was
@@ -291,9 +292,11 @@ across Rust and Python.
 **The differentiator is posture, not primitive.** Most of the field is
 classical-with-a-migration-plan. Verify is hybrid on day one, specifically:
 
-- **Bound signatures.** `pqc_sig = Sign_PQC(data ‖ classical_sig)` — the PQC
-  signature covers the classical one, so an adversary who breaks Ed25519 cannot
-  strip or swap the classical half.
+- **One composite signature.** Rows, tree heads and receipts carry the
+  ML-DSA-65-Ed25519 composite of the IETF LAMPS draft (`ciris_crypto::composite`):
+  both halves sign one domain-separated representative and verify together, so
+  neither can be stripped, swapped or used alone. Its COSE algorithm id
+  (-70100) is a private value, not an IANA registration.
 - **Hybrid *required* at federation-tier gates.** A classical-only signature
   does not count at the admission boundary. Many hybrid deployments accept
   either half, which means a classical break silently suffices.
@@ -301,16 +304,12 @@ classical-with-a-migration-plan. Verify is hybrid on day one, specifically:
   process-global latch; keygen returns an error rather than drawing from a
   failed CSPRNG. Most libraries assume the OS RNG is fine and never check.
 
-**Standards alignment:** NIST FIPS 203/204, NSA CNSA 2.0 (which requires PQ
-signing for software and firmware *now* — software/firmware signing is the
-earliest CNSA 2.0 deadline, not the latest), RFC 9180 (HPKE), RFC 8785 (JCS),
-RFC 6962.
+**Standards alignment:** NIST FIPS 203/204, RFC 9180 (HPKE), RFC 9052 (COSE),
+RFC 6962, RFC 9162.
 
-| CNSA 2.0 capability | Support by | Verify |
-|---|---|---|
-| Software/firmware signing | Immediately | **Compliant, day one** |
-| Web/cloud services | 2025 | Tracking |
-| Traditional networking | 2026 | N/A |
+**Not CNSA 2.0.** CNSA 2.0 names ML-DSA-87 and ML-KEM-1024. CIRISVerify uses
+ML-DSA-65 and ML-KEM-768, so it does not meet that suite for any capability,
+whatever its timeline.
 
 ### 14. Hybrid key exchange
 
@@ -325,8 +324,8 @@ at the application layer for key grants.
 Deliberately narrow. Most of verify is a competent implementation of other
 people's standards, which is the correct default for security software.
 
-1. **First Rust CoTS implementation.** Survey of 2026-08-01: `Azure/corim`
-   explicitly does not model CoTS; none of Veraison's seven Rust repos do.
+1. **A Rust data model of CoTS.** The survey of 2026-08-01 found no other in
+   Rust. It has no codec, so it does not interoperate with stores that have one.
 2. **Doubly-constrained anchor resolution, fail-closed on omission.** An empty
    `purposes` or `environments` list matches **nothing**, never a wildcard.
    Reading omission as "applies to everything" is the failure a flat root list

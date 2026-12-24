@@ -857,7 +857,6 @@ CIRISVerify/
 │   │   └── src/
 │   │       ├── lib.rs          # FFI functions called by Python
 │   │       ├── android_sync.rs # Android-specific sync I/O
-│   │       └── constructor.rs  # Library constructors
 │   └── ciris-manifest-tool/    # Manifest generation tool
 │       └── src/
 │           ├── main.rs         # CLI for generating manifests

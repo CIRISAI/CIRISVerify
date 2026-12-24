@@ -946,11 +946,10 @@ fn step_8_occurrence_arms() {
     let first = occurrence(&a, &d, head, T0, None);
     // A live occurrence covering the instant binds the key.
     assert_eq!(step8(std::slice::from_ref(&first), T0 + 10), "valid");
-    // No occurrence held, and nothing held disproves: Waiting. (The device
-    // key's own record names its own identity, so held alone it is a record
-    // of another identity: kid_not_of_iss, as before.)
+    // No occurrence held, and nothing held disproves: Waiting, whether or not
+    // the device key's own record is held (it links the key to nothing).
     assert_eq!(step8_held(false, &[], T0 + 10), "waiting");
-    assert_eq!(step8(&[], T0 + 10), "kid_not_of_iss");
+    assert_eq!(step8(&[], T0 + 10), "waiting");
     // Held and not covering the statement, before or after its span: Waiting.
     assert_eq!(step8(std::slice::from_ref(&first), T0 - 10), "waiting");
     let ended = occurrence(&a, &d, head, T0, Some(T0 + 5));

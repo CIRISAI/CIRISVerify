@@ -291,69 +291,6 @@ pub struct StewardPublicKey {
     pub ml_dsa_65: &'static [u8],
 }
 
-/// Status of function integrity verification.
-///
-/// Per threat model Section 7, failures degrade to MORE restrictive modes.
-/// The client (CIRISAgent) decides what action to take based on this status.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum FunctionIntegrityStatus {
-    /// All functions verified successfully.
-    Verified,
-    /// Network/registry unavailable - could not fetch manifest.
-    Unavailable {
-        /// Description of why the manifest is unavailable.
-        reason: String,
-    },
-    /// Manifest signature failed verification.
-    SignatureInvalid,
-    /// One or more function hashes don't match (binary tampered).
-    Tampered,
-    /// No manifest found for this version/target.
-    NotFound,
-    /// Verification not yet attempted.
-    #[default]
-    Pending,
-}
-
-impl std::fmt::Display for FunctionIntegrityStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Verified => write!(f, "verified"),
-            Self::Unavailable { reason } => write!(f, "unavailable:{}", reason),
-            Self::SignatureInvalid => write!(f, "signature_invalid"),
-            Self::Tampered => write!(f, "tampered"),
-            Self::NotFound => write!(f, "not_found"),
-            Self::Pending => write!(f, "pending"),
-        }
-    }
-}
-
-/// Verify the hybrid signature on a function manifest.
-///
-/// Both the classical (Ed25519) and post-quantum (ML-DSA-65) signatures
-/// must verify for the manifest to be trusted. The PQC signature is bound
-/// to the classical signature (covers canonical_manifest || classical_sig).
-///
-/// # Arguments
-///
-/// * `manifest` - The function manifest to verify
-/// * `steward_pubkey` - The steward's public key pair
-///
-/// # Returns
-///
-/// `Ok(true)` if both signatures verify, `Ok(false)` if either fails,
-/// or an error if verification cannot be performed.
-pub fn verify_manifest_signature(
-    manifest: &FunctionManifest,
-    steward_pubkey: &StewardPublicKey,
-) -> Result<bool, crate::error::VerifyError> {
-    // Backwards-compatible wrapper: factor canonical_bytes() out and
-    // delegate to the primitive-agnostic helper. The v1.8 generic
-    // BuildManifest validator calls verify_hybrid_signature directly.
-    let canonical = manifest.canonical_bytes();
-    verify_hybrid_signature(&canonical, &manifest.signature, steward_pubkey)
-}
-
 /// Verify a hybrid Ed25519 + ML-DSA-65 signature over canonical bytes.
 ///
 /// Primitive-agnostic core of all CIRIS build-manifest signature

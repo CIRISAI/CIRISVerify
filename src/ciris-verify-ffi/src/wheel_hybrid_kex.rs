@@ -1,11 +1,9 @@
 //! Hybrid X25519 + ML-KEM-768 KEX — Python wheel surface
 //! (CIRISVerify#50).
 //!
-//! Exposes the v4.6.0 [`ciris_crypto::hybrid_kex`] primitives to
-//! cross-wheel callers (notably the `ciris-verify` PyPI wheel) so
-//! federation peers can drive harvest-now-decrypt-later-resistant
-//! handshakes from Python without reaching into the Rust crate
-//! directly.
+//! Exposes the responder's half of [`ciris_crypto::hybrid_kex`] to
+//! cross-wheel callers. The initiator's half and the classical exchange
+//! are Rust only.
 //!
 //! See [`ciris_crypto::hybrid_kex`] for protocol/algorithm details —
 //! this module is a stateless JSON-in/JSON-out marshalling seam over
@@ -13,23 +11,12 @@
 //!
 //! ## Wire shapes
 //!
-//! Hybrid initiate output:
-//! ```json
-//! {
-//!   "algorithm": "hybrid-x25519-mlkem768-hkdf-sha256-v1",
-//!   "x25519_ephemeral_pub": [..32 bytes..],
-//!   "mlkem768_ciphertext":  [..1088 bytes..],
-//!   "session_key":          [..32 bytes..]
-//! }
-//! ```
-//!
-//! Respond output (both modes):
+//! Output:
 //! ```json
 //! {"session_key": [..32 bytes..]}
 //! ```
 //!
-//! Error output (respond modes only — initiate cannot fail on adversary
-//! input):
+//! Error output:
 //! ```json
 //! {"error": {"code": "ALGORITHM_MISMATCH", "message": "..."}}
 //! ```
@@ -46,10 +33,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use ciris_crypto::hybrid_kex::{
-    initiate_classical, initiate_hybrid, respond_classical, respond_hybrid_with_public,
-    ClassicalHandshakeMsg, HybridHandshakeMsg, KexError,
-};
+use ciris_crypto::hybrid_kex::{respond_hybrid_with_public, HybridHandshakeMsg, KexError};
 
 use crate::CirisVerifyError;
 
@@ -120,76 +104,6 @@ fn kex_error_envelope(e: &KexError) -> serde_json::Value {
 // =============================================================================
 // Hybrid mode
 // =============================================================================
-
-/// Initiate side: hybrid X25519 + ML-KEM-768 KEX.
-///
-/// On success returns JSON:
-/// `{"algorithm", "x25519_ephemeral_pub", "mlkem768_ciphertext", "session_key"}`
-/// — all byte fields are JSON arrays of `u8`.
-///
-/// # Safety
-///
-/// `recipient_x25519_pub` MUST point to at least 32 bytes.
-/// `recipient_mlkem768_pub` MUST point to at least `recipient_mlkem768_pub_len`
-/// bytes. `result_out` and `result_len_out` MUST be valid out-pointers.
-#[no_mangle]
-pub unsafe extern "C" fn ciris_verify_kex_initiate_hybrid(
-    recipient_x25519_pub: *const u8,
-    recipient_mlkem768_pub: *const u8,
-    recipient_mlkem768_pub_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    wheel_guard!("ciris_verify_kex_initiate_hybrid", {
-        kex_initiate_hybrid_inner(
-            recipient_x25519_pub,
-            recipient_mlkem768_pub,
-            recipient_mlkem768_pub_len,
-            result_out,
-            result_len_out,
-        )
-    })
-}
-
-unsafe fn kex_initiate_hybrid_inner(
-    recipient_x25519_pub: *const u8,
-    recipient_mlkem768_pub: *const u8,
-    recipient_mlkem768_pub_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    if recipient_x25519_pub.is_null()
-        || recipient_mlkem768_pub.is_null()
-        || result_out.is_null()
-        || result_len_out.is_null()
-    {
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let x_pub_slice = std::slice::from_raw_parts(recipient_x25519_pub, 32);
-    let x_pub: [u8; 32] = match <[u8; 32]>::try_from(x_pub_slice) {
-        Ok(a) => a,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
-    let mlkem_pub = std::slice::from_raw_parts(recipient_mlkem768_pub, recipient_mlkem768_pub_len);
-
-    let (msg, session_key) = match initiate_hybrid(&x_pub, mlkem_pub) {
-        Ok(v) => v,
-        Err(_) => return CirisVerifyError::InternalError as i32,
-    };
-
-    let out = serde_json::json!({
-        "algorithm": msg.algorithm,
-        "x25519_ephemeral_pub": msg.x25519_ephemeral_pub.to_vec(),
-        "mlkem768_ciphertext": msg.mlkem768_ciphertext,
-        "session_key": session_key.to_vec(),
-    });
-    let bytes = match serde_json::to_vec(&out) {
-        Ok(b) => b,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    write_out_bytes(&bytes, result_out, result_len_out)
-}
 
 /// Respond side: hybrid X25519 + ML-KEM-768 KEX.
 ///
@@ -288,121 +202,6 @@ unsafe fn kex_respond_hybrid_with_public_inner(
 // Classical fallback mode
 // =============================================================================
 
-/// Initiate side: classical X25519-only KEX fallback.
-///
-/// On success returns JSON:
-/// `{"algorithm", "x25519_ephemeral_pub", "session_key"}`.
-///
-/// # Safety
-///
-/// `recipient_x25519_pub` MUST point to at least 32 bytes. Out-pointers
-/// MUST be valid.
-#[no_mangle]
-pub unsafe extern "C" fn ciris_verify_kex_initiate_classical(
-    recipient_x25519_pub: *const u8,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    wheel_guard!("ciris_verify_kex_initiate_classical", {
-        kex_initiate_classical_inner(recipient_x25519_pub, result_out, result_len_out)
-    })
-}
-
-unsafe fn kex_initiate_classical_inner(
-    recipient_x25519_pub: *const u8,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    if recipient_x25519_pub.is_null() || result_out.is_null() || result_len_out.is_null() {
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-    let x_pub_slice = std::slice::from_raw_parts(recipient_x25519_pub, 32);
-    let x_pub: [u8; 32] = match <[u8; 32]>::try_from(x_pub_slice) {
-        Ok(a) => a,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
-
-    let (msg, session_key) = match initiate_classical(&x_pub) {
-        Ok(v) => v,
-        Err(_) => return CirisVerifyError::InternalError as i32,
-    };
-    let out = serde_json::json!({
-        "algorithm": msg.algorithm,
-        "x25519_ephemeral_pub": msg.x25519_ephemeral_pub.to_vec(),
-        "session_key": session_key.to_vec(),
-    });
-    let bytes = match serde_json::to_vec(&out) {
-        Ok(b) => b,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    write_out_bytes(&bytes, result_out, result_len_out)
-}
-
-/// Respond side: classical X25519-only KEX fallback.
-///
-/// Returns `{"session_key": [..32 bytes..]}` on success, or
-/// `{"error": {"code", "message"}}` on `AlgorithmMismatch`.
-///
-/// # Safety
-///
-/// `recipient_x25519_priv` MUST point to at least 32 bytes. `msg_json`
-/// MUST point to at least `msg_json_len` bytes. Out-pointers MUST be
-/// valid.
-#[no_mangle]
-pub unsafe extern "C" fn ciris_verify_kex_respond_classical(
-    recipient_x25519_priv: *const u8,
-    msg_json: *const u8,
-    msg_json_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    wheel_guard!("ciris_verify_kex_respond_classical", {
-        kex_respond_classical_inner(
-            recipient_x25519_priv,
-            msg_json,
-            msg_json_len,
-            result_out,
-            result_len_out,
-        )
-    })
-}
-
-unsafe fn kex_respond_classical_inner(
-    recipient_x25519_priv: *const u8,
-    msg_json: *const u8,
-    msg_json_len: usize,
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    if recipient_x25519_priv.is_null()
-        || msg_json.is_null()
-        || result_out.is_null()
-        || result_len_out.is_null()
-    {
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-    let x_priv_slice = std::slice::from_raw_parts(recipient_x25519_priv, 32);
-    let x_priv: [u8; 32] = match <[u8; 32]>::try_from(x_priv_slice) {
-        Ok(a) => a,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
-    let msg_bytes = std::slice::from_raw_parts(msg_json, msg_json_len);
-    let msg: ClassicalHandshakeMsg = match serde_json::from_slice(msg_bytes) {
-        Ok(m) => m,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-
-    let envelope = match respond_classical(&x_priv, &msg) {
-        Ok(session_key) => serde_json::json!({"session_key": session_key.to_vec()}),
-        Err(e) => kex_error_envelope(&e),
-    };
-    let bytes = match serde_json::to_vec(&envelope) {
-        Ok(b) => b,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    write_out_bytes(&bytes, result_out, result_len_out)
-}
-
 // =============================================================================
 // Tests
 // =============================================================================
@@ -448,36 +247,13 @@ mod tests {
         let (rx_mlkem_sk, rx_mlkem_pk) =
             ciris_crypto::ml_kem::generate_keypair().expect("ml-kem keygen");
 
-        // --- Initiate side via FFI.
-        let mut init_out: *mut u8 = std::ptr::null_mut();
-        let mut init_len: usize = 0;
-        let rc = unsafe {
-            ciris_verify_kex_initiate_hybrid(
-                rx_x_pk.as_ptr(),
-                rx_mlkem_pk.as_ptr(),
-                rx_mlkem_pk.len(),
-                &mut init_out,
-                &mut init_len,
-            )
-        };
-        assert_eq!(rc, CirisVerifyError::Success as i32);
-        let init_json = unsafe { take_json(init_out, init_len) };
+        // --- The initiator, in Rust: the C surface has the responder only.
+        let (msg, init_session_key) =
+            ciris_crypto::hybrid_kex::initiate_hybrid(&rx_x_pk, &rx_mlkem_pk).unwrap();
 
-        assert_eq!(
-            init_json["algorithm"].as_str().unwrap(),
-            "hybrid-x25519-mlkem768-hkdf-sha256-v1"
-        );
-        let init_session_key = json_bytes(&init_json["session_key"]);
-        assert_eq!(init_session_key.len(), 32);
-
-        // Reconstruct the wire `HybridHandshakeMsg` JSON the responder
-        // expects (algorithm + x25519_ephemeral_pub + mlkem768_ciphertext).
-        let msg_for_responder = serde_json::json!({
-            "algorithm": init_json["algorithm"],
-            "x25519_ephemeral_pub": init_json["x25519_ephemeral_pub"],
-            "mlkem768_ciphertext": init_json["mlkem768_ciphertext"],
-        });
-        let msg_bytes = serde_json::to_vec(&msg_for_responder).unwrap();
+        let init_session_key = init_session_key.to_vec();
+        // The message as it goes over the wire.
+        let msg_bytes = serde_json::to_vec(&msg).unwrap();
 
         // --- Respond side via FFI.
         let mut resp_out: *mut u8 = std::ptr::null_mut();
@@ -518,25 +294,14 @@ mod tests {
         let (rx_x_sk, rx_x_pk) = ciris_crypto::x25519::generate_ephemeral_keypair().unwrap();
         let (rx_mlkem_sk, rx_mlkem_pk) = ciris_crypto::ml_kem::generate_keypair().unwrap();
 
-        let mut init_out: *mut u8 = std::ptr::null_mut();
-        let mut init_len: usize = 0;
-        let rc = unsafe {
-            ciris_verify_kex_initiate_hybrid(
-                rx_x_pk.as_ptr(),
-                rx_mlkem_pk.as_ptr(),
-                rx_mlkem_pk.len(),
-                &mut init_out,
-                &mut init_len,
-            )
-        };
-        assert_eq!(rc, CirisVerifyError::Success as i32);
-        let init_json = unsafe { take_json(init_out, init_len) };
+        let (msg, _init_session_key) =
+            ciris_crypto::hybrid_kex::initiate_hybrid(&rx_x_pk, &rx_mlkem_pk).unwrap();
 
         // Tamper algorithm field to the classical identifier.
         let msg_for_responder = serde_json::json!({
             "algorithm": "classical-x25519-hkdf-sha256-v1",
-            "x25519_ephemeral_pub": init_json["x25519_ephemeral_pub"],
-            "mlkem768_ciphertext": init_json["mlkem768_ciphertext"],
+            "x25519_ephemeral_pub": msg.x25519_ephemeral_pub,
+            "mlkem768_ciphertext": msg.mlkem768_ciphertext,
         });
         let msg_bytes = serde_json::to_vec(&msg_for_responder).unwrap();
 
@@ -563,48 +328,6 @@ mod tests {
         assert_eq!(err["code"].as_str().unwrap(), "ALGORITHM_MISMATCH");
     }
 
-    /// Classical fallback: end-to-end round-trip through the FFI.
-    #[test]
-    fn ffi_classical_round_trip_through_byte_path() {
-        let (rx_x_sk, rx_x_pk) = ciris_crypto::x25519::generate_ephemeral_keypair().unwrap();
-
-        let mut init_out: *mut u8 = std::ptr::null_mut();
-        let mut init_len: usize = 0;
-        let rc = unsafe {
-            ciris_verify_kex_initiate_classical(rx_x_pk.as_ptr(), &mut init_out, &mut init_len)
-        };
-        assert_eq!(rc, CirisVerifyError::Success as i32);
-        let init_json = unsafe { take_json(init_out, init_len) };
-        assert_eq!(
-            init_json["algorithm"].as_str().unwrap(),
-            "classical-x25519-hkdf-sha256-v1"
-        );
-        let init_session_key = json_bytes(&init_json["session_key"]);
-
-        let msg_for_responder = serde_json::json!({
-            "algorithm": init_json["algorithm"],
-            "x25519_ephemeral_pub": init_json["x25519_ephemeral_pub"],
-        });
-        let msg_bytes = serde_json::to_vec(&msg_for_responder).unwrap();
-
-        let mut resp_out: *mut u8 = std::ptr::null_mut();
-        let mut resp_len: usize = 0;
-        let rc = unsafe {
-            ciris_verify_kex_respond_classical(
-                rx_x_sk.as_ptr(),
-                msg_bytes.as_ptr(),
-                msg_bytes.len(),
-                &mut resp_out,
-                &mut resp_len,
-            )
-        };
-        assert_eq!(rc, CirisVerifyError::Success as i32);
-        let resp_json = unsafe { take_json(resp_out, resp_len) };
-        assert!(resp_json.get("error").is_none());
-        let resp_session_key = json_bytes(&resp_json["session_key"]);
-        assert_eq!(init_session_key, resp_session_key);
-    }
-
     /// Null-pointer inputs are rejected with `InvalidArgument`, NOT a
     /// crash. (FFI safety invariant.)
     #[test]
@@ -612,18 +335,18 @@ mod tests {
         let mut out: *mut u8 = std::ptr::null_mut();
         let mut len: usize = 0;
         let rc = unsafe {
-            ciris_verify_kex_initiate_hybrid(
+            ciris_verify_kex_respond_hybrid_with_public(
                 std::ptr::null(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
                 std::ptr::null(),
                 0,
                 &mut out,
                 &mut len,
             )
         };
-        assert_eq!(rc, CirisVerifyError::InvalidArgument as i32);
-
-        let rc =
-            unsafe { ciris_verify_kex_initiate_classical(std::ptr::null(), &mut out, &mut len) };
         assert_eq!(rc, CirisVerifyError::InvalidArgument as i32);
     }
 }

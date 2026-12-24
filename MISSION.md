@@ -6,7 +6,7 @@
 > file. Methodology: `~/CIRISAgent/FSD/MISSION_DRIVEN_DEVELOPMENT.md`
 > and the overview at [ciris.ai/mdd](https://ciris.ai/mdd).
 
-**Version**: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed; `QuorumPolicy`, `verify_quorum_policy` and `verify_founder_quorum` are removed, so the threshold verifier has one evaluator; the v4 GenesisBundle trust root is replaced by the baked edition-2 genesis (`trust_root`), and `accord_genesis`, `threshold` and `jcs` are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
+**Version**: 1.6 (2026-12-22, the removal pass for 27.0.0: §1.4 names the readings Verify gives today in place of the removed `AttestBundle` and `AttestationEntry` shapes, its rule unchanged; §1.5 anchors self-verification to `running_build::check_running_build`, since the start-up check against a baked build key is removed with that key; the anti-rollback entry names what enforces it, the baked genesis and the revocation bound of `edition2::keys`, in place of a revision guard that had no caller since 21.0.0; `bootstrap_stewards.json` and `BuildManifest::to_attestation_entries` leave the inventory. No mission claim changes). Earlier: 1.5 (2026-12-14, the earlier-form cut for 24.0.0: `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, so the transport-identity binding is read from the signed `identity:occurrence` row and Verify keeps no transport-epoch guard or enforcement policy; the `FederationKeyset` rotation primitive, `ceg_error` and the `holds_bytes` verifier are removed; `QuorumPolicy`, `verify_quorum_policy` and `verify_founder_quorum` are removed, so the threshold verifier has one evaluator; the v4 GenesisBundle trust root is replaced by the baked edition-2 genesis (`trust_root`), and `accord_genesis`, `threshold` and `jcs` are removed). Earlier: 1.4 (2026-11-20, v23.3.3: the earlier-form accord surfaces are removed — `humanity_accord`, `accord_live_quorum`, the `accord_genesis` roster-change and co-sign producers, the pair-signed custody bundle, the fixed `quorum:2/3` constants and the WebAuthn presence verifier; the accord is read on edition 2 by `edition2::genesis`, `edition2::accord_halt` and `HaltLatch::apply_forward`, and custody by `verify_yubikey_piv_attestation`). Earlier: 1.3 (2026-11-15, v23.0.0: the accord roster change in CIRISPersist's shape, CC 3.2 T6)
 **Status**: Active — tracking `main` at v6.11.0. v1.2 adds the HUMANITY_ACCORD
 kill-switch as a first-class mission pillar (§1.7) — the most direct realization
 of the Accord's halt mandate, which had grown from a one-line M-of-N use to a
@@ -143,26 +143,15 @@ federation-wide:
 > the trust axis. (See CIRISVerify#27 / #28; inherited from the
 > CIRISNodeCore trust model.)
 
-**Made structural in v3.2.0; consumer-facing in v3.6.0; wire-string
-numbering dropped in v3.7.0.** The `federation_provenance`
-scalar-attestation surface (`src/ciris-verify-core/src/federation_provenance.rs`,
-FSD-002 §3.2) turns the invariant from a documented bound into a wire
-shape: verify emits a list of `AttestationEntry { dimension, score,
-attester, source_ref }` triples and **does not compose a verdict** —
-the response carries measurements only. The `AttestBundle` projection
-(`src/ciris-verify-core/src/attest_bundle.rs`, v3.6.0) names each
-measurement for what it is (`self_verification`,
-`hardware_attestation`, `registry_consensus`, `license_validity`,
-`agent_integrity`, plus `provenance` / `hardware_custody` /
-`transparency_log` / `cert_validity` / `rollback_detected`). v3.7.0
-also dropped the L1-L5 numbering from the dimension wire strings
-themselves (`attestation:l1:self_verify` → `attestation:self_verify`,
-etc.) — the ladder concept was consumer-side framing baked into
-verify's wire shape, and it had to go. **No L1/L2/L3/L4/L5 anything
-in verify's response.** Tier / level / ladder mapping is the
-consumer's policy. A new response shape that emits a verdict, a
-tier, or a level from verify-side state fails review on mission
-grounds.
+**In the response shape.** Verify's readings say what was measured and
+under what name: `edition2::file_tree::FileTreeReading` and
+`running_build::RunningBuildReading` carry counts and an
+`equal` / `not_equal` / `not_checked` comparison, and the dimensions of the
+attestation families (`attestation:self_verify`, `attestation:agent_integrity`
+and the rest, `federation_provenance::dim`) carry no rung. **No L1/L2/L3/L4/L5
+anything in verify's response.** Tier / level / ladder mapping is the
+consumer's policy. A new response shape that emits a verdict, a tier, or a
+level from verify-side state fails review on mission grounds.
 
 ### 1.5 Recursive golden rule — the watchman submits to its own check
 
@@ -170,9 +159,8 @@ The verifier must itself be verifiable. CIRISVerify's
 **`attestation:self_verify` measurement** ("who watches the
 watchmen", `CLAUDE.md` §Attestation Measurements) is the recursive
 golden rule in this domain: the running CIRISVerify binary attests
-*itself* against its registered function manifest before it attests
-anything else
-(`src/ciris-verify-ffi/src/constructor.rs::run_verification`,
+*itself* against its own build manifest before it attests anything else
+(`src/ciris-verify-core/src/running_build.rs::check_running_build`,
 `src/ciris-verify-core/src/security/function_integrity.rs::verify_functions`).
 **If `self_verify` fails, every other measurement is UNRELIABLE** —
 a compromised watchman could lie about everything else, so it is not
@@ -361,9 +349,6 @@ peer claims something an entity never said.
   `0x01`); enum fields hash as explicit `u8` wire tags, never `Debug`
   strings (a variant rename must not silently rewrite a leaf hash).
 - **`CanonicalBuild`** — the per-target build wire contract.
-- **`bootstrap_stewards.json`** (`src/ciris-verify-ffi/data/`) — the
-  packaged keyset of bootstrap-trusted steward pubkeys, schema
-  `bootstrap_keyset/v1.json`, embedded via `include_bytes!`.
 - **Accord invocation + lifecycle rows** (`edition2/accord_halt.rs`) — on
   edition 2 the kind is the row's family (COSE header -70002) and the row id
   reads it, so a `notify`/`drill` statement can never verify as a
@@ -389,15 +374,9 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   measurement-named (§1.4). `CLAUDE.md` §Attestation Levels still
   documents the historical L1–L5 ladder for operator reference — that
   ladder is internal mnemonic, not an output structure.
-- **`AttestBundle` projection** (v3.6.0,
-  `src/ciris-verify-core/src/attest_bundle.rs`) — pure regrouping of
-  `FederationProvenance` into named measurement fields for downstream
-  UI / scoring consumers. No new verification, no policy. Stateless
-  C FFI + Python wrapper (`attest_bundle_from_attestation`).
-- **`federation_provenance` scalar-attestation surface** (v3.2.0,
-  `federation_provenance.rs`) — twelve owned dimensions, the wire
-  carrier verify uses to state what it measured. The structural
-  enforcement of §1.4.
+- **The dimension registry** (`federation_provenance::dim`): the
+  attestation families Verify names, each with its owner, version and consent
+  disposition.
 - **`verify_tree`** (`src/ciris-verify-core/src/tree_verify.rs`) —
   Algorithm A: walks a source tree byte-for-byte against its registered
   manifest, the runtime integrity check downstream consumers reach
@@ -423,16 +402,11 @@ discipline is enforced by known-answer tests (NIST GCM vectors in
   - `edition2/accord_halt.rs` + `accord_halt_latch.rs` — the halt, confirm
     and resume rows and the latch; `edition2/genesis.rs` — roster changes and
     holder recovery as later bundles (FSD-004).
-- **`BuildManifest::to_attestation_entries`** (v3.4.0,
-  `src/ciris-verify-core/src/security/build_manifest.rs`) — emits the
-  `provenance:build_manifest:{target}` PASS entry after
-  `verify_build_manifest` returns `Ok`. Per-primitive build provenance
-  becomes a federation-wide attestation.
-- **Anti-rollback** — `engine.rs` rejects any decrease in the
-  revocation revision (`VerifyError::RollbackDetected`,
-  `error.rs`); a revoked license cannot be replayed as valid. The
-  `rollback_detected:{revision_field}` dimension is the one
-  negative-polarity entry in the namespace (FSD-002 §3.2).
+- **Anti-rollback** — the trust root cannot be rolled back, since the genesis
+  is baked into the binary (`trust_root.rs`), and a key's own revocation bound
+  is only ever lowered (`edition2::keys`, CC 2.4.1.1). The
+  `rollback_detected:{revision_field}` dimension is the one negative-polarity
+  entry in the namespace.
 - **Transparency log** (`transparency.rs`) — append-only RFC 6962
   Merkle tree; O(1) root, O(log N) inclusion/consistency proofs;
   hybrid-signed tree heads. Witness cosigning receiver shipped v2.12.0
@@ -521,15 +495,6 @@ CIRISVerify does not stand alone. The authoritative federation map is
   and the enforcement-capable verify path (#28) are removed from Verify;
   refusing a stale occurrence and enforcing the binding on send are the
   admitting store's and the transport's.
-- **The v3.x scalar-attestation surface** is shipped: M-of-N threshold
-  verifier (#31 Part A, v3.1.0), `federation_provenance` carrier (#33,
-  v3.2.0), per-source `to_attestation_entries` emitters on Play
-  Integrity / App Attest / TPM 2.0 (#34, v3.3.0) and on
-  `BuildManifest` (#35, v3.4.0), measurement-shaped `AttestBundle`
-  projection + FFI + Python wrapper (#36, v3.6.0). CIRISPersist#108
-  (`persist_row_hash` on federation rows) closed same-day in persist
-  v2.6.0; `FederationProvenance::persist_row_hash` populates from
-  production reads.
 - **CEG 0.2 conformance landed v4.0.0** (#38): §5.2 mechanism-only
   wire strings; §0.5/§0.6 canonicalization discipline on
   `SkillImportManifest` + `steward_key`; §10.0.1 typed error envelope

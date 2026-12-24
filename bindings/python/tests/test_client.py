@@ -397,10 +397,7 @@ class TestVerifyTreeFFI:
         doesn't exist. Walk must succeed (total_hash populated), registry
         compare must fail with a 404 surfaced via registry_error.
 
-        CIRIS_SKIP_EARLY_VERIFY skips the .init_array constructor's
-        network fetch which can hang on dlopen() in dev environments.
         """
-        monkeypatch.setenv("CIRIS_SKIP_EARLY_VERIFY", "1")
 
         (tmp_path / "pkg").mkdir()
         (tmp_path / "pkg" / "a.py").write_text("# hi\n")
@@ -431,7 +428,6 @@ class TestVerifyTreeFFI:
     def test_request_round_trip_through_ffi(self, lib_present, tmp_path, monkeypatch):
         """The FFI echoes project + binary_version in the result. Locks
         the wire-format keys so a Rust-side rename would break this."""
-        monkeypatch.setenv("CIRIS_SKIP_EARLY_VERIFY", "1")
 
         (tmp_path / "x.py").write_text("x\n")
 

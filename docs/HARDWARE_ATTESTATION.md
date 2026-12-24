@@ -42,6 +42,27 @@ combines them: `hardware_type()` declares the *class*,
 proves the class claim. Policy = `(hardware_type matches my requirement)
 AND (attestation chain validates per my requirement)`.
 
+## macOS: when the Secure Enclave is out of reach
+
+A Mac that has a Secure Enclave can still leave a key outside it. The Enclave
+serves only a process that is code-signed and carries a keychain entitlement
+(`com.apple.application-identifier` or a keychain access group), which in
+practice means a process started from a signed app bundle. A plain command-line
+process, `python -m …` or a bare binary, has neither and cannot reach it. macOS
+answers `errSecMissingEntitlement` (-34018).
+
+What the keyring does then: it makes a P-256 key in the login keychain and
+wraps the seed with that. The key works, and its custody is software grade:
+
+- `is_hardware_backed()` is `false` and the hardware type is not reported as
+  Enclave-held;
+- one warning is logged, with `custody = "KEYCHAIN_FALLBACK"`, that names the
+  entitlement as the cause. It is logged on that error and on no other.
+
+To hold a key in the Enclave, the app that starts the node has to sign it and
+give it the entitlement. That is the packaging's work and not the library's
+(CIRISVerify#145).
+
 ## The hardware-class taxonomy
 
 [`HardwareType`](../src/ciris-keyring/src/types.rs) — twelve variants,
@@ -212,7 +233,7 @@ environment together):
 | YubiKey PIV | `accord_custody_attestation::verify_yubikey_piv_attestation` | attested key = holder Ed25519; FIPS + touch policy |
 
 A store miss returns `Ok(None)` — no hardware evidence, never a refusal.
-No validator checks revocation. The `play_integrity` / `tpm_attest` /
+No validator checks revocation. The `play_integrity` /
 `app_attest` modules are request/response types for the registry's
 attestation endpoints; their verdicts are an online third party's and are
 advisory, not an admission gate.
@@ -225,4 +246,4 @@ advisory, not an admission gate.
 - [`src/ciris-keyring/src/signer.rs`](../src/ciris-keyring/src/signer.rs) — `HardwareSigner`
 - [`src/ciris-verify-core/src/types.rs`](../src/ciris-verify-core/src/types.rs) — `AttestationProof`
 - [`src/ciris-verify-core/src/device_attestation.rs`](../src/ciris-verify-core/src/device_attestation.rs) — local chain validators
-- [`src/ciris-verify-core/src/play_integrity.rs`](../src/ciris-verify-core/src/play_integrity.rs), [`tpm_attest.rs`](../src/ciris-verify-core/src/tpm_attest.rs), [`app_attest.rs`](../src/ciris-verify-core/src/app_attest.rs) — registry-side verify request/response types
+- [`src/ciris-verify-core/src/play_integrity.rs`](../src/ciris-verify-core/src/play_integrity.rs), [`app_attest.rs`](../src/ciris-verify-core/src/app_attest.rs) — registry-side verify request/response types

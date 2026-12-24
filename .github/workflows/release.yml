@@ -1146,7 +1146,7 @@ jobs:
           # Map artifact paths to targets
           # Target names must match what CIRISVerify's detect_target() returns at runtime
           # Desktop/iOS: Rust target triples
-          # Android: ABI names (android-arm64-v8a, etc.) - see constructor.rs:308-315
+          # Android: ABI names (android-arm64-v8a, etc.) - see registry::current_target
           declare -A TARGET_MAP=(
             ["release/x86_64-unknown-linux-gnu/libciris_verify_ffi.so"]="x86_64-unknown-linux-gnu"
             ["release/aarch64-unknown-linux-gnu/libciris_verify_ffi.so"]="aarch64-unknown-linux-gnu"

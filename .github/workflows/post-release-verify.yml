@@ -248,14 +248,9 @@ jobs:
         #       failed_files must include both MISSING (every real
         #       agent file) and EXTRA (our fake.py).
         #
-        # CIRIS_SKIP_EARLY_VERIFY suppresses the .init_array constructor's
-        # network fetch which can deadlock on dlopen() in some runtime
-        # contexts (Python/FFI). Documented in constructor.rs.
-        #
         # Skipped pre-v1.13.0 — the verify_tree symbol won't exist in
         # earlier wheels and the import would fail.
         env:
-          CIRIS_SKIP_EARLY_VERIFY: "1"
           PUBLISHED_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -eux
