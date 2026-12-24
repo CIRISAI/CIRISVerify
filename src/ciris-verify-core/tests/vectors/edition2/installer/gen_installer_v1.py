@@ -1,6 +1,6 @@
 # Independent known answers for a pipeline's INSTALLER row, agent_files:installer:{platform}, and the bytes it names
-# (CC 3.1.2.1 "An installer", CC 3.1.3.4 "A chunked file", CC 2.6.1.4; CIRISConstitution rc24 38b1742d with the
-# Constitution session's rulings of 2026-12-23; CIRISVerify#412, CIRISKernel#158, CIRISPersist#1361):
+# (CC 3.1.2.1 "An installer", CC 3.1.3.4 "A chunked file", CC 2.6.1.4; CIRISConstitution rc24 34706ac5;
+# CIRISVerify#412, CIRISKernel#158, CIRISPersist#1361):
 #
 #   row         scores, or the supersedes of a later installer; family agent_files:{kind}:{platform_or_target}; dimension
 #               agent_files:installer:{platform}:v1; author = iss = CWT sub; cohort_scope federation; no descriptor, no
@@ -407,8 +407,7 @@ def statements(x):
 
 used = set(statements([cases, standing, walks, KEY_RECORDS, BINDING]))
 pool = {k: POOL[k] for k in sorted(used) if k not in HELD}
-SPEC = ("CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of "
-        "2026-12-23; CC 3.1.3.4; CC 2.6.1.4")
+SPEC = "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 34706ac5; CC 3.1.3.4; CC 2.6.1.4"
 META = {"spec": SPEC, "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and "
         "gen_build_standing_v4.py's definitions (independent of verify)",
         "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or "

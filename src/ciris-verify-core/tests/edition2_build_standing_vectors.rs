@@ -54,7 +54,7 @@ const POOL_INSTALLER: &str = include_str!("vectors/edition2/installer/installer_
 const PINS: [(&str, &str); 10] = [
     (
         SCOPE_CASES,
-        "8343b397be763f92c28c4f625e6bf39af2974597ec4c8dd91527f915d1d03b3e",
+        "7f437f477fbf52ab360b70a0b17c3278254eb01c490157b0c4b3a21715264209",
     ),
     (
         CASES,

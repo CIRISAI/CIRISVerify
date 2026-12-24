@@ -38,15 +38,15 @@ const STANDING_POOLS: [&str; 7] = [
 const PINS: [(&str, &str); 4] = [
     (
         ROWS,
-        "fb993bad33ea2c45b5f46bf37fe5287a95b7c4d89d16ade3324ec5408f2239cc",
+        "a4929c29dd6b8c025110676324fd5fc709491eb44a5b0a7e13bbc50f7bd20d1f",
     ),
     (
         MANIFESTS,
-        "ed31963a31762f647326197d11f18ce9587989bd9e6cd3152bf200548ed643a7",
+        "3aa517e745b549ec4fd75f3e0794d0fe210136834f2dc4b9997f393139a05484",
     ),
     (
         STANDING,
-        "576dd3f0c96d0e1374fa30e962a8fb84f470387206db9b05010cda296f9f7318",
+        "f57a6250ff3c250689fa187608e357792986efeb1096cbf6175e936fa3a52524",
     ),
     (
         POOL,

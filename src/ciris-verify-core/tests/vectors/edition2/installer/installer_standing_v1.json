@@ -5,7 +5,7 @@
   "facts": "each manifest row as facts beside its signed statement: kind, signer, target, head, stands_on, cites, evidence_refs, supersedes, and its blob's (held, digest, files, codec, project, version, target, and file_digest: the SHA-256 of the one file it lists)",
   "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
   "slot": "the other rows of the signer held at the platform; no withdrawal is held; every grant is counted, accepted by the owner, and not withdrawn; every head is the bundle in force",
-  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 38b1742d with the Constitution session's rulings of 2026-12-23; CC 3.1.3.4; CC 2.6.1.4",
+  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 34706ac5; CC 3.1.3.4; CC 2.6.1.4",
   "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or installer_pool_v1.json"
  },
  "bundles": [
