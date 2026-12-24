@@ -1005,8 +1005,7 @@ pub mod baked {
             ));
         }
 
-        // Baked ahead of its validator (the Apple leg of #199 is still open):
-        // an anchor with no consumer is inert, never a weakening.
+        // The Apple App Attest root, read by `verify_apple_app_attest_with_store`.
         if let Ok(der) = apple_app_attestation_root() {
             store = store.with_store(tiered(
                 environments::APPLE_APP_ATTEST,
@@ -1094,6 +1093,122 @@ pub fn single(environment: &str, purpose: Purpose, x509_ders: Vec<Vec<u8>>) -> C
             cas: Vec::new(),
         },
     }
+}
+
+/// How strictly [`check_issuers`] reads the certificates above a leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssuerRule {
+    /// Every certificate above the leaf carries `basicConstraints` with
+    /// `cA = TRUE` (RFC 5280 section 6.1.4 (k)).
+    RequireCa,
+    /// A certificate above the leaf that carries `basicConstraints` must say
+    /// `cA = TRUE`; one that carries none is admitted. The path-length and
+    /// key-usage rules are the same as under [`Self::RequireCa`].
+    WhereStated,
+}
+
+/// Why a certificate above the leaf may not issue the certificate below it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IssuerFault {
+    /// An extension of the certificate at `index` does not parse.
+    Unreadable {
+        /// Position above the leaf: 0 issued the leaf.
+        index: usize,
+    },
+    /// The certificate at `index` is not a CA.
+    NotCa {
+        /// Position above the leaf: 0 issued the leaf.
+        index: usize,
+    },
+    /// More CA certificates lie below the certificate at `index` than its
+    /// `pathLenConstraint` admits.
+    PathLenExceeded {
+        /// Position above the leaf: 0 issued the leaf.
+        index: usize,
+        /// The certificate's `pathLenConstraint`.
+        allowed: u32,
+    },
+    /// The certificate at `index` carries a `keyUsage` without `keyCertSign`.
+    NoKeyCertSign {
+        /// Position above the leaf: 0 issued the leaf.
+        index: usize,
+    },
+}
+
+impl core::fmt::Display for IssuerFault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Unreadable { index } => {
+                write!(f, "issuer {index}: an extension does not parse")
+            },
+            Self::NotCa { index } => write!(f, "issuer {index} is not a CA certificate"),
+            Self::PathLenExceeded { index, allowed } => write!(
+                f,
+                "issuer {index} admits {allowed} CA certificates below it and has {index}"
+            ),
+            Self::NoKeyCertSign { index } => {
+                write!(f, "issuer {index}: keyUsage lacks keyCertSign")
+            },
+        }
+    }
+}
+
+/// Check that each certificate above a leaf may issue the one below it.
+///
+/// `issuers` are the certificates between the leaf and the pinned root, leaf
+/// side first: `issuers[0]` issued the leaf. A signature under a certificate's
+/// key proves only that the key signed; whether that key may sign certificates
+/// is said by the certificate. Without this check the holder of any end-entity
+/// key that chains to the root, an attested device key for one, can sign a leaf
+/// of its own and present its own certificate as the issuer.
+///
+/// For each issuer: `basicConstraints` says `cA = TRUE` (required under
+/// [`IssuerRule::RequireCa`]; under [`IssuerRule::WhereStated`] only where the
+/// extension is present), a `pathLenConstraint` is at least the number of
+/// issuers below it, and a `keyUsage`, where present, has `keyCertSign`.
+///
+/// Not checked here: signatures (the caller's walk), validity periods (the
+/// verifiers take no clock), names, and revocation. The pinned root is a trust
+/// anchor and is not read.
+///
+/// # Errors
+///
+/// The first [`IssuerFault`] found, from the leaf side.
+pub fn check_issuers(
+    issuers: &[x509_parser::certificate::X509Certificate<'_>],
+    rule: IssuerRule,
+) -> Result<(), IssuerFault> {
+    for (index, cert) in issuers.iter().enumerate() {
+        let constraints = cert
+            .basic_constraints()
+            .map_err(|_| IssuerFault::Unreadable { index })?;
+        match constraints {
+            Some(ext) => {
+                if !ext.value.ca {
+                    return Err(IssuerFault::NotCa { index });
+                }
+                if let Some(allowed) = ext.value.path_len_constraint {
+                    if u32::try_from(index).map_or(true, |below| below > allowed) {
+                        return Err(IssuerFault::PathLenExceeded { index, allowed });
+                    }
+                }
+            },
+            None if rule == IssuerRule::RequireCa => {
+                return Err(IssuerFault::NotCa { index });
+            },
+            None => {},
+        }
+        let usage = cert
+            .key_usage()
+            .map_err(|_| IssuerFault::Unreadable { index })?;
+        if let Some(ext) = usage {
+            if !ext.value.key_cert_sign() {
+                return Err(IssuerFault::NoKeyCertSign { index });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Cache for the **expensive, stable** half of attestation verification.

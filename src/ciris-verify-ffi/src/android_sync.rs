@@ -123,7 +123,7 @@ pub fn get_license_status_blocking(
             platform: PlatformAttestation::Software(SoftwareAttestation {
                 key_derivation: "none".to_string(),
                 storage: "android-sync".to_string(),
-                security_warning: format!("Android sync path - {} + DoH", tls_mode),
+                security_warning: format!("Android sync path - {}", tls_mode),
             }),
             signature: ResponseSignature {
                 classical: Vec::new(),

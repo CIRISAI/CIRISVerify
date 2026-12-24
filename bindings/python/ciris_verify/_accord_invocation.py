@@ -96,7 +96,9 @@ def _call(symbol: str, request: dict) -> dict:
         )
     n = out_len.value
     if n == 0:
-        return {}
+        # The library always writes a JSON object. An empty answer is a fault,
+        # and must not read as "not paused" to a caller that asks `.get("paused")`.
+        raise RuntimeError(f"{symbol}: the library returned no result")
     try:
         raw = ctypes.string_at(out_ptr, n)
     finally:

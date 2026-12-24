@@ -4,8 +4,9 @@
 #
 # `keys` is a set of ceg-key {1: 7, 3: -70100, -1: <1984-byte composite pub>}, sorted by the bytewise order of
 # each element's deterministic encoding, with no duplicate (CC 2.6.1.2). A per-holder commitment has one key.
-# The keys are the composite keys of the accord-halt known-answer roster (../accord_halt): ML-DSA-65 xi and
-# Ed25519 seed 0xa1/0x1a (A1), 0xb1/0x1b (B1), 0xc1/0x1c (C1), each x 32. Shares no code with verify:
+# The keys are composite keys from fixed seeds: ML-DSA-65 xi and Ed25519 seed 0xa1/0x1a (A1), 0xb1/0x1b (B1),
+# 0xc1/0x1c (C1), each x 32. (The published file's description calls them the accord-halt roster; that file
+# stays byte-identical, and the accord-halt vectors use other seeds.) Shares no code with verify:
 # dilithium-py, pyca/cryptography and the CBOR encoder below.
 #
 #   python3 -I gen_recovery_commitment.py > recovery_commitment_v1.json

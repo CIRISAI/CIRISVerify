@@ -425,11 +425,10 @@ impl SignedTreeHead {
     /// 3. the composite signature verifies over [`Self::signing_bytes_of`]
     ///    under that *pinned* key (a cosignature carries no key of its
     ///    own, so nothing can self-certify);
-    /// 4. **(CEG 0.2 §10.3.1, v4.0.0-rc2+)** the witness's embedded
-    ///    consistency proof verifies — proving the witness's prior
-    ///    view of the log is consistent with the STH it now cosigns.
-    ///    Cosignatures without a verifying consistency proof are
-    ///    structurally meaningless and rejected.
+    /// 4. **(CEG 0.2 §10.3.1)** the witness's embedded consistency
+    ///    proof verifies against this STH's tree size and root
+    ///    ([`WitnessConsistencyProof::verify`]); a cosignature whose
+    ///    proof does not verify is not counted.
     ///
     /// Duplicate `witness_id`s count once — M cosignatures from one
     /// witness are not M witnesses.
@@ -450,10 +449,9 @@ impl SignedTreeHead {
             else {
                 continue;
             };
-            // CEG 0.2 §10.3.1: consistency proof MUST verify. A
-            // cosignature where the witness's prior view doesn't
-            // chain to this STH means "quorum on a string," not
-            // "quorum on log consistency" — reject.
+            // CEG 0.2 §10.3.1: the consistency proof must verify
+            // against this STH's size and root, or the cosignature
+            // is not counted.
             if ws
                 .consistency_proof
                 .verify(self.tree_size, &self.root_hash)
@@ -490,10 +488,9 @@ impl SignedTreeHead {
 /// Produced by [`SignedTreeHead::cosign`], verified by
 /// [`SignedTreeHead::count_valid_witnesses`] / [`SignedTreeHead::witness_quorum_met`].
 ///
-/// **CEG 0.2 §10.3.1 (v4.0.0-rc2+):** the `consistency_proof` field
-/// is required — it chains the witness's prior view of the log to
-/// the STH it cosigns. Without it the cosignature is "quorum on a
-/// string," not "quorum on log consistency" (§10.3.1 normative).
+/// **CEG 0.2 §10.3.1:** the `consistency_proof` field is required.
+/// It is checked against the cosigned STH's size and root by
+/// [`WitnessConsistencyProof::verify`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WitnessSignature {
     /// Stable identifier for the witness.
@@ -620,8 +617,7 @@ impl WitnessConsistencyProof {
 ///
 /// A `WitnessSignature` counts only if it verifies under the pinned key
 /// here; a cosignature carries no key of its own. Trust is the *pinned*
-/// key, never a self-asserted one — the same discipline as steward-pubkey
-/// pinning. The pinned keys are sourced from the federation directory or
+/// key, never a self-asserted one. The pinned keys are sourced from the federation directory or
 /// a configured witness set; sourcing is the caller's concern.
 #[derive(Debug, Clone)]
 pub struct TrustedWitness {

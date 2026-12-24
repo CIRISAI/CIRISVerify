@@ -103,9 +103,9 @@ public final class CIRISVerify {
 
     /// Get license verification status.
     ///
-    /// Performs multi-source validation (DNS US, DNS EU, HTTPS), checks license
-    /// validity, and returns a comprehensive status response including mandatory
-    /// disclosure text.
+    /// Performs trust-root validation against the trust-root hosts, applies the
+    /// licence gate, and returns a comprehensive status response including
+    /// mandatory disclosure text.
     ///
     /// - Parameters:
     ///   - deploymentId: Unique deployment identifier for this agent instance.
@@ -222,7 +222,7 @@ public final class CIRISVerify {
 
     /// Run unified attestation (Levels 1-5).
     ///
-    /// Performs comprehensive verification: source validation (DNS+HTTPS),
+    /// Performs comprehensive verification: trust-root validation,
     /// file integrity (manifest + spot check), and audit trail verification.
     ///
     /// - Parameter requestJSON: JSON-encoded `FullAttestationRequest`.

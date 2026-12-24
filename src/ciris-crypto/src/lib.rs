@@ -2,30 +2,27 @@
 //!
 //! Hybrid cryptography (classical + post-quantum) for CIRISVerify.
 //!
-//! This crate implements the dual-signature system required by CIRISVerify:
+//! Every forward signature is the ML-DSA-65-Ed25519 composite
+//! (the `composite` module, CC 2.6.1.7, COSE alg -70100): one signature over both
+//! halves, never checked on one half alone.
+//!
+//! The crate also provides the parts:
 //! - **Classical**: ECDSA P-256 (hardware-compatible) or Ed25519
 //! - **Post-Quantum**: ML-DSA-65 (FIPS 204)
 //!
-//! ## Signature Binding
+//! ## Bound hybrid
 //!
-//! The PQC signature MUST cover the classical signature to prevent stripping attacks:
+//! [`HybridSigner`] / [`HybridVerifier`] produce and check the bound pair,
+//! where the PQC signature covers the classical signature:
 //!
 //! ```text
 //! signed_payload = data || classical_signature
 //! pqc_signature = Sign_ML-DSA(key, signed_payload)
 //! ```
 //!
-//! Both signatures must verify for the combined signature to be valid.
-//!
-//! ## CryptoKind Pattern
-//!
-//! Following Veilid's design, all signatures are tagged with their algorithm:
-//!
-//! ```rust,ignore
-//! pub const CRYPTO_KIND_CIRIS_V1: CryptoKind = *b"CIR1";
-//! ```
-//!
-//! This enables crypto agility and clear algorithm identification.
+//! Both signatures must verify. A [`HybridSignature`] is tagged with its
+//! algorithm ([`CRYPTO_KIND_CIRIS_V1`], `b"CIR1"`), following Veilid's
+//! `CryptoKind` pattern.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![warn(missing_docs)]

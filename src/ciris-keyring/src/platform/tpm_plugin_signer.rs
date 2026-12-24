@@ -9,10 +9,11 @@
 //! ## Persistence
 //!
 //! The plugin's `signer_create` returns an opaque, **TPM-wrapped** key blob
-//! (`TPM2B_PRIVATE`/`PUBLIC`): the private half is sealed to this TPM, so the
-//! blob is safe to store as a plain file — only the TPM can load it. We persist
-//! it at `{alias}.tpmplugin_signer`, exactly the at-rest model the link-time
-//! `TpmSigner` uses for its `.tpm` envelope.
+//! (`TPM2B_PRIVATE`/`PUBLIC`): the private half is wrapped by this TPM and no
+//! other TPM can load it. The key carries no authorization value, so a process
+//! on this machine that can use the TPM and read the file can load it too. We
+//! persist it at `{alias}.tpmplugin_signer`, created readable by its owner
+//! alone.
 //!
 //! ## Re-open discipline (CIRISVerify#134)
 //!
@@ -61,6 +62,15 @@ pub struct PluginTpmSigner {
 }
 
 impl PluginTpmSigner {
+    /// Whether a TPM signing key was minted for `alias` under `storage_dir`.
+    /// Reads the directory only: no plugin and no TPM is asked.
+    #[must_use]
+    pub fn key_exists(alias: &str, storage_dir: &std::path::Path) -> bool {
+        storage_dir
+            .join(format!("{alias}.tpmplugin_signer"))
+            .exists()
+    }
+
     /// Open (or, on first use, create) the plugin-backed TPM signing key for
     /// `alias` under `storage_dir`.
     ///
@@ -189,15 +199,12 @@ impl PluginTpmSigner {
     }
 }
 
+/// Write `data` to `path` through a temporary file named after it, readable
+/// by its owner alone on Unix from the first byte.
 fn write_atomic(path: &std::path::Path, data: &[u8]) -> Result<(), KeyringError> {
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, data).map_err(|e| KeyringError::StorageFailed {
-        reason: format!("write temp: {e}"),
-    })?;
-    std::fs::rename(&temp, path).map_err(|e| KeyringError::StorageFailed {
-        reason: format!("rename into place: {e}"),
-    })?;
-    Ok(())
+    crate::storage::durable::write_private(path, data).map_err(|e| KeyringError::StorageFailed {
+        reason: format!("write {}: {e}", path.display()),
+    })
 }
 
 #[async_trait]

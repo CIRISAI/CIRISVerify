@@ -1,16 +1,18 @@
-//! Hardware-signed manifest cache for offline L1 verification.
+//! Device-signed manifest cache for offline L1 verification.
 //!
 //! When internet connectivity is lost, this module provides persistent
-//! storage for registry manifests that are cryptographically signed by
-//! the device's hardware key. This ensures:
+//! storage for registry manifests signed by the device's Ed25519 key.
+//! This ensures:
 //!
-//! 1. **Authenticity**: Only this device could have created the cache
-//! 2. **Integrity**: Tampering invalidates the hardware signature
-//! 3. **Provenance**: The signature proves successful registry verification
+//! 1. **Authenticity**: Only a holder of this device's key could have created the cache
+//! 2. **Integrity**: Tampering invalidates the signature
+//! 3. **Provenance**: The signature shows this device saved these manifests;
+//!    the manifests are what the caller fetched from the registry, not checked here
 //!
 //! ## Security Model
 //!
-//! The cached manifest is signed by the Ed25519 hardware key (TPM/SE/Keystore).
+//! The FFI signs the cache with the agent's Ed25519 signing key, whose seed is
+//! wrapped by a hardware key on Android (Keystore) and iOS/macOS (Secure Enclave).
 //! A forked binary cannot:
 //! - Create valid signed manifests (no access to hardware key)
 //! - Modify cached hashes (signature verification fails)
@@ -18,8 +20,8 @@
 //!
 //! ## No Expiration
 //!
-//! The hashes are immutable facts about the binary. If the hardware key
-//! signed them after successful registry verification, they remain valid
+//! The hashes are immutable facts about the binary. Once the device key
+//! has signed them, they remain valid
 //! as long as:
 //! - The binary hasn't changed
 //! - The hardware key is intact
@@ -98,10 +100,35 @@ impl From<&BuildRecord> for BuildRecordCache {
     }
 }
 
+/// The binary manifest as it is signed: the fields of [`BinaryManifest`] in
+/// their order, with the targets ordered by name. `BinaryManifest` holds them
+/// in a hash map, whose order changes from one process to the next, so a cache
+/// signed over it would not verify after a restart.
+#[derive(Debug, Serialize)]
+struct BinaryManifestToSign<'a> {
+    version: &'a str,
+    binaries: BTreeMap<&'a str, &'a str>,
+    generated_at: &'a str,
+}
+
+impl<'a> From<&'a BinaryManifest> for BinaryManifestToSign<'a> {
+    fn from(m: &'a BinaryManifest) -> Self {
+        Self {
+            version: &m.version,
+            binaries: m
+                .binaries
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect(),
+            generated_at: &m.generated_at,
+        }
+    }
+}
+
 /// Data to be signed (excludes signature field).
 #[derive(Debug, Serialize)]
 struct ManifestDataToSign<'a> {
-    binary_manifest: &'a BinaryManifest,
+    binary_manifest: BinaryManifestToSign<'a>,
     function_manifest: &'a Option<FunctionManifest>,
     build_record: &'a Option<BuildRecordCache>,
     cached_at: i64,
@@ -160,7 +187,7 @@ impl SignedManifestCache {
     /// Compute the SHA-256 hash of the data to be signed.
     pub fn compute_signing_hash(&self) -> [u8; 32] {
         let data = ManifestDataToSign {
-            binary_manifest: &self.binary_manifest,
+            binary_manifest: BinaryManifestToSign::from(&self.binary_manifest),
             function_manifest: &self.function_manifest,
             build_record: &self.build_record,
             cached_at: self.cached_at,
@@ -169,7 +196,8 @@ impl SignedManifestCache {
             public_key_fingerprint: &self.public_key_fingerprint,
         };
 
-        // Canonical JSON serialization for deterministic hashing
+        // The same bytes in every process: every map in the signed data is
+        // ordered by key.
         let json = serde_json::to_string(&data).unwrap_or_default();
         let mut hasher = Sha256::new();
         hasher.update(b"ciris-manifest-cache-v1:");
@@ -426,6 +454,40 @@ mod tests {
         cache2.cached_at = cache1.cached_at; // Force same timestamp
 
         assert_eq!(cache1.compute_signing_hash(), cache2.compute_signing_hash());
+    }
+
+    /// The signed form of the binary manifest has the fields of
+    /// `BinaryManifest` in their order, so a cache with one target signs the
+    /// bytes it always did.
+    #[test]
+    fn signed_binary_manifest_keeps_the_field_order() {
+        let manifest = create_test_binary_manifest();
+        assert_eq!(
+            serde_json::to_string(&BinaryManifestToSign::from(&manifest)).unwrap(),
+            serde_json::to_string(&manifest).unwrap()
+        );
+    }
+
+    /// The signed bytes do not depend on the order a map happens to iterate
+    /// in: a cache signed in one process verifies in the next.
+    #[test]
+    fn signing_hash_does_not_depend_on_map_order() {
+        let targets: Vec<(String, String)> = (0..32)
+            .map(|i| (format!("target-{i}"), format!("{i:064x}")))
+            .collect();
+        let manifest = |entries: &mut dyn Iterator<Item = &(String, String)>| BinaryManifest {
+            version: "1.0.0".into(),
+            // Each `HashMap` draws its own hash keys, so two maps of the same
+            // entries iterate in different orders.
+            binaries: entries.cloned().collect(),
+            generated_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let mut a = SignedManifestCache::new(manifest(&mut targets.iter()), None, None, "f".into());
+        let mut b =
+            SignedManifestCache::new(manifest(&mut targets.iter().rev()), None, None, "f".into());
+        a.cached_at = 1;
+        b.cached_at = 1;
+        assert_eq!(a.compute_signing_hash(), b.compute_signing_hash());
     }
 
     #[test]

@@ -45,14 +45,14 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 # still resolves the symbol, so these cannot rot while they wait.
 # Proposed CLM names are suggestions, not claims.
 4.2.2.1	CLM-hardware-class-android	CIRISVerify	src/ciris-verify-core/src/device_attestation.rs#verify_android_key_attestation	ciris-verify-core@v13.0.0	79158215977512749c7fe93d86de60013b59b08abbf6fad55b741d255f68e719
-4.2.2.1	CLM-hardware-class-apple	CIRISVerify	src/ciris-verify-core/src/device_attestation.rs#verify_apple_app_attest	ciris-verify-core@v13.0.0	a800a0652527377fba82e975aaf689a496d30279666fb8b4b5d2370933c7ede2
-4.2.2.1	CLM-hardware-class-yubikey	CIRISVerify	src/ciris-verify-core/src/accord_custody_attestation.rs#verify_yubikey_piv_attestation	ciris-verify-core@v13.0.0	df40ba58d2743e29aa2b1cec8447bdd2e22b0c024e7960e96df709d1a540f62c
+4.2.2.1	CLM-hardware-class-apple	CIRISVerify	src/ciris-verify-core/src/device_attestation.rs#verify_apple_app_attest	ciris-verify-core@v13.0.0	4b34d82c166866e121df7df1db748d959a0f7fbbc70f2c39f92648cecd9ee58a
+4.2.2.1	CLM-hardware-class-yubikey	CIRISVerify	src/ciris-verify-core/src/accord_custody_attestation.rs#verify_yubikey_piv_attestation	ciris-verify-core@v13.0.0	e13c3e680cd25cf0effa439499ba87f6bb2c8ec884cedf42d0cb4f37d7129064
 4.2.2.1	CLM-trust-anchor-store	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#ConciseTaStore	ciris-verify-core@v13.0.0	16e8b6f1e2b87f8a35e14d7d86e81e9343bb6aad1ed61459df4b3b7e6b0aaeaa
 4.2.2.1	CLM-trust-anchor-baked	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#yubico_attestation_root	ciris-verify-core@v13.0.0	c3f00f865ad1f079560e92cdc5f1a66247143cd7cddfd1be95290a28c11af8d7
 3.1.2	CLM-dimension-registry	CIRISVerify	src/ciris-verify-core/src/federation_provenance.rs#DimensionSpec	ciris-verify-core@v13.0.0	e1162cd389ce5240d5b1f1497fabf21eb03ad9c367a385bdee5133340d17d8ee
 3.4.5	CLM-dimension-consent-disposition	CIRISVerify	src/ciris-verify-core/src/federation_provenance.rs#ConsentDisposition	ciris-verify-core@v13.0.0	7891fd02055a76ccd712fe93f56ee8499bdd70ce4d56aba5aaf248bb2eabb182
 3.4.5	CLM-classification-gating	CIRISVerify	src/ciris-verify-core/src/classification.rs#Gating	ciris-verify-core@v13.0.0	7c10f85d6876603dd0e94f24509989c716e0aafd4d6cc8651ecbd97e2f1b9464
-4.2.2.1	CLM-hardware-class-tpm	CIRISVerify	src/ciris-verify-core/src/device_attestation.rs#verify_tpm_ek_certificate	ciris-verify-core@v13.0.0	2f3dc74d8d04d9eea24c731c22082455e3dcdf508ac80aa15fae3906be0adc35
+4.2.2.1	CLM-hardware-class-tpm	CIRISVerify	src/ciris-verify-core/src/device_attestation.rs#verify_tpm_ek_certificate	ciris-verify-core@v13.0.0	6da003bf219da56edb05a4b95b150c56332e8bf79af0a10bc53ae32113585531
 4.2.2.1	CLM-anchor-provenance-tier	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#AnchorProvenance	ciris-verify-core@v13.0.0	59f7f44ec4b22cd3aa6ad73ff63e7210f1938abd1ea19a842599cfa60ae43aa3
 4.2.2.1	CLM-tpm-vendor-anchors	CIRISVerify	src/ciris-verify-core/src/trust_anchor_store.rs#TPM_VENDOR_ROOTS	ciris-verify-core@v13.0.0	cb18ccdda7984ae2085a51f8e18da43ce1b7e4d9f8919a6abbc715872bc2ffd1
 3.4.5	CLM-classification-frame	CIRISVerify	src/ciris-verify-core/src/classification.rs#Arity	ciris-verify-core@v13.0.0	b9e5512b354464f31c3c28567f661c5a637ae95297ce70c0963828bbe4349901

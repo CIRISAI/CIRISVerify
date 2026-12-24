@@ -256,9 +256,12 @@ pub fn run_startup_health_check() -> RngHealth {
         .clone()
 }
 
-/// True iff the RNG has been health-checked AND failed. Returns `false`
-/// before the check runs (unknown) and `false` when healthy. Used by
+/// True iff the RNG failed its health check. Used by
 /// [`crate::random::fill`] to fail-secure.
+///
+/// A latch that no one has run yet is not read as healthy: the first call
+/// runs [`run_startup_health_check`] itself, so a process that never called
+/// it at start still draws nothing from a source that fails the check.
 ///
 /// In test builds, a per-thread override (set by
 /// [`__force_health_for_test`]) takes precedence over the process-global
@@ -274,7 +277,13 @@ pub fn is_rng_failed() -> bool {
             return forced == STATE_FAILED;
         }
     }
-    RNG_STATE.load(Ordering::Acquire) == STATE_FAILED
+    match RNG_STATE.load(Ordering::Acquire) {
+        STATE_FAILED => true,
+        // Not run yet. The check draws from `OsRng` directly, never through
+        // `random::fill`, so this does not recurse; the verdict is latched.
+        STATE_UNKNOWN => matches!(run_startup_health_check(), RngHealth::Failed { .. }),
+        _ => false,
+    }
 }
 
 /// Latch the atomic state byte from a verdict.

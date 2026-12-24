@@ -67,12 +67,15 @@ pub struct BuildRecord {
 #[serde(untagged)]
 pub enum FileManifest {
     /// Structured format with version and files fields.
+    ///
+    /// `files` is required: an untagged enum takes the first variant that
+    /// reads, and a variant whose members all default reads any object, the
+    /// flat form included, as a manifest of no files.
     Structured {
         /// Manifest version.
         #[serde(default)]
         version: String,
         /// Map of file path to SHA-256 hash.
-        #[serde(default)]
         files: HashMap<String, String>,
     },
     /// Flat format - just the file map directly.
@@ -413,19 +416,18 @@ impl RegistryClient {
 /// Binary manifest from CIRISRegistry.
 ///
 /// Contains SHA-256 hashes of CIRISVerify binaries for each platform.
-/// Used for Level 2 binary self-verification ("who watches the watchmen").
+/// Used for Level 1 binary self-verification ("who watches the watchmen").
 ///
 /// ## Recursive Trust Dependency
 ///
 /// Binary self-verification is inherently recursive:
 /// - To verify the binary, we fetch the manifest from the registry
-/// - To trust the manifest, we need Level 3 multi-source validation
-/// - But Level 3 validation is performed BY this binary
+/// - The manifest is read over TLS and carries no signature this binary checks
+/// - Level 3 (the trust root) does not cover registry manifests
 ///
-/// This circular dependency is resolved by the initial provisioning:
-/// - The FIRST installation must come from a trusted source (app stores, PyPI)
-/// - Once installed, the binary can verify future updates against the registry
-/// - Level 3 cross-validation (2/3 geo-distributed sources) prevents registry MITM
+/// The first installation therefore rests on the channel it came from
+/// (app stores, PyPI); later checks compare the running binary with the
+/// registry's manifest.
 ///
 /// ## Trust Boundaries
 ///
@@ -434,9 +436,7 @@ impl RegistryClient {
 /// - Compromised initial provisioning (malicious app store listing)
 ///
 /// Mitigations:
-/// - Level 3 multi-source consensus (US DNS + EU DNS + HTTPS must agree)
 /// - Initial install via trusted channels (Google Play, App Store, PyPI)
-/// - Manifest signing key pinning (future enhancement)
 ///
 /// ## Registry Route Required
 ///
@@ -1837,6 +1837,30 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
+
+    /// Both manifest forms keep their files. The flat form is an object of
+    /// paths, and must not read as a structured manifest of no files.
+    #[test]
+    fn file_manifest_reads_both_forms() {
+        let flat: FileManifest =
+            serde_json::from_str(r#"{"ciris_engine/a.py": "aa", "ciris_engine/b.py": "bb"}"#)
+                .unwrap();
+        assert!(matches!(flat, FileManifest::Flat(_)));
+        assert_eq!(flat.len(), 2);
+        assert_eq!(flat.version(), "");
+
+        let structured: FileManifest =
+            serde_json::from_str(r#"{"version": "1.2.3", "files": {"ciris_engine/a.py": "aa"}}"#)
+                .unwrap();
+        assert!(matches!(structured, FileManifest::Structured { .. }));
+        assert_eq!(structured.len(), 1);
+        assert_eq!(structured.version(), "1.2.3");
+
+        // A flat manifest that lists a file named `files` or `version`.
+        let named: FileManifest =
+            serde_json::from_str(r#"{"files": "aa", "version": "bb", "c.py": "cc"}"#).unwrap();
+        assert_eq!(named.len(), 3);
+    }
 
     /// Spin up a one-shot HTTP server that records the first request line
     /// and replies 404, so we can inspect URL shape without depending on the

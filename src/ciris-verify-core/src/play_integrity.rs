@@ -6,10 +6,11 @@
 //!
 //! ## Flow
 //!
-//! 1. CIRISVerify calls `get_nonce()` to get a challenge from registry
+//! 1. CIRISVerify calls `RegistryClient::get_integrity_nonce()` to get a
+//!    challenge from the registry
 //! 2. Android app passes nonce to Play Integrity API
 //! 3. Play Integrity returns encrypted token
-//! 4. CIRISVerify calls `verify_token()` with token + nonce
+//! 4. CIRISVerify calls `RegistryClient::verify_integrity_token()` with token + nonce
 //! 5. Registry decrypts via Google API and returns verdict
 //!
 //! ## Trust Model

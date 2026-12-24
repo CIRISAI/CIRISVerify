@@ -370,6 +370,12 @@ impl Default for Pace {
 /// The longest `Retry-After` waited for at once.
 const LONGEST_RETRY_AFTER: Duration = Duration::from_secs(600);
 
+/// How long, and how many times in a row, one request is put off by 429
+/// before the run gives up: a node that only ever answers "later" must not
+/// hold the run for good.
+const LONGEST_PUT_OFF: Duration = Duration::from_secs(3600);
+const MOST_PUT_OFFS: u32 = 120;
+
 /// What one node took.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
@@ -502,14 +508,26 @@ fn missing_chunks(
 fn patient(pace: Pace, what: &str, mut ask: impl FnMut() -> Result<Reply>) -> Result<Reply> {
     let mut pause = pace.pause;
     let mut tried = 1;
+    let mut put_off = Duration::ZERO;
+    let mut put_offs = 0u32;
     loop {
         let why = match ask() {
-            // The server's own pace: it is no failure and is not counted.
+            // The server's own pace: it is no failure and is not counted as a
+            // try, but it is bounded.
             Ok(r) if r.status == 429 => {
                 let wait = r
                     .retry_after
                     .map_or(pause, Duration::from_secs)
                     .min(LONGEST_RETRY_AFTER);
+                put_offs += 1;
+                put_off = put_off.saturating_add(wait);
+                if put_offs > MOST_PUT_OFFS || put_off > LONGEST_PUT_OFF {
+                    bail!(
+                        "{what}: asked to wait {put_offs} times in a row ({} s); gave up; \
+                         the same row sent again continues from here",
+                        put_off.as_secs()
+                    );
+                }
                 eprintln!("        {what}: asked to wait {} s", wait.as_secs());
                 std::thread::sleep(wait);
                 continue;
@@ -518,6 +536,8 @@ fn patient(pace: Pace, what: &str, mut ask: impl FnMut() -> Result<Reply>) -> Re
             Ok(r) => return Ok(r),
             Err(e) => e,
         };
+        put_off = Duration::ZERO;
+        put_offs = 0;
         if tried >= pace.tries {
             return Err(why.context(format!(
                 "gave up after {tried} tries; the same row sent again continues from here"

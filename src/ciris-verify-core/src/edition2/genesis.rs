@@ -1082,8 +1082,7 @@ fn owner_id(identity_ref: &str) -> Digest32 {
 /// Two later bundles counted on one bundle are both tips and no rule picks
 /// one. The reader acts on the fold of the bundles in force where their
 /// regimes are equal ([`GenesisPlacement::regime`]) and on what they share
-/// where the regimes differ, until a join names them. This replaces the
-/// earlier `tips_in_common`, which always took what the tips share.
+/// where the regimes differ, until a join names them.
 ///
 /// Revocations of holder keys are not read here yet: every holder a head
 /// seats is taken as live.

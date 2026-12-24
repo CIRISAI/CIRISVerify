@@ -1,5 +1,5 @@
-//! Replay CIRISConstitution's `manifests/family_select_vectors.json` (v1.0-rc20
-//! d4bd2a6) against verify's port of the reference selector evaluator
+//! Replay CIRISConstitution's `manifests/family_select_vectors.json` (rc24
+//! 5134916) against verify's port of the reference selector evaluator
 //! (`edition2::family::select`, from `tools/cc_family_select.py`).
 //!
 //! For each vector: bind the leaf of `dimension` under `family` (null: the leaf
@@ -26,9 +26,9 @@ use std::collections::BTreeMap;
 const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
-/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc20 d4bd2a6).
+/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC rc24 5134916).
 const VECTORS_SHA256: &str = "f492de9f8fd8f53686313f0de42b02d5c6de578649e4083f9a50e7335aa9027b";
-/// CC ships 279 vectors at v1.0-rc23-pre15 (ee06cae).
+/// CC ships 283 vectors at rc24 5134916.
 const VECTOR_COUNT: usize = 283;
 
 fn lf(s: &str) -> String {

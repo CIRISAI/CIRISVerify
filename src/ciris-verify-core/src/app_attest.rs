@@ -6,19 +6,13 @@
 //!
 //! ## Flow
 //!
-//! 1. CIRISVerify calls `get_nonce()` to get a challenge from registry
+//! 1. CIRISVerify calls `RegistryClient::get_app_attest_nonce()` to get a
+//!    challenge from the registry
 //! 2. iOS app passes nonce to DCAppAttestService (attest_key_sync)
 //! 3. App Attest returns CBOR attestation object
-//! 4. CIRISVerify calls `verify_attestation()` with attestation + key_id + nonce
+//! 4. CIRISVerify calls `RegistryClient::verify_app_attest()` with
+//!    attestation + key_id + nonce
 //! 5. Registry verifies attestation format (Apple certificate chain + receipt)
-//!
-//! ## Assertion Flow (post-attestation)
-//!
-//! After initial attestation, ongoing requests use assertions:
-//! 1. CIRISVerify calls `get_nonce()` for a fresh challenge
-//! 2. iOS app calls `generateAssertion(_:clientDataHash:)` on DCAppAttestService
-//! 3. CIRISVerify calls `verify_assertion()` with assertion + key_id + nonce
-//! 4. Registry verifies the assertion signature and counter
 //!
 //! ## Trust Model
 //!

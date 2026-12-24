@@ -9,7 +9,7 @@
 //! ## Sizes (FIPS 203 Table 3)
 //!
 //! - public key (encapsulation key):   1184 B
-//! - private key (decapsulation key):  2400 B (expanded form)
+//! - private key (decapsulation key):    64 B (seed form; 2400 B expanded)
 //! - ciphertext:                       1088 B
 //! - shared secret:                      32 B
 

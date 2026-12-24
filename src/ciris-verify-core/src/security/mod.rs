@@ -16,7 +16,7 @@
 //! let status = checker.check_all();
 //!
 //! if !status.integrity_valid {
-//!     // Fail secure - restrict to lockdown mode
+//!     // Report the failure to the caller
 //! }
 //! ```
 

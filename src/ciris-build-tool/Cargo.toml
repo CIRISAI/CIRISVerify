@@ -27,13 +27,8 @@ clap.workspace = true
 # Cryptography (needs PQC feature for ML-DSA-65 build manifest signing)
 ciris-crypto = { workspace = true, features = ["std", "ecdsa-p256", "ed25519", "secp256k1", "random", "pqc-ml-dsa"] }
 
-# Random for keypair generation
-rand_core = { version = "0.6", features = ["std"] }
-
 # Core types
 ciris-verify-core = { workspace = true, features = ["std", "host", "pqc"] }
-
-# Runtime — block_on the async CEG-Contribution producer (manifest dual-emit).
 
 # Serialization
 serde_json.workspace = true
@@ -52,12 +47,7 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
-# `register` subcommand (v1.10.0+, all-HTTP since v1.10.1): writes builds
-# (POST /v1/builds, hybrid-signed) + binary_manifests + function_manifests
-# via Registry HTTP endpoints. See CIRISVerify#6. v1.10.1 dropped the gRPC
-# code path after CIRISRegistry#9 shipped POST /v1/builds with bearer auth
-# + hybrid-sig verification — that removed both the gRPC client (grpcurl
-# subprocess) and the in-process HS256 JWT minting (no more REGISTRY_JWT_SECRET).
+# Blocking HTTP client for the edition-2 registry routes (`edition2::routes`).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [dev-dependencies]

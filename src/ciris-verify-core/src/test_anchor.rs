@@ -2,12 +2,12 @@
 //! fenced**.
 //!
 //! A **local mesh reproduction** (two nodes on one Docker bridge, no operator
-//! keys) needs to root a freshly-minted software canonical under an accord
-//! anchor, and admit a **software-only accord holder** — neither of which the
-//! real, hardware-rooted trust path allows (the anchor's private keys live on
-//! the operators' FIPS YubiKeys; the custody floor requires a YubiKey PIV chain
-//! with FIPS + touch). This module is the *only* place those requirements are
-//! relaxed, and only for a test build.
+//! keys) needs to root a freshly-minted software canonical under a software
+//! test key, which the real, hardware-rooted trust path does not allow (the
+//! anchor's private keys live on the operators' FIPS YubiKeys). This module
+//! provides the gate (`test_anchor_active`) and the test root
+//! (`test_trust_root_override`) that hosts read (CIRISPersist); verify's own
+//! trust root and custody checks do not consult them.
 //!
 //! ## Why the boundary is compile-time, not runtime
 //!
@@ -22,7 +22,7 @@
 //! bypass code is **physically absent** from the shipped binary — verifiable
 //! with `nm` / `test_anchor_compiled_in` on probe before a deploy. Without the
 //! feature, every hook here is the inert `#[cfg(not(...))]` twin that returns
-//! "off", byte-for-byte identical to the pre-#202 behaviour.
+//! "off".
 //!
 //! ## Runtime AND-gate (defense-in-depth, *inside* the feature)
 //!

@@ -65,7 +65,8 @@ is_repo_active() {
     # Skip repos with commits in the last $ACTIVE_GUARD_HOURS — don't disrupt
     # in-progress dev sessions.
     local repo="$1"
-    [ -d "$repo/.git" ] || return 1
+    # `.git` is a directory in a clone and a file in a worktree.
+    [ -e "$repo/.git" ] || return 1
     local head_age
     head_age=$(git -C "$repo" log -1 --format=%ct 2>/dev/null || echo 0)
     local now
@@ -117,5 +118,5 @@ done
 echo
 echo "Total freed: $(human_bytes "$total_freed")"
 echo "  Processed:    $repos_processed repo(s)"
-[ "$repos_skipped_active" -gt 0 ] && echo "  Skipped (active): $repos_skipped_active"
-[ "$repos_skipped_no_target" -gt 0 ] && echo "  Skipped (no target/): $repos_skipped_no_target"
+if [ "$repos_skipped_active" -gt 0 ]; then echo "  Skipped (active): $repos_skipped_active"; fi
+if [ "$repos_skipped_no_target" -gt 0 ]; then echo "  Skipped (no target/): $repos_skipped_no_target"; fi

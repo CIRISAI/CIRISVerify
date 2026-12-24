@@ -1,8 +1,9 @@
 //! The registration of an edition-2 row with a canonical over HTTP.
 //!
-//! Every path and body the tool sends is written in this module and nowhere
-//! else, and `tests/fixtures/edition2_routes.json` pins them, so a change of
-//! route is a change here and in that file.
+//! Every path and body the tool sends for a build row is written in this
+//! module, and `tests/fixtures/edition2_routes.json` pins them, so a change of
+//! route is a change here and in that file. The installer's draft body and
+//! chunk paths are written in `edition2::installer`.
 //!
 //! ## The server 0.7.0 flow (23.16.1, CIRISVerify#384), [`register_drafted`]
 //!
@@ -480,6 +481,10 @@ impl HttpTransport {
             client: reqwest::blocking::Client::builder()
                 // One request never holds the run past the flow's own wait.
                 .timeout(Duration::from_secs(120))
+                // A request goes to the node it was sent to and nowhere else:
+                // a redirect would send the body, a signed statement, on to
+                // wherever the answer points.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .context("build reqwest client")?,
         })
@@ -497,13 +502,31 @@ impl HttpTransport {
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse().ok());
-        let body = resp.bytes().map(|b| b.to_vec()).unwrap_or_default();
+        let body = read_bounded(resp, what)?;
         Ok(Reply {
             status,
             body,
             retry_after,
         })
     }
+}
+
+/// The most bytes of one answer the tool reads. The largest answers are a
+/// version's rows and a blob listing; a node gets no more of the runner's
+/// memory than this.
+const LARGEST_ANSWER: u64 = 16 * 1024 * 1024;
+
+/// Read an answer's body, refusing one longer than [`LARGEST_ANSWER`].
+fn read_bounded(resp: reqwest::blocking::Response, what: &str) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut body = Vec::new();
+    // A body that breaks off mid-way reads as what arrived, as before: the
+    // caller judges the status and what it can parse.
+    let _ = resp.take(LARGEST_ANSWER + 1).read_to_end(&mut body);
+    if body.len() as u64 > LARGEST_ANSWER {
+        bail!("{what}: the answer is longer than {LARGEST_ANSWER} bytes");
+    }
+    Ok(body)
 }
 
 impl Transport for HttpTransport {

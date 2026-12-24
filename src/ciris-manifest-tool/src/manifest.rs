@@ -148,8 +148,8 @@ fn compute_manifest_hash(functions: &BTreeMap<String, FunctionEntry>) -> String 
     format!("sha256:{}", hex::encode(hash))
 }
 
-// NOTE: Signing is handled by the CI pipeline using the steward key.
-// The manifest tool generates unsigned manifests; signing is a separate step.
+// NOTE: The manifest tool generates unsigned manifests; the release
+// workflow signs them in a separate step (`ciris-build-sign`).
 
 #[cfg(test)]
 mod tests {

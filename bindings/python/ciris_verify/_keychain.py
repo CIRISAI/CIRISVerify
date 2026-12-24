@@ -34,6 +34,8 @@ def keychain_wait() -> dict:
         ctypes.POINTER(ctypes.c_size_t),  # result_len_out
     ]
     fn.restype = ctypes.c_int
+    lib.ciris_verify_free.argtypes = [ctypes.c_void_p]
+    lib.ciris_verify_free.restype = None
     out_ptr = ctypes.POINTER(ctypes.c_ubyte)()
     out_len = ctypes.c_size_t(0)
     rc = fn(ctypes.byref(out_ptr), ctypes.byref(out_len))

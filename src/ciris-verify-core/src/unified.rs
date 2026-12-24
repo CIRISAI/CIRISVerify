@@ -4,7 +4,7 @@
 //! - Self-verification (binary hash + function integrity) - Level 1
 //! - Key attestation (hardware/Portal key verification)
 //! - File integrity (full + spot checks against registry manifest)
-//! - Source validation (DNS US, DNS EU, HTTPS)
+//! - Trust-root validation (GenesisBundle from the trust-root hosts, CC 5.3.4)
 //! - Audit trail integrity (hash chain + signatures)
 
 use std::collections::BTreeMap;
@@ -2745,9 +2745,11 @@ impl UnifiedAttestationEngine {
         let verified_count =
             filesystem_verified.len() + agent_verified.len() + cross_validated.len();
         let failed_count = disk_agent_mismatch.len() + registry_mismatch.len();
-        // Missing files (server-only, not bundled in mobile) do NOT fail integrity.
-        // Only actual hash mismatches (failed_count > 0) indicate tampering.
-        let valid = failed_count == 0;
+        // Missing files (server-only, not bundled in mobile) do NOT fail integrity:
+        // a hash mismatch does. A run that verified no file at all established
+        // nothing, so it does not pass either (an empty manifest, a wrong
+        // `agent_root`, or a tree in which every listed file is gone).
+        let valid = failed_count == 0 && verified_count > 0;
 
         let summary = ModuleIntegritySummary {
             total_manifest: registry_files.len(),
@@ -2780,6 +2782,8 @@ impl UnifiedAttestationEngine {
             manifest_version: Some(build.version.clone()),
             error: if valid {
                 None
+            } else if failed_count == 0 {
+                Some("no file of the manifest was verified".to_string())
             } else {
                 Some(format!("{} files failed integrity check", failed_count))
             },
@@ -3587,6 +3591,79 @@ mod tests {
         assert_eq!(result.checks_passed, 0);
         assert_eq!(result.checks_total, 0);
         assert!(result.diagnostics.contains("Network unavailable"));
+    }
+
+    /// A build record over `files`, as the registry answers one.
+    fn build_record(files: &[(&str, &str)]) -> BuildRecord {
+        let files: serde_json::Map<String, serde_json::Value> = files
+            .iter()
+            .map(|(path, hash)| ((*path).to_string(), serde_json::json!(hash)))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "build_id": "b",
+            "version": "9.9.9",
+            "build_hash": "",
+            "file_manifest_hash": "",
+            "file_manifest_count": files.len(),
+            "file_manifest_json": { "version": "9.9.9", "files": files },
+            "registered_at": 0,
+        }))
+        .expect("a build record")
+    }
+
+    /// The agent-file check passes only when it verified a file. Files that
+    /// are absent do not fail it; a run in which nothing was verified (no file
+    /// listed, or none of the listed files present) established nothing.
+    #[tokio::test]
+    async fn module_integrity_that_verified_nothing_does_not_pass() {
+        use sha2::{Digest, Sha256};
+
+        let engine = UnifiedAttestationEngine::new(VerifyConfig::default()).expect("engine ok");
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("present.py"), b"print(1)\n").unwrap();
+        let hash = hex::encode(Sha256::digest(b"print(1)\n"));
+        let root = dir.path().to_str().unwrap();
+
+        // One listed file present and matching, one absent: passes.
+        let build = build_record(&[("present.py", &hash), ("server_only.py", "00")]);
+        let result = engine
+            .run_module_integrity_with_build(Some(&build), Some(root), None, &[])
+            .await
+            .unwrap();
+        assert!(result.valid, "{:?}", result.error);
+        assert_eq!(result.summary.verified, 1);
+        assert_eq!(result.summary.missing, 1);
+
+        // Every listed file absent: nothing verified, so no pass.
+        let build = build_record(&[("gone.py", &hash), ("also_gone.py", "00")]);
+        let result = engine
+            .run_module_integrity_with_build(Some(&build), Some(root), None, &[])
+            .await
+            .unwrap();
+        assert!(!result.valid);
+        assert_eq!(result.summary.verified, 0);
+        assert_eq!(result.summary.failed, 0);
+        assert_eq!(
+            result.error.as_deref(),
+            Some("no file of the manifest was verified")
+        );
+
+        // A manifest that lists no file: no pass.
+        let build = build_record(&[]);
+        let result = engine
+            .run_module_integrity_with_build(Some(&build), Some(root), None, &[])
+            .await
+            .unwrap();
+        assert!(!result.valid);
+
+        // A listed file whose bytes differ: fails, and says so.
+        let build = build_record(&[("present.py", "11")]);
+        let result = engine
+            .run_module_integrity_with_build(Some(&build), Some(root), None, &[])
+            .await
+            .unwrap();
+        assert!(!result.valid);
+        assert_eq!(result.summary.failed, 1);
     }
 
     /// CIRISVerify#60: `boundary_degraded` round-trips through JSON (the

@@ -4,7 +4,7 @@
 # Cross-compiles CIRISVerify for iOS (device + simulator) and packages
 # as an XCFramework for integration into the iOS app.
 #
-# Usage: ./scripts/build_ios_xcframework.sh [--output DIR]
+# Usage: ./scripts/build_ios_xcframework.sh [--output DIR.xcframework]
 #
 # Requirements:
 #   - Rust toolchain with aarch64-apple-ios and aarch64-apple-ios-sim targets
@@ -16,7 +16,37 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="${PROJECT_DIR}/target/ios-xcframework"
-OUTPUT_DIR="${1:-${PROJECT_DIR}/target/CIRISVerify.xcframework}"
+OUTPUT_DIR="${PROJECT_DIR}/target/CIRISVerify.xcframework"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --output)
+            [ $# -ge 2 ] || { echo "--output takes a directory" >&2; exit 64; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        -h|--help)
+            echo "Usage: $0 [--output DIR.xcframework]"
+            exit 0
+            ;;
+        -*)
+            echo "unknown option: $1" >&2
+            exit 64
+            ;;
+        *)
+            OUTPUT_DIR="$1"
+            shift
+            ;;
+    esac
+done
+# The output directory is removed before it is written, so it must be an
+# XCFramework bundle by name: never a directory that holds other things.
+case "${OUTPUT_DIR}" in
+    *.xcframework) ;;
+    *)
+        echo "the output must be named *.xcframework, got: ${OUTPUT_DIR}" >&2
+        exit 64
+        ;;
+esac
 
 # Framework name
 FRAMEWORK_NAME="CIRISVerify"

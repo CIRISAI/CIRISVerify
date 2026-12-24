@@ -13,8 +13,8 @@
 //!      `path:value\n` concatenation, prefixed `sha256:`.
 //!
 //! By construction, what `verify_tree` walks at runtime is byte-for-byte
-//! comparable to what `ciris-build-sign register` wrote into
-//! `builds.file_manifest_json` / `builds.file_manifest_hash`. That's the
+//! comparable to the build's registered `file_manifest_json` /
+//! `file_manifest_hash` (as `ciris-build-sign sign --tree` computes them). That's the
 //! contract that lets a caller (CIRISAgent) reach L4 file integrity
 //! without maintaining a duplicate hashing path
 //! (`startup_python_hashes.json` + `regenerate_python_hashes.py`).
@@ -45,13 +45,12 @@
 //!
 //! ## Relationship to the legacy `python_hashes` parameter
 //!
-//! `UnifiedAttestationEngine::full_attest` still accepts the legacy
-//! `python_hashes` JSON (Algorithm B: `.py`-only, raw hex, sorted-join
-//! total). That path is retained for backward compatibility (Android
-//! mobile producer ships pre-walked JSON). Algorithm B caps at L3
-//! by construction because it cannot match the registered manifest's
-//! `sha256:`-prefixed Algorithm A bytes. New code uses `verify_tree`
-//! to reach L4.
+//! `UnifiedAttestationEngine::run_attestation` also accepts the
+//! `python_hashes` JSON in its `FullAttestationRequest` (Algorithm B:
+//! `.py`-only, raw hex, sorted-join total), which the Android mobile
+//! producer ships pre-walked. Module integrity compares those hashes with
+//! the registered manifest's after stripping the `sha256:` prefix. New
+//! code uses `verify_tree`.
 
 use crate::error::VerifyError;
 use crate::registry::RegistryClient;

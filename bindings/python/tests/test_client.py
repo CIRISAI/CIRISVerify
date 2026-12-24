@@ -250,6 +250,74 @@ class TestFindBinaryDefenses:
             client._find_binary(None)
 
 
+class TestLibrarySearchOrder:
+    """Which library the client loads when more than one is around."""
+
+    def test_no_search_path_is_relative_to_the_working_directory(self):
+        from ciris_verify.client import DEFAULT_BINARY_PATHS
+        from pathlib import PurePosixPath, PureWindowsPath
+
+        for system, paths in DEFAULT_BINARY_PATHS.items():
+            for p in paths:
+                absolute = (
+                    PureWindowsPath(p).is_absolute()
+                    if system == "Windows"
+                    else PurePosixPath(p).is_absolute()
+                )
+                assert absolute, f"{system}: {p} is relative to the working directory"
+
+    def test_a_library_in_the_working_directory_is_not_loaded(
+        self, tmp_path, monkeypatch
+    ):
+        import ciris_verify.client as _ciris_verify_client
+        import ciris_verify as _ciris_verify_pkg
+        import platform as _platform
+
+        # A build tree's library below the working directory, and a package
+        # directory that holds none.
+        planted = tmp_path / "cwd" / "target" / "release"
+        planted.mkdir(parents=True)
+        (planted / "libciris_verify_ffi.so").write_bytes(b"\x7fELF")
+        empty = tmp_path / "pkg"
+        empty.mkdir()
+        monkeypatch.chdir(tmp_path / "cwd")
+        monkeypatch.setattr(_ciris_verify_client, "__file__", str(empty / "client.py"))
+        monkeypatch.setattr(_ciris_verify_pkg, "__file__", str(empty / "__init__.py"))
+        monkeypatch.setattr(_platform, "system", lambda: "Linux")
+        monkeypatch.setattr(_ciris_verify_client, "DEFAULT_BINARY_PATHS", {"Linux": []})
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        with pytest.raises(BinaryNotFoundError):
+            client._find_binary(None)
+
+    def test_the_package_library_comes_before_a_system_install(
+        self, tmp_path, monkeypatch
+    ):
+        import ciris_verify.client as _ciris_verify_client
+        import ciris_verify as _ciris_verify_pkg
+        import platform as _platform
+
+        system_lib = tmp_path / "system" / "libciris_verify.so"
+        system_lib.parent.mkdir()
+        system_lib.write_bytes(b"\x7fELF")
+        pkg = tmp_path / "pkg"
+        pkg.mkdir()
+        (pkg / "libciris_verify_ffi.so").write_bytes(b"\x7fELF")
+        monkeypatch.setattr(_ciris_verify_client, "__file__", str(pkg / "client.py"))
+        monkeypatch.setattr(_ciris_verify_pkg, "__file__", str(pkg / "__init__.py"))
+        monkeypatch.setattr(_platform, "system", lambda: "Linux")
+        monkeypatch.setattr(
+            _ciris_verify_client, "DEFAULT_BINARY_PATHS", {"Linux": [str(system_lib)]}
+        )
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        assert client._find_binary(None) == pkg / "libciris_verify_ffi.so"
+
+        # With no library of its own, the system install is found.
+        (pkg / "libciris_verify_ffi.so").unlink()
+        assert client._find_binary(None) == system_lib
+
+
 class TestTreeVerifyTypes:
     """Pydantic shape tests for TreeVerifyRequest / TreeVerifyResult.
     These don't touch the FFI binary — they lock the wire contract."""

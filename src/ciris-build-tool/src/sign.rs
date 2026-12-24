@@ -564,19 +564,12 @@ fn main() -> Result<()> {
             let mldsa_secret_path = output_dir.join("mldsa65.secret");
             let mldsa_pub_path = output_dir.join("mldsa65.pub");
 
-            fs::write(&ed_seed_path, ed_seed)?;
+            // The two secret files are created owner-only and never over an
+            // existing file: a key already there is not replaced.
+            write_new_secret(&ed_seed_path, &ed_seed)?;
+            write_new_secret(&mldsa_secret_path, &mldsa_secret)?;
             fs::write(&ed_pub_path, ed_pub)?;
-            fs::write(&mldsa_secret_path, &mldsa_secret)?;
             fs::write(&mldsa_pub_path, &mldsa_pub)?;
-
-            // Restrict secret-key permissions on Unix.
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = std::fs::Permissions::from_mode(0o600);
-                fs::set_permissions(&ed_seed_path, mode.clone())?;
-                fs::set_permissions(&mldsa_secret_path, mode)?;
-            }
 
             eprintln!("Generated keypair in {}", output_dir.display());
             eprintln!("  ed25519.seed   ({}B, mode 0600)", 32);
@@ -1042,4 +1035,46 @@ fn refuse_mismatched_wheel(
         identity.platforms().join(", ")
     );
     Ok(())
+}
+
+/// Write a secret to a file that must not exist yet, readable by its owner
+/// alone from the first byte on Unix.
+fn write_new_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write as _;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).with_context(|| {
+        format!(
+            "create {} (a key file already there is not replaced)",
+            path.display()
+        )
+    })?;
+    file.write_all(bytes)
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_new_secret;
+
+    #[test]
+    fn a_secret_file_is_private_and_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ed25519.seed");
+        write_new_secret(&path, &[7u8; 32]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(write_new_secret(&path, &[9u8; 32]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 32]);
+    }
 }

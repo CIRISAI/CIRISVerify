@@ -107,10 +107,9 @@ fn kex_error_envelope(e: &KexError) -> serde_json::Value {
 
 /// Respond side: hybrid X25519 + ML-KEM-768 KEX.
 ///
-/// `msg_json` is a serialized [`HybridHandshakeMsg`] (the wire shape
-/// emitted by [`ciris_verify_kex_initiate_hybrid`]'s `x25519_ephemeral_pub`
-/// / `mlkem768_ciphertext` / `algorithm` fields combined into a single
-/// JSON object).
+/// `msg_json` is a serialized [`HybridHandshakeMsg`] (the initiator's
+/// `x25519_ephemeral_pub` / `mlkem768_ciphertext` / `algorithm` fields
+/// combined into a single JSON object).
 ///
 /// Returns `{"session_key": [..32 bytes..]}` on success, or
 /// `{"error": {"code", "message"}}` on a typed `KexError`. Wrong-key
@@ -197,10 +196,6 @@ unsafe fn kex_respond_hybrid_with_public_inner(
     };
     write_out_bytes(&bytes, result_out, result_len_out)
 }
-
-// =============================================================================
-// Classical fallback mode
-// =============================================================================
 
 // =============================================================================
 // Tests

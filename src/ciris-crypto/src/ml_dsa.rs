@@ -7,7 +7,7 @@
 //!
 //! - Public key: 1,952 bytes
 //! - Secret key: 4,032 bytes
-//! - Signature: 3,293 bytes
+//! - Signature: 3,309 bytes
 //!
 //! ## Security Level
 //!

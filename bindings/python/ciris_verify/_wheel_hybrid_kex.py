@@ -177,7 +177,7 @@ def respond_hybrid_kex(
 def attach_to(cls) -> None:
     """Graft the hybrid KEX surface onto a `CIRISVerify` subclass.
 
-    Adds the four KEX methods AND patches `cls.__init__` so the
+    Adds the `respond_hybrid_kex` method AND patches `cls.__init__` so the
     per-instance ctypes wiring runs after `_load_library` populates
     `self._lib`. Idempotent — calling twice is a no-op.
 
