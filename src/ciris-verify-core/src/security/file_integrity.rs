@@ -216,6 +216,21 @@ fn hash_file(path: &Path) -> std::io::Result<String> {
     Ok(hex::encode(hash))
 }
 
+/// Whether `actual`, the lowercase hex [`hash_file`] gives, is the digest a
+/// manifest entry lists.
+///
+/// An entry is the 64 hex characters of a SHA-256, bare or after `sha256:`
+/// (the form the nodes serve), in either case. Anything else (another
+/// algorithm's prefix, another length, a character that is not hex) is the
+/// digest of no file. The comparison is constant-time.
+fn digest_matches(actual: &str, listed: &str) -> bool {
+    let listed = listed.strip_prefix("sha256:").unwrap_or(listed);
+    if listed.len() != 64 || !listed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    super::constant_time_eq(actual.as_bytes(), listed.to_ascii_lowercase().as_bytes())
+}
+
 /// Verify the manifest's own integrity (manifest_hash field).
 /// Which construction reproduces the manifest's stored `manifest_hash`.
 ///
@@ -307,8 +322,10 @@ pub fn load_manifest(manifest_path: &Path) -> Result<FileManifest, String> {
 
 /// Perform a FULL integrity check of all files in the manifest.
 ///
-/// Checks every file in the manifest against its expected hash.
-/// Also detects unexpected Python files not in the manifest.
+/// Checks every file in the manifest against its expected hash (bare hex or
+/// `sha256:` followed by hex). Also detects unexpected Python files not in
+/// the manifest, under the directories the manifest names (the whole root
+/// where it names a file at the root's own level).
 ///
 /// Any failure = integrity_valid: false → agent must shut down.
 pub fn check_full(manifest: &FileManifest, agent_root: &Path) -> FileIntegrityResult {
@@ -356,7 +373,7 @@ pub fn check_full(manifest: &FileManifest, agent_root: &Path) -> FileIntegrityRe
 
         match hash_file(&full_path) {
             Ok(actual_hash) => {
-                if super::constant_time_eq(actual_hash.as_bytes(), expected_hash.as_bytes()) {
+                if digest_matches(&actual_hash, expected_hash) {
                     files_passed += 1;
                     per_file_results.insert(relative_path.clone(), FileCheckStatus::Passed);
                 } else {
@@ -451,7 +468,7 @@ pub fn check_spot(manifest: &FileManifest, agent_root: &Path, count: usize) -> F
 
         match hash_file(&full_path) {
             Ok(actual_hash) => {
-                if super::constant_time_eq(actual_hash.as_bytes(), expected_hash.as_bytes()) {
+                if digest_matches(&actual_hash, expected_hash) {
                     files_passed += 1;
                     per_file_results.insert((*relative_path).clone(), FileCheckStatus::Passed);
                 } else {
@@ -607,7 +624,7 @@ pub fn check_available(manifest: &FileManifest, agent_root: &Path) -> FileIntegr
 
         match hash_file(&full_path) {
             Ok(actual_hash) => {
-                if super::constant_time_eq(actual_hash.as_bytes(), expected_hash.as_bytes()) {
+                if digest_matches(&actual_hash, expected_hash) {
                     files_passed += 1;
                     per_file_results.insert(relative_path.clone(), FileCheckStatus::Passed);
                 } else {
@@ -669,13 +686,58 @@ pub fn check_available(manifest: &FileManifest, agent_root: &Path) -> FileIntegr
 
 /// Collect Python files on disk that are NOT in the manifest and NOT exempt.
 /// Returns a Vec of relative file paths.
+///
+/// What is walked follows CC 3.1.2.1: no unlisted file may stand "under a
+/// directory the list occupies".
+///
+/// - A list that names a file at the root's own level occupies the root, and
+///   the whole root is walked.
+/// - Otherwise only the top-level directories the list names are walked, each
+///   whole. The root is then not the list's: an install root shared with
+///   other packages (a `site-packages` directory) holds their files beside
+///   these, and a top-level directory or file the list does not name is not
+///   looked at.
+///
+/// An unlisted file under a directory the list names is unexpected whoever
+/// shipped it: a package that installs files its manifest leaves out fails
+/// this check on every install.
 fn collect_unexpected_files(
     agent_root: &Path,
     manifest_files: &BTreeMap<String, String>,
 ) -> Vec<String> {
     let mut unexpected = Vec::new();
-    walk_python_files(agent_root, agent_root, manifest_files, &mut unexpected);
+    let Some(top_directories) = listed_top_directories(manifest_files) else {
+        walk_python_files(agent_root, agent_root, manifest_files, &mut unexpected);
+        return unexpected;
+    };
+    for top in top_directories {
+        let dir = agent_root.join(top);
+        // The names a directory holds are skipped by `is_exempt` one level
+        // up in a whole-root walk; the same holds for a named top directory.
+        if is_exempt(top) || !dir.is_dir() {
+            continue;
+        }
+        walk_python_files(agent_root, &dir, manifest_files, &mut unexpected);
+    }
     unexpected
+}
+
+/// The top-level directories the manifest's paths name, or `None` where a
+/// path names a file at the root's own level (the list then occupies the
+/// root itself).
+fn listed_top_directories(
+    manifest_files: &BTreeMap<String, String>,
+) -> Option<std::collections::BTreeSet<&str>> {
+    let mut tops = std::collections::BTreeSet::new();
+    for path in manifest_files.keys() {
+        let path = path.strip_prefix("./").unwrap_or(path);
+        let (top, rest) = path.split_once(['/', '\\'])?;
+        if top.is_empty() || rest.is_empty() {
+            return None;
+        }
+        tops.insert(top);
+    }
+    Some(tops)
 }
 
 /// Recursively walk directory for .py files not in manifest.
@@ -905,6 +967,156 @@ mod tests {
         assert!(result.integrity_valid);
         assert!(result.files_checked <= 2);
         assert_eq!(result.files_failed, 0);
+    }
+
+    /// The manifest as a node serves it: every listed digest is `sha256:`
+    /// followed by the hex, and the manifest hash is the one over the JSON.
+    fn served_manifest(dir: &Path) -> FileManifest {
+        let mut manifest = generate_manifest(dir, "2.0.0").unwrap();
+        for digest in manifest.files.values_mut() {
+            *digest = format!("sha256:{digest}");
+        }
+        let json = serde_json::to_vec(&serde_json::json!({ "files": &manifest.files })).unwrap();
+        manifest.manifest_hash = format!("sha256:{}", hex::encode(Sha256::digest(&json)));
+        manifest
+    }
+
+    /// A listed digest that carries the `sha256:` prefix is the same digest:
+    /// an untouched install passes the full, the spot and the partial check,
+    /// and a changed file is still caught.
+    #[test]
+    fn a_listed_digest_may_carry_the_sha256_prefix() {
+        let dir = create_test_dir();
+        let manifest = served_manifest(dir.path());
+        assert_eq!(
+            verify_manifest_integrity(&manifest),
+            Some(ManifestHashCheck::VerifiedJson)
+        );
+
+        let full = check_full(&manifest, dir.path());
+        assert!(full.integrity_valid, "{}", full.failure_reason);
+        assert_eq!(full.files_passed, manifest.files.len());
+        assert_eq!((full.files_failed, full.files_unexpected), (0, 0));
+
+        let spot = check_spot(&manifest, dir.path(), 2);
+        assert!(spot.integrity_valid, "{}", spot.failure_reason);
+        assert_eq!(spot.files_failed, 0);
+
+        let available = check_available(&manifest, dir.path());
+        assert!(available.integrity_valid, "{}", available.failure_reason);
+        assert_eq!(available.files_passed, manifest.files.len());
+
+        fs::write(dir.path().join("ciris_engine/main.py"), b"# TAMPERED").unwrap();
+        let full = check_full(&manifest, dir.path());
+        assert!(!full.integrity_valid);
+        assert_eq!(full.files_failed, 1);
+        assert_eq!(full.failure_reason, "modified");
+        assert!(!check_available(&manifest, dir.path()).integrity_valid);
+    }
+
+    /// What a listed digest may look like, and what matches no file.
+    #[test]
+    fn a_listed_digest_is_sha256_hex_bare_or_prefixed() {
+        let actual = hex::encode(Sha256::digest(b"# init"));
+        assert!(digest_matches(&actual, &actual));
+        assert!(digest_matches(&actual, &format!("sha256:{actual}")));
+        assert!(digest_matches(&actual, &actual.to_ascii_uppercase()));
+        assert!(digest_matches(
+            &actual,
+            &format!("sha256:{}", actual.to_ascii_uppercase())
+        ));
+
+        let other = hex::encode(Sha256::digest(b"# other"));
+        assert!(!digest_matches(&actual, &other));
+        assert!(!digest_matches(&actual, &format!("sha256:{other}")));
+        // Another algorithm's name, a second prefix, a cut value, a value
+        // that is not hex, and nothing at all.
+        assert!(!digest_matches(&actual, &format!("sha512:{actual}")));
+        assert!(!digest_matches(&actual, &format!("SHA256:{actual}")));
+        assert!(!digest_matches(&actual, &format!("sha256:sha256:{actual}")));
+        assert!(!digest_matches(&actual, &actual[..63]));
+        assert!(!digest_matches(&actual, &format!("{}g", &actual[..63])));
+        assert!(!digest_matches(&actual, "sha256:"));
+        assert!(!digest_matches(&actual, ""));
+    }
+
+    /// An install root shared with other packages: what stands beside the
+    /// directories the list names is not this manifest's to answer for.
+    #[test]
+    fn a_strangers_package_beside_ours_is_not_unexpected() {
+        let dir = create_test_dir();
+        let manifest = served_manifest(dir.path());
+
+        let stranger = dir.path().join("other_package");
+        fs::create_dir_all(stranger.join("sub")).unwrap();
+        fs::write(stranger.join("__init__.py"), b"# theirs").unwrap();
+        fs::write(stranger.join("sub/module.py"), b"# theirs").unwrap();
+        fs::write(dir.path().join("single_file_module.py"), b"# theirs").unwrap();
+
+        let full = check_full(&manifest, dir.path());
+        assert!(full.integrity_valid, "{}", full.failure_reason);
+        assert_eq!(full.files_unexpected, 0, "{:?}", full.unexpected_files);
+        assert_eq!(full.files_passed, manifest.files.len());
+
+        let available = check_available(&manifest, dir.path());
+        assert!(available.integrity_valid, "{}", available.failure_reason);
+        assert_eq!(available.files_unexpected, 0);
+    }
+
+    /// Under a directory the list names, an unlisted file is unexpected at
+    /// any depth, a stranger's package beside it or not.
+    #[test]
+    fn an_unlisted_file_under_a_named_directory_is_unexpected() {
+        let dir = create_test_dir();
+        let manifest = served_manifest(dir.path());
+        fs::create_dir_all(dir.path().join("other_package")).unwrap();
+        fs::write(dir.path().join("other_package/__init__.py"), b"# theirs").unwrap();
+
+        let nested = dir.path().join("ciris_engine/tests");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("test_engine.py"), b"# shipped, not listed").unwrap();
+
+        let full = check_full(&manifest, dir.path());
+        assert!(!full.integrity_valid);
+        assert_eq!(full.failure_reason, "unexpected");
+        assert_eq!(full.unexpected_files, ["ciris_engine/tests/test_engine.py"]);
+        assert!(!check_available(&manifest, dir.path()).integrity_valid);
+    }
+
+    /// A list that names a file at the root's own level occupies the root:
+    /// everything under the root is then walked, as before.
+    #[test]
+    fn a_list_that_names_a_root_file_walks_the_whole_root() {
+        let dir = create_test_dir();
+        fs::write(dir.path().join("main.py"), b"# entry").unwrap();
+        let manifest = served_manifest(dir.path());
+        assert!(manifest.files.contains_key("main.py"));
+        assert!(listed_top_directories(&manifest.files).is_none());
+        assert!(check_full(&manifest, dir.path()).integrity_valid);
+
+        fs::create_dir_all(dir.path().join("other_package")).unwrap();
+        fs::write(dir.path().join("other_package/__init__.py"), b"# theirs").unwrap();
+
+        let full = check_full(&manifest, dir.path());
+        assert!(!full.integrity_valid);
+        assert_eq!(full.unexpected_files, ["other_package/__init__.py"]);
+    }
+
+    /// The directories a list names.
+    #[test]
+    fn the_top_directories_a_list_names() {
+        let list = |paths: &[&str]| -> BTreeMap<String, String> {
+            paths
+                .iter()
+                .map(|p| ((*p).to_string(), String::new()))
+                .collect()
+        };
+        let named = list(&["a/x.py", "a/b/y.py", "./c/z.py", "d\\w.py"]);
+        let tops = listed_top_directories(&named).unwrap();
+        assert_eq!(tops.into_iter().collect::<Vec<_>>(), ["a", "c", "d"]);
+        assert!(listed_top_directories(&list(&["a/x.py", "main.py"])).is_none());
+        assert!(listed_top_directories(&list(&["/abs.py"])).is_none());
+        assert!(listed_top_directories(&list(&["a/"])).is_none());
     }
 
     /// **The #224 scenario itself.** A manifest whose `manifest_hash` was

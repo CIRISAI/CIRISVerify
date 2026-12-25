@@ -693,6 +693,15 @@ CIRISVerify validates that the CIRISAgent's Python files have not been tampered 
 2. **At runtime**: CIRISVerify hashes files on disk and compares against the manifest.
 3. **Any mismatch is reported**: Modified files, missing files, or unexpected `.py` files make the result fail. Verify does not stop the agent; acting on the result is the agent's policy.
 
+A listed hash is 64 hex characters, bare or after `sha256:` (the form the nodes serve).
+
+**Where unexpected files are looked for.** Only under the directories the manifest occupies (CC 3.1.2.1):
+
+- Where every listed path lies under a top-level directory, only those directories are walked, each whole. An install root shared with other packages (a `site-packages` directory) holds their files beside these, and a top-level directory or file the manifest does not name is not looked at.
+- Where the manifest lists a file at the root's own level, the root is the manifest's, and the whole root is walked.
+
+An unlisted `.py` file under a directory the manifest names fails the check whoever shipped it. A package that installs files its manifest leaves out (tests, examples) fails on every install; the manifest has to list them.
+
 ### Check Modes
 
 | Mode | Description | Use Case |
