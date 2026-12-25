@@ -31,6 +31,7 @@ it; its successor is the replayed one. Tests are under
 | `reply_shapes_v2.json` | `gen_reply_shapes_v2.py` | `edition2_reply_shapes_vectors.rs` |
 | `reply_shapes_v1.json` | `gen_reply_shapes_v1.py` | not replayed |
 | `window_rows_v1.json` | `gen_window_rows_v1.py` | `edition2_private_room_vectors.rs` |
+| `duty_seat_end_v1.json` | `gen_duty_seat_end_v1.py` | `edition2_reply_shapes_vectors.rs` |
 | `build_manifest/binary_manifest_v1_vectors.json` (+ `binary_manifest_v1.cddl`) | `build_manifest/gen_binary_manifest_v1.py` | `edition2_build_manifest_vectors.rs` |
 | `file_manifest/file_manifest_v1_vectors.json` (+ `file_manifest_v1.cddl`) | `file_manifest/gen_file_manifest_v1.py` | `edition2_file_manifest_vectors.rs` |
 | `build_standing/build_standing_v4.json`, `file_manifest_standing_v1.json` and every `build_standing_pool_*.json` | `build_standing/gen_build_standing_v4.py`, `gen_file_manifest_standing_v1.py` | `edition2_build_standing_vectors.rs` |

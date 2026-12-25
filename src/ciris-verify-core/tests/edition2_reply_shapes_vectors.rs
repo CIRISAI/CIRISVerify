@@ -11,12 +11,22 @@
 //! rows state no placement (its replay before this recorded the pre11 moves
 //! of `acceptance_answers`, `decline_answers` and `confers_is_not_an_edge`,
 //! each valid again in v2, placed).
+//!
+//! Also replays `tests/vectors/edition2/duty_seat_end_v1.json`
+//! (`gen_duty_seat_end_v1.py`, independent of verify): the shape of a
+//! `duty_seat:end` row, the end of one duty seat by a count (CC 4.5.13,
+//! CC 3.1.3, CC 2.6.1.4 `duty-seat-end`; CIRISConstitution rc24), each
+//! statement read alone at the door, and two voices read as one counted row
+//! under the family model CC ships.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
 
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde;
+use ciris_verify_core::edition2::family::{
+    verify_group_row_in_family, FamilyVerdict, SelectContext, VendoredFamilyModel,
+};
 use ciris_verify_core::edition2::family_shapes::{check_act_ack, check_membership_keeps};
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
@@ -24,6 +34,9 @@ use serde_json::Value as J;
 const FILE: &str = include_str!("vectors/edition2/reply_shapes_v2.json");
 /// SHA-256 of the file, pinned so a regeneration is a visible change.
 const FILE_SHA256: &str = "84eb106172105f788a53460810998e19493f2b84d6789c25a7c1e221d1b297a0";
+const DUTY_SEAT_END: &str = include_str!("vectors/edition2/duty_seat_end_v1.json");
+const DUTY_SEAT_END_SHA256: &str =
+    "0dbade02cde64f8860c2b019729c80726cb339e028993b13773f8421f5636a95";
 
 fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
     c["held_key_seeds"]
@@ -45,6 +58,94 @@ fn file_is_pinned() {
         hex::encode(sha2::Sha256::digest(FILE.as_bytes())),
         FILE_SHA256
     );
+    assert_eq!(
+        hex::encode(sha2::Sha256::digest(DUTY_SEAT_END.as_bytes())),
+        DUTY_SEAT_END_SHA256
+    );
+}
+
+/// One statement read alone at the door, as the files state a verdict.
+fn read(c: &J) -> String {
+    let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
+    match verify_row_statement(&bytes, &held(c)) {
+        Verdict::Valid(_) => "valid".to_owned(),
+        Verdict::Invalid(Invalid::Malformed { member }) => {
+            format!("invalid:malformed:{member}")
+        },
+        Verdict::Invalid(Invalid::SetOrder { member }) => format!("invalid:set_order:{member}"),
+        Verdict::Invalid(Invalid::UnexpectedMember { within }) => {
+            format!("invalid:unexpected_member:{within}")
+        },
+        Verdict::Invalid(Invalid::DimensionRefused { token }) => {
+            format!("invalid:dimension_refused:{token}")
+        },
+        Verdict::Invalid(Invalid::PayloadInvalid { member }) => {
+            format!("invalid:edition2_payload_invalid:{member}")
+        },
+        Verdict::Invalid(i) => match i.token() {
+            Some(t) => format!("invalid:{t}"),
+            None => format!("invalid:{i:?}"),
+        },
+        // None of prev / further_prev / trusted_through makes a statement wait.
+        Verdict::Waiting { .. } => "waiting".to_owned(),
+    }
+}
+
+/// `duty_seat:end` (CC 4.5.13): every statement of the file read alone, then
+/// the voices of one row read together.
+#[test]
+fn duty_seat_end_rows() {
+    let f: J = serde_json::from_str(DUTY_SEAT_END).unwrap();
+    let cases = f["row_statements"].as_array().unwrap();
+    assert_eq!(cases.len(), 32);
+    let mut off = vec![];
+    for c in cases {
+        let (got, want) = (read(c), c["expect"].as_str().unwrap());
+        if got != want {
+            off.push(format!("{}: {want} -> {got}", c["id"]));
+        }
+    }
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
+    assert_eq!(
+        cases
+            .iter()
+            .filter(|c| c["expect"].as_str() == Some("valid"))
+            .count(),
+        5
+    );
+
+    let groups = f["group"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    for c in groups {
+        let id = &c["id"];
+        let sts: Vec<Vec<u8>> = c["statements_hex"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| hex::decode(h.as_str().unwrap()).unwrap())
+            .collect();
+        let refs: Vec<&[u8]> = sts.iter().map(Vec::as_slice).collect();
+        let g = verify_group_row_in_family(
+            &refs,
+            &held(c),
+            &VendoredFamilyModel,
+            &SelectContext::default(),
+        )
+        .unwrap_or_else(|e| panic!("{id}: {e:?}"));
+        assert_eq!(g.voices.len(), 2, "{id}");
+        assert!(
+            g.voices
+                .iter()
+                .all(|v| matches!(v, FamilyVerdict::Valid { role: None, .. })),
+            "{id}: {:?}",
+            g.voices
+        );
+        assert_eq!(
+            g.row_id.map(hex::encode).as_deref(),
+            c["row_id_hex"].as_str(),
+            "{id}"
+        );
+    }
 }
 
 #[test]
@@ -55,29 +156,7 @@ fn reply_and_refs_shapes() {
     let mut off = vec![];
     for c in cases {
         let id = c["id"].as_str().unwrap();
-        let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
-        let got = match verify_row_statement(&bytes, &held(c)) {
-            Verdict::Valid(_) => "valid".to_owned(),
-            Verdict::Invalid(Invalid::Malformed { member }) => {
-                format!("invalid:malformed:{member}")
-            },
-            Verdict::Invalid(Invalid::SetOrder { member }) => format!("invalid:set_order:{member}"),
-            Verdict::Invalid(Invalid::UnexpectedMember { within }) => {
-                format!("invalid:unexpected_member:{within}")
-            },
-            Verdict::Invalid(Invalid::DimensionRefused { token }) => {
-                format!("invalid:dimension_refused:{token}")
-            },
-            Verdict::Invalid(Invalid::PayloadInvalid { member }) => {
-                format!("invalid:edition2_payload_invalid:{member}")
-            },
-            Verdict::Invalid(i) => match i.token() {
-                Some(t) => format!("invalid:{t}"),
-                None => format!("invalid:{i:?}"),
-            },
-            // None of prev / further_prev / trusted_through makes a statement wait.
-            Verdict::Waiting { .. } => "waiting".to_owned(),
-        };
+        let got = read(c);
         let want = c["expect"].as_str().unwrap();
         if got != want {
             off.push(format!("{id}: {want} -> {got}"));

@@ -64,6 +64,14 @@
 //!   under a landing's `prev` is that signer's held row of the same opener,
 //!   and whether the window has elapsed, need rows held and are the fold's.
 //!
+//! - **the end of a duty seat** ([`check_duty_seat_end`]): a `duty_seat:end`
+//!   row ends one holder's seat for one duty in one room (CC 4.5.13). It is
+//!   counted and carries no `author` and no score; it is placed at
+//!   `community` and names the room in `community_id`, the holder (its CWT
+//!   `sub`), the duty, and the roster heads its voices stand on under
+//!   `refs.head`. It names no target. Whether the duty is in force in the
+//!   room and whether its voices meet a count are the fold's.
+//!
 //! Each needs nothing beyond the row.
 
 #[allow(unused_imports)]
@@ -151,6 +159,9 @@ pub const TRACE_RUN_KINDS: [&str; 6] = [
     "battery",
     "mock",
 ];
+/// `duty_seat:end` (CC 4.5.13, CC 3.1.3): the end of one duty seat by a
+/// count.
+pub const DUTY_SEAT_END_FAMILY: &str = "duty_seat:end";
 /// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
 pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
@@ -739,6 +750,53 @@ pub fn check_membership_resignation(sub: &str, payload: &Value) -> Result<(), In
     Ok(())
 }
 
+/// `duty_seat:end:v1` (`duty-seat-end`, CC 2.6.1.4, CC 4.5.13, CC 3.1.3),
+/// with the statement's CWT `sub`: the end of one duty seat by a count. The
+/// row is counted and carries no `author`; its type is `scores` and it
+/// carries no score; it states its `dimension`; it is placed at `community`
+/// and names the room in `community_id`; `holder` is the one key the seat
+/// names, equal to `sub` (as a membership change's `member` is), so every
+/// voice of one recall signs one row and the recalls of two holders are two
+/// rows; `duty` is the one duty; and `refs.head` names the newest counted
+/// roster head its voices stand on (further heads under `further_heads`,
+/// which [`super::check_refs`] holds to a set). It names no target: it ends
+/// that holder's seat for that duty however the holder was seated.
+///
+/// Whether `duty` is in force in the room, whether `holder` holds that seat,
+/// and whether the row's voices meet the members' recall or the duty
+/// holders' own count need rows held and are the fold's.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `author` or `score` (present),
+/// `dimension` (absent), `cohort_scope` (absent or not `community`),
+/// `community_id`, `holder`, `sub` (not the holder), `duty` or `refs`
+/// (`refs.head` absent or `refs.target` present).
+pub fn check_duty_seat_end(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    if payload.get_text("author").is_some() {
+        return Err(invalid("author"));
+    }
+    if payload.get_text("score").is_some() {
+        return Err(invalid("score"));
+    }
+    if text_of(payload, "dimension").is_none() {
+        return Err(invalid("dimension"));
+    }
+    if check_cohort_placement(payload)? != "community" {
+        return Err(invalid("cohort_scope"));
+    }
+    if identity_member(payload, "holder")? != sub {
+        return Err(invalid("sub"));
+    }
+    if text_of(payload, "duty").is_none() {
+        return Err(invalid("duty"));
+    }
+    if refs_member(payload, "head").is_none() || refs_member(payload, "target").is_some() {
+        return Err(invalid("refs"));
+    }
+    Ok(())
+}
+
 /// `trust:confers:v1` (`trust-confers`, CC 2.6.1.4, CC 3.1.2.1): a root's
 /// grant is placed at `federation`.
 ///
@@ -1238,6 +1296,7 @@ pub(super) fn check_family_shape(
         ),
         OWNERSHIP_FAMILY => check_owner_binding(payload),
         KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
+        DUTY_SEAT_END_FAMILY => check_duty_seat_end(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),
         MLS_KEY_PACKAGE_FAMILY => check_mls_key_package(payload),
         MLS_COMMIT_FAMILY => check_mls_commit(payload),
@@ -1619,6 +1678,110 @@ mod tests {
         assert_eq!(
             Invalid::TraceFieldShape { member: "trace" }.token(),
             Some("trace_field_shape_violation")
+        );
+    }
+
+    /// CC's sample of a `duty_seat:end` row (CC 2.6.1.4, `duty-seat-end`).
+    fn duty_seat_end() -> Vec<(&'static str, Value)> {
+        vec![
+            ("dimension", t("duty_seat:end:v1")),
+            ("cohort_scope", t("community")),
+            ("community_id", gref(5)),
+            ("holder", iref()),
+            ("duty", t("moderate")),
+            ("refs", Value::Map(vec![(t("head"), row_ref())])),
+            ("asserted_at", Value::Uint(1_763_200_000_123)),
+        ]
+    }
+
+    #[test]
+    fn a_duty_seats_end_names_the_room_the_holder_and_the_duty() {
+        // The row's `sub` is its holder.
+        let holder = super::super::identity_ref(&[7; 32]);
+        let ok = |p| check_duty_seat_end(&holder, &map(p));
+        let refused = |p, member: &'static str| {
+            assert_eq!(ok(p), Err(Invalid::PayloadInvalid { member }), "{member}");
+        };
+        assert_eq!(ok(duty_seat_end()), Ok(()));
+        // Further heads beside the head (their set shape is `check_refs`'s).
+        let heads = Value::Map(vec![
+            (t("head"), row_ref()),
+            (t("further_heads"), Value::Array(vec![row_ref()])),
+        ]);
+        assert_eq!(ok(with(duty_seat_end(), "refs", heads)), Ok(()));
+        // A duty the room's policy declares is any text; the fold reads
+        // whether it is in force.
+        assert_eq!(ok(with(duty_seat_end(), "duty", t("greet"))), Ok(()));
+
+        // Counted: it carries no author. Its type is `scores`, with no score.
+        refused(with(duty_seat_end(), "author", iref()), "author");
+        refused(
+            with(duty_seat_end(), "score", Value::int(1_000_000)),
+            "score",
+        );
+        refused(without(duty_seat_end(), "dimension"), "dimension");
+        // Placed at `community`, with the room in `community_id`.
+        refused(without(duty_seat_end(), "cohort_scope"), "cohort_scope");
+        refused(
+            with(
+                without(duty_seat_end(), "community_id"),
+                "cohort_scope",
+                t("federation"),
+            ),
+            "cohort_scope",
+        );
+        refused(
+            with(duty_seat_end(), "cohort_scope", t("affiliations")),
+            "cohort_scope",
+        );
+        refused(without(duty_seat_end(), "community_id"), "community_id");
+        refused(
+            with(duty_seat_end(), "community_id", t("room-5")),
+            "community_id",
+        );
+        // CC's four refused payloads, and their like.
+        refused(without(duty_seat_end(), "holder"), "holder");
+        refused(
+            with(duty_seat_end(), "holder", Value::Bytes(vec![7; 32])),
+            "holder",
+        );
+        refused(without(duty_seat_end(), "duty"), "duty");
+        refused(with(duty_seat_end(), "duty", Value::Uint(1)), "duty");
+        // It names the roster head its voices stand on, and no target.
+        refused(without(duty_seat_end(), "refs"), "refs");
+        let target = Value::Map(vec![(t("head"), row_ref()), (t("target"), row_ref())]);
+        refused(with(duty_seat_end(), "refs", target), "refs");
+        let no_head = Value::Map(vec![(t("further_heads"), Value::Array(vec![row_ref()]))]);
+        refused(with(duty_seat_end(), "refs", no_head), "refs");
+
+        // The holder is the row's `sub`: the room, or another identity, is not.
+        let room = gref(5);
+        for other in [
+            room.as_text().unwrap(),
+            &super::super::identity_ref(&[8; 32]),
+        ] {
+            assert_eq!(
+                check_duty_seat_end(other, &map(duty_seat_end())),
+                Err(Invalid::PayloadInvalid { member: "sub" })
+            );
+        }
+
+        // The reader's call reaches the rule by the family id.
+        assert_eq!(
+            check_family_shape(DUTY_SEAT_END_FAMILY, &holder, &map(duty_seat_end())),
+            Ok(())
+        );
+        assert_eq!(
+            check_family_shape(
+                DUTY_SEAT_END_FAMILY,
+                &holder,
+                &map(without(duty_seat_end(), "duty"))
+            ),
+            Err(Invalid::PayloadInvalid { member: "duty" })
+        );
+        assert_eq!(
+            Invalid::PayloadInvalid { member: "duty" }.token(),
+            Some("edition2_payload_invalid")
         );
     }
 }

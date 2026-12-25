@@ -1081,6 +1081,109 @@ mod tests {
         );
     }
 
+    /// `duty_seat:end` (CC 4.5.13, CC 3.1.3): the end of one duty seat is one
+    /// counted row, its voices statements over one payload. Each statement
+    /// passes the door's shape rule, and the vendored model reads the row as
+    /// counted.
+    #[test]
+    fn a_duty_seats_end_is_one_counted_row() {
+        let (a, b, holder) = (key(1), key(2), key(3));
+        let ab = held(&[&a, &b]);
+        let room = super::super::group::group_ref(&[5; 32]);
+        let row_ref = |n: u8| {
+            Value::Array(vec![
+                Value::Uint(2),
+                Value::Array(vec![Value::int(-16), Value::Bytes([n; 32].to_vec())]),
+            ])
+        };
+        // CC's sample (`duty-seat-end`), with one change applied.
+        let end = |drop: &str, add: Option<(&str, Value)>| {
+            let mut m = vec![
+                (t("dimension"), t("duty_seat:end:v1")),
+                (t("cohort_scope"), t("community")),
+                (t("community_id"), t(&room)),
+                (t("holder"), t(&idr(&holder))),
+                (t("duty"), t("moderate")),
+                (t("refs"), Value::Map(vec![(t("head"), row_ref(9))])),
+                (t("asserted_at"), Value::Uint(1_763_200_000_123)),
+            ];
+            m.retain(|(k, _)| k.as_text() != Some(drop));
+            if let Some((k, v)) = add {
+                m.retain(|(n, _)| n.as_text() != Some(k));
+                m.push((t(k), v));
+            }
+            Value::Map(m)
+        };
+        // Signed as given: no helper places the row. Its `sub` is the holder.
+        let sign_under = |k: &CompositeSigningKey, sub: &str, p: &Value| {
+            crate::edition2::sign_row_statement(
+                k,
+                &idr(k),
+                sub,
+                "scores",
+                "duty_seat:end",
+                p,
+                vec![],
+            )
+            .unwrap()
+        };
+        let sign = |k: &CompositeSigningKey, p: &Value| sign_under(k, &idr(&holder), p);
+        let door = |p: &Value| verify_row_statement(&sign(&a, p), &ab);
+
+        // Two voices over one payload: each Valid, one row, counted.
+        let p = end("", None);
+        let voices = [sign(&a, &p), sign(&b, &p)];
+        for st in &voices {
+            assert!(matches!(verify_row_statement(st, &ab), Verdict::Valid(_)));
+        }
+        let refs: Vec<&[u8]> = voices.iter().map(Vec::as_slice).collect();
+        let g =
+            verify_group_row_in_family(&refs, &ab, &VendoredFamilyModel, &SelectContext::default())
+                .unwrap();
+        assert!(g.row_id.is_some());
+        assert!(
+            g.voices
+                .iter()
+                .all(|x| matches!(x, FamilyVerdict::Valid { role: None, .. })),
+            "{g:?}"
+        );
+        // Further heads beside the head.
+        let heads = Value::Map(vec![
+            (t("head"), row_ref(9)),
+            (t("further_heads"), Value::Array(vec![row_ref(8)])),
+        ]);
+        assert!(matches!(
+            door(&end("", Some(("refs", heads)))),
+            Verdict::Valid(_)
+        ));
+
+        // The door refuses each statement off the shape, by the row alone.
+        let refused = |p: Value, member: &'static str| {
+            assert_eq!(
+                door(&p),
+                Verdict::Invalid(Invalid::PayloadInvalid { member }),
+                "{member}"
+            );
+        };
+        refused(end("cohort_scope", None), "cohort_scope");
+        refused(end("", Some(("author", t(&idr(&a))))), "author");
+        refused(end("", Some(("score", Value::int(1_000_000)))), "score");
+        // Under the room, or under a voice, it is not the holder's row.
+        for other in [room.clone(), idr(&a)] {
+            assert_eq!(
+                verify_row_statement(&sign_under(&a, &other, &p), &ab),
+                Verdict::Invalid(Invalid::PayloadInvalid { member: "sub" })
+            );
+        }
+        refused(end("holder", None), "holder");
+        refused(end("duty", None), "duty");
+        refused(end("", Some(("duty", Value::Uint(1)))), "duty");
+        refused(end("community_id", None), "community_id");
+        let target = Value::Map(vec![(t("head"), row_ref(9)), (t("target"), row_ref(7))]);
+        refused(end("", Some(("refs", target))), "refs");
+        refused(end("refs", None), "refs");
+    }
+
     /// The family model reads `location_proof:{version}` as authored by its
     /// subject (CC 2.6.1.3): `author` is the CWT `sub` and the only signer.
     /// `trust:blessing` is retired (rc22 pre4): the name binds under
