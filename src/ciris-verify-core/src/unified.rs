@@ -85,7 +85,8 @@ pub struct FullAttestationRequest {
     /// Expected Portal key ID for audit signature verification.
     #[serde(default)]
     pub portal_key_id: Option<String>,
-    /// Skip registry manifest fetch (use for offline operation).
+    /// Not read: the engine fetches as if it were `false`. To bound the
+    /// network part of a call, give `network_timeout_ms`.
     #[serde(default)]
     pub skip_registry: bool,
     /// Skip file integrity checks.
@@ -127,6 +128,14 @@ pub struct FullAttestationRequest {
     /// ([`crate::running_build::set_host_build`]), if anything.
     #[serde(default)]
     pub host_build: Option<crate::running_build::HostBuild>,
+    /// The most the call waits on the network, in milliseconds: the
+    /// reachability probe and every fetch together. A fetch with no answer
+    /// by then is read as one that failed and a trust-root host as one that
+    /// did not answer, so a bundle that host would have served is not seen
+    /// in this call; the local checks then run on what is held. Absent:
+    /// each fetch runs to its own limit.
+    #[serde(default)]
+    pub network_timeout_ms: Option<u64>,
 }
 
 /// Result of full attestation.
@@ -704,28 +713,30 @@ pub struct UnifiedAttestationEngine {
 }
 
 // =============================================================================
-// Strict time-budget hierarchy (v4.8.0, CIRISVerify#52)
+// Time limits of one attestation (CIRISVerify#52)
 // =============================================================================
 //
-// CIRISAgent's startup attestation budget is 15 seconds. Verify MUST
-// return within that ceiling regardless of network conditions. The
-// budget composes top-down — each inner layer's worst-case ≤ its
-// outer layer's remaining budget:
-//
-//     ATTESTATION_TIMEOUT          (15s, HARD ceiling, outer wrapper)
-//       ├─ NETWORK_PROBE_TIMEOUT   (2s, fast-fail probe before fan-out)
-//       └─ run_attestation_inner   (≤ 13s after probe)
-//            └─ PHASE 1: parallel manifest fetch + validation
+//     ATTESTATION_TIMEOUT          (15s, the engine's outer ceiling)
+//       ├─ NETWORK_PROBE_TIMEOUT   (2s, fast-fail probe before the fetches)
+//       └─ run_attestation_inner
+//            └─ PHASE 1: the fetches, side by side
 //                 ├─ ResilientRegistryClient::RACE_BUDGET   (10s, per op)
-//                 │    └─ per-endpoint connect_timeout      (≤ 3s)
-//                 │    └─ per-endpoint total_timeout        (≤ 10s)
+//                 │    └─ per-endpoint connect timeout      (3s)
+//                 │    └─ per-endpoint request timeout      (8s)
 //                 │    └─ NotFound grace after first NF     (1s)
-//                 └─ consensus_validator parallel join      (≤ 10s)
-//            └─ PHASE 2: local verification (CPU-only, no budget)
+//                 └─ trust-root hosts, each one waited on   (8s a host)
+//            └─ PHASE 2: local verification (no network)
 //
-// Composition check:
-//   2s probe + max(10s manifest-race, 10s consensus) + ~1s tail
-//     = 13s worst-case before outer 15s ceiling truncates → 2s slack.
+// The request's `network_timeout_ms` is one limit over the probe and
+// PHASE 1 together. What has not answered by then is read as not answered,
+// and PHASE 2 runs on what is held, so the result keeps the local checks.
+// Without it one host that accepts a connection and then says nothing holds
+// PHASE 1 for its whole request timeout.
+//
+// The FFI entry point (`ciris_verify_run_attestation`) always gives a
+// network limit, 8s at most, and cuts the whole call off at 10s with a
+// result that carries no check. Through the FFI the 15s ceiling here is
+// never reached.
 //
 // Heartbeat (`attest_heartbeat::HeartbeatGuard`) fires every 5s with
 // elapsed_ms + current phase string so a hang is self-diagnosing in
@@ -750,6 +761,27 @@ const NETWORK_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// network is unreachable. Composes with the 2s probe + a small
 /// margin for the partial-result build.
 const NETWORK_UNAVAILABLE_BUDGET: Duration = Duration::from_secs(10);
+
+/// What a fetch reports when the caller's network budget ran out first.
+const NO_ANSWER_IN_BUDGET: &str = "no answer within the caller's network budget";
+
+/// What is left of the caller's network budget; `None` when the request
+/// names none.
+fn budget_left(deadline: Option<std::time::Instant>) -> Option<Duration> {
+    deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()))
+}
+
+/// `fut` under what is left of the caller's network budget: `None` when it
+/// has not answered by then. With no budget it runs to its own limit.
+async fn within_budget<F: std::future::Future>(
+    left: Option<Duration>,
+    fut: F,
+) -> Option<F::Output> {
+    match left {
+        Some(left) => tokio::time::timeout(left, fut).await.ok(),
+        None => Some(fut.await),
+    }
+}
 
 /// Single-endpoint reachability probe — platform-aware (v4.8.0, #52).
 ///
@@ -990,7 +1022,20 @@ impl UnifiedAttestationEngine {
         // null → agent classifier flips L1 binary_ok True→False).
         //
         // Closes CIRISAgent#843 budget overshoot under CI parallel load.
-        if !self.probe_network_reachability().await {
+        //
+        // The caller's network budget (`network_timeout_ms`) covers the
+        // probe and the fetches together. An instant out of range is no
+        // budget.
+        let network_deadline = request
+            .network_timeout_ms
+            .and_then(|ms| start.checked_add(Duration::from_millis(ms)));
+        let reachable = within_budget(
+            budget_left(network_deadline),
+            self.probe_network_reachability(),
+        )
+        .await
+        .unwrap_or(false);
+        if !reachable {
             let elapsed = start.elapsed();
             warn!(
                 "VERIFY ATTESTATION FAST-FAIL: Network unreachable, partial result after {:?}",
@@ -1054,6 +1099,8 @@ impl UnifiedAttestationEngine {
         // Critical for mobile where each network call blocks the thread
         // =======================================================================
         hb.set_phase("phase 1/2: parallel manifest fetch + consensus validation");
+        // One reading for the five fetches: they run side by side.
+        let left = budget_left(network_deadline);
         info!("VERIFY PHASE 1/2 STARTING: Parallel manifest fetch + validation (5 network calls)");
 
         let (
@@ -1070,19 +1117,25 @@ impl UnifiedAttestationEngine {
                     info!("VERIFY STEP 1/5 COMPLETE: SKIP (the host gave its manifest)");
                     None
                 } else if let Some(ref client) = self.registry_client {
-                    match client
-                        .get_binary_manifest(engine_project, verify_version)
-                        .await
+                    match within_budget(
+                        left,
+                        client.get_binary_manifest(engine_project, verify_version),
+                    )
+                    .await
                     {
-                        Ok(m) => {
+                        Some(Ok(m)) => {
                             info!(
                                 "VERIFY STEP 1/5 COMPLETE: OK ({} targets)",
                                 m.binaries.len()
                             );
                             Some(m)
                         },
-                        Err(e) => {
+                        Some(Err(e)) => {
                             warn!("VERIFY STEP 1/5 COMPLETE: FAILED ({})", e);
+                            None
+                        },
+                        None => {
+                            warn!("VERIFY STEP 1/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
                             None
                         },
                     }
@@ -1098,19 +1151,25 @@ impl UnifiedAttestationEngine {
                     info!("VERIFY STEP 2/5 COMPLETE: SKIP (the host gave its manifest)");
                     None
                 } else if let Some(ref client) = self.registry_client {
-                    match client
-                        .get_function_manifest(engine_project, verify_version, target)
-                        .await
+                    match within_budget(
+                        left,
+                        client.get_function_manifest(engine_project, verify_version, target),
+                    )
+                    .await
                     {
-                        Ok(m) => {
+                        Some(Ok(m)) => {
                             info!(
                                 "VERIFY STEP 2/5 COMPLETE: OK ({} functions)",
                                 m.functions.len()
                             );
                             Some(m)
                         },
-                        Err(e) => {
+                        Some(Err(e)) => {
                             warn!("VERIFY STEP 2/5 COMPLETE: FAILED ({})", e);
+                            None
+                        },
+                        None => {
+                            warn!("VERIFY STEP 2/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
                             None
                         },
                     }
@@ -1130,16 +1189,25 @@ impl UnifiedAttestationEngine {
                 );
                 if let Some(ref version) = request.agent_version {
                     if let Some(ref client) = self.registry_client {
-                        match client.get_build_by_version(agent_project, version).await {
-                            Ok(b) => {
+                        match within_budget(
+                            left,
+                            client.get_build_by_version(agent_project, version),
+                        )
+                        .await
+                        {
+                            Some(Ok(b)) => {
                                 info!(
                                     "VERIFY STEP 3/5 COMPLETE: OK ({} files)",
                                     b.file_manifest_json.files().len()
                                 );
                                 Some(b)
                             },
-                            Err(e) => {
+                            Some(Err(e)) => {
                                 warn!("VERIFY STEP 3/5 COMPLETE: FAILED ({})", e);
+                                None
+                            },
+                            None => {
+                                warn!("VERIFY STEP 3/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
                                 None
                             },
                         }
@@ -1155,7 +1223,10 @@ impl UnifiedAttestationEngine {
             // 4. Trust-root validation (CC 5.3.4)
             async {
                 info!("VERIFY STEP 4/5 STARTING: Trust-root validation (genesis bundle)");
-                let result = self.trust_root_validator.validate_trust_root().await;
+                let result = self
+                    .trust_root_validator
+                    .validate_trust_root_within(left)
+                    .await;
                 info!(
                     "VERIFY STEP 4/5 COMPLETE: {}/{} trust-root hosts reachable, root {}",
                     result.reachable_count(),
@@ -1173,8 +1244,10 @@ impl UnifiedAttestationEngine {
                 info!("VERIFY STEP 5/5 STARTING: Registry key verification");
                 if let Some(ref fingerprint) = request.key_fingerprint {
                     if let Some(ref client) = self.registry_client {
-                        match client.verify_key_by_fingerprint(fingerprint).await {
-                            Ok(response) => {
+                        match within_budget(left, client.verify_key_by_fingerprint(fingerprint))
+                            .await
+                        {
+                            Some(Ok(response)) => {
                                 let status = if response.is_valid_for_signing() {
                                     "active".to_string()
                                 } else if response.is_valid_rotated() {
@@ -1189,9 +1262,13 @@ impl UnifiedAttestationEngine {
                                 info!("VERIFY STEP 5/5 COMPLETE: {}", status);
                                 status
                             },
-                            Err(e) => {
+                            Some(Err(e)) => {
                                 warn!("VERIFY STEP 5/5 COMPLETE: FAILED ({})", e);
                                 format!("error:{}", e)
+                            },
+                            None => {
+                                warn!("VERIFY STEP 5/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
+                                format!("error:{NO_ANSWER_IN_BUDGET}")
                             },
                         }
                     } else {
@@ -3534,6 +3611,7 @@ mod tests {
             expected_python_hash: None,
             agent_project: None,
             host_build: None,
+            network_timeout_ms: None,
         };
 
         let result = engine.run_attestation(request).await.expect("attestation");
@@ -3561,6 +3639,165 @@ mod tests {
             sv.expected_hash, None,
             "expected_hash is None when manifest is unavailable — local hash stands on its own"
         );
+    }
+
+    /// A loopback host that answers one request with `200 OK`.
+    async fn answering_host() -> String {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let (read_half, mut write_half) = sock.split();
+                let mut reader = BufReader::new(read_half);
+                // The request is read to its blank line before the answer is
+                // written: Windows shows the client nothing otherwise.
+                loop {
+                    let mut line = String::new();
+                    match reader.read_line(&mut line).await {
+                        Ok(n) if n > 0 && line != "\r\n" => {},
+                        _ => break,
+                    }
+                }
+                let _ = write_half
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    /// A loopback host that accepts every connection and never answers. It
+    /// reports how long each caller stayed before it hung up.
+    async fn silent_host() -> (String, tokio::sync::mpsc::UnboundedReceiver<Duration>) {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stayed, report) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let stayed = stayed.clone();
+                tokio::spawn(async move {
+                    let since = std::time::Instant::now();
+                    let mut buf = [0u8; 1024];
+                    while matches!(sock.read(&mut buf).await, Ok(n) if n > 0) {}
+                    let _ = stayed.send(since.elapsed());
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), report)
+    }
+
+    /// A host that accepts a connection and then says nothing holds a fetch
+    /// for its whole request timeout. Under the caller's network budget it
+    /// costs that fetch alone: the call returns when the budget ends, and
+    /// the result keeps the local checks.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_silent_host_costs_its_fetch_and_not_the_local_checks() {
+        let probe_target = answering_host().await;
+        let (silent, mut report) = silent_host().await;
+        let config = VerifyConfig {
+            probe_targets_override: Some(vec![probe_target]),
+            ..VerifyConfig::default()
+        };
+        let engine = UnifiedAttestationEngine {
+            trust_root_validator: TrustRootValidator::new(vec![silent.clone()], config.timeout),
+            // No registry client: the test asks no host on the internet.
+            registry_client: None,
+            config,
+        };
+        let request: FullAttestationRequest = serde_json::from_value(serde_json::json!({
+            "challenge": vec![0u8; 32],
+            "skip_file_integrity": true,
+            "skip_audit": true,
+            "network_timeout_ms": 300,
+        }))
+        .unwrap();
+
+        let result = engine.run_attestation(request).await.expect("attestation");
+
+        // Under its own limits the engine stays with the silent host for 8
+        // seconds. The host's own clock is read, since the call's whole time
+        // holds the local checks too.
+        let stayed = tokio::time::timeout(Duration::from_secs(30), report.recv())
+            .await
+            .expect("the engine hung up")
+            .expect("one caller");
+        assert!(stayed < Duration::from_secs(4), "stayed {stayed:?}");
+        // The probe passed, so this is not the fast-fail result.
+        assert_eq!(result.registry_key_status, "not_checked");
+        let host = &result.sources.sources[0];
+        assert_eq!(host.endpoint, silent);
+        assert!(!host.reachable);
+        assert_eq!(host.error_category.as_deref(), Some("timeout"));
+        // The build's own genesis is still the root.
+        assert!(result.sources.trust_root_verified());
+        assert!(result.self_verification.is_some(), "the local check ran");
+    }
+
+    /// The budget covers the probe as well: a probe target that says
+    /// nothing is not waited on for the probe's own two seconds, and the
+    /// call ends as it does with no network.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_network_budget_ends_the_probe() {
+        let (probe_target, _report) = silent_host().await;
+        let config = VerifyConfig {
+            probe_targets_override: Some(vec![probe_target]),
+            ..VerifyConfig::default()
+        };
+        let engine = UnifiedAttestationEngine::new(config).expect("engine ok");
+
+        let start = std::time::Instant::now();
+        let reachable = within_budget(
+            Some(Duration::from_millis(200)),
+            engine.probe_network_reachability(),
+        )
+        .await;
+        let elapsed = start.elapsed();
+        assert_eq!(reachable, None, "no answer within the budget");
+        assert!(
+            elapsed < NETWORK_PROBE_TIMEOUT - Duration::from_secs(1),
+            "took {elapsed:?}"
+        );
+
+        let request: FullAttestationRequest = serde_json::from_value(serde_json::json!({
+            "challenge": vec![0u8; 32],
+            "skip_file_integrity": true,
+            "skip_audit": true,
+            "network_timeout_ms": 200,
+        }))
+        .unwrap();
+        let result = engine.run_attestation(request).await.expect("attestation");
+        assert_eq!(result.registry_key_status, "network_unavailable");
+        assert!(result.self_verification.is_some(), "the local check ran");
+    }
+
+    /// The member is optional, and no value of it stops the call or
+    /// panics: one past what an instant can hold is no budget, and one an
+    /// instant can hold is far off.
+    #[tokio::test]
+    async fn the_network_budget_is_optional() {
+        let request: FullAttestationRequest =
+            serde_json::from_value(serde_json::json!({ "challenge": vec![0u8; 32] })).unwrap();
+        assert_eq!(request.network_timeout_ms, None);
+        assert_eq!(budget_left(None), None);
+        assert_eq!(within_budget(None, async { 7 }).await, Some(7));
+
+        let now = std::time::Instant::now();
+        let far = now.checked_add(Duration::from_millis(u64::MAX));
+        assert!(budget_left(far).is_none_or(|left| left > Duration::from_secs(3600)));
+        assert_eq!(within_budget(budget_left(far), async { 7 }).await, Some(7));
+        assert_eq!(
+            within_budget(Some(Duration::MAX), async { 7 }).await,
+            Some(7)
+        );
+
+        // A budget already spent leaves nothing, and is not negative.
+        if let Some(past) = now.checked_sub(Duration::from_secs(1)) {
+            assert_eq!(budget_left(Some(past)), Some(Duration::ZERO));
+        }
     }
 
     /// CIRISVerify#50: The network_unavailable partial result must

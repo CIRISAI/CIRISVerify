@@ -149,6 +149,20 @@ print(result["self_verification"]["host_build"])
 Verify does not read the row's standing itself; it compares the running module
 with the manifest. See `docs/BINARY_SELF_VERIFICATION.md` in the repository.
 
+`network_timeout_ms` is the most the call waits on the network, the
+reachability probe and every fetch together. What has not answered by then is
+read as not answered, and the local checks run on what is held, so the result
+is partial and still carries `self_verification`:
+
+```python
+result = CIRISVerify().run_attestation_sync(challenge=os.urandom(32), network_timeout_ms=3000)
+```
+
+Without it, or with a value above 8000, the limit is 8000. The whole call is
+cut off after 10 seconds, and that result carries no check at all
+(`registry_key_status` is `"timeout"`). It is not the `timeout` argument of
+`run_attestation`, which only ends the wrapper's own wait.
+
 ## Other Functions
 
 - `CIRISVerify().storage_descriptor()` returns where the signer's identity

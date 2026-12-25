@@ -129,6 +129,65 @@ class TestCIRISVerify:
             CIRISVerify(binary_path=str(fake_binary))
 
 
+class TestRunAttestationRequest:
+    """What ``run_attestation_sync`` hands the library."""
+
+    @staticmethod
+    def _client_with_recording_lib():
+        import ctypes
+        import json
+
+        sent = {}
+        answer = b'{"valid": false}'
+        buf = ctypes.create_string_buffer(answer, len(answer))
+
+        class _Lib:
+            @staticmethod
+            def ciris_verify_run_attestation(handle, request, request_len, data_ref, len_ref):
+                sent["request"] = json.loads(request[:request_len])
+                data_ref._obj.value = ctypes.addressof(buf)
+                len_ref._obj.value = len(answer)
+                return 0
+
+            @staticmethod
+            def ciris_verify_free(ptr):
+                pass
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        client._lib = _Lib()
+        client._handle = None
+        client._has_run_attestation_support = True
+        return client, sent
+
+    def test_the_network_limit_is_sent_only_when_given(self):
+        client, sent = self._client_with_recording_lib()
+
+        assert client.run_attestation_sync(b"\x00" * 32) == {"valid": False}
+        assert "network_timeout_ms" not in sent["request"]
+
+        client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=3000)
+        assert sent["request"]["network_timeout_ms"] == 3000
+
+        client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=0)
+        assert sent["request"]["network_timeout_ms"] == 0
+
+    @pytest.mark.parametrize("bad", [-1, 2.5, "3000", True])
+    def test_a_network_limit_the_library_could_not_read_is_refused(self, bad):
+        client, sent = self._client_with_recording_lib()
+        with pytest.raises(ValueError, match="network_timeout_ms"):
+            client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=bad)
+        assert sent == {}, "nothing reached the library"
+
+    @pytest.mark.asyncio
+    async def test_the_mock_takes_the_arguments_of_the_real_client(self):
+        mock = MockCIRISVerify()
+        result = await mock.run_attestation(b"\x00" * 32, host_build=None, network_timeout_ms=3000)
+        assert result["valid"] is True
+        assert mock.run_attestation_sync(b"\x00" * 32, host_build=None, network_timeout_ms=3000)["valid"] is True
+        with pytest.raises(ValueError, match="network_timeout_ms"):
+            mock.run_attestation_sync(b"\x00" * 32, network_timeout_ms=-1)
+
+
 class TestFindBinaryDefenses:
     """Tests for CIRISVerify#13 defensive _find_binary enhancements:
     platform-preferred suffix order + site-packages fallback. Both must

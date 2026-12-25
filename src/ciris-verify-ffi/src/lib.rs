@@ -3296,12 +3296,26 @@ unsafe fn ciris_verify_get_diagnostics_inner(
 ///   "spot_check_count": 10,          // optional, default 0
 ///   "audit_entries": [...],          // optional
 ///   "portal_key_id": "key-id",       // optional
-///   "skip_registry": false,          // optional
+///   "skip_registry": false,          // optional, not read
 ///   "skip_file_integrity": false,    // optional
 ///   "skip_audit": false,             // optional
-///   "partial_file_check": false      // optional, for mobile: only check files that exist
+///   "key_fingerprint": "64 hex",     // optional, default: the handle's Ed25519 key
+///   "partial_file_check": false,     // optional, for mobile: only check files that exist
+///   "python_hashes": { ... },        // optional
+///   "expected_python_hash": "hex",   // optional
+///   "agent_project": "ciris-agent",  // optional
+///   "host_build": { ... },           // optional, the host's own build manifest
+///   "network_timeout_ms": 3000       // optional, at most 8000 (the default)
 /// }
 /// ```
+///
+/// `network_timeout_ms` is the most the call waits on the network, the
+/// reachability probe and every fetch together. A fetch with no answer by
+/// then is read as one that failed and a trust-root host as one that did not
+/// answer; the local checks then run on what is held, so the result is
+/// partial and keeps them. A value above 8000 is read as 8000. The whole call
+/// is cut off after 10 seconds, and that result carries no check at all
+/// (`registry_key_status` is `"timeout"`).
 ///
 /// # Result JSON Format
 ///
@@ -3340,6 +3354,18 @@ pub unsafe extern "C" fn ciris_verify_run_attestation(
     ffi_guard!("ciris_verify_run_attestation", {
         run_attestation_inner(handle, request_json, request_len, result_json, result_len)
     })
+}
+
+/// The longest the engine waits on the network in one
+/// `ciris_verify_run_attestation` call, in milliseconds. It ends before the
+/// call's 10-second cap, so a host that stalls costs the fetches it held up
+/// and not the local checks: the engine returns what it holds.
+const NETWORK_BUDGET_MS: u64 = 8_000;
+
+/// The network limit a call runs under: the request's `network_timeout_ms`,
+/// never above [`NETWORK_BUDGET_MS`], and that where the request names none.
+fn network_budget_ms(requested: Option<u64>) -> u64 {
+    requested.map_or(NETWORK_BUDGET_MS, |ms| ms.min(NETWORK_BUDGET_MS))
 }
 
 /// Inner implementation of run_attestation (can panic safely).
@@ -3430,9 +3456,12 @@ unsafe fn run_attestation_inner(
         },
     };
 
-    // Run attestation with 10-second HARD CAP
-    // This prevents network hangs from blocking indefinitely
+    // The hard cap on the whole call, the last backstop: a result past it
+    // carries no check at all.
     const ATTESTATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    // The engine's wait on the network ends before that cap.
+    const _: () = assert!((NETWORK_BUDGET_MS as u128) < ATTESTATION_TIMEOUT.as_millis());
+    request.network_timeout_ms = Some(network_budget_ms(request.network_timeout_ms));
 
     let mut result: FullAttestationResult = match handle.runtime.handle().block_on(async {
         tokio::time::timeout(ATTESTATION_TIMEOUT, engine.run_attestation(request)).await
@@ -3444,10 +3473,11 @@ unsafe fn run_attestation_inner(
         },
         Err(_timeout) => {
             tracing::error!(
-                "ciris_verify_run_attestation: TIMEOUT after {}s - network unreachable",
+                "ciris_verify_run_attestation: TIMEOUT after {}s - the checks did not finish",
                 ATTESTATION_TIMEOUT.as_secs()
             );
-            // Return a timeout result with partial data rather than blocking
+            // The engine was cut off, so nothing it held is known here: the
+            // result carries no check.
             FullAttestationResult {
                 valid: false,
                 level: 0,
@@ -3465,11 +3495,13 @@ unsafe fn run_attestation_inner(
                 checks_total: 0,
                 diagnostics: format!(
                     "TIMEOUT: Attestation did not complete within {}s.\n\
-                     This usually indicates the registry server is unreachable.\n\
+                     The wait on the network ends after {}ms at most, so the checks \
+                     that follow it did not finish in the time left.\n\
                      Community mode enforced.",
-                    ATTESTATION_TIMEOUT.as_secs()
+                    ATTESTATION_TIMEOUT.as_secs(),
+                    NETWORK_BUDGET_MS
                 ),
-                errors: vec!["Attestation timeout: network unreachable".to_string()],
+                errors: vec!["Attestation timeout: the checks did not finish".to_string()],
                 timestamp: ciris_verify_core::utc::UtcDateTime::now().timestamp(),
             }
         },
@@ -8654,6 +8686,21 @@ unsafe fn ciris_verify_tree_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A caller may ask for a shorter wait on the network, never a longer
+    /// one, and a request that names none gets the whole of it.
+    #[test]
+    fn the_network_limit_is_the_callers_up_to_the_budget() {
+        assert_eq!(network_budget_ms(None), NETWORK_BUDGET_MS);
+        assert_eq!(network_budget_ms(Some(3_000)), 3_000);
+        assert_eq!(network_budget_ms(Some(0)), 0);
+        assert_eq!(
+            network_budget_ms(Some(NETWORK_BUDGET_MS)),
+            NETWORK_BUDGET_MS
+        );
+        assert_eq!(network_budget_ms(Some(60_000)), NETWORK_BUDGET_MS);
+        assert_eq!(network_budget_ms(Some(u64::MAX)), NETWORK_BUDGET_MS);
+    }
 
     /// The act gate through the FFI: a persisted latch holding a lone halt is
     /// paused until receipt + fuse, a confirmed one past it, and a clear latch

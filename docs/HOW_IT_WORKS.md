@@ -206,6 +206,17 @@ level needs the one below it (see `CLAUDE.md`, "Attestation Levels"). The
 readings are carried beside it, and a consumer can compose its own policy from
 them.
 
+**Time limits.** The network part of a call (a reachability probe, then the
+fetches side by side) ends after the request's `network_timeout_ms`; through
+the C entry point that is 8 seconds at most, and 8 seconds when the request
+names none. A fetch with no answer by then is read as one that failed and a
+trust-root host as one that did not answer. The local checks then run on what
+is held, so a host that stalls costs its own fetch and the result still
+carries `self_verification`. With no route at all the probe fails at once and
+`registry_key_status` is `network_unavailable`. The C entry point cuts the
+whole call off after 10 seconds; that result carries no reading
+(`registry_key_status` is `timeout`).
+
 **Critical**: If `self_verification` fails, every other reading is
 UNRELIABLE — a compromised inspection station could lie about everything else.
 The recursive golden rule: the watchman submits to its own check first.

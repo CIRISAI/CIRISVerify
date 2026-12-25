@@ -131,6 +131,14 @@ _RUST_VALIDATION_MAP = {
 }
 
 
+def _check_network_timeout_ms(value: Optional[int]) -> None:
+    """Refuse a ``network_timeout_ms`` the library could not read."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("network_timeout_ms must be a non-negative integer")
+
+
 class CIRISVerify:
     """High-level client for CIRISVerify license verification.
 
@@ -1708,6 +1716,7 @@ class CIRISVerify:
         partial_file_check: bool = False,
         timeout: Optional[float] = None,
         host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Run full unified attestation with all 5 verification levels.
 
@@ -1730,7 +1739,9 @@ class CIRISVerify:
             spot_check_count: Number of files for spot check (0 = skip spot check).
             audit_entries: Audit entries for verification (list of dicts).
             portal_key_id: Portal key ID for audit signature verification.
-            skip_registry: Skip registry manifest fetch (offline operation).
+            skip_registry: Not read by the library: it fetches as if this
+                were False. To bound the network part of a call, give
+                ``network_timeout_ms``.
             skip_file_integrity: Skip file integrity checks.
             skip_audit: Skip audit trail verification.
             key_fingerprint: Agent key fingerprint for registry verification (v0.8.1+).
@@ -1743,6 +1754,14 @@ class CIRISVerify:
                 is then read from it. A host that gave it to the process
                 already (Rust ``running_build::set_host_build``) needs no
                 argument here.
+            network_timeout_ms: The most the call waits on the network, in
+                milliseconds: the reachability probe and every fetch
+                together (v27.3.0+). A fetch with no answer by then is read
+                as one that failed and a trust-root host as one that did not
+                answer; the local checks then run on what is held, so the
+                result is partial and keeps them. None, or a value above
+                8000, is read as 8000. An older library ignores it. It is
+                not ``timeout``, which only ends this wrapper's own wait.
 
         Returns:
             Dictionary containing FullAttestationResult with:
@@ -1770,6 +1789,7 @@ class CIRISVerify:
 
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         timeout = timeout or self._timeout
 
@@ -1807,6 +1827,8 @@ class CIRISVerify:
             request_obj["partial_file_check"] = partial_file_check
             if host_build is not None:
                 request_obj["host_build"] = host_build.model_dump(exclude_none=True)
+            if network_timeout_ms is not None:
+                request_obj["network_timeout_ms"] = network_timeout_ms
 
             request_bytes = json.dumps(request_obj).encode("utf-8")
 
@@ -1856,6 +1878,7 @@ class CIRISVerify:
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
         host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Synchronous version of run_attestation.
 
@@ -1866,7 +1889,7 @@ class CIRISVerify:
             spot_check_count: Number of files for spot check (0 = skip).
             audit_entries: Audit entries for verification.
             portal_key_id: Portal key ID for audit signature verification.
-            skip_registry: Skip registry manifest fetch.
+            skip_registry: Not read by the library (see :meth:`run_attestation`).
             skip_file_integrity: Skip file integrity checks.
             skip_audit: Skip audit trail verification.
             key_fingerprint: Agent key fingerprint for registry verification (v0.8.1+).
@@ -1874,6 +1897,7 @@ class CIRISVerify:
             expected_python_hash: Expected total hash for Python modules (v0.8.1+).
             partial_file_check: Use partial file check mode (v0.8.1+).
             host_build: As in :meth:`run_attestation` (v26.3.0+).
+            network_timeout_ms: As in :meth:`run_attestation` (v27.3.0+).
 
         Returns:
             Dictionary containing FullAttestationResult.
@@ -1888,6 +1912,7 @@ class CIRISVerify:
 
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         # Build request JSON
         request_obj = {
@@ -1922,6 +1947,8 @@ class CIRISVerify:
         request_obj["partial_file_check"] = partial_file_check
         if host_build is not None:
             request_obj["host_build"] = host_build.model_dump(exclude_none=True)
+        if network_timeout_ms is not None:
+            request_obj["network_timeout_ms"] = network_timeout_ms
 
         request_bytes = json.dumps(request_obj).encode("utf-8")
 
@@ -3662,10 +3689,13 @@ class MockCIRISVerify(CIRISVerify):
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
         timeout: Optional[float] = None,
+        host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Mock run_attestation — returns successful attestation."""
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         return {
             "valid": True,
@@ -3712,10 +3742,13 @@ class MockCIRISVerify(CIRISVerify):
         python_hashes: Optional[PythonModuleHashes] = None,
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
+        host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Synchronous mock run_attestation."""
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         return {
             "valid": True,

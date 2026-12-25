@@ -200,9 +200,7 @@ impl HttpsClient {
 
         let mut response = self.client.get(&url).send().await.map_err(|e| {
             warn!(url = %url, error = %e, "HTTPS request failed");
-            VerifyError::HttpsError {
-                message: format!("Request to {} failed: {}", url, e),
-            }
+            request_failure("Request to", &url, &e)
         })?;
 
         let status = response.status();
@@ -235,9 +233,7 @@ impl HttpsClient {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Read body from {url} failed: {e}"),
-            })?
+            .map_err(|e| request_failure("Read body from", &url, &e))?
         {
             body.extend_from_slice(&chunk);
             if body.len() > MAX_TRUST_ROOT_BODY {
@@ -267,6 +263,20 @@ impl HttpsClient {
     }
 }
 
+/// What a failed request is reported as. A timeout is named: reqwest's own
+/// text for one does not say it, and the report's category is read from the
+/// text.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn request_failure(what: &str, url: &str, e: &reqwest::Error) -> VerifyError {
+    VerifyError::HttpsError {
+        message: if e.is_timeout() {
+            format!("{what} {url} timed out")
+        } else {
+            format!("{what} {url} failed: {e}")
+        },
+    }
+}
+
 /// Ask one trust-root host for its statements (unverified).
 #[instrument(skip_all, fields(endpoint = %endpoint))]
 pub async fn query_trust_root(
@@ -287,6 +297,29 @@ mod tests {
     fn client_trims_the_base_url() {
         let client = HttpsClient::new("https://verify.ciris.ai/", Duration::from_secs(30)).unwrap();
         assert_eq!(client.base_url, "https://verify.ciris.ai");
+    }
+
+    /// A host that accepts a connection and never answers is a timeout by
+    /// name, whatever digits its address holds.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_request_that_times_out_says_so() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                held.push(sock);
+            }
+        });
+
+        let err = query_trust_root(&endpoint, Duration::from_millis(200))
+            .await
+            .expect_err("no answer");
+        let text = err.to_string();
+        assert!(text.contains("timed out"), "{text}");
+        let (category, _) = crate::validation::categorize_error(&Some(text));
+        assert_eq!(category.as_deref(), Some("timeout"));
     }
 
     #[test]

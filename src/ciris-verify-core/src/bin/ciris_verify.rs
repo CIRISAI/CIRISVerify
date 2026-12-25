@@ -1205,6 +1205,7 @@ async fn run_attest(
         expected_python_hash: None,
         agent_project: Some(agent_project.to_string()),
         host_build: None,
+        network_timeout_ms: None,
     };
 
     match engine.run_attestation(request).await {

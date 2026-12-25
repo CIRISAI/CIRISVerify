@@ -403,11 +403,20 @@ impl TrustRootValidator {
 
     /// Ask every host for its statements, read each answer, and select the
     /// trust root.
-    #[instrument(skip(self))]
     pub async fn validate_trust_root(&self) -> ValidationResult {
+        self.validate_trust_root_within(None).await
+    }
+
+    /// As [`Self::validate_trust_root`], with no host waited on longer than
+    /// `budget` where one is given. A host with no answer by then is
+    /// reported as timed out and the root is selected from the answers
+    /// held, so a bundle that host would have served is not seen in this
+    /// call.
+    #[instrument(skip(self))]
+    pub async fn validate_trust_root_within(&self, budget: Option<Duration>) -> ValidationResult {
+        let timeout = budget.map_or(self.timeout, |b| b.min(self.timeout));
         let fetches = self.endpoints.iter().map(|ep| {
             let ep = ep.clone();
-            let timeout = self.timeout;
             async move {
                 let fetched = tokio::time::timeout(timeout, query_trust_root(&ep, timeout)).await;
                 let fetched = match fetched {
@@ -577,6 +586,38 @@ mod tests {
             endpoint,
             TrustRootAnswer::NotServed("HTTP 404 Not Found".to_owned()),
         )
+    }
+
+    /// A host that accepts a connection and never answers is waited on no
+    /// longer than the budget, reads as timed out, and takes nothing away.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_silent_host_is_not_waited_on_past_the_budget() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                held.push(sock);
+            }
+        });
+        let validator = TrustRootValidator::new(vec![endpoint.clone()], Duration::from_secs(10));
+
+        let start = std::time::Instant::now();
+        let r = validator
+            .validate_trust_root_within(Some(Duration::from_millis(200)))
+            .await;
+        let elapsed = start.elapsed();
+
+        // Under its own limits the host is waited on for 8 seconds.
+        assert!(elapsed < Duration::from_secs(4), "took {elapsed:?}");
+        assert_eq!(r.sources.len(), 1);
+        assert_eq!(r.sources[0].endpoint, endpoint);
+        assert!(!r.sources[0].reachable());
+        assert_eq!(r.sources[0].error_category().0.as_deref(), Some("timeout"));
+        assert_eq!(r.reachable_count(), 0);
+        assert!(r.has_trust_root(), "the build's own genesis is the root");
+        assert!(r.baked);
     }
 
     #[test]
