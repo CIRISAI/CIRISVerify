@@ -1673,9 +1673,11 @@ pub struct OwnerBinding {
     /// acceptance cites exactly one of them in `refs.also.cites`.
     pub row_ids: Vec<Digest32>,
     /// The row ids of every other owner-binding of the same key the reader
-    /// holds: ended ones (this owner's earlier ownership, a row it withdrew)
-    /// and other owners'. An acceptance citing one of these is made under
-    /// another binding. A binding cited but not held is waited on.
+    /// holds: ended ones (this owner's earlier ownership, a row it withdrew),
+    /// other owners', and a binding of the key under a room key, which names
+    /// an owner in its room alone (CC 3.2, "The owner of a room key"). An
+    /// acceptance citing one of these is made under another binding. A
+    /// binding cited but not held is waited on.
     pub other_bindings: Vec<Digest32>,
 }
 
@@ -1702,6 +1704,13 @@ impl GranteeOwner {
     /// decided live by the caller) and the row ids of the other held
     /// bindings of the key. One owner and one key across `live`: `Owned`
     /// with every live row. None live, two owners, or two keys: `NoOwner`.
+    ///
+    /// A root's grant is placed outside any room, so `live` holds the
+    /// bindings live outside rooms. A binding signed under a room key is a
+    /// row of its room and is read inside that room (CC 3.2, "The owner of a
+    /// room key"): the caller never passes it in `live`, where it would read
+    /// as a second owner. Its row id belongs in `other_bindings`, so that an
+    /// acceptance citing it is refused and not waited on, or nowhere.
     #[must_use]
     pub fn of_live(live: &[OwnerBinding], other_bindings: &[Digest32]) -> Self {
         let mut row_ids: Vec<Digest32> = Vec::new();

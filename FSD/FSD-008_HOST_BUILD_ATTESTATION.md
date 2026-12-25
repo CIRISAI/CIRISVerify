@@ -222,6 +222,10 @@ another scope); they are one ownership (CC 3.2). The caller decides which held b
 and folds them with `GranteeOwner::of_live(live, other_bindings)`: one owner across the live rows is
 `Owned` with every live row id; none live, or live rows naming two owners, is `NoOwner`.
 `other_bindings` is every other binding of the key the reader holds, ended or another owner's.
+A root's grant is placed outside any room, so `live` holds the bindings live outside rooms. A
+binding signed under a room key is a row of its room and is read inside that room (CC 3.2, "The
+owner of a room key"): the caller never passes it in `live`, where it would read as a second owner,
+and passes its row id in `other_bindings` or nowhere.
 
 **The acceptance.** A `scores` row of `membership:{stage}`, dimension `membership:acceptance:v1`
 (or `membership:decline:v1`), authored by the owner the binding names, CWT `sub` the grantee, and
