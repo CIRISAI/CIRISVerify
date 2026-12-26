@@ -59,7 +59,7 @@
 //!   under `prev` (and `further_prev` beside it); a landing
 //!   (`window:landed`, `window:refused`) names its signer's held row in
 //!   `refs.prev` and what it counted under `also.cites`, and nothing else
-//!   (CC 3.3.6.4; a held row's `prev`: rc24, text to follow). Neither carries
+//!   (CC 3.3.6.4; a held row's `prev`: rc24 f4b36c48). Neither carries
 //!   a score. Which rows a held row may name under `prev`, whether the row
 //!   under a landing's `prev` is that signer's held row of the same opener,
 //!   and whether the window has elapsed, need rows held and are the fold's.
@@ -239,8 +239,9 @@ pub fn check_act_ack(payload: &Value) -> Result<(), Invalid> {
 /// No edge carries `refs.head` or `scope`; `service_key` is present exactly
 /// where `trust_classes` contains `transparency`; and no edge carries both
 /// `service_key` and `attached_head_digest`. That a new root edge without
-/// the digest is refused ([`TRUST_ROOT_HEAD_UNNAMED`]) needs a held lineage
-/// of the name in `sub`, so it is the fold's and not checked here.
+/// the digest is admitted and attaches no root ([`TRUST_ROOT_HEAD_UNNAMED`])
+/// needs a held lineage of the name in `sub`, so it is the fold's and not
+/// checked here.
 ///
 /// `trust_classes`, where present, is a non-empty sorted set of class ids
 /// with no repeat, and `trust_depth`, where present, is `0..=5`

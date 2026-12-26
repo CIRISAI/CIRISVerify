@@ -25,7 +25,7 @@
 //! under 0x004D, read at a group whose head states 0x004D with no stop.
 //!
 //! The window rows' shape is also replayed from `../window_rows_v1.json`
-//! (`gen_window_rows_v1.py`; CC 3.3.6.4, rc24, text to follow): a held row
+//! (`gen_window_rows_v1.py`; CC 3.3.6.4, rc24 f4b36c48): a held row
 //! may name rows under `prev`.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
@@ -352,8 +352,8 @@ fn row_statements() {
     let f = rows();
     // CC ruling M10 (2026-12-04): `voice` on a leaf vouch no longer says a
     // room key signs it, so a room key's one entry is the leaf door's
-    // (`LeafDoor::signer_is_room_key`), not the shape's. CC 3.3.6.4 (rc24,
-    // text to follow): a held window row may name rows under `prev`. This file
+    // (`LeafDoor::signer_is_room_key`), not the shape's. CC 3.3.6.4 (rc24
+    // f4b36c48): a held window row may name rows under `prev`. This file
     // stays byte-identical; the two answers that move are recorded here.
     let moved = |id: &str| matches!(id, "vouch_room_key_8" | "held_with_prev").then_some("valid");
     for c in list(&f, "row_statements", 57) {

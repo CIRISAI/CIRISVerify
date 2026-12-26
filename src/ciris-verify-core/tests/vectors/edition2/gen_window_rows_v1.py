@@ -1,4 +1,4 @@
-# Independent known answers for the shape of the window rows, `window:{state}` (CC 3.3.6.4, rc24, text to follow):
+# Independent known answers for the shape of the window rows, `window:{state}` (CC 3.3.6.4, rc24 f4b36c48):
 #
 #   window:held      names the opener under refs.target and no head. refs.prev is optional, refs.further_prev stands
 #                    only beside refs.prev, and any other role is as check_refs reads it. Which rows it may name under

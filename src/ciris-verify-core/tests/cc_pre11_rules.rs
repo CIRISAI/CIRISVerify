@@ -126,7 +126,7 @@ fn without(p: &Value, k: &str) -> Value {
 
 const REFUSAL_TOKENS: &str = include_str!("vectors/cc/refusal_tokens.tsv");
 const REFUSAL_TOKENS_SHA256: &str =
-    "e014aca2250aa826db71cb970b0e2b97674149cb437ec529b423f2ce81f5c1a5";
+    "67cd0bcc6ce7fccdcbc3f4d6b704ca8754bd0cad998c07aba83f2aa2fdd7e5ba";
 
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
@@ -137,27 +137,27 @@ fn the_vendored_manifests_are_pre11() {
     use ciris_verify_core::edition2::{blind, family};
     use ciris_verify_core::namespace_match;
     assert_eq!(sha(REFUSAL_TOKENS.as_bytes()), REFUSAL_TOKENS_SHA256);
-    // 408 rows under the header (rc24 5134916).
-    assert_eq!(REFUSAL_TOKENS.lines().count(), 409);
+    // 409 rows under the header (v1.0-rc24, c44b7c1).
+    assert_eq!(REFUSAL_TOKENS.lines().count(), 410);
     assert_eq!(
         namespace_match::NAMESPACE_REGISTRY_CC_COMMIT,
-        "5134916dc45f3a67ef26729ee7b65e3e6061a5a2"
+        "c44b7c16fb0153c7462585fc3b3ae73b111bbe5a"
     );
     assert_eq!(
         sha(namespace_match::NAMESPACE_REGISTRY_JSON.as_bytes()),
-        "e3d7db2ccf7a3100807689b6a13726aff33981517cc3966f3dda23b9c4aef5a0"
+        "017f8e2b6eae27f4666264a1bd391eae2a785391b93d953a9a41b8977a809f2d"
     );
     assert_eq!(
         sha(family::FAMILY_AUTHORSHIP_JSON.as_bytes()),
-        "f5423e428790cfae64dd6009f6cd2874fe5e1c22154eec24b727bf41647a551b"
+        "c57068365107dff30699657e9b5ca5e64ea47d5350779e5bc75d3a322eea4b70"
     );
     assert_eq!(
         family::FAMILY_MODEL_SHA256,
-        "345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c"
+        "9042a4ae7f1439f5f51c77370144916fa138ddf6634a02320df094e5a6882881"
     );
     assert_eq!(
         sha(blind::FAMILY_BLIND_JSON.as_bytes()),
-        "422b5e23d05629e9021db2a96eef4cdfe057bad2a9ea6ab721ea875147c4455a"
+        "fae0b1cd2c9576d8860cc1829c190543d31a5a19c10d2ec64f742b62bc4c02dd"
     );
 }
 

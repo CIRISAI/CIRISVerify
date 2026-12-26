@@ -296,7 +296,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CIRISAI/CIRISConstitution
-          ref: ac10449b12a71c9614a77efb0e6a625106156c71 # the tag v1.0-rc24-pre1 (the commit 23.16.0 vendors)
+          ref: c44b7c16fb0153c7462585fc3b3ae73b111bbe5a # the tag v1.0-rc24 (the commit 27.3.0 vendors)
           path: .cc
       - name: CC registry tokens — every emitted family (matcher replay)
         env:
