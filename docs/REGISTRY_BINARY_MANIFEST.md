@@ -30,6 +30,19 @@ The default base URL is `https://api.registry.ciris-services-1.ai`, with the
 regional hosts as fallbacks (`ResilientRegistryClient`). Every route takes the
 `project` query (`ciris-verify` for Verify's own build).
 
+An attestation asks the default host first, and the regional hosts only where
+it does not answer OK within half a second. Within one process:
+
+- A read that ends 404 is not asked again for five minutes
+  (`NOT_FOUND_MEMORY`), so a newly registered build is seen at most five
+  minutes late.
+- A host that answers 429 is left out of every read until its `Retry-After`
+  has passed (one second where the header is absent, one hour at most).
+- An OK answer is not remembered.
+
+The single-host `RegistryClient` behind the CLI's check commands remembers
+nothing and asks every time.
+
 | Route | Client method | Used for |
 |---|---|---|
 | `GET /v1/verify/binary-manifest/{version}?project={project}` | `RegistryClient::get_binary_manifest` | Level 1 fallback: this binary's hash; `ciris-verify self-check` |

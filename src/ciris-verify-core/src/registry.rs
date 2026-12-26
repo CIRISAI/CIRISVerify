@@ -11,7 +11,8 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use reqwest::Client;
@@ -1480,68 +1481,188 @@ pub const FALLBACK_REGISTRY_URLS: &[&str] = &[
 /// [`crate::unified`] — see the budget hierarchy doc there.
 pub const RACE_BUDGET: Duration = Duration::from_secs(10);
 
-/// Multi-endpoint registry client with parallel race-to-first-success.
+/// How long a read that ended "not found" is answered from memory, with
+/// no host asked. A manifest can be published at any time, so the memory
+/// is short: a newly published one is seen at most this long after.
+pub const NOT_FOUND_MEMORY: Duration = Duration::from_secs(300);
+
+/// The head start the primary host has over the fallbacks in a race.
+pub const PRIMARY_HEAD_START: Duration = Duration::from_millis(500);
+
+/// The longest a host's 429 keeps it out of races, whatever its
+/// `Retry-After` says.
+pub const MAX_HOST_COOLDOWN: Duration = Duration::from_secs(3600);
+
+/// The most entries each part of a [`RegistryMemory`] holds.
+const REGISTRY_MEMORY_CAP: usize = 256;
+
+/// What a process remembers of the registry hosts between calls.
 ///
-/// v4.8.0+ races primary + all fallback endpoints **in parallel** under
-/// a [`RACE_BUDGET`] wall-clock cap (10s), returning the first `Ok`
-/// result and cancelling the rest. Pre-v4.8.0 this was sequential
-/// failover (primary → fallback1 → fallback2 → ...) which consumed the
-/// whole budget on a single-IP blackhole — the Galaxy S21U / Verizon
-/// LTE 90-second hang documented in CIRISVerify#50 / #52.
+/// A caller builds a new [`ResilientRegistryClient`] for each attestation,
+/// so what a client learns is kept here and not in the client:
+///
+/// - **A host's rate-limit cooldown.** A host that answered 429 is left
+///   out of every race of the process until its `Retry-After` has passed
+///   (one second where the header is absent, [`MAX_HOST_COOLDOWN`] at
+///   most).
+/// - **A read that ended "not found".** The same read is answered
+///   `NotFound` for [`NOT_FOUND_MEMORY`] with no host asked.
+///
+/// An OK answer is never remembered. Both parts lean to the stricter
+/// reading: a host left out is not trusted less, and a remembered "not
+/// found" reads as no manifest, which grants nothing.
+#[derive(Debug, Default)]
+struct RegistryMemory {
+    inner: std::sync::Mutex<MemoryInner>,
+}
+
+#[derive(Debug, Default)]
+struct MemoryInner {
+    /// Host base URL → the instant its cooldown ends.
+    cooling: HashMap<String, Instant>,
+    /// Question → (the instant the memory ends, the URL that answered 404).
+    not_found: HashMap<String, (Instant, String)>,
+}
+
+impl RegistryMemory {
+    /// The memory every client built by [`ResilientRegistryClient::new`]
+    /// shares.
+    fn of_process() -> Arc<Self> {
+        static MEMORY: std::sync::LazyLock<Arc<RegistryMemory>> =
+            std::sync::LazyLock::new(|| Arc::new(RegistryMemory::default()));
+        Arc::clone(&MEMORY)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, MemoryInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Leave `host` out of races for `secs` from `now`: at most
+    /// [`MAX_HOST_COOLDOWN`], and never shortening a cooldown it has.
+    fn cool(&self, host: &str, secs: u64, now: Instant) {
+        let wait = Duration::from_secs(secs).min(MAX_HOST_COOLDOWN);
+        let Some(until) = now.checked_add(wait) else {
+            return;
+        };
+        let mut inner = self.lock();
+        inner.cooling.retain(|_, ends| *ends > now);
+        if let Some(ends) = inner.cooling.get_mut(host) {
+            *ends = (*ends).max(until);
+        } else if until > now && inner.cooling.len() < REGISTRY_MEMORY_CAP {
+            inner.cooling.insert(host.to_string(), until);
+        }
+    }
+
+    /// How much longer `host` is left out of races, if it is.
+    fn cooling_left(&self, host: &str, now: Instant) -> Option<Duration> {
+        let ends = *self.lock().cooling.get(host)?;
+        ends.checked_duration_since(now).filter(|d| !d.is_zero())
+    }
+
+    /// The URL that answered 404 to `question`, and how much longer that
+    /// is remembered, if it is.
+    fn not_found(&self, question: &str, now: Instant) -> Option<(String, Duration)> {
+        let inner = self.lock();
+        let (ends, url) = inner.not_found.get(question)?;
+        let left = ends.checked_duration_since(now).filter(|d| !d.is_zero())?;
+        Some((url.clone(), left))
+    }
+
+    /// Remember that `question` ended "not found" at `url`, for
+    /// [`NOT_FOUND_MEMORY`] from `now`.
+    fn remember_not_found(&self, question: &str, url: &str, now: Instant) {
+        let Some(until) = now.checked_add(NOT_FOUND_MEMORY) else {
+            return;
+        };
+        let mut inner = self.lock();
+        inner.not_found.retain(|_, (ends, _)| *ends > now);
+        if inner.not_found.len() < REGISTRY_MEMORY_CAP {
+            inner
+                .not_found
+                .insert(question.to_string(), (until, url.to_string()));
+        }
+    }
+
+    /// Drop what is remembered of `question`.
+    fn forget(&self, question: &str) {
+        self.lock().not_found.remove(question);
+    }
+}
+
+/// Whether a read may be answered from the "not found" memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Answer from the memory where it holds, and remember a "not found".
+    Remembering,
+    /// Ask the hosts whatever is remembered, and remember no "not found".
+    Fresh,
+}
+
+/// Multi-endpoint registry client: one read, asked of the primary host
+/// first and of the fallbacks where the primary does not answer OK.
+///
+/// ## The race
+///
+/// The primary is asked alone for [`PRIMARY_HEAD_START`]. Its OK answer
+/// ends the read with one request. The fallbacks are asked, all at once,
+/// as soon as the primary answers anything else or its head start ends
+/// with no answer; from there the first OK wins and the rest are dropped,
+/// under the [`RACE_BUDGET`] wall-clock cap (10s). A primary that never
+/// answers therefore costs the head start and no more (the Galaxy S21U /
+/// Verizon LTE hang of CIRISVerify#50 / #52 was a sequential failover
+/// that waited out the primary's whole timeout). A primary left out for
+/// its cooldown has no head start: the fallbacks are asked at once.
 ///
 /// ## Rate-limit cooldown (per host, CIRISVerify#399)
 ///
 /// When a host answers HTTP 429, its parsed `Retry-After` (1s when the
-/// header is absent) becomes that host's cooldown. A race leaves out
-/// every host still in cooldown and never sleeps on one: a host that is
-/// answering is not held back by another host's limit, and an
-/// attestation is not parked past its budget. When every host is in
-/// cooldown the call returns [`VerifyError::RateLimited`] at once, with
-/// the shortest remaining cooldown as `retry_after_secs`.
+/// header is absent, [`MAX_HOST_COOLDOWN`] at most) becomes that host's
+/// cooldown. A race leaves out every host still in cooldown and never
+/// sleeps on one: a host that is answering is not held back by another
+/// host's limit, and an attestation is not parked past its budget. When
+/// every host is in cooldown the call returns
+/// [`VerifyError::RateLimited`] at once, with the shortest remaining
+/// cooldown as `retry_after_secs`. The cooldown is the process's, not
+/// the client's: it holds for every client [`Self::new`] builds, so a
+/// caller that builds one client per attestation keeps it between
+/// attestations.
 ///
 /// ## NotFound semantics
 ///
-/// In v4.8.0 parallel mode, NotFound from one endpoint does NOT fail
-/// the race — we wait for other endpoints in case a regional mirror
-/// has the resource. If ALL endpoints return NotFound (or the budget
-/// expires while only NotFounds have arrived), the race resolves to
-/// the last-seen NotFound. The pre-v4.8.0 fail-fast-on-primary-404
-/// optimization is lost (small cost, ~5ms slower in the 404 case);
-/// the win is parallel resilience.
+/// NotFound from one endpoint does not end the race: the other endpoints
+/// are asked in case a regional mirror has the resource, and an OK that
+/// arrives within one second of the first NotFound still wins. If no OK
+/// arrives, the read ends NotFound.
+///
+/// A read that ended NotFound is remembered for [`NOT_FOUND_MEMORY`]:
+/// the same read, from any client of the process built over the same
+/// hosts, is answered NotFound with no host asked. The memory is checked
+/// ahead of the cooldowns. An OK answer is never remembered, and one
+/// clears what was remembered of its read.
+/// [`Self::verify_key_by_fingerprint_fresh`] reads past the memory.
 pub struct ResilientRegistryClient {
     /// Primary registry client.
     primary: RegistryClient,
     /// Fallback registry clients.
     fallbacks: Vec<RegistryClient>,
-    /// Per-host rate-limit cooldowns (Unix millis when that host may be
-    /// asked again): index 0 the primary, then the fallbacks in order.
-    /// Raised by that host's 429; a race leaves out a host still cooling.
-    cooldowns: Vec<std::sync::Arc<std::sync::atomic::AtomicU64>>,
-}
-
-fn unix_now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
-}
-
-/// Raise one host's cooldown to `secs` from now (never lowers it). A free
-/// function so the per-endpoint race wrapper can raise it without
-/// borrowing `&self` across the `Send + 'static` race future boundary.
-fn bump_cooldown_atomic(cooldown: &std::sync::Arc<std::sync::atomic::AtomicU64>, secs: u64) {
-    let now_ms = unix_now_ms();
-    let target_ms = now_ms.saturating_add(secs.saturating_mul(1000));
-    cooldown.fetch_max(target_ms, std::sync::atomic::Ordering::AcqRel);
+    /// What is remembered between calls: the process's for a client from
+    /// [`Self::new`].
+    memory: Arc<RegistryMemory>,
+    /// The hosts of this client, in order: the part of a remembered
+    /// question that keeps clients over other hosts apart.
+    hosts: String,
 }
 
 /// Wrap one endpoint's call future with per-endpoint outcome logging
-/// and 429 cooldown bumping (v4.8.0+). The returned pinned future is
-/// what gets fed into [`crate::parallel_race::race_first_ok_within_budget`].
+/// and the 429 cooldown (v4.8.0+). The returned pinned future is what
+/// the race polls.
 fn wrap_endpoint_call<T>(
     endpoint_label: String,
     op_name: String,
-    cooldown: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    memory: Arc<RegistryMemory>,
+    host: String,
     fut: impl Future<Output = Result<T, VerifyError>> + Send + 'static,
 ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, VerifyError>> + Send>>
 where
@@ -1561,7 +1682,7 @@ where
                 warn!(
                     "{endpoint_label}: {op_name} rate-limited ({url}): retry-after={retry_after_secs:?}s"
                 );
-                bump_cooldown_atomic(&cooldown, retry_after_secs.unwrap_or(1));
+                memory.cool(&host, retry_after_secs.unwrap_or(1), Instant::now());
             },
             Err(e) => warn!("{endpoint_label}: {op_name} failed: {e}"),
         }
@@ -1574,24 +1695,47 @@ impl ResilientRegistryClient {
     ///
     /// Project is supplied per-call to each project-scoped read method
     /// (v1.12.0+) — see [`RegistryClient`] type docs.
+    ///
+    /// Every client this builds shares one memory of host cooldowns and
+    /// of reads that ended "not found" (see the type docs), so a new
+    /// client per attestation does not ask again what the last one
+    /// learned.
     pub fn new(
         primary_url: &str,
         fallback_urls: &[&str],
         timeout: Duration,
+    ) -> Result<Self, VerifyError> {
+        Self::with_memory(
+            primary_url,
+            fallback_urls,
+            timeout,
+            RegistryMemory::of_process(),
+        )
+    }
+
+    /// [`Self::new`] over a given memory.
+    fn with_memory(
+        primary_url: &str,
+        fallback_urls: &[&str],
+        timeout: Duration,
+        memory: Arc<RegistryMemory>,
     ) -> Result<Self, VerifyError> {
         let primary = RegistryClient::new(primary_url, timeout)?;
         let fallbacks: Vec<RegistryClient> = fallback_urls
             .iter()
             .filter_map(|url| RegistryClient::new(url, timeout).ok())
             .collect();
-        let cooldowns = (0..=fallbacks.len())
-            .map(|_| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)))
-            .collect();
+        let hosts = std::iter::once(&primary)
+            .chain(fallbacks.iter())
+            .map(|c| c.base_url.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
 
         Ok(Self {
             primary,
             fallbacks,
-            cooldowns,
+            memory,
+            hosts,
         })
     }
 
@@ -1605,24 +1749,25 @@ impl ResilientRegistryClient {
         &self.primary
     }
 
-    /// Race the primary + all fallbacks in parallel for one read operation
-    /// (v4.8.0+, CIRISVerify#52).
+    /// Ask the primary, then the fallbacks, for one read (see the type
+    /// docs for the race, the cooldowns and the "not found" memory).
     ///
-    /// Each endpoint runs `make_call(client_clone)` independently. The
-    /// first `Ok` wins and pending futures are dropped. If all error or
-    /// the [`RACE_BUDGET`] expires, returns the last-seen error.
+    /// `op_name` names the read in full (route, version, target and
+    /// project): it is the log label and, with the client's hosts, the
+    /// question the "not found" memory is kept under.
     ///
-    /// `make_call` is invoked once per endpoint with an owned
+    /// `make_call` is invoked once per endpoint asked with an owned
     /// [`RegistryClient`] clone (cheap — internally `Arc`-shared on both
     /// reqwest and ureq backends). It MUST consume the clone into a
     /// `'static`-bounded future (typically via `async move`) so the race
-    /// future can outlive the caller's stack frame.
-    ///
-    /// Per-endpoint logging + 429-cooldown bumping is wired here so the
-    /// caller methods stay thin.
+    /// future can outlive the caller's stack frame, and that future must
+    /// send nothing until it is polled: a fallback's is built before the
+    /// primary has answered and dropped unpolled where the primary
+    /// answers OK.
     async fn race_endpoints<T, F, Fut>(
         &self,
         op_name: String,
+        ask: Ask,
         make_call: F,
     ) -> Result<T, VerifyError>
     where
@@ -1633,41 +1778,61 @@ impl ResilientRegistryClient {
         use futures::stream::{FuturesUnordered, StreamExt};
 
         type RaceFut<T> = std::pin::Pin<Box<dyn Future<Output = Result<T, VerifyError>> + Send>>;
-        let mut unordered: FuturesUnordered<RaceFut<T>> = FuturesUnordered::new();
+
+        let now = Instant::now();
+        let question = format!("{}\n{op_name}", self.hosts);
+        if ask == Ask::Remembering {
+            if let Some((url, left)) = self.memory.not_found(&question, now) {
+                debug!(
+                    "{op_name}: not asked, remembered as not found for {}s more",
+                    left.as_secs()
+                );
+                return Err(VerifyError::NotFound { url });
+            }
+        }
 
         // A host still in its own cooldown is left out of the race, never
         // slept on (CIRISVerify#399).
-        let now_ms = unix_now_ms();
-        let mut cooling: Option<(String, u64)> = None; // (url, least remaining ms)
+        let mut cooling: Option<(String, Duration)> = None; // (url, least remaining)
+        let mut primary_asked = false;
+        let mut calls: Vec<RaceFut<T>> = Vec::new();
         let endpoints = std::iter::once(("primary".to_string(), &self.primary)).chain(
             self.fallbacks
                 .iter()
                 .enumerate()
                 .map(|(i, fb)| (format!("fallback[{i}]"), fb)),
         );
-        for ((label, client), cooldown) in endpoints.zip(self.cooldowns.iter()) {
-            let until = cooldown.load(std::sync::atomic::Ordering::Acquire);
-            if until > now_ms {
-                let left = until - now_ms;
-                debug!("{label}: {op_name} skipped, rate-limit cooldown {left}ms");
+        for (i, (label, client)) in endpoints.enumerate() {
+            if let Some(left) = self.memory.cooling_left(&client.base_url, now) {
+                debug!(
+                    "{label}: {op_name} skipped, rate-limit cooldown {}ms",
+                    left.as_millis()
+                );
                 if cooling.as_ref().is_none_or(|(_, l)| left < *l) {
                     cooling = Some((client.base_url.clone(), left));
                 }
                 continue;
             }
-            unordered.push(wrap_endpoint_call(
+            primary_asked |= i == 0;
+            calls.push(wrap_endpoint_call(
                 label,
                 op_name.clone(),
-                std::sync::Arc::clone(cooldown),
+                Arc::clone(&self.memory),
+                client.base_url.clone(),
                 make_call(client.clone()),
             ));
         }
 
-        if unordered.is_empty() {
+        if calls.is_empty() {
             return Err(match cooling {
-                Some((url, left_ms)) => VerifyError::RateLimited {
+                Some((url, left)) => VerifyError::RateLimited {
                     url,
-                    retry_after_secs: Some(left_ms.div_ceil(1000)),
+                    retry_after_secs: Some(
+                        left.as_millis()
+                            .div_ceil(1000)
+                            .try_into()
+                            .unwrap_or(u64::MAX),
+                    ),
                 },
                 None => VerifyError::HttpsError {
                     message: format!("No endpoints configured for {op_name}"),
@@ -1675,51 +1840,93 @@ impl ResilientRegistryClient {
             });
         }
 
-        // Race semantics (v4.8.0):
+        // The primary is asked alone first; `held` are the fallbacks not
+        // yet asked. A primary left out for its cooldown has no head
+        // start.
+        let mut unordered: FuturesUnordered<RaceFut<T>> = FuturesUnordered::new();
+        let mut held: Vec<RaceFut<T>> = Vec::new();
+        let mut calls = calls.into_iter();
+        if primary_asked {
+            unordered.extend(calls.next());
+            held.extend(calls);
+        } else {
+            unordered.extend(calls);
+        }
+        let head_start_ends = tokio::time::Instant::now() + PRIMARY_HEAD_START;
+
+        // Race semantics:
         // - First `Ok` wins (other futures cancelled by drop).
+        // - Anything but `Ok` from the primary, or the end of its head
+        //   start, sends the read to the fallbacks.
         // - First NotFound starts a 1s grace window — any endpoint
         //   that arrives Ok inside that window still wins. After the
         //   grace expires, NotFound is returned even if other
         //   endpoints are still hanging (e.g. blackholed primary).
-        //   This caps the S21U-scenario wall-clock at fallback-time +
-        //   1s grace, not primary's full connect_timeout.
+        //   This caps the S21U-scenario wall-clock at head start +
+        //   fallback-time + 1s grace, not primary's full
+        //   connect_timeout.
         // - Errors by precedence: NotFound (registry's definitive
         //   answer) > generic HttpsError (no opinion). Last
         //   HttpsError is the tie-breaker when no NotFound is seen.
         const NOT_FOUND_GRACE: Duration = Duration::from_secs(1);
         let mut sticky_not_found: Option<VerifyError> = None;
-        let mut not_found_at: Option<std::time::Instant> = None;
+        let mut not_found_at: Option<Instant> = None;
         let mut last_other_err: Option<VerifyError> = None;
+
+        /// One step of the race.
+        enum Step<T> {
+            /// An endpoint answered, or none is left (`None`).
+            Answer(Option<Result<T, VerifyError>>),
+            /// The primary's head start ended with no answer.
+            HeadStartOver,
+            /// The grace after the first NotFound ended.
+            GraceOver,
+        }
 
         let race = async {
             loop {
-                let next = if let Some(t) = not_found_at {
-                    let remaining = NOT_FOUND_GRACE.saturating_sub(t.elapsed());
-                    if remaining.is_zero() {
-                        break;
-                    }
+                let step = if !held.is_empty() {
                     tokio::select! {
                         biased;
-                        r = unordered.next() => r,
-                        _ = tokio::time::sleep(remaining) => break,
+                        r = unordered.next() => Step::Answer(r),
+                        () = tokio::time::sleep_until(head_start_ends) => Step::HeadStartOver,
+                    }
+                } else if let Some(t) = not_found_at {
+                    let remaining = NOT_FOUND_GRACE.saturating_sub(t.elapsed());
+                    if remaining.is_zero() {
+                        Step::GraceOver
+                    } else {
+                        tokio::select! {
+                            biased;
+                            r = unordered.next() => Step::Answer(r),
+                            () = tokio::time::sleep(remaining) => Step::GraceOver,
+                        }
                     }
                 } else {
-                    unordered.next().await
+                    Step::Answer(unordered.next().await)
                 };
 
-                match next {
-                    Some(Ok(value)) => return Ok(value),
-                    Some(Err(e @ VerifyError::NotFound { .. })) => {
+                match step {
+                    Step::Answer(Some(Ok(value))) => return Ok(value),
+                    Step::Answer(Some(Err(e @ VerifyError::NotFound { .. }))) => {
                         if sticky_not_found.is_none() {
                             sticky_not_found = Some(e);
-                            not_found_at = Some(std::time::Instant::now());
+                            not_found_at = Some(Instant::now());
                         }
                     },
-                    Some(Err(e)) => {
+                    Step::Answer(Some(Err(e))) => {
                         last_other_err = Some(e);
                     },
-                    None => break, // all futures resolved
+                    Step::HeadStartOver => {
+                        debug!("{op_name}: no answer from the primary in its head start");
+                    },
+                    // All futures resolved, with no fallback held back.
+                    Step::Answer(None) if held.is_empty() => break,
+                    Step::Answer(None) => {},
+                    Step::GraceOver => break,
                 }
+                // The primary did not answer OK: the fallbacks are asked.
+                unordered.extend(held.drain(..));
             }
             Err(sticky_not_found
                 .take()
@@ -1729,35 +1936,45 @@ impl ResilientRegistryClient {
                 }))
         };
 
-        let op_for_budget = op_name.clone();
-        match tokio::time::timeout(RACE_BUDGET, race).await {
+        let raced = tokio::time::timeout(RACE_BUDGET, race).await;
+        let outcome = match raced {
             Ok(inner) => inner,
             Err(_elapsed) => Err(sticky_not_found
                 .or(last_other_err)
                 .unwrap_or_else(|| VerifyError::HttpsError {
                     message: format!(
-                        "Race budget exceeded ({RACE_BUDGET:?}) for {op_for_budget} — all endpoints stalled"
+                        "Race budget exceeded ({RACE_BUDGET:?}) for {op_name} — all endpoints stalled"
                     ),
                 })),
+        };
+
+        match &outcome {
+            Ok(_) => self.memory.forget(&question),
+            Err(VerifyError::NotFound { url }) if ask == Ask::Remembering => {
+                self.memory
+                    .remember_not_found(&question, url, Instant::now());
+            },
+            Err(_) => {},
         }
+        outcome
     }
 
-    /// Fetch a build record by version, racing all endpoints in parallel.
+    /// Fetch a build record by version.
     ///
-    /// v4.8.0+ behavior: primary + fallbacks race under [`RACE_BUDGET`].
-    /// First `Ok` wins, rest cancelled. If all return errors (including
-    /// NotFound from one mirror), waits for the others — only reports
-    /// NotFound when ALL endpoints have settled on NotFound. The 429
-    /// cooldown is bumped per-endpoint as 429s arrive.
+    /// The primary is asked first and the fallbacks where it does not
+    /// answer OK, under [`RACE_BUDGET`]; first `Ok` wins. The read ends
+    /// NotFound where an endpoint answers 404 and none answers OK, and
+    /// that is remembered for [`NOT_FOUND_MEMORY`]. A host's 429 raises
+    /// its cooldown. See the type docs.
     pub async fn get_build_by_version(
         &self,
         project: &str,
         version: &str,
     ) -> Result<BuildRecord, VerifyError> {
-        let op = format!("build/{version}");
+        let op = format!("builds/{version}?project={project}");
         let project = project.to_string();
         let version = version.to_string();
-        self.race_endpoints(op, move |client| {
+        self.race_endpoints(op, Ask::Remembering, move |client| {
             let project = project.clone();
             let version = version.clone();
             async move { client.get_build_by_version(&project, &version).await }
@@ -1765,17 +1982,17 @@ impl ResilientRegistryClient {
         .await
     }
 
-    /// Fetch binary manifest by racing all endpoints in parallel.
-    /// See [`Self::get_build_by_version`] for v4.8.0 semantics.
+    /// Fetch the binary manifest.
+    /// See [`Self::get_build_by_version`] for the race and the memory.
     pub async fn get_binary_manifest(
         &self,
         project: &str,
         version: &str,
     ) -> Result<BinaryManifest, VerifyError> {
-        let op = format!("binary-manifest/{version}");
+        let op = format!("binary-manifest/{version}?project={project}");
         let project = project.to_string();
         let version = version.to_string();
-        self.race_endpoints(op, move |client| {
+        self.race_endpoints(op, Ask::Remembering, move |client| {
             let project = project.clone();
             let version = version.clone();
             async move { client.get_binary_manifest(&project, &version).await }
@@ -1783,19 +2000,19 @@ impl ResilientRegistryClient {
         .await
     }
 
-    /// Fetch function manifest by racing all endpoints in parallel.
-    /// See [`Self::get_build_by_version`] for v4.8.0 semantics.
+    /// Fetch the function manifest.
+    /// See [`Self::get_build_by_version`] for the race and the memory.
     pub async fn get_function_manifest(
         &self,
         project: &str,
         version: &str,
         target: &str,
     ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
-        let op = format!("function-manifest/{version}/{target}");
+        let op = format!("function-manifest/{version}/{target}?project={project}");
         let project = project.to_string();
         let version = version.to_string();
         let target = target.to_string();
-        self.race_endpoints(op, move |client| {
+        self.race_endpoints(op, Ask::Remembering, move |client| {
             let project = project.clone();
             let version = version.clone();
             let target = target.clone();
@@ -1808,15 +2025,38 @@ impl ResilientRegistryClient {
         .await
     }
 
-    /// Verify key by fingerprint by racing all endpoints in parallel.
-    /// See [`Self::get_build_by_version`] for v4.8.0 semantics.
+    /// Verify key by fingerprint.
+    /// See [`Self::get_build_by_version`] for the race and the memory: a
+    /// key the registry does not hold reads NotFound for
+    /// [`NOT_FOUND_MEMORY`]. A caller waiting for a key to be registered
+    /// uses [`Self::verify_key_by_fingerprint_fresh`].
     pub async fn verify_key_by_fingerprint(
         &self,
         fingerprint: &str,
     ) -> Result<KeyVerificationResponse, VerifyError> {
+        self.key_by_fingerprint(fingerprint, Ask::Remembering).await
+    }
+
+    /// [`Self::verify_key_by_fingerprint`], asking the hosts whatever is
+    /// remembered: for a caller waiting for a key to be registered. It
+    /// remembers no "not found", and an OK answer clears the one
+    /// [`Self::verify_key_by_fingerprint`] remembered, so the next
+    /// attestation asks again. Host cooldowns hold as for every read.
+    pub async fn verify_key_by_fingerprint_fresh(
+        &self,
+        fingerprint: &str,
+    ) -> Result<KeyVerificationResponse, VerifyError> {
+        self.key_by_fingerprint(fingerprint, Ask::Fresh).await
+    }
+
+    async fn key_by_fingerprint(
+        &self,
+        fingerprint: &str,
+        ask: Ask,
+    ) -> Result<KeyVerificationResponse, VerifyError> {
         let op = format!("verify/key/{fingerprint}");
         let fingerprint = fingerprint.to_string();
-        self.race_endpoints(op, move |client| {
+        self.race_endpoints(op, ask, move |client| {
             let fingerprint = fingerprint.clone();
             async move { client.verify_key_by_fingerprint(&fingerprint).await }
         })
@@ -2215,6 +2455,104 @@ mod tests {
         );
     }
 
+    /// A mock host that answers request `i` with entry `i` of `script`
+    /// (status line, extra header, body), its last entry from there on,
+    /// and counts the requests it has read.
+    async fn scripted_server(
+        script: Vec<(&'static str, &'static str, &'static str)>,
+    ) -> (
+        std::net::SocketAddr,
+        Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use std::sync::atomic::Ordering;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&count);
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                let seen = Arc::clone(&seen);
+                let script = script.clone();
+                tokio::spawn(async move {
+                    let (read_half, mut write_half) = sock.split();
+                    let mut reader = BufReader::new(read_half);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).await.is_err() || line.is_empty() {
+                        return;
+                    }
+                    loop {
+                        let mut h = String::new();
+                        if reader.read_line(&mut h).await.is_err() {
+                            return;
+                        }
+                        if h == "\r\n" || h.is_empty() {
+                            break;
+                        }
+                    }
+                    let i = seen.fetch_add(1, Ordering::SeqCst);
+                    let (status_line, extra_header, body) = script[i.min(script.len() - 1)];
+                    let response = format!(
+                        "{status_line}\r\n{extra_header}Content-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = write_half.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        (addr, count, handle)
+    }
+
+    /// A mock host that takes connections and never answers.
+    async fn silent_server() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                open.push(sock);
+            }
+        });
+        (addr, handle)
+    }
+
+    const NOT_FOUND: (&str, &str, &str) = ("HTTP/1.1 404 Not Found", "", "");
+    const LIMITED: (&str, &str, &str) =
+        ("HTTP/1.1 429 Too Many Requests", "Retry-After: 2\r\n", "");
+    const KEY_ACTIVE: (&str, &str, &str) = (
+        "HTTP/1.1 200 OK",
+        "",
+        r#"{"found":true,"status":"KEY_ACTIVE","status_code":1}"#,
+    );
+
+    /// A resilient client over mock hosts with a memory the test owns: the
+    /// process's memory would carry one test's hosts into another.
+    fn resilient_over(
+        primary: &str,
+        fallbacks: &[&str],
+        memory: &Arc<RegistryMemory>,
+    ) -> ResilientRegistryClient {
+        ResilientRegistryClient::with_memory(
+            primary,
+            fallbacks,
+            Duration::from_secs(5),
+            Arc::clone(memory),
+        )
+        .unwrap()
+    }
+
+    fn fresh_memory() -> Arc<RegistryMemory> {
+        Arc::new(RegistryMemory::default())
+    }
+
+    fn requests(count: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+        count.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Lock (v4.8.0+, CIRISVerify#52): when the primary endpoint
     /// silently blackholes (TEST-NET-1, never routes) and a fallback
     /// is reachable, the race must complete via the fallback well
@@ -2222,8 +2560,8 @@ mod tests {
     /// S21U/Verizon LTE 90-second hang documented in #50/#52.
     ///
     /// Pre-v4.8.0 sequential failover would block on the primary's
-    /// full connect_timeout before trying the fallback. The parallel
-    /// race wins at fallback-response-time regardless of how badly
+    /// full connect_timeout before trying the fallback. The race asks
+    /// the fallback once the primary's head start ends, however badly
     /// the primary is stuck.
     #[tokio::test]
     async fn resilient_blackhole_primary_completes_via_fallback_under_budget() {
@@ -2233,12 +2571,11 @@ mod tests {
         let (fallback_addr, _h) = one_shot_status_server("HTTP/1.1 404 Not Found", "").await;
         let fallback_url = format!("http://{}", fallback_addr);
 
-        let resilient = ResilientRegistryClient::new(
+        let resilient = resilient_over(
             "http://192.0.2.1/",
             &[fallback_url.as_str()],
-            Duration::from_secs(5),
-        )
-        .unwrap();
+            &fresh_memory(),
+        );
 
         let start = std::time::Instant::now();
         let result = resilient.get_build_by_version("ciris-agent", "9.9.9").await;
@@ -2249,33 +2586,31 @@ mod tests {
             "fallback's 404 must surface; got: {result:?}"
         );
         // The race must NOT wait for the blackholed primary's full
-        // connect_timeout (3s) — fallback responds in milliseconds.
-        // Generous slack for CI scheduler jitter.
+        // connect_timeout (3s): the head start (0.5s), the fallback's
+        // answer in milliseconds, then the 1s grace. Slack for CI
+        // scheduler jitter.
         assert!(
-            elapsed < Duration::from_secs(2),
-            "parallel race must win at fallback speed, not primary timeout; \
+            elapsed < Duration::from_millis(2500),
+            "the race must end at head start + fallback + grace, not primary timeout; \
              got elapsed = {elapsed:?}"
         );
     }
 
-    /// Lock (v4.8.0+): `ResilientRegistryClient` reports `NotFound` only
-    /// when ALL endpoints in the parallel race converge on 404. The
-    /// pre-v4.8.0 "primary 404 → skip fallbacks" optimization is gone
-    /// — the cost is one extra probe in the all-404 case; the win is
-    /// that primary's NotFound never silently masks a regional mirror
-    /// that has the resource.
+    /// Lock (v4.8.0+): a primary's NotFound does not end the read: the
+    /// fallbacks are asked, so a primary's NotFound never silently masks
+    /// a regional mirror that has the resource. With every endpoint at
+    /// 404 the read ends NotFound.
     #[tokio::test]
     async fn resilient_returns_notfound_when_all_endpoints_404() {
-        let (primary_addr, _h1) = one_shot_status_server("HTTP/1.1 404 Not Found", "").await;
-        let (fallback_addr, _h2) = one_shot_status_server("HTTP/1.1 404 Not Found", "").await;
+        let (primary_addr, primary_seen, _h1) = scripted_server(vec![NOT_FOUND]).await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![NOT_FOUND]).await;
 
         let fallback_url = format!("http://{}", fallback_addr);
-        let resilient = ResilientRegistryClient::new(
+        let resilient = resilient_over(
             &format!("http://{}", primary_addr),
             &[fallback_url.as_str()],
-            Duration::from_secs(5),
-        )
-        .unwrap();
+            &fresh_memory(),
+        );
 
         let err = resilient
             .get_build_by_version("ciris-agent", "9.9.9")
@@ -2285,106 +2620,386 @@ mod tests {
             matches!(err, VerifyError::NotFound { .. }),
             "all-endpoints-404 must resolve to NotFound; got: {err:?}"
         );
+        assert_eq!(
+            (requests(&primary_seen), requests(&fallback_seen)),
+            (1, 1),
+            "the primary's 404 sends the read to the fallback"
+        );
     }
 
-    /// Lock: on 429, `ResilientRegistryClient` honors each host's `Retry-After`
-    /// hint by raising that host's cooldown, and a call while every host
-    /// cools answers `RateLimited` at once (CIRISVerify#399).
+    /// A fallback that holds what the primary answered 404 to wins.
     #[tokio::test]
-    async fn resilient_bumps_cooldown_on_429() {
-        // Primary 429s with Retry-After: 2. We expect the cooldown timestamp
-        // to be raised to ≈ now + 2000ms after the call.
-        let (primary_addr, _h1) =
-            one_shot_status_server("HTTP/1.1 429 Too Many Requests", "Retry-After: 2\r\n").await;
-        // Fallback also 429s so the call terminates via the all-endpoints-failed path.
-        let (fallback_addr, _h2) =
-            one_shot_status_server("HTTP/1.1 429 Too Many Requests", "Retry-After: 2\r\n").await;
-
-        let fallback_url = format!("http://{}", fallback_addr);
-        let resilient = ResilientRegistryClient::new(
-            &format!("http://{}", primary_addr),
+    async fn resilient_fallback_ok_wins_over_primary_not_found() {
+        let (primary_addr, _primary_seen, _h1) = scripted_server(vec![NOT_FOUND]).await;
+        let (fallback_addr, _fallback_seen, _h2) = scripted_server(vec![KEY_ACTIVE]).await;
+        let fallback_url = format!("http://{fallback_addr}");
+        let memory = fresh_memory();
+        let resilient = resilient_over(
+            &format!("http://{primary_addr}"),
             &[fallback_url.as_str()],
-            Duration::from_secs(5),
-        )
-        .unwrap();
+            &memory,
+        );
 
-        let before_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
+        let key = resilient.verify_key_by_fingerprint("abc").await.unwrap();
+        assert!(key.found);
+        // An OK answer leaves nothing remembered.
+        assert!(memory.lock().not_found.is_empty());
+    }
 
-        // Both 429s, so we should exit via "all endpoints failed". The
-        // important assertion is the cooldown gate is now raised.
-        let _ = resilient.get_binary_manifest("ciris-verify", "2.2.0").await;
+    /// The primary's OK answer ends the read with one request: no
+    /// fallback is asked.
+    #[tokio::test]
+    async fn resilient_primary_ok_asks_no_fallback() {
+        let (primary_addr, primary_seen, _h1) = scripted_server(vec![KEY_ACTIVE]).await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![KEY_ACTIVE]).await;
+        let fallback_url = format!("http://{fallback_addr}");
+        let resilient = resilient_over(
+            &format!("http://{primary_addr}"),
+            &[fallback_url.as_str(), fallback_url.as_str()],
+            &fresh_memory(),
+        );
 
-        for (i, c) in resilient.cooldowns.iter().enumerate() {
-            let cooldown = c.load(std::sync::atomic::Ordering::Acquire);
-            assert!(
-                cooldown >= before_ms + 1500,
-                "host {i}: cooldown should be raised ≥1.5s into the future; got cooldown={cooldown} before_ms={before_ms}"
-            );
+        for _ in 0..3 {
+            let key = resilient.verify_key_by_fingerprint("abc").await.unwrap();
+            assert!(key.found);
         }
+        assert_eq!(requests(&primary_seen), 3, "an OK is never remembered");
+        assert_eq!(requests(&fallback_seen), 0);
+    }
 
-        // Every host cooling: the next call answers RateLimited at once,
-        // without sleeping and without asking either host (CIRISVerify#399).
+    /// A primary that gives no answer in its head start does not hold the
+    /// read: the fallbacks are asked when the head start ends.
+    #[tokio::test]
+    async fn resilient_silent_primary_sends_the_read_to_the_fallbacks() {
+        let (primary_addr, _h1) = silent_server().await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![KEY_ACTIVE]).await;
+        let fallback_url = format!("http://{fallback_addr}");
+        let resilient = resilient_over(
+            &format!("http://{primary_addr}"),
+            &[fallback_url.as_str()],
+            &fresh_memory(),
+        );
+
         let t = std::time::Instant::now();
-        let err = resilient
-            .get_binary_manifest("ciris-verify", "2.2.0")
+        let key = resilient.verify_key_by_fingerprint("abc").await.unwrap();
+        let elapsed = t.elapsed();
+        assert!(key.found);
+        assert_eq!(requests(&fallback_seen), 1);
+        assert!(
+            elapsed >= PRIMARY_HEAD_START - Duration::from_millis(50),
+            "the fallback is not asked inside the head start; got {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_millis(2500),
+            "a silent primary costs its head start, not its timeout; got {elapsed:?}"
+        );
+    }
+
+    /// A read that ended "not found" is not asked again while it is
+    /// remembered: not by the same client, and not by a new client of the
+    /// same memory, which is what an attestation builds on every call.
+    #[tokio::test]
+    async fn resilient_not_found_is_remembered_across_clients() {
+        let (primary_addr, primary_seen, _h1) = scripted_server(vec![NOT_FOUND]).await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![NOT_FOUND]).await;
+        let primary_url = format!("http://{primary_addr}");
+        let fallback_url = format!("http://{fallback_addr}");
+        let memory = fresh_memory();
+
+        let first = resilient_over(&primary_url, &[fallback_url.as_str()], &memory);
+        let err = first
+            .get_binary_manifest("ciris-verify", "9.9.9")
             .await
             .unwrap_err();
-        assert!(
-            t.elapsed() < Duration::from_millis(500),
-            "must not sleep on a cooldown"
+        assert!(matches!(err, VerifyError::NotFound { .. }), "got {err:?}");
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (1, 1));
+
+        // The same client, then a new one over the same memory.
+        let second = resilient_over(&primary_url, &[fallback_url.as_str()], &memory);
+        for client in [&first, &second] {
+            let t = std::time::Instant::now();
+            let err = client
+                .get_binary_manifest("ciris-verify", "9.9.9")
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, VerifyError::NotFound { ref url } if url.contains("/v1/verify/binary-manifest/9.9.9")),
+                "got {err:?}"
+            );
+            assert!(t.elapsed() < Duration::from_millis(200));
+        }
+        assert_eq!(
+            (requests(&primary_seen), requests(&fallback_seen)),
+            (1, 1),
+            "a remembered read asks no host"
         );
-        assert!(
-            matches!(
-                err,
-                VerifyError::RateLimited {
-                    retry_after_secs: Some(1..=2),
-                    ..
-                }
-            ),
-            "all hosts cooling must answer RateLimited; got {err:?}"
-        );
+
+        // Another version, another project and another read are other
+        // questions.
+        let _ = second.get_binary_manifest("ciris-verify", "9.9.8").await;
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (2, 2));
+        let _ = second.get_binary_manifest("ciris-agent", "9.9.9").await;
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (3, 3));
+        let _ = second.get_build_by_version("ciris-verify", "9.9.9").await;
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (4, 4));
+
+        // A client with a memory of its own asks.
+        let apart = resilient_over(&primary_url, &[fallback_url.as_str()], &fresh_memory());
+        let _ = apart.get_binary_manifest("ciris-verify", "9.9.9").await;
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (5, 5));
+
+        // A client over other hosts does not read this one's memory.
+        let other_hosts = resilient_over(&primary_url, &[], &memory);
+        let _ = other_hosts
+            .get_binary_manifest("ciris-verify", "9.9.9")
+            .await;
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (6, 5));
     }
 
-    /// A host's 429 cools that host only: the next race leaves it out and
-    /// asks the host that answers (CIRISVerify#399).
-    #[tokio::test]
-    async fn resilient_cooldown_is_per_host() {
-        let resilient = ResilientRegistryClient::new(
+    /// The "not found" memory ends after [`NOT_FOUND_MEMORY`], is bounded,
+    /// and an OK answer's `forget` clears it.
+    #[test]
+    fn registry_memory_not_found_ends_and_is_bounded() {
+        let memory = RegistryMemory::default();
+        let t0 = Instant::now();
+        memory.remember_not_found("q", "http://h/x", t0);
+
+        let (url, left) = memory.not_found("q", t0).unwrap();
+        assert_eq!(url, "http://h/x");
+        assert_eq!(left, NOT_FOUND_MEMORY);
+        assert!(memory
+            .not_found("q", t0 + NOT_FOUND_MEMORY - Duration::from_secs(1))
+            .is_some());
+        assert!(memory.not_found("q", t0 + NOT_FOUND_MEMORY).is_none());
+        assert!(memory.not_found("other", t0).is_none());
+
+        memory.forget("q");
+        assert!(memory.not_found("q", t0).is_none());
+
+        // Bounded: past the cap nothing more is kept, and what has ended
+        // makes room.
+        for i in 0..REGISTRY_MEMORY_CAP + 10 {
+            memory.remember_not_found(&format!("q{i}"), "http://h/x", t0);
+        }
+        assert_eq!(memory.lock().not_found.len(), REGISTRY_MEMORY_CAP);
+        assert!(memory.not_found("q0", t0).is_some());
+        assert!(memory
+            .not_found(&format!("q{}", REGISTRY_MEMORY_CAP + 5), t0)
+            .is_none());
+        let later = t0 + NOT_FOUND_MEMORY;
+        memory.remember_not_found("late", "http://h/x", later);
+        assert_eq!(memory.lock().not_found.len(), 1);
+        assert!(memory.not_found("late", later).is_some());
+    }
+
+    /// A host's cooldown never shortens, ends on time, and is capped at
+    /// [`MAX_HOST_COOLDOWN`] whatever `Retry-After` says.
+    #[test]
+    fn registry_memory_cooldown_is_capped_and_never_shortens() {
+        let memory = RegistryMemory::default();
+        let t0 = Instant::now();
+        assert!(memory.cooling_left("http://h", t0).is_none());
+
+        memory.cool("http://h", 60, t0);
+        assert_eq!(
+            memory.cooling_left("http://h", t0),
+            Some(Duration::from_secs(60))
+        );
+        memory.cool("http://h", 1, t0);
+        assert_eq!(
+            memory.cooling_left("http://h", t0),
+            Some(Duration::from_secs(60)),
+            "a shorter Retry-After does not shorten the cooldown"
+        );
+        assert!(memory
+            .cooling_left("http://h", t0 + Duration::from_secs(60))
+            .is_none());
+        assert!(memory.cooling_left("http://other", t0).is_none());
+
+        memory.cool("http://h", u64::MAX, t0);
+        assert_eq!(memory.cooling_left("http://h", t0), Some(MAX_HOST_COOLDOWN));
+
+        // `Retry-After: 0` cools nothing.
+        memory.cool("http://zero", 0, t0);
+        assert!(memory.cooling_left("http://zero", t0).is_none());
+    }
+
+    /// [`ResilientRegistryClient::new`] gives every client the process's
+    /// one memory.
+    #[test]
+    fn resilient_new_shares_the_process_memory() {
+        let a = ResilientRegistryClient::new(
             "http://127.0.0.1:9",
             &["http://127.0.0.1:9"],
             Duration::from_secs(5),
         )
         .unwrap();
-        bump_cooldown_atomic(&resilient.cooldowns[0], 3600);
-        let (fallback_addr, _h) = one_shot_status_server("HTTP/1.1 404 Not Found", "").await;
-        let resilient = ResilientRegistryClient {
-            fallbacks: vec![RegistryClient::new(
-                &format!("http://{fallback_addr}"),
-                Duration::from_secs(5),
-            )
-            .unwrap()],
-            ..resilient
-        };
+        let b = ResilientRegistryClient::with_defaults(Duration::from_secs(5)).unwrap();
+        assert!(Arc::ptr_eq(&a.memory, &b.memory));
+        assert!(Arc::ptr_eq(&a.memory, &RegistryMemory::of_process()));
+        assert_eq!(a.hosts, "http://127.0.0.1:9 http://127.0.0.1:9");
+    }
+
+    /// Lock: on 429, `ResilientRegistryClient` honors each host's `Retry-After`
+    /// hint by raising that host's cooldown, and a call while every host
+    /// cools answers `RateLimited` at once (CIRISVerify#399), from a new
+    /// client of the same memory as much as from the one that got the 429.
+    #[tokio::test]
+    async fn resilient_bumps_cooldown_on_429() {
+        // Primary and fallback both 429 with Retry-After: 2, so the call
+        // ends via the all-endpoints-failed path with both hosts cooling.
+        let (primary_addr, primary_seen, _h1) = scripted_server(vec![LIMITED]).await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![LIMITED]).await;
+        let primary_url = format!("http://{primary_addr}");
+        let fallback_url = format!("http://{fallback_addr}");
+        let memory = fresh_memory();
+        let resilient = resilient_over(&primary_url, &[fallback_url.as_str()], &memory);
+
+        let err = resilient
+            .get_binary_manifest("ciris-verify", "2.2.0")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, VerifyError::RateLimited { .. }),
+            "got {err:?}"
+        );
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (1, 1));
+
+        let now = Instant::now();
+        for host in [&primary_url, &fallback_url] {
+            let left = memory.cooling_left(host, now);
+            assert!(
+                left.is_some_and(
+                    |l| l >= Duration::from_millis(1500) && l <= Duration::from_secs(2)
+                ),
+                "{host}: cooldown should run about 2s; got {left:?}"
+            );
+        }
+
+        // Every host cooling: the next call answers RateLimited at once,
+        // without sleeping and without asking either host (CIRISVerify#399).
+        // A new client of the same memory reads the same cooldowns, and so
+        // does a read of another question.
+        let next = resilient_over(&primary_url, &[fallback_url.as_str()], &memory);
+        for client in [&resilient, &next] {
+            let t = std::time::Instant::now();
+            let err = client
+                .get_function_manifest("ciris-verify", "2.2.0", "x86_64-unknown-linux-gnu")
+                .await
+                .unwrap_err();
+            assert!(
+                t.elapsed() < Duration::from_millis(500),
+                "must not sleep on a cooldown"
+            );
+            assert!(
+                matches!(
+                    err,
+                    VerifyError::RateLimited {
+                        retry_after_secs: Some(1..=2),
+                        ..
+                    }
+                ),
+                "all hosts cooling must answer RateLimited; got {err:?}"
+            );
+        }
+        assert_eq!(
+            (requests(&primary_seen), requests(&fallback_seen)),
+            (1, 1),
+            "a cooling host is not asked"
+        );
+    }
+
+    /// A host's 429 cools that host only: the next race leaves it out and
+    /// asks the host that answers (CIRISVerify#399), with no head start
+    /// for a primary that is not asked.
+    #[tokio::test]
+    async fn resilient_cooldown_is_per_host() {
+        let (primary_addr, primary_seen, _h1) = scripted_server(vec![NOT_FOUND]).await;
+        let (fallback_addr, fallback_seen, _h2) = scripted_server(vec![NOT_FOUND]).await;
+        let primary_url = format!("http://{primary_addr}");
+        let fallback_url = format!("http://{fallback_addr}");
+        let memory = fresh_memory();
+        memory.cool(&primary_url, 3600, Instant::now());
+        let resilient = resilient_over(&primary_url, &[fallback_url.as_str()], &memory);
+
         let t = std::time::Instant::now();
         let err = resilient
             .get_binary_manifest("ciris-verify", "2.2.0")
             .await
             .unwrap_err();
         assert!(
-            t.elapsed() < Duration::from_secs(5),
+            t.elapsed() < PRIMARY_HEAD_START,
             "a cooling primary must not hold back the fallback"
         );
         assert!(
             matches!(err, VerifyError::NotFound { .. }),
             "the fallback answered 404, so the race reads NotFound; got {err:?}"
         );
-        assert_eq!(
-            resilient.cooldowns[1].load(std::sync::atomic::Ordering::Acquire),
-            0
-        );
+        assert_eq!((requests(&primary_seen), requests(&fallback_seen)), (0, 1));
+        assert!(memory.cooling_left(&fallback_url, Instant::now()).is_none());
+    }
+
+    /// The fresh key read asks the hosts past a remembered "not found",
+    /// remembers none itself, and its OK clears what was remembered, so the
+    /// next attestation's read asks again.
+    #[tokio::test]
+    async fn resilient_fresh_key_read_asks_past_the_memory() {
+        // 404 twice, then the key is registered.
+        let (addr, seen, _h) = scripted_server(vec![NOT_FOUND, NOT_FOUND, KEY_ACTIVE]).await;
+        let url = format!("http://{addr}");
+        let memory = fresh_memory();
+        let resilient = resilient_over(&url, &[], &memory);
+
+        // An attestation's read: asked once, then remembered.
+        for _ in 0..2 {
+            let err = resilient
+                .verify_key_by_fingerprint("abc")
+                .await
+                .unwrap_err();
+            assert!(matches!(err, VerifyError::NotFound { .. }), "got {err:?}");
+        }
+        assert_eq!(requests(&seen), 1);
+
+        // The wait asks all the same, and leaves the memory as it was.
+        let err = resilient
+            .verify_key_by_fingerprint_fresh("abc")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VerifyError::NotFound { .. }), "got {err:?}");
+        assert_eq!(requests(&seen), 2);
+        assert_eq!(memory.lock().not_found.len(), 1);
+
+        // The key appears: the wait sees it and clears the memory.
+        let key = resilient
+            .verify_key_by_fingerprint_fresh("abc")
+            .await
+            .unwrap();
+        assert!(key.is_valid_for_signing());
+        assert_eq!(requests(&seen), 3);
+        assert!(memory.lock().not_found.is_empty());
+
+        // The next attestation's read asks again and finds the key.
+        let key = resilient.verify_key_by_fingerprint("abc").await.unwrap();
+        assert!(key.is_valid_for_signing());
+        assert_eq!(requests(&seen), 4);
+    }
+
+    /// A fresh read that ends "not found" with nothing remembered leaves
+    /// nothing remembered.
+    #[tokio::test]
+    async fn resilient_fresh_key_read_remembers_no_not_found() {
+        let (addr, seen, _h) = scripted_server(vec![NOT_FOUND]).await;
+        let memory = fresh_memory();
+        let resilient = resilient_over(&format!("http://{addr}"), &[], &memory);
+        for _ in 0..2 {
+            let err = resilient
+                .verify_key_by_fingerprint_fresh("abc")
+                .await
+                .unwrap_err();
+            assert!(matches!(err, VerifyError::NotFound { .. }), "got {err:?}");
+        }
+        assert_eq!(requests(&seen), 2);
+        assert!(memory.lock().not_found.is_empty());
     }
 
     // ---- CIRISVerify#210: the self-hash locates its module by address ----

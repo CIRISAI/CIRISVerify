@@ -2616,7 +2616,9 @@ unsafe fn ciris_verify_await_key_registration_inner(
                 "Checking registry for key"
             );
 
-            match client.verify_key_by_fingerprint(&fingerprint).await {
+            // Fresh: this wait exists to see a key appear, so it reads past
+            // what an attestation remembered as not found.
+            match client.verify_key_by_fingerprint_fresh(&fingerprint).await {
                 Ok(response) => {
                     tracing::info!(
                         attempt = attempt,
