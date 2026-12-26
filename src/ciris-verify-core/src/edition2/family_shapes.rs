@@ -18,9 +18,15 @@
 //!   is an unknown leaf of a closed family and is refused by the matcher.
 //! - **keeps** ([`check_membership_keeps`]): a `membership:keeps` row holds
 //!   further of a leaver's rows good for one end it cites. It is counted, it
-//!   names the roster head it is counted over, it cites exactly one row, and
-//!   it carries `refs.trusted_through`. Whether the row cited is an end of
-//!   that member's seat needs the cited row held, so that half is the fold's.
+//!   names the roster head it is counted over, it cites at least one row, and
+//!   it carries `refs.trusted_through`. Besides that one end it MAY cite
+//!   other rows, those its count reads: the ends of the other members who
+//!   have left, since it is counted over the members at its head less each
+//!   whose end is in its past, and in a private room the places of its
+//!   voices' room keys (CC 3.1.3.2, rc24 c5bf97f0). That exactly one of the
+//!   rows cited is a removal or resignation row of that member needs the
+//!   cited rows held, so that half is the fold's: none, or more than one,
+//!   concludes nothing there, `keeps_cites_no_end`, which no door answers.
 //!
 //! - **receipts** ([`check_act_ack`]): an `act:ack` row names each act it
 //!   acknowledges in `refs.also.ack` (1 to 256; nothing is covered by
@@ -107,7 +113,11 @@ pub const COHORT_SCOPES: [&str; 7] = [
     "biosphere",
     "federation",
 ];
-/// The token of a `membership:keeps` row that cites no row, or several.
+/// The fold's reason for a `membership:keeps` row that cites no removal or
+/// resignation row of that member, or more than one (CC 3.1.3.2): the row
+/// concludes nothing. It is never a refusal, and no reader of this crate
+/// answers it: a keeps row that cites no row at all breaks its payload table
+/// and reads [`Invalid::PayloadInvalid`].
 pub const KEEPS_CITES_NO_END: &str = "keeps_cites_no_end";
 /// The leaf vouch's family id (registry prefix `mls:leaf_vouch`).
 pub const LEAF_VOUCH_FAMILY: &str = "mls:leaf_vouch";
@@ -353,8 +363,11 @@ fn service_key_segment(key: &Value) -> Option<String> {
 ///
 /// # Errors
 ///
-/// [`Invalid::KeepsCitesNoEnd`] (token `keeps_cites_no_end`) where
-/// `refs.also.cites` is absent or holds more than one row-ref;
+/// [`Invalid::PayloadInvalid`] naming `refs` (token
+/// `edition2_payload_invalid`) where `refs.also.cites` is absent or holds no
+/// row-ref: the row breaks its payload table, which the row alone shows. One
+/// row or more passes; that exactly one of them is a removal or resignation
+/// row of that member is the fold's (CC 3.1.3.2, [`KEEPS_CITES_NO_END`]);
 /// [`Invalid::Malformed`] naming `author` (the row is counted), `refs` (no
 /// `refs.head`, or no `refs.trusted_through`), or a member that is absent or
 /// off its type (`group_kind`, `group`, `member`).
@@ -371,8 +384,8 @@ pub fn check_membership_keeps(payload: &Value) -> Result<(), Invalid> {
         .and_then(|a| a.get_text("cites"))
         .and_then(Value::as_array)
         .map_or(0, <[Value]>::len);
-    if cites != 1 {
-        return Err(Invalid::KeepsCitesNoEnd);
+    if cites == 0 {
+        return Err(Invalid::PayloadInvalid { member: "refs" });
     }
     if !matches!(
         payload.get_text("group_kind").and_then(Value::as_text),

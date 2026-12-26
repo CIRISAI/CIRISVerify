@@ -267,8 +267,11 @@ pub enum Invalid {
     /// `trusted_through_too_many`: `refs.trusted_through` holds more than 64
     /// row-refs ([`TRUSTED_THROUGH_MAX`]; on any row that carries it).
     TrustedThroughTooMany,
-    /// `keeps_cites_no_end`: a `membership:keeps` row whose `refs.also.cites`
-    /// is absent or names more than one row ([`family_shapes`]).
+    /// `keeps_cites_no_end`: the fold's reason for a `membership:keeps` row
+    /// that cites no removal or resignation row of that member, or more than
+    /// one (CC 3.1.3.2). It concludes nothing and is no refusal, so no reader
+    /// here returns this variant: a keeps row that cites no row at all reads
+    /// [`Invalid::PayloadInvalid`] ([`family_shapes`]).
     KeepsCitesNoEnd,
     /// `ack_names_too_many`: `refs.also.ack` holds more than 256 row-refs
     /// ([`ACK_MAX`]; on any row that carries it).
