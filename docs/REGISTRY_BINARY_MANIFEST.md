@@ -54,7 +54,7 @@ nothing and asks every time.
 
 ```json
 {
-  "version": "27.2.0",
+  "version": "27.3.0",
   "binaries": {
     "x86_64-unknown-linux-gnu": "sha256:7d36f92c...",
     "android-arm64-v8a": "sha256:0eafa7ec..."
