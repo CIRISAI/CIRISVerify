@@ -451,17 +451,17 @@ pub fn check_delegation_term(payload: &Value) -> Result<(), Invalid> {
 /// `owner_binding`), `scope` (not a non-empty array of text),
 /// `delegation_valid_from` / `asserted_at` (not an integer),
 /// `delegation_valid_until` (not an integer, or not later than the start),
-/// `cohort_scope` (outside the seven), `community_id` / `family_id` (present
-/// or absent against `cohort_scope`, or not a group-ref), `on_behalf_of`
-/// (not a group-ref, or carried without `refs`), or `refs` (carried without
-/// `on_behalf_of`, without `head`, or with any other role).
+/// `on_behalf_of` (not a group-ref, or carried without `refs`), or `refs`
+/// (carried without `on_behalf_of`, without `head`, or with any other role).
+///
+/// Its placement is read as every row's is ([`check_cohort_placement`]):
+/// [`Invalid::PayloadInvalid`] (token `edition2_payload_invalid`) naming
+/// `cohort_scope` (absent, or outside the seven), or `community_id` /
+/// `family_id` (present or absent against `cohort_scope`, or not a
+/// group-ref). A row that states no scope is refused under that token on
+/// every table (CC 2.1, rc24 e7fd4ec6).
 pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
     let text = |name: &str| payload.get_text(name).and_then(Value::as_text);
-    let group = |name: &'static str, wanted: bool| match payload.get_text(name) {
-        None if !wanted => Ok(()),
-        Some(v) if wanted && v.as_text().is_some_and(is_group_ref) => Ok(()),
-        _ => Err(bad(name)),
-    };
     if !text("author").is_some_and(is_identity_ref) {
         return Err(bad("author"));
     }
@@ -476,14 +476,7 @@ pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
         super::check_set(a, "scope")?;
     }
     check_delegation_term(payload)?;
-    let Some(cohort) = text("cohort_scope").filter(|c| COHORT_SCOPES.contains(c)) else {
-        return Err(bad("cohort_scope"));
-    };
-    group(
-        "community_id",
-        matches!(cohort, "community" | "affiliations"),
-    )?;
-    group("family_id", cohort == "family")?;
+    check_cohort_placement(payload)?;
     let refs = payload.get_text("refs");
     match payload.get_text("on_behalf_of") {
         None if refs.is_some() => return Err(bad("refs")),
@@ -1555,10 +1548,22 @@ mod tests {
                 Err(Invalid::SetOrder { member: "scope" })
             );
         }
-        assert_eq!(check(without(node(), "cohort_scope")), bad("cohort_scope"));
+        // Its placement is read as every row's is: `edition2_payload_invalid`.
+        let placed = |member| Err(Invalid::PayloadInvalid { member });
+        assert_eq!(
+            check(without(node(), "cohort_scope")),
+            placed("cohort_scope")
+        );
         assert_eq!(
             check(with(node(), "cohort_scope", t("room"))),
-            bad("cohort_scope")
+            placed("cohort_scope")
+        );
+        assert_eq!(
+            Invalid::PayloadInvalid {
+                member: "cohort_scope"
+            }
+            .token(),
+            Some("edition2_payload_invalid")
         );
         assert_eq!(
             check(with(node(), "delegation_valid_until", t("2027-01-01"))),
@@ -1580,13 +1585,16 @@ mod tests {
         // The group member the placement asks, and no other.
         assert_eq!(
             check(with(node(), "community_id", gref(5))),
-            bad("community_id")
+            placed("community_id")
         );
         assert_eq!(
             check(with(node(), "cohort_scope", t("family"))),
-            bad("family_id")
+            placed("family_id")
         );
-        assert_eq!(check(without(org(), "community_id")), bad("community_id"));
+        assert_eq!(
+            check(without(org(), "community_id")),
+            placed("community_id")
+        );
         // on_behalf_of iff refs, and refs only head.
         assert_eq!(
             check(with(

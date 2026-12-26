@@ -860,7 +860,19 @@ fn a_nodes_announcement_is_its_owner_binding_at_federation() {
             fam,
             &with(&binding, "cohort_scope", t("everyone"))
         ),
-        "malformed:cohort_scope"
+        "edition2_payload_invalid:cohort_scope"
+    );
+    // A binding that states no scope is refused under the same token, as a
+    // row of any table is (CC 2.1).
+    assert_eq!(
+        read(
+            &owner,
+            &node,
+            "delegates_to",
+            fam,
+            &without(&binding, "cohort_scope")
+        ),
+        "edition2_payload_invalid:cohort_scope"
     );
 }
 
