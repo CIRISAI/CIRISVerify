@@ -81,7 +81,7 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 # 2.6.1 verification order (CC 2.6.1.8, steps 6-8): read_row_statement checks, after the
 # signature, that the signing key is a key of the CWT iss (kid_not_of_iss); KeyRecordDirectory::chain
 # proves a rotated key the issuer's (CC 2.6.1.7, CC 2.4.1.1, CC 3.1.3).
-2.6.1	CLM-signed-object-cose-planned	CIRISVerify	src/ciris-verify-core/src/edition2/mod.rs#read_row_statement	ciris-verify-core@v23.3.0	d8653e4453b5b11361860db6e09e869e03e23a2609e101ee784a3090781c314a
+2.6.1	CLM-signed-object-cose-planned	CIRISVerify	src/ciris-verify-core/src/edition2/mod.rs#read_row_statement	ciris-verify-core@v23.3.0	d4cad0e5095d4253c7f600868e4c8eb623666aad50907a4b94aaf7465ffe2e96
 2.6.1	CLM-signed-object-cose-planned	CIRISVerify	src/ciris-verify-core/src/edition2/keys.rs#KeyRecordDirectory::chain	ciris-verify-core@v23.3.0	f0b479dda8f2755ff7a7f4d620d1a2bbea0b4cd8fac9b388449c50c4a0d99dab
 6.1.1	CLM-member-commitment-unique	CIRISVerify	src/ciris-verify-core/src/substrate/wholeness_witness.rs#compute_merkle_root	ciris-verify-core@v27.0.0	92adf5d10ffaeb0395aaaa098a1852599c0ebf8c1c7f89f01a0cd417e1e178de
 6.1.1	CLM-member-commitment-unique	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#member_commitment	ciris-verify-core@v27.0.0	b0256b03a1ee3d98b5f081402cf0f5d1111177662a61ba331f2eb2a76fe888fb
