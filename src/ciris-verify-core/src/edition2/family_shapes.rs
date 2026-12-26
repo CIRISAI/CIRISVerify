@@ -90,6 +90,8 @@ use super::{family, is_identity_ref, Invalid, Value};
 pub const MEMBERSHIP_FAMILY: &str = "membership:.stage";
 /// The family id of `objection:{state}`.
 pub const OBJECTION_FAMILY: &str = "objection:.state";
+/// The family id of `key_grant:{axis}`.
+pub const KEY_GRANT_FAMILY: &str = "key_grant:.axis";
 /// The family id of `trust:{job}:{version}`.
 pub const TRUST_FAMILY: &str = "trust:.job:.version";
 /// The token of a new root edge that names no head (CC 3.2 T4a). The fold's:
@@ -707,6 +709,67 @@ pub fn check_cohort_placement(payload: &Value) -> Result<&str, Invalid> {
     Ok(cohort)
 }
 
+/// A roster, a membership change, a `keeps` row and a resignation are
+/// placed in the group they name (CC 2.1, rc24 e7fd4ec6): the group a
+/// `group:roster` row, a `membership:widening` or `membership:removal` row,
+/// a `membership:keeps` row or a `membership:resignation` carries in `group`
+/// is the group it is placed in, so no two readers see two groups in one
+/// row. Other rows that carry a group take no such rule: an owner-binding
+/// made for an organisation and a replication consent are placed elsewhere.
+///
+/// - Placed at `family`: `group_kind` is `family` and `family_id` equals
+///   `group`.
+/// - Placed at `community` or `affiliations`: `group_kind` is `community`
+///   and `community_id` equals `group` (an affiliation is a community, and
+///   its rows are placed in it).
+/// - Such a row is placed at no other scope.
+///
+/// The reader applies it after the family's own shape rule. That
+/// `cohort_scope` is one of the seven and the id a group-ref is
+/// [`check_cohort_placement`]'s.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope` (absent, or a scope
+/// other than the three), `group_kind` (not the kind the scope asks),
+/// `group` (absent or not text), or `family_id` / `community_id` (not equal
+/// to `group`).
+pub fn check_group_row_placement(payload: &Value) -> Result<(), Invalid> {
+    let (kind, id) = match text_of(payload, "cohort_scope") {
+        Some("family") => ("family", "family_id"),
+        Some("community" | "affiliations") => ("community", "community_id"),
+        _ => return Err(invalid("cohort_scope")),
+    };
+    if text_of(payload, "group_kind") != Some(kind) {
+        return Err(invalid("group_kind"));
+    }
+    let group = text_of(payload, "group").ok_or(invalid("group"))?;
+    if text_of(payload, id) != Some(group) {
+        return Err(invalid(id));
+    }
+    Ok(())
+}
+
+/// An epoch key grant placed in a community names that community (CC 2.1,
+/// rc24 e7fd4ec6): a `key_grant:epoch` row placed at `community` or
+/// `affiliations` carries a
+/// `community_id` equal to its `community`, the community whose epoch key it
+/// wraps. Placed at any other scope there is no id to compare and no rule.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `community_id`.
+pub fn check_epoch_grant_placement(payload: &Value) -> Result<(), Invalid> {
+    let in_a_community = matches!(
+        text_of(payload, "cohort_scope"),
+        Some("community" | "affiliations")
+    );
+    if in_a_community && text_of(payload, "community_id") != text_of(payload, "community") {
+        return Err(invalid("community_id"));
+    }
+    Ok(())
+}
+
 /// A reply's placement (`membership-reply`, CC 2.6.1.4, CC 2.1): it states
 /// `cohort_scope` and the group id pair it asks. Nothing here depends on the
 /// row the reply answers: a reply is placed as that row is (a proposal's
@@ -1289,8 +1352,19 @@ pub(super) fn check_family_shape(
                 check_reply(payload)?;
                 check_reply_placement(payload)
             },
-            Some("keeps") => check_membership_keeps(payload),
-            Some("resignation") => check_membership_resignation(sub, payload),
+            Some("keeps") => {
+                check_membership_keeps(payload)?;
+                check_group_row_placement(payload)
+            },
+            Some("resignation") => {
+                check_membership_resignation(sub, payload)?;
+                check_group_row_placement(payload)
+            },
+            Some("widening" | "removal") => check_group_row_placement(payload),
+            _ => Ok(()),
+        },
+        KEY_GRANT_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
+            Some("epoch") => check_epoch_grant_placement(payload),
             _ => Ok(()),
         },
         ACT_ACK_FAMILY => check_act_ack(payload),
@@ -1692,6 +1766,137 @@ mod tests {
             Invalid::TraceFieldShape { member: "trace" }.token(),
             Some("trace_field_shape_violation")
         );
+    }
+
+    /// A roster or a membership row, as far as its placement goes: its own
+    /// group members and where it is placed.
+    fn group_row(kind: &str, scope: &str, id: &'static str) -> Vec<(&'static str, Value)> {
+        vec![
+            ("group_kind", t(kind)),
+            ("group", gref(5)),
+            ("cohort_scope", t(scope)),
+            (id, gref(5)),
+        ]
+    }
+
+    #[test]
+    fn a_row_of_its_group_is_placed_in_that_group() {
+        let ok = |p| check_group_row_placement(&map(p));
+        let refused = |p, member: &'static str| {
+            assert_eq!(ok(p), Err(Invalid::PayloadInvalid { member }), "{member}");
+        };
+        assert_eq!(ok(group_row("family", "family", "family_id")), Ok(()));
+        assert_eq!(
+            ok(group_row("community", "community", "community_id")),
+            Ok(())
+        );
+        // An affiliation is a community, and its rows are placed in it.
+        assert_eq!(
+            ok(group_row("community", "affiliations", "community_id")),
+            Ok(())
+        );
+
+        // The id of the placement is the row's own group.
+        refused(
+            with(
+                group_row("community", "community", "community_id"),
+                "community_id",
+                gref(6),
+            ),
+            "community_id",
+        );
+        refused(
+            with(
+                group_row("family", "family", "family_id"),
+                "family_id",
+                gref(6),
+            ),
+            "family_id",
+        );
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "community_id",
+            ),
+            "community_id",
+        );
+        // The kind is the one the scope asks.
+        refused(
+            group_row("family", "community", "community_id"),
+            "group_kind",
+        );
+        refused(group_row("community", "family", "family_id"), "group_kind");
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "group_kind",
+            ),
+            "group_kind",
+        );
+        refused(
+            without(group_row("community", "community", "community_id"), "group"),
+            "group",
+        );
+        // Such a row is placed at no other scope, and states one.
+        for scope in ["self", "species", "biosphere", "federation", "room"] {
+            refused(
+                with(
+                    without(
+                        group_row("community", "community", "community_id"),
+                        "community_id",
+                    ),
+                    "cohort_scope",
+                    t(scope),
+                ),
+                "cohort_scope",
+            );
+        }
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "cohort_scope",
+            ),
+            "cohort_scope",
+        );
+    }
+
+    #[test]
+    fn an_epoch_grant_in_a_community_names_that_community() {
+        let ok = |p| check_epoch_grant_placement(&map(p));
+        let grant = |scope: &str| {
+            vec![
+                ("axis", t("epoch")),
+                ("community", gref(5)),
+                ("cohort_scope", t(scope)),
+            ]
+        };
+        for scope in ["community", "affiliations"] {
+            assert_eq!(ok(with(grant(scope), "community_id", gref(5))), Ok(()));
+            assert_eq!(
+                ok(with(grant(scope), "community_id", gref(6))),
+                Err(Invalid::PayloadInvalid {
+                    member: "community_id"
+                })
+            );
+            // It carries its community.
+            assert_eq!(
+                ok(without(
+                    with(grant(scope), "community_id", gref(5)),
+                    "community"
+                )),
+                Err(Invalid::PayloadInvalid {
+                    member: "community_id"
+                })
+            );
+        }
+        // Placed anywhere else there is no id to compare.
+        assert_eq!(ok(grant("self")), Ok(()));
+        assert_eq!(ok(with(grant("family"), "family_id", gref(6))), Ok(()));
+        assert_eq!(ok(grant("federation")), Ok(()));
+        // The family id the reader dispatches on is registered.
+        assert!(crate::namespace_match::is_registered_family_id(
+            KEY_GRANT_FAMILY
+        ));
     }
 
     /// CC's sample of a `duty_seat:end` row (CC 2.6.1.4, `duty-seat-end`).

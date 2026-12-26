@@ -1219,6 +1219,8 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     if family == group::GROUP_ROSTER_FAMILY && !is_composer(&row_type) {
         group::check_group_roster_founding(&payload)?;
         group::check_group_roster_members(&payload)?;
+        // A roster is placed in the group it names (CC 2.1).
+        family_shapes::check_group_row_placement(&payload)?;
     }
 
     // A member its family blinds is never carried clear (CC 2.6.1.10): the

@@ -167,7 +167,10 @@
             "asserted_at": {
               "$ms": 1000
             },
-            "cohort_scope": "self"
+            "cohort_scope": "community",
+            "community_id": {
+              "$group": "g"
+            }
           }
         },
         "rec.A.phone": {
@@ -349,7 +352,10 @@
                 }
               }
             },
-            "cohort_scope": "self"
+            "cohort_scope": "community",
+            "community_id": {
+              "$group": "g"
+            }
           },
           "refs": {
             "head": {

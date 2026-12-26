@@ -25,6 +25,14 @@
 //! (`gen_membership_keeps_cites_v1.py`, independent of verify) states the
 //! rule: one, two and five rows cited, none, and many rows still a set.
 //!
+//! A roster, a membership change, a keeps row and a resignation are placed in
+//! the group they name, and an epoch key grant placed in a community names
+//! that community (CC 2.1, CIRISConstitution rc24 e7fd4ec6):
+//! `tests/vectors/edition2/group_placement_v1.json`
+//! (`gen_group_placement_v1.py`, independent of verify), a roster, a
+//! membership change, a keeps row, a resignation and an epoch key grant in and
+//! out of their group, each statement read alone at the door.
+//!
 //! Also replays `tests/vectors/edition2/duty_seat_end_v1.json`
 //! (`gen_duty_seat_end_v1.py`, independent of verify): the shape of a
 //! `duty_seat:end` row, the end of one duty seat by a count (CC 4.5.13,
@@ -62,6 +70,9 @@ const KEEPS_MOVED: [(&str, &str); 4] = [
 ];
 const KEEPS_CITES: &str = include_str!("vectors/edition2/membership_keeps_cites_v1.json");
 const KEEPS_CITES_SHA256: &str = "3bf2835720cc1ae3388fce0cfe57a51d967da85d3b51a19d3513785e4254c6dc";
+const GROUP_PLACEMENT: &str = include_str!("vectors/edition2/group_placement_v1.json");
+const GROUP_PLACEMENT_SHA256: &str =
+    "42ef6b40ea76d31491fd1dc772dcd52aa25d1ff48f8c17d9ea15565cda700649";
 const DUTY_SEAT_END: &str = include_str!("vectors/edition2/duty_seat_end_v1.json");
 const DUTY_SEAT_END_SHA256: &str =
     "0dbade02cde64f8860c2b019729c80726cb339e028993b13773f8421f5636a95";
@@ -93,6 +104,10 @@ fn file_is_pinned() {
     assert_eq!(
         hex::encode(sha2::Sha256::digest(KEEPS_CITES.as_bytes())),
         KEEPS_CITES_SHA256
+    );
+    assert_eq!(
+        hex::encode(sha2::Sha256::digest(GROUP_PLACEMENT.as_bytes())),
+        GROUP_PLACEMENT_SHA256
     );
 }
 
@@ -209,6 +224,31 @@ fn reply_and_refs_shapes() {
         }
     }
     assert!(off.is_empty(), "answers off the file: {off:#?}");
+}
+
+/// A roster and a membership row are placed in the group they name, and an
+/// epoch key grant in a community names it (CC 2.1): every statement of
+/// `group_placement_v1.json` read alone at the door.
+#[test]
+fn group_placement_rows() {
+    let f: J = serde_json::from_str(GROUP_PLACEMENT).unwrap();
+    let cases = f["row_statements"].as_array().unwrap();
+    assert_eq!(cases.len(), 39);
+    let mut off = vec![];
+    for c in cases {
+        let (got, want) = (read(c), c["expect"].as_str().unwrap());
+        if got != want {
+            off.push(format!("{}: {want} -> {got}", c["id"]));
+        }
+    }
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
+    assert_eq!(
+        cases
+            .iter()
+            .filter(|c| c["expect"].as_str() == Some("valid"))
+            .count(),
+        17
+    );
 }
 
 /// What a `membership:keeps` row cites (CC 3.1.3.2): every statement of

@@ -776,7 +776,16 @@ fn roster(kind: &str, founders: &[&CompositeSigningKey], duty: Option<Value>) ->
             "mls",
             m(vec![("gen", Value::Uint(0)), ("suite", Value::Uint(77))]),
         ),
-        ("cohort_scope", t("self")),
+        // A roster is placed in the group it names (CC 2.1).
+        ("cohort_scope", t(kind)),
+        (
+            if kind == "family" {
+                "family_id"
+            } else {
+                "community_id"
+            },
+            t(&id),
+        ),
         ("asserted_at", Value::Uint(T0)),
     ];
     if let Some(d) = duty {
