@@ -32,7 +32,7 @@ fn every_cc_vector_agrees() {
     assert_eq!(
         vectors.len(),
         1437,
-        "CC rc25 (59a7f51) ships 1,437 namespace vectors"
+        "CC rc25 (7d57ee4) ships 1,437 namespace vectors"
     );
     let mut failures = Vec::new();
     for (i, v) in vectors.iter().enumerate() {

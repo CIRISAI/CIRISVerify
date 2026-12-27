@@ -1785,7 +1785,7 @@ pub fn has_tcp_hint(hints: &[fedcode::Hint]) -> bool {
 }
 
 /// The `identity:occurrence` payload rule (CC 3.3.6.1; `identity-occurrence`
-/// in CC's `family_payloads_v2.cddl`, rc25 59a7f514), as the row is alone:
+/// in CC's `family_payloads_v2.cddl`, rc25 7d57ee4c), as the row is alone:
 /// `author`, `identity_key_id` and `occurrence_key_id` are identity
 /// references; `device_class` is one of [`DEVICE_CLASSES`] where carried, and
 /// is carried where the row states `cohort_scope` `self` and no `for_key_id`

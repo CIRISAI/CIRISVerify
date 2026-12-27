@@ -1,5 +1,5 @@
 //! Replay CIRISConstitution's `manifests/family_select_vectors.json`
-//! (rc25, 59a7f51) against verify's port of the reference selector evaluator
+//! (rc25, 7d57ee4) against verify's port of the reference selector evaluator
 //! (`edition2::family::select`, from `tools/cc_family_select.py`).
 //!
 //! For each vector: bind the leaf of `dimension` under `family` (null: the leaf
@@ -26,9 +26,9 @@ use std::collections::BTreeMap;
 const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
-/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC rc25, 59a7f51).
-const VECTORS_SHA256: &str = "375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07";
-/// CC ships 288 vectors at rc25 (59a7f51).
+/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC rc25, 7d57ee4).
+const VECTORS_SHA256: &str = "6db13a522c6d867509e0345be2a43b0389bd264d12a556eae0f5949c7207dda1";
+/// CC ships 288 vectors at rc25 (7d57ee4).
 const VECTOR_COUNT: usize = 288;
 
 fn lf(s: &str) -> String {
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "59a7f51");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "7d57ee4");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46"
+        "ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.

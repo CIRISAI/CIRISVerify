@@ -2,16 +2,17 @@
 
 | File | CC source | CC commit | SHA-256 (LF) |
 |------|-----------|-----------|--------------|
-| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `59a7f51` (rc25, a branch commit) | `592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46`; source model `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
-| `namespace_registry.json` | `manifests/namespace_registry.json` | `59a7f51` (rc25, a branch commit) | `c1351e24500eaa9bbc1a090efb6355fdf14e156ceae0d65d18d3ee11d0823e68` |
-| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `59a7f51` (rc25, a branch commit) | `94a18a8b5640a60f67ab2672da05d8daf2d6675bc9caf90ce0a19e7cb980cb31`; source model `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
+| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `7d57ee4` (rc25, a branch commit) | `ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6`; source model `2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e` |
+| `namespace_registry.json` | `manifests/namespace_registry.json` | `7d57ee4` (rc25, a branch commit) | `ef242d022f7b84a0bc9302752d102a5e7afc73f96145256fee4c3e5efe92a03d` |
+| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `7d57ee4` (rc25, a branch commit) | `eaefc1bf9fc338b521c6099b758d0b8f2926d4306cd6fad7afc1816bb250d063`; source model `2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e` |
 
-27.4.0 is vendored at the rc25 branch commit `59a7f514c25bc8fcfbdc45207d535afac19125d4` (not a tag; CIRISConstitution
+27.4.0 is vendored at the rc25 branch commit `7d57ee4c427dae89667425f2c011b2f436895cd1` (not a tag; CIRISConstitution
 had not tagged rc25). Over the rc24 tag no cell of the family model or the registry changes: the family model's
 `device_class` member of `identity:occurrence` becomes optional (required where the row states `cohort_scope` `self`
 and carries no `for_key_id`, and on a seat's binding a genesis bundle names; CC 3.3.7, CC 2.6.1.4), the payload CDDL
 follows it, the refusal table gains one row (`machine_key_under_person`, a detail of `kid_not_of_iss`), and its
-`p2:` / `p3:` line references move. The rules for an agent in several places (CC
+`p2:` / `p3:` line references move. The same commit carries the halt text the latch follows (CC 4.2.1.1, CC 4.2.1.3:
+each halt latches by itself with its own fuse). The rules for an agent in several places (CC
 3.3.6, CC 2.6.1.7) are text, read by `edition2::keys`.
 27.3.0 was vendored at the tag `v1.0-rc24`: tag object `5ef9b7a0fdbe316cefd51bfe010e381e6de2e08b` over commit
 `c44b7c16fb0153c7462585fc3b3ae73b111bbe5a`. Over 5134916 it adds three families, `observation:result:{kind}`
@@ -23,17 +24,17 @@ commit `ac10449b12a71c9614a77efb0e6a625106156c71`. The work was written against 
 had not yet tagged rc24); from 5ca89be to the tag only source digests and the refusal table's `p2:` line references
 moved. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
 over commit `ee06cae20819c987c6572300b9513c62e1f0941c`). The manifests this crate reads or pins, by SHA-256 at
-rc25 `59a7f51` (`tests/cc_pre11_rules.rs` pins the vendored ones):
+rc25 `7d57ee4` (`tests/cc_pre11_rules.rs` pins the vendored ones):
 
 | CC file | SHA-256 |
 |---|---|
-| `manifests/family_model.json` | `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
-| `manifests/namespace_registry.json` | `c1351e24500eaa9bbc1a090efb6355fdf14e156ceae0d65d18d3ee11d0823e68` |
-| `manifests/family_authorship.json` | `592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46` |
+| `manifests/family_model.json` | `2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e` |
+| `manifests/namespace_registry.json` | `ef242d022f7b84a0bc9302752d102a5e7afc73f96145256fee4c3e5efe92a03d` |
+| `manifests/family_authorship.json` | `ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6` |
 | `manifests/family_payloads_v2.cddl` | `dac81c59635a8c9baab8271f2163807c60dc8f4d1bd18502c6a3aa7e17b3deb2` |
-| `manifests/refusal_tokens.tsv` (410 rows) | `6c8c3617a97c760ddb4b009e67c60f0944b3e96539f3ddcbc70731e46b98956b` |
+| `manifests/refusal_tokens.tsv` (410 rows) | `1376c65d0a5cd8e021ccab531ce82727410fd8c61662dffbb421a1eedec39da5` |
 | `manifests/namespace_match_vectors.json` | `8f68da6bde71b99c3d630aa0f206e866396a7e1b94b55df1cf4972e125e12041` |
-| `manifests/family_select_vectors.json` | `375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07` |
+| `manifests/family_select_vectors.json` | `6db13a522c6d867509e0345be2a43b0389bd264d12a556eae0f5949c7207dda1` |
 | `constitution/constants.tsv` | `742bd39c6c5baeff768dfee1904c5b95f382f621b1eee683a7a5ce384b2218e7` |
 | `manifests/signed_object_v2.cddl` | `1cd1c2c66db80032553a570bf429149cadd6bc4a378e033e7450858ba2ae1b8e` |
 | `manifests/family_placement.tsv` | `4570d228a89db66bb980207f185a5c80a75b8a2101a688451d64af940ba7b336` |
@@ -49,7 +50,7 @@ port of CC's reference matcher `tools/cc_namespace_match.py`. Its replay vectors
 vendored from the same commit at `tests/vectors/cc/namespace_match_vectors.json`
 (SHA-256 `8f68da6bde71b99c3d630aa0f206e866396a7e1b94b55df1cf4972e125e12041`, 1,437
 vectors) and run by `tests/namespace_match_vectors.rs`, which also checks the registry
-digest above. The registry at rc25 59a7f51 holds 202 families, as at v1.0-rc24 (which adds `observation:result:{kind}`, `duty_seat:end`
+digest above. The registry at rc25 7d57ee4 holds 202 families, as at v1.0-rc24 (which adds `observation:result:{kind}`, `duty_seat:end`
 and `ballot:moderator_decline`); at rc24 5134916 it held 199 (CC 3.1.12 adds the four `study` families);
 at v1.0-rc24-pre1 (ac10449) it held 195 (rc24 adds
 `provenance:file_manifest:{target}`); at v1.0-rc23-pre15 (ee06cae) it held 194 (pre14 added
@@ -73,13 +74,13 @@ evaluated by `edition2::family::select`, the port of CC's reference evaluator
 family by `namespace_match::bind_leaf`) and the caller's `SelectContext`. CC's replay
 vectors `manifests/family_select_vectors.json` (288 vectors) are vendored at
 `tests/vectors/cc/family_select_vectors.json` (SHA-256
-`375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07`) and run by
+`6db13a522c6d867509e0345be2a43b0389bd264d12a556eae0f5949c7207dda1`) and run by
 `tests/family_select_vectors.rs`, which pins both digests, the commit and the source
 model digest. The `count` cells those vectors also exercise are not in CC's extract:
 `tests/vectors/cc/family_count_cells.json` carries the count cells written as arms, cut
 from the same model (test-only; not embedded):
 
-    git -C ../CIRISConstitution show 59a7f514:manifests/family_model.json > /tmp/fm.json
+    git -C ../CIRISConstitution show 7d57ee4c:manifests/family_model.json > /tmp/fm.json
     python3 -I -c 'import hashlib,json,sys; raw=open(sys.argv[1],"rb").read(); m=json.loads(raw); print(json.dumps({"_meta":{"source":"manifests/family_model.json","source_sha256":hashlib.sha256(raw).hexdigest(),"cells":"count"},"families":{r["family"]:{"value":r["count"].get("value"),"source":r["count"].get("source"),"arms":[{"when":a["when"],"doors":a["doors"]} for a in r["count"]["arms"]]} for r in m["rows"] if r["count"].get("arms")}},indent=1,sort_keys=True))' /tmp/fm.json > family_count_cells.json
 
 To refresh the family files: `git -C ../CIRISConstitution show <commit>:manifests/family_authorship.json`

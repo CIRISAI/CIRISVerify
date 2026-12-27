@@ -1000,7 +1000,7 @@ fn cc_samples() {
     // the family's payload rule, each broken one is refused as malformed. A binding off this rule is
     // `row_invalid` alone (`check_seat_binding`) and inside a bundle.
     //
-    // One answer moves under rc25 (59a7f514; CC 3.3.7, CC 2.6.1.4): a device's class is read at
+    // One answer moves under rc25 (7d57ee4c; CC 3.3.7, CC 2.6.1.4): a device's class is read at
     // `self` alone, so `device_class` is required only on a row that states `cohort_scope` `self`
     // and carries no `for_key_id`. The rc21 sample states no `cohort_scope`, so the payload rule now
     // admits it; the same payload placed at `self` is refused as before. The file stays as vendored.
