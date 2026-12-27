@@ -109,9 +109,21 @@ impl PluginTpmSigner {
                 reason: format!("read signer blob: {e}"),
             })?
         } else {
+            // Of several callers that find no blob, one stores its key and the
+            // others open that one: a signing key is minted once.
             let blob = plugin.signer_create()?;
-            write_atomic(&blob_path, &blob)?;
-            blob
+            match crate::storage::durable::create_private(&blob_path, &blob) {
+                Ok(crate::storage::durable::Created::New) => blob,
+                Ok(crate::storage::durable::Created::Existing) => std::fs::read(&blob_path)
+                    .map_err(|e| KeyringError::StorageFailed {
+                        reason: format!("read signer blob: {e}"),
+                    })?,
+                Err(e) => {
+                    return Err(KeyringError::StorageFailed {
+                        reason: format!("write {}: {e}", blob_path.display()),
+                    })
+                },
+            }
         };
 
         // Resolve the public key now — this also proves the blob loads on THIS

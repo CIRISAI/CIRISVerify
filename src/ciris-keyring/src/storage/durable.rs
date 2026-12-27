@@ -90,19 +90,94 @@ pub(crate) fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Write a secret file that only its owner can read, by a temporary file and
-/// a rename, without the promise of [`write`].
+/// The file a private write of `path` writes first: the name of `path`, this
+/// process's id, a count of its own and [`TEMP_SUFFIX`], in the same
+/// directory. No two writers share one, in one process or in several: with a
+/// shared name, one writer truncated the other's file and the second rename
+/// found none.
+fn private_temp_path(path: &Path) -> io::Result<PathBuf> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a path with no file name"))?;
+    let mut temp = name.to_os_string();
+    temp.push(format!(
+        ".{}-{}",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    ));
+    temp.push(TEMP_SUFFIX);
+    Ok(path.with_file_name(temp))
+}
+
+/// What [`create_private`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Created {
+    /// The file is this call's bytes.
+    New,
+    /// A file of that name was there first. Its bytes stand, and this call's
+    /// are written nowhere.
+    Existing,
+}
+
+/// Create a secret file that only its owner can read, where no file of that
+/// name exists. Of several creators of one path, in one process or in
+/// several, one creates the file and the others find it: a key is minted
+/// once, and no creator is left holding a key the file does not.
 ///
-/// The temporary file is created with mode 0600 on Unix, so the bytes are at
-/// no moment readable by another user, and the rename leaves either the old
-/// file or the new one. The file is flushed where the system allows it; a
-/// refused flush is not an error here (callers that need the bytes stable use
-/// [`write`]).
+/// The bytes go to a file of this call's own beside `path` (mode 0600 on
+/// Unix) and are published by a hard link, which the system refuses where
+/// `path` exists. So the file appears whole or not at all, and is never
+/// replaced.
+///
+/// Where the system makes no hard links (a filesystem without them, or a
+/// policy that refuses them, as for an Android app's files) the file is
+/// renamed into place. Creators in one process take turns, so there too
+/// nothing is replaced; two processes that create one path in the same
+/// instant on such a system can still both read [`Created::New`].
+///
+/// # Errors
+/// The I/O error of the step that failed. The call's own file is removed.
+pub(crate) fn create_private(path: &Path, data: &[u8]) -> io::Result<Created> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if path.symlink_metadata().is_ok() {
+        return Ok(Created::Existing);
+    }
+    let temp = private_temp_path(path)?;
+    let steps = || -> io::Result<Created> {
+        let mut file = create_temp(&temp)?;
+        file.write_all(data)?;
+        let _ = flush(&file);
+        drop(file);
+        match std::fs::hard_link(&temp, path) {
+            Ok(()) => Ok(Created::New),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Created::Existing),
+            Err(_) if path.symlink_metadata().is_ok() => Ok(Created::Existing),
+            Err(_) => rename(&temp, path).map(|()| Created::New),
+        }
+    };
+    let out = steps();
+    let _ = std::fs::remove_file(&temp);
+    out
+}
+
+/// Write a secret file that only its owner can read, by a temporary file and
+/// a rename, without the promise of [`write`]. It replaces a file of that
+/// name: a caller that mints a key uses [`create_private`].
+///
+/// The temporary file is this call's own and is created with mode 0600 on
+/// Unix, so the bytes are at no moment readable by another user, and the
+/// rename leaves either the old file or the new one. The file is flushed
+/// where the system allows it; a refused flush is not an error here (callers
+/// that need the bytes stable use [`write`]).
 ///
 /// # Errors
 /// The I/O error of the step that failed. The temporary file is removed.
 pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
-    let temp = temp_path(path)?;
+    let temp = private_temp_path(path)?;
     let steps = || -> io::Result<()> {
         let mut file = create_temp(&temp)?;
         file.write_all(data)?;
@@ -459,6 +534,173 @@ pub(crate) mod fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names in `dir` that end as a temporary file does.
+    fn temporary_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(TEMP_SUFFIX))
+            .collect()
+    }
+
+    /// A private file is created once: a second creator finds it and
+    /// replaces nothing.
+    #[test]
+    fn a_private_file_is_created_once_and_never_replaced() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("a.key");
+        assert_eq!(create_private(&path, b"first").unwrap(), Created::New);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(create_private(&path, b"second").unwrap(), Created::Existing);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
+
+    /// Of several threads that create one path at once, one creates the file
+    /// and the others find it: the file holds that one's bytes.
+    #[test]
+    fn of_several_threads_one_creates_the_file() {
+        const CALLERS: u8 = 16;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("a.key");
+        let start = std::sync::Barrier::new(usize::from(CALLERS));
+        let outcomes: Vec<(u8, Created)> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|i| {
+                    let (path, start) = (&path, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        (i, create_private(path, &[i; 32]).unwrap())
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let new: Vec<u8> = outcomes
+            .iter()
+            .filter(|(_, c)| *c == Created::New)
+            .map(|(i, _)| *i)
+            .collect();
+        assert_eq!(new.len(), 1, "exactly one creator: {outcomes:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), [new[0]; 32]);
+        assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
+
+    /// Writers of one path do not share a temporary file: each write lands
+    /// whole, none fails, and none is left behind. With a shared name one
+    /// writer truncated the other's file and the second rename found none.
+    #[test]
+    fn writers_of_one_path_each_write_whole() {
+        const WRITERS: u8 = 12;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("a.blob");
+        let start = std::sync::Barrier::new(usize::from(WRITERS));
+        std::thread::scope(|s| {
+            for i in 0..WRITERS {
+                let (path, start) = (&path, &start);
+                s.spawn(move || {
+                    start.wait();
+                    for _ in 0..25 {
+                        write_private(path, &[i; 4096]).unwrap();
+                        let seen = std::fs::read(path).unwrap();
+                        assert_eq!(seen.len(), 4096, "a reader sees a whole file");
+                        assert!(seen.iter().all(|b| *b == seen[0]), "of one writer");
+                    }
+                });
+            }
+        });
+        assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
+
+    /// The name of the environment variable that turns
+    /// [`a_child_creates_the_file_it_is_told_to`] into a creator.
+    const CHILD_PATH: &str = "CIRIS_DURABLE_TEST_CHILD_PATH";
+
+    /// A creator in a process of its own, for
+    /// [`of_several_processes_one_creates_the_file`]: it waits for the file
+    /// `<path>.go`, creates `path` with bytes of its own and prints what it
+    /// found. Run on its own it does nothing.
+    #[test]
+    fn a_child_creates_the_file_it_is_told_to() {
+        let Some(path) = std::env::var_os(CHILD_PATH) else {
+            return;
+        };
+        let path = PathBuf::from(path);
+        let mut go = path.clone().into_os_string();
+        go.push(".go");
+        let go = PathBuf::from(go);
+        let waited = std::time::Instant::now();
+        while !go.exists() {
+            assert!(waited.elapsed().as_secs() < 30, "no start signal");
+            std::thread::yield_now();
+        }
+        let mine = [u8::try_from(std::process::id() % 251).unwrap(); 32];
+        let found = match create_private(&path, &mine).unwrap() {
+            Created::New => "new",
+            Created::Existing => "existing",
+        };
+        println!("CHILD {found} {}", mine[0]);
+    }
+
+    /// Of several processes that create one path at once, one creates the
+    /// file and the others find it: two programs that start on a fresh home
+    /// in the same instant end with one key.
+    #[test]
+    fn of_several_processes_one_creates_the_file() {
+        const CHILDREN: usize = 6;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("a.key");
+        let children: Vec<_> = (0..CHILDREN)
+            .map(|_| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "storage::durable::tests::a_child_creates_the_file_it_is_told_to",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
+                    .env(CHILD_PATH, &path)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        // Let every child reach its wait, then start them together.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let mut go = path.clone().into_os_string();
+        go.push(".go");
+        std::fs::write(PathBuf::from(go), b"").unwrap();
+
+        let mut new = vec![];
+        let mut existing = 0;
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "a child failed");
+            let text = String::from_utf8_lossy(&out.stdout);
+            let line = text
+                .lines()
+                .find_map(|l| l.split("CHILD ").nth(1))
+                .unwrap_or_else(|| panic!("a child said nothing: {text}"));
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next()) {
+                (Some("new"), Some(b)) => new.push(b.parse::<u8>().unwrap()),
+                (Some("existing"), Some(_)) => existing += 1,
+                other => panic!("a child said {other:?}"),
+            }
+        }
+        assert_eq!(new.len(), 1, "exactly one process creates the file");
+        assert_eq!(existing, CHILDREN - 1);
+        assert_eq!(std::fs::read(&path).unwrap(), [new[0]; 32]);
+        assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
 
     #[test]
     fn a_write_leaves_the_new_bytes_and_no_temporary_file() {
