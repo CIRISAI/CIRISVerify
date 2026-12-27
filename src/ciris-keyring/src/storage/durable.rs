@@ -193,19 +193,28 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
 
 /// Rename `from` over `to` for a private write, which promises no flush.
 ///
-/// On Windows a rename onto a name that another writer is replacing in the
-/// same instant is refused, "access is denied", though nothing is wrong with
-/// either file. It is tried again for up to about half a second, so writers
-/// of one path take their turn and none fails for the other's sake. A refusal
-/// that lasts is returned.
+/// On Windows a rename is refused for an instant though nothing is wrong
+/// with either file: onto a name that another writer is replacing ("access
+/// is denied"), or while another program, a virus scanner for one, has one of
+/// the two files open ("the file is in use", "a lock is held"). It is tried
+/// again for up to about half a second, so writers of one path take their
+/// turn and none fails for the other's sake. A refusal that lasts is
+/// returned.
 fn rename_private(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         const TRIES: u32 = 250;
+        /// `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`, which have
+        /// no [`io::ErrorKind`] of their own.
+        const IN_USE: [i32; 2] = [32, 33];
+        let passes = |e: &io::Error| {
+            e.kind() == io::ErrorKind::PermissionDenied
+                || e.raw_os_error().is_some_and(|code| IN_USE.contains(&code))
+        };
         let mut tries = 0;
         loop {
             match std::fs::rename(from, to) {
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < TRIES => {
+                Err(e) if tries < TRIES && passes(&e) => {
                     tries += 1;
                     std::thread::sleep(std::time::Duration::from_millis(2));
                 },
