@@ -197,13 +197,14 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
 /// with either file: onto a name that another writer is replacing ("access
 /// is denied"), or while another program, a virus scanner for one, has one of
 /// the two files open ("the file is in use", "a lock is held"). It is tried
-/// again for up to about half a second, so writers of one path take their
-/// turn and none fails for the other's sake. A refusal that lasts is
-/// returned.
+/// again until two seconds have passed since the first try, by the clock and
+/// not by a count of tries (a try costs some ten milliseconds on a busy
+/// machine), so writers of one path take their turn and none fails for the
+/// other's sake. A refusal that lasts is returned.
 fn rename_private(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
-        const TRIES: u32 = 250;
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         /// `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`, which have
         /// no [`io::ErrorKind`] of their own.
         const IN_USE: [i32; 2] = [32, 33];
@@ -211,11 +212,10 @@ fn rename_private(from: &Path, to: &Path) -> io::Result<()> {
             e.kind() == io::ErrorKind::PermissionDenied
                 || e.raw_os_error().is_some_and(|code| IN_USE.contains(&code))
         };
-        let mut tries = 0;
+        let first_try = std::time::Instant::now();
         loop {
             match std::fs::rename(from, to) {
-                Err(e) if tries < TRIES && passes(&e) => {
-                    tries += 1;
+                Err(e) if passes(&e) && first_try.elapsed() < WAIT => {
                     std::thread::sleep(std::time::Duration::from_millis(2));
                 },
                 other => return other,
