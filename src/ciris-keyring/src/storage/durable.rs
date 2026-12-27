@@ -164,6 +164,59 @@ pub(crate) fn create_private(path: &Path, data: &[u8]) -> io::Result<Created> {
     out
 }
 
+/// The suffix of the file a [`mint_turn`] locks.
+pub(crate) const MINT_SUFFIX: &str = ".mint";
+
+/// A turn at minting one secret, held from the look that finds it absent
+/// until it is stored. Dropping it ends the turn.
+pub(crate) struct MintTurn {
+    _process: std::sync::MutexGuard<'static, ()>,
+    _file: Option<File>,
+}
+
+/// Take a turn at minting the secret `name` kept under `dir`. Of several
+/// minters of one secret, in one process or in several, one finds it absent
+/// and mints it, and the others, each taking its turn after, find it stored:
+/// a secret is minted once, and no caller is left holding one the store does
+/// not. A caller looks for the secret again once it holds the turn.
+///
+/// The turn is an exclusive lock on a file of its own in `dir`,
+/// `.{name}.mint` (mode 0600 on Unix), held until the turn is dropped. The
+/// file is left in place: removing it would let a waiter and a newcomer each
+/// lock a different file of that name. The lock orders the callers of this
+/// function, which is every minter of that secret in this crate; it stops no
+/// other program. Minters in one process also take turns, so where the
+/// system has no file locks they are still ordered, and two processes there
+/// are not.
+///
+/// # Errors
+/// The I/O error of making `dir`, of opening the file, or of a lock the
+/// system refused for a reason other than having none.
+pub(crate) fn mint_turn(dir: &Path, name: &str) -> io::Result<MintTurn> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let process = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::fs::create_dir_all(dir)?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = opts.open(dir.join(format!(".{name}{MINT_SUFFIX}")))?;
+    let file = match file.lock() {
+        Ok(()) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => None,
+        Err(e) => return Err(e),
+    };
+    Ok(MintTurn {
+        _process: process,
+        _file: file,
+    })
+}
+
 /// Write a secret file that only its owner can read, by a temporary file and
 /// a rename, without the promise of [`write`]. It replaces a file of that
 /// name: a caller that mints a key uses [`create_private`].
@@ -762,6 +815,65 @@ mod tests {
         assert_eq!(existing, CHILDREN - 1);
         assert_eq!(std::fs::read(&path).unwrap(), [new[0]; 32]);
         assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
+
+    /// Minters of one secret take turns: each looks for the file once it
+    /// holds the turn, so of several threads one writes it. The turn's own
+    /// file is left in place, readable by its owner alone.
+    #[test]
+    fn minters_of_one_secret_take_turns() {
+        const CALLERS: u8 = 16;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("a.seed");
+        let start = std::sync::Barrier::new(usize::from(CALLERS));
+        let minted: Vec<bool> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|i| {
+                    let (dir, path, start) = (dir.path(), &path, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        let _turn = mint_turn(dir, "a.seed").unwrap();
+                        if path.exists() {
+                            return false;
+                        }
+                        // A window in which a second minter would look too.
+                        std::thread::yield_now();
+                        std::fs::write(path, [i; 32]).unwrap();
+                        true
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(minted.iter().filter(|m| **m).count(), 1, "{minted:?}");
+        let lock = dir.path().join(format!(".a.seed{MINT_SUFFIX}"));
+        assert!(lock.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&lock).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    /// A turn is exclusive while it is held and free once it is dropped: a
+    /// second lock on the turn's file is refused, then taken.
+    #[test]
+    fn a_turn_keeps_another_handle_out_until_it_is_dropped() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let turn = mint_turn(dir.path(), "a.seed").unwrap();
+        let other = OpenOptions::new()
+            .write(true)
+            .open(dir.path().join(format!(".a.seed{MINT_SUFFIX}")))
+            .unwrap();
+        if turn._file.is_some() {
+            assert!(matches!(
+                other.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+        }
+        drop(turn);
+        other.try_lock().unwrap();
     }
 
     #[test]

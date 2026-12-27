@@ -2280,7 +2280,9 @@ impl MutableEd25519Signer {
     /// the wallet seed is stored separately in platform-specific secure storage
     /// (TPM-encrypted on Linux/Windows, Keystore-encrypted on Android, etc.).
     ///
-    /// If no wallet seed exists, a new one is generated and stored.
+    /// If no wallet seed exists, a new one is generated and stored. Callers
+    /// that find none at the same moment take turns: one stores a seed and
+    /// the others load that one.
     ///
     /// # Returns
     ///
@@ -2326,8 +2328,13 @@ impl MutableEd25519Signer {
 
         const WALLET_SEED_KEY: &str = "identity.wallet_seed";
 
-        // Try to load existing wallet seed
-        if storage.exists(WALLET_SEED_KEY) {
+        // Look for the stored wallet seed. `Err`: one is there and cannot be
+        // read. A seed of the wrong length is removed only by a caller that
+        // holds the minting turn (`repair`), which then mints in its place.
+        let stored = |repair: bool| -> Result<Option<[u8; 32]>, ()> {
+            if !storage.exists(WALLET_SEED_KEY) {
+                return Ok(None);
+            }
             match storage.load(WALLET_SEED_KEY) {
                 Ok(data) if data.len() == 32 => {
                     let mut seed = [0u8; 32];
@@ -2336,21 +2343,47 @@ impl MutableEd25519Signer {
                         hardware_backed = storage.is_hardware_backed(),
                         "get_wallet_seed: loaded existing wallet seed"
                     );
-                    return Some(seed);
+                    Ok(Some(seed))
                 },
                 Ok(data) => {
                     tracing::error!(
                         len = data.len(),
                         "get_wallet_seed: invalid wallet seed length"
                     );
-                    // Delete corrupted seed and regenerate
-                    let _ = storage.delete(WALLET_SEED_KEY);
+                    if repair {
+                        // Delete corrupted seed and regenerate
+                        let _ = storage.delete(WALLET_SEED_KEY);
+                    }
+                    Ok(None)
                 },
                 Err(e) => {
                     tracing::error!(error = %e, "get_wallet_seed: failed to load wallet seed");
-                    return None;
+                    Err(())
                 },
             }
+        };
+        match stored(false) {
+            Ok(Some(seed)) => return Some(seed),
+            Ok(None) => {},
+            Err(()) => return None,
+        }
+
+        // One caller mints. The turn is held from a second look for the seed
+        // until it is stored, so of several callers that found none, in one
+        // process or in several, one stores a seed and the others load it:
+        // none is left with a wallet address whose seed the store does not
+        // hold.
+        let _turn = match crate::storage::mint_turn(&storage_dir, &alias, WALLET_SEED_KEY) {
+            Ok(turn) => turn,
+            Err(e) => {
+                tracing::error!(error = %e, "get_wallet_seed: cannot take the minting turn");
+                return None;
+            },
+        };
+        match stored(true) {
+            Ok(Some(seed)) => return Some(seed),
+            Ok(None) => {},
+            Err(()) => return None,
         }
 
         // Check if we can migrate from Ed25519 seed (software-only agents pre-1.3.2)

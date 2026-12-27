@@ -106,6 +106,10 @@ impl SealedMlDsa65Signer {
     /// Call this **only on a deliberate mint** (identity creation). Re-open
     /// paths (node startup) must use [`Self::open`] / [`Self::open_existing`],
     /// which fail loud rather than fabricate a key (CIRISVerify#134).
+    ///
+    /// Callers that find no seed at the same moment take turns: one seals a
+    /// seed and each of the others opens that one, so every caller returns a
+    /// signer of the seed the store holds.
     pub fn open_or_create(
         alias: impl Into<String>,
         seed_dir: impl Into<PathBuf>,
@@ -117,6 +121,12 @@ impl SealedMlDsa65Signer {
         match Self::open_existing(alias.clone(), seed_dir.clone()) {
             Ok(signer) => Ok(signer),
             Err(KeyringError::KeyNotFound { .. }) => {
+                // One caller mints: see `SealedEd25519Signer::open_or_create`.
+                let _turn = crate::storage::mint_turn(&seed_dir, &alias, SEED_KEY_ID)?;
+                match Self::open_existing(alias.clone(), seed_dir.clone()) {
+                    Err(KeyringError::KeyNotFound { .. }) => {},
+                    opened => return opened,
+                }
                 let storage = create_platform_storage(&alias, &seed_dir)?;
                 let mut s = [0u8; SEED_LEN];
                 match adopt_seed {
@@ -376,6 +386,41 @@ mod tests {
             get_platform_sealed_mldsa65_signer("fed-pqc", &dir).is_err(),
             "the factory re-opens — it must not mint on a missing seed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Of several threads that find no seed at once on a fresh home, one seals
+    /// a seed and the others open it: every caller holds the seed the store
+    /// holds.
+    #[tokio::test]
+    async fn of_several_threads_one_mints_the_seed() {
+        const CALLERS: usize = 8;
+        let dir = tmpdir();
+        let start = std::sync::Barrier::new(CALLERS);
+        let signers: Vec<SealedMlDsa65Signer> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    let (dir, start) = (&dir, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        SealedMlDsa65Signer::open_or_create("fed-pqc", dir, None).unwrap()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let stored = SealedMlDsa65Signer::open("fed-pqc", &dir)
+            .unwrap()
+            .public_key()
+            .await
+            .unwrap();
+        for signer in &signers {
+            assert_eq!(
+                signer.public_key().await.unwrap(),
+                stored,
+                "every caller holds the stored seed"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -91,6 +91,39 @@ use crate::error::KeyringError;
 #[cfg(feature = "fs")]
 use std::path::PathBuf;
 
+/// Take a turn at minting the secret `key_id` of `alias` kept under
+/// `storage_dir` ([`durable::mint_turn`]): held from a second look for the
+/// secret until it is stored, so that callers which found none at the same
+/// moment mint one secret between them. The name of the file locked is made
+/// from `alias` and `key_id`, with every character a file name may not carry
+/// replaced.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] where the turn cannot be taken.
+#[cfg(feature = "fs")]
+pub(crate) fn mint_turn(
+    storage_dir: &std::path::Path,
+    alias: &str,
+    key_id: &str,
+) -> Result<durable::MintTurn, KeyringError> {
+    let name: String = format!("{alias}.{key_id}")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    durable::mint_turn(storage_dir, &name).map_err(|e| KeyringError::StorageFailed {
+        reason: format!(
+            "cannot take the minting turn for '{alias}' in {}: {e}",
+            storage_dir.display()
+        ),
+    })
+}
+
 /// Trait for platform-agnostic secure blob storage.
 ///
 /// Implementations provide hardware-backed protection where available
