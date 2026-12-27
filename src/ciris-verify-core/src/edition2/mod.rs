@@ -254,6 +254,14 @@ pub enum Invalid {
     /// is reached only through a rotation whose predecessor key revoked itself
     /// at or before the rotation's `asserted_at` (CC 2.6.1.7, CC 2.4.1.1).
     RotationAfterRevocation,
+    /// `kid_not_of_iss`, detail `machine_key_under_person`: the signing key
+    /// is a machine's (`node` or `agent`) by its own word, and `iss` is a
+    /// person's (CC 2.6.1.7: "It is Invalid too where a held record types
+    /// the key `node` or `agent` and `iss` is a person's"; CC 2.4.1.1). Told
+    /// apart from [`Invalid::KidNotOfIss`] because a store may act on it: a
+    /// failed link is lifted by a row that links the key, held later, and
+    /// this is not. The detail is this reader's name for it.
+    MachineKeyUnderPerson,
     /// `body_number_unrepresentable`: a number in the payload outside
     /// `body-decimal` and CBOR's integer range, such as a bignum (CC 2.6.1.4).
     BodyNumberUnrepresentable,
@@ -331,9 +339,10 @@ impl Invalid {
     #[must_use]
     pub fn token(&self) -> Option<&'static str> {
         match self {
-            Self::KidNotOfIss | Self::StatementAfterRevocation | Self::RotationAfterRevocation => {
-                Some("kid_not_of_iss")
-            },
+            Self::KidNotOfIss
+            | Self::StatementAfterRevocation
+            | Self::RotationAfterRevocation
+            | Self::MachineKeyUnderPerson => Some("kid_not_of_iss"),
             Self::RecoveryKeyIsNotASigner => Some("recovery_key_is_not_a_signer"),
             Self::ValidUntilNotAfterAssertedAt => Some("valid_until_not_after_asserted_at"),
             Self::BodyNumberUnrepresentable => Some("body_number_unrepresentable"),
@@ -361,6 +370,7 @@ impl Invalid {
         match self {
             Self::StatementAfterRevocation => Some("statement_after_revocation"),
             Self::RotationAfterRevocation => Some("rotation_after_revocation"),
+            Self::MachineKeyUnderPerson => Some("machine_key_under_person"),
             _ => None,
         }
     }
@@ -423,15 +433,23 @@ pub enum MissingKey {
     /// Only the rows a lineage's first bundle names may be unplaced; nothing
     /// ends the wait, and a waiting row is discarded as any other is.
     Placement(Digest32),
-    /// A row, by its row id, that a composer names in `refs.target` and whose
-    /// leaf decides the composer's authorship, when the caller supplies no
-    /// [`family::TargetRow`] for it.
+    /// A row, by its row id, that another row names and the reader does not
+    /// hold: the row a composer names in `refs.target`, whose leaf decides
+    /// the composer's authorship, when the caller supplies no
+    /// [`family::TargetRow`] for it; or a row that an owner's add of a key to
+    /// an agent cites under `refs.also.cites`, which may be the owner-binding
+    /// the add stands on (CC 2.6.1.7).
     Row(Digest32),
     /// A voice of a held row that is not held: the statement by `kid` over
     /// the row `row`. A counted row gains voices without changing its row
     /// id (CC 2.6.1.9), so a voice not held is waited on, never refused:
-    /// a rotation record's new key (possession) or predecessor key, or the
-    /// predecessor's own statement over the record a rotation names.
+    /// a rotation record's new key (possession) or predecessor key, the
+    /// predecessor's own statement over the record a rotation names, a voice
+    /// of an occurrence (the bound key's own, the identity's, or on an
+    /// agent's occurrence its owner's), or a voice of the owner-binding such
+    /// an occurrence cites (the owner's, or the cosign of the agent's own
+    /// key). Where the voice is an identity's, `kid` is the thumbprint
+    /// inside that identity's reference: any key of it may sign.
     Voice {
         /// The thumbprint of the key whose statement is missing.
         kid: Digest32,
@@ -506,9 +524,10 @@ pub enum KeyOf {
     /// the issuer's genesis key reaches it, or a roster seats it for that
     /// issuer.
     Yes,
-    /// It does not: a held row that would link the key to the issuer fails or
-    /// is contested, a machine's key claims a person, or the directory is one
-    /// of bare keys and has nothing to prove it by.
+    /// It does not: a row the key itself signed, which would link it to the
+    /// issuer, fails or is contested on what is held, or the directory is one
+    /// of bare keys and has nothing to prove it by. Not final: a row that
+    /// links the key, held later, proves it.
     No,
     /// A link of the chain is not held; the statement waits on it.
     Waiting(Vec<MissingKey>),
@@ -516,6 +535,11 @@ pub enum KeyOf {
     /// or after its predecessor key's own `revoked_after`
     /// ([`Invalid::RotationAfterRevocation`]).
     RotationAfterRevocation,
+    /// The key is a machine's (`node` or `agent`) by its own word and the
+    /// issuer is a person: such a key is never bound under one (CC 2.4.1.1,
+    /// CC 2.6.1.7; [`Invalid::MachineKeyUnderPerson`]). Unlike [`KeyOf::No`],
+    /// no row held later proves the key the issuer's while both kinds stand.
+    MachineKeyOfPerson,
 }
 
 /// The keys a reader holds, by thumbprint.
@@ -1324,6 +1348,7 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
         match keys.key_of_at(&kid, &iss_kid, asserted_at) {
             KeyOf::Yes => {},
             KeyOf::No => return Err(Invalid::KidNotOfIss),
+            KeyOf::MachineKeyOfPerson => return Err(Invalid::MachineKeyUnderPerson),
             KeyOf::RotationAfterRevocation => return Err(Invalid::RotationAfterRevocation),
             KeyOf::Waiting(missing) => return Ok(Verdict::Waiting { missing }),
         }
@@ -1760,17 +1785,23 @@ pub fn has_tcp_hint(hints: &[fedcode::Hint]) -> bool {
 }
 
 /// The `identity:occurrence` payload rule (CC 3.3.6.1; `identity-occurrence`
-/// in CC's `family_payloads_v2.cddl`, v1.0-rc21-wire e6fd7c6), as the row is alone:
+/// in CC's `family_payloads_v2.cddl`, rc25 59a7f514), as the row is alone:
 /// `author`, `identity_key_id` and `occurrence_key_id` are identity
-/// references; `device_class` is one of [`DEVICE_CLASSES`]; `asserted_at` is
-/// a `ms-time`; each optional member stands at its type
+/// references; `device_class` is one of [`DEVICE_CLASSES`] where carried, and
+/// is carried where the row states `cohort_scope` `self` and no `for_key_id`
+/// (CC 3.3.7, CC 2.6.1.4: a device's class is read at `self` alone, so a row
+/// placed wider, addressed to a contact or not yet placed need not state
+/// one); `asserted_at` is a `ms-time`; each optional member stands at its
+/// type
 /// (`hardware_attestation` bytes, `transport_destination` the closed RNS map,
 /// `encryption_pubkeys` the closed map of a 32-byte `x25519` and a
 /// 1184-byte `ml_kem_768`, `build_manifest_hash` a SHA-256 `hash-digest`,
 /// `refs` the self-roster's refs (required, with `head`; only `head`,
 /// `further_heads`, `target` and `also`), `valid_until` a `ms-time` later than
 /// `asserted_at`). The open tail (`* tstr => ceg-value`) is admitted as it
-/// stands. A seat's binding also passes the genesis reader's seat rules.
+/// stands. A seat's binding also passes the genesis reader's seat rules,
+/// which require the class `server` whatever the row's placement (CC
+/// 2.6.1.11).
 ///
 /// # Errors
 ///
@@ -1795,12 +1826,14 @@ pub fn check_identity_occurrence(p: &Value) -> Result<(), Invalid> {
             }));
         }
     }
-    if !p
-        .get_text("device_class")
-        .and_then(Value::as_text)
-        .is_some_and(|c| DEVICE_CLASSES.contains(&c))
-    {
-        return Err(bad("device_class"));
+    // A device's class is read at `self` alone (CC 3.3.7), so only the row
+    // placed there and addressed to no contact must state one.
+    let at_self = p.get_text("cohort_scope").and_then(Value::as_text) == Some("self")
+        && p.get_text("for_key_id").is_none();
+    match p.get_text("device_class") {
+        Some(c) if c.as_text().is_some_and(|c| DEVICE_CLASSES.contains(&c)) => {},
+        None if !at_self => {},
+        _ => return Err(bad("device_class")),
     }
     let asserted_at = p
         .get_text("asserted_at")

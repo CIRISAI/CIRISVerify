@@ -265,7 +265,7 @@ fn letter(d: &KeyRecordDirectory, kid: &str, iss: &str) -> char {
     let i = thumbprint(key(gen(iss)).public_key());
     match d.key_of(&k, &i) {
         KeyOf::Yes => 'y',
-        KeyOf::No => 'n',
+        KeyOf::No | KeyOf::MachineKeyOfPerson => 'n',
         // Waiting on nothing but the proof itself (CC's step-8 ruling for
         // 23.9: unproven and not disproved by the bytes held).
         KeyOf::Waiting(m) if m.iter().all(|x| matches!(x, MissingKey::Proof { .. })) => 'p',

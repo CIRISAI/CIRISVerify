@@ -1,0 +1,1410 @@
+{
+ "description": "Known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution rc25 (59a7f514) states it for an agent in several places: an owner's add of a key to an agent and the owner-binding it cites, an occurrence of class agent that a key of the agent authors, where an occurrence states its class, a key's kind and a person's record of a machine's key, and the rule that a row refutes only what the key itself signed. directory: records (key records, occurrences, owner-bindings, and held_rows, the rows the caller holds elsewhere). A case names its statements by reference; the pool files give each statement's bytes once (`statements`: reference to hex, the reference being the first 16 hex digits of the statement's SHA-256). expect: valid, waiting:{kid,record,voice,bundle,covering,proof,placement,row}, or invalid:<token>[:<detail>]. waiting_on_hex: the kid or row id the first thing waited on names; waiting_kid_hex: the key whose voice it is; waiting_all: every thing waited on, in order. occurrence_payloads: identity:occurrence payloads read alone by the family's payload rule, expect valid or malformed:<member>. Keys are from seeds: ML-DSA-65 seed [n]*32, Ed25519 seed [n+100]*32.",
+ "generator": "gen_key_of_iss_v6.py",
+ "pools": [
+  "key_of_iss_v6_pool_0.json",
+  "key_of_iss_v6_pool_1.json"
+ ],
+ "cases": [
+  {
+   "id": "owner_add_binds",
+   "section": "rc25",
+   "description": "O owns the agent G by a binding G cosigned. O's occurrence of class agent names G as identity and K as the key, G's first record under refs.head and the binding under refs.also.cites, and carries O's voice and K's own. K signs as G.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_binding_not_held",
+   "section": "rc25",
+   "description": "The cited binding is not held: the statement waits on that row.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:row",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_on_hex": "139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b5346",
+   "waiting_all": [
+    "row"
+   ]
+  },
+  {
+   "id": "owner_add_binding_lacks_cosign",
+   "section": "rc25",
+   "description": "The binding is held with O's voice only. An owner's signature alone proves no authority over the agent (CC 3.2): the statement waits on the cosign of the agent's own key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b5346",
+   "waiting_kid_hex": "d14fbd156386f9cdcdd8cd69592a2ef1e916d444ba7c5d5efb5ff3fa1db66ca7",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "owner_add_binding_lacks_owner_voice",
+   "section": "rc25",
+   "description": "The binding is held with the agent's cosign only: waits on O's voice over it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b5346",
+   "waiting_kid_hex": "280b6f54a467381e6254c504588bbd0a8622b93ff8da361fb435d2a134b3f25b",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "owner_add_lacks_owner_voice",
+   "section": "rc25",
+   "description": "The occurrence is held with K's voice only: waits on O's voice over it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "e22104f1e5b9d71934eedfc5e330ad1a57a14b0627f620b81d947d89d9f98de3",
+   "waiting_kid_hex": "280b6f54a467381e6254c504588bbd0a8622b93ff8da361fb435d2a134b3f25b",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "owner_add_lacks_possession",
+   "section": "rc25",
+   "description": "The occurrence is held with O's voice only: waits on K's own voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "e22104f1e5b9d71934eedfc5e330ad1a57a14b0627f620b81d947d89d9f98de3",
+   "waiting_kid_hex": "44de1f24f65b5470922285e25fd1ff0cf15642a2cd74af7159ebd57b4c5818b9",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "owner_add_everything_missing_is_named",
+   "section": "rc25",
+   "description": "The occurrence is held with K's voice only and the binding is not held: O's voice over the occurrence and the cited row are named together.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "9a8958de62e64389"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_on_hex": "e22104f1e5b9d71934eedfc5e330ad1a57a14b0627f620b81d947d89d9f98de3",
+   "waiting_kid_hex": "280b6f54a467381e6254c504588bbd0a8622b93ff8da361fb435d2a134b3f25b",
+   "waiting_all": [
+    "voice",
+    "row"
+   ]
+  },
+  {
+   "id": "owner_add_owner_record_not_held",
+   "section": "rc25",
+   "description": "O's key record is not held, so neither of O's voices can be read: waits on O's key, named once.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:kid",
+   "records": [
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "280b6f54a467381e6254c504588bbd0a8622b93ff8da361fb435d2a134b3f25b",
+   "waiting_all": [
+    "kid"
+   ]
+  },
+  {
+   "id": "owner_add_agent_record_not_held",
+   "section": "rc25",
+   "description": "The agent's first key record is not held, so the reader cannot tell whether the identity is a machine's: waits on that key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:kid",
+   "records": [
+    "00eb7993cf437dac",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "d14fbd156386f9cdcdd8cd69592a2ef1e916d444ba7c5d5efb5ff3fa1db66ca7",
+   "waiting_all": [
+    "kid"
+   ]
+  },
+  {
+   "id": "owner_add_before_its_span",
+   "section": "rc25",
+   "description": "A statement asserted before the occurrence's own instant: the row says nothing of it, and the statement waits on an occurrence that covers it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "a017a8f76876f2c7",
+   "expect": "waiting:proof",
+   "records": [
+    "00eb7993cf437dac",
+    "77ffacfc3a547e57",
+    "3959e6f42b3b0fb8"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_ended",
+   "section": "rc25",
+   "description": "The occurrence ends at T0+50; a statement at T0+100 waits on a covering one.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:covering",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "6fc2d67b3bc89049",
+    "27e28d117f0653d1"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_possession_under_agent_iss",
+   "section": "rc25",
+   "description": "K's voice over the occurrence is signed under the agent's iss: no proof of possession, which is K's statement as itself. Waits on K's own voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "20221653bb7166f8"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "e22104f1e5b9d71934eedfc5e330ad1a57a14b0627f620b81d947d89d9f98de3",
+   "waiting_kid_hex": "44de1f24f65b5470922285e25fd1ff0cf15642a2cd74af7159ebd57b4c5818b9"
+  },
+  {
+   "id": "owner_add_cosign_under_owner_iss",
+   "section": "rc25",
+   "description": "The agent's key signed the binding under O's iss: no cosign, which is the agent's key signing as itself. Waits on the cosign.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "4fd2016ef5d27d65"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b5346",
+   "waiting_kid_hex": "d14fbd156386f9cdcdd8cd69592a2ef1e916d444ba7c5d5efb5ff3fa1db66ca7"
+  },
+  {
+   "id": "owner_add_signed_by_owners_device",
+   "section": "rc25",
+   "description": "O's voice over the occurrence and over the binding is signed by DO, a device O's own roster binds (phone): DO signs as O, so both voices are O's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b",
+    "af06a98cb2eb3d26"
+   ],
+   "occurrences": [
+    "26bcd94623276d0a",
+    "9a8958de62e64389",
+    "1df2ba0131b443b6",
+    "d7371e93ee0025bd"
+   ],
+   "bindings": [
+    "768d1e9b559bb186",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_device_not_bound",
+   "section": "rc25",
+   "description": "As above without the occurrence that binds DO to O: O's voices wait on the proof that DO is O's key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:proof",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b",
+    "af06a98cb2eb3d26"
+   ],
+   "occurrences": [
+    "26bcd94623276d0a",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "768d1e9b559bb186",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_all": [
+    "proof"
+   ]
+  },
+  {
+   "id": "owner_add_cites_other_rows_too",
+   "section": "rc25",
+   "description": "The occurrence cites the binding, the added key's own record and an earlier eviction of the key. The binding is among them and is held with both voices: K signs as G. The eviction is not held and is not waited on.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "6939b59cb571107a",
+    "02fe2ae188df6542"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_binding_missing_among_held_rows",
+   "section": "rc25",
+   "description": "As above with the binding not held. The added key's record is known to the directory and the caller says it holds the eviction: the statement waits on the binding alone.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:row",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "6939b59cb571107a",
+    "02fe2ae188df6542"
+   ],
+   "bindings": [],
+   "held_rows": [
+    "7e137b3db4f03ec3"
+   ],
+   "waiting_on_hex": "139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b5346",
+   "waiting_all": [
+    "row"
+   ]
+  },
+  {
+   "id": "owner_add_binding_missing_eviction_unknown",
+   "section": "rc25",
+   "description": "As above, and the caller does not say it holds the eviction: the statement waits on both rows, since either may be the binding.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:row",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "6939b59cb571107a",
+    "02fe2ae188df6542"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "row",
+    "row"
+   ]
+  },
+  {
+   "id": "owner_add_cites_nothing",
+   "section": "rc25",
+   "description": "The occurrence cites no row, so no binding stands under it. K signed it: a held row that would link the key fails on what is held.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "b9b03ec40a959f0d",
+    "d98a807782ac21f1"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_cites_no_binding",
+   "section": "rc25",
+   "description": "The occurrence cites the added key's own record alone. Every row it cites is held and none is a binding, though the binding itself is held and not cited.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "0b14fc4c272d3513",
+    "90e324a289ff8722"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_cites_another_agents_binding",
+   "section": "rc25",
+   "description": "The occurrence cites O's binding of another agent, G2, held with both voices: it is no binding of this agent.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "ad1f46702b2ba56f",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "10d1070d833bb2ca",
+    "1d0e75ef87769cb0"
+   ],
+   "bindings": [
+    "e2d9268ed647c1f8",
+    "12d29592c8527e92"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_cites_another_owners_binding",
+   "section": "rc25",
+   "description": "The agent is P's: P's binding of G is held, cosigned by G. O authors the add and cites P's binding: its author is not the occurrence's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "a0d64381464f210b",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "3ab7618ea0418922",
+    "e3f946a6ddb48dd5"
+   ],
+   "bindings": [
+    "eed49f5790df78e3",
+    "2b76d31129aa7962"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_cites_a_row_of_another_leaf",
+   "section": "rc25",
+   "description": "The cited row is of the ownership family under a dimension that is neither leaf of a machine's binding (ownership:steward:agent:v1): it is no such binding.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "7a92ac0b42a777e5",
+    "e7aca4fbf24d3178"
+   ],
+   "bindings": [
+    "5a94876123fd27d4",
+    "973ce53ea77c1720"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_binding_under_the_node_leaf",
+   "section": "rc25",
+   "description": "The agent's own record says agent, and its owner bound it under the canonical leaf, ownership:responsible_party:node:v1, which binds a node's or an agent's key alike. K signs as G.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "c3a158d7d59b1d0d",
+    "f4e7a7dbce749719"
+   ],
+   "bindings": [
+    "1f2669edbf7eacc0",
+    "bc91497b594da6b3"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_under_a_node_identity",
+   "section": "rc25",
+   "description": "N1's own record says node and its binding is of the node leaf: by its own word N1 is a node, and `agent` stands only under an agent's own identity. The add of class agent fails on what is held.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ac5e9d280187d0d2",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "e5733729ad6748a2",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "067cb4e24b150908",
+    "e7d65200513d6e6d"
+   ],
+   "bindings": [
+    "ac1c07656f45b6ba",
+    "b27b80fb090666be"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_node_record_agent_leaf",
+   "section": "rc25",
+   "description": "N1's own record says node, and N1 cosigned a binding of the agent leaf: by that cosign it is an agent's key too, and the add binds K.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ac5e9d280187d0d2",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "e5733729ad6748a2",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "16c025ef037d2871",
+    "5d20efa801d3892d"
+   ],
+   "bindings": [
+    "968ea42d130ab174",
+    "92d8c71db9989183"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_node_record_agent_leaf_not_cosigned",
+   "section": "rc25",
+   "description": "The same with the binding held by O's voice only. N1's only word so far says node, and the cosign the add waits on would say agent: what is not held is waited on, never refused.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ac5e9d280187d0d2",
+   "expect": "waiting:voice",
+   "records": [
+    "00eb7993cf437dac",
+    "e5733729ad6748a2",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "16c025ef037d2871",
+    "5d20efa801d3892d"
+   ],
+   "bindings": [
+    "968ea42d130ab174"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "a1c8cdd50478e796c2e1507d928dd354ef80d976d11265d60373c0e32fda129b",
+   "waiting_kid_hex": "acb784d337a433f3b658ed919b7bed666ba87557a5124a937a8e390aeb61115f",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "owner_add_under_a_node_identity_binding_not_held",
+   "section": "rc25",
+   "description": "N1's own record says node and the cited binding is not held: it may be of the agent leaf with N1's cosign, so the add waits on that row.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ac5e9d280187d0d2",
+   "expect": "waiting:row",
+   "records": [
+    "00eb7993cf437dac",
+    "e5733729ad6748a2",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "067cb4e24b150908",
+    "e7d65200513d6e6d"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_on_hex": "b869c3246265e26ca1fbdb17273aee9296b4196da0a03cda0a98a5457e570a34",
+   "waiting_all": [
+    "row"
+   ]
+  },
+  {
+   "id": "owner_add_under_one_key_for_node_and_agent",
+   "section": "rc25",
+   "description": "F1's own record states both node and agent (one key for a node and its agent), bound under the node leaf: it is an agent's by its own word, and the add binds K.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "a612dd2df5da60bb",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "82c36d242937c3c0",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "60d0b464e8f982ba",
+    "f411835e21866f04"
+   ],
+   "bindings": [
+    "aae9860b854fe0a0",
+    "43873fcf960afc2d"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_wrong_binding_and_a_row_not_held",
+   "section": "rc25",
+   "description": "The occurrence cites another agent's binding, held, and a row that is not held: that row may be the binding, so the statement waits on it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:row",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "ad1f46702b2ba56f",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "a5027c17408f4a9a",
+    "b73de444606521a0"
+   ],
+   "bindings": [
+    "e2d9268ed647c1f8",
+    "12d29592c8527e92"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "8f76f1ea0e0d00b066ac30166ea9bd5fe6beed6bff7e70a0ab38df3b491883fc",
+   "waiting_all": [
+    "row"
+   ]
+  },
+  {
+   "id": "failed_add_without_the_keys_signature_refutes_nothing",
+   "section": "rc25",
+   "description": "The occurrence that cites nothing is held with O's voice only. K did not sign it, so it refutes nothing about K: the statement waits on a row that links the key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:proof",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "b9b03ec40a959f0d"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": [],
+   "waiting_all": [
+    "proof"
+   ]
+  },
+  {
+   "id": "strangers_row_refutes_nothing",
+   "section": "rc25",
+   "description": "A stranger S authors and signs an occurrence that names the agent and K, of class phone. Nothing links K to the agent yet. K did not sign S's row: the statement waits.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:proof",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b",
+    "ccaeec2611ed5aa3"
+   ],
+   "occurrences": [
+    "8b5c87379eb445bd"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "proof"
+   ]
+  },
+  {
+   "id": "strangers_row_beside_the_owners_add",
+   "section": "rc25",
+   "description": "S's row is held beside the owner's add: the add binds K.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b",
+    "ccaeec2611ed5aa3"
+   ],
+   "occurrences": [
+    "8b5c87379eb445bd",
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "row_of_another_author_signed_by_the_key",
+   "section": "rc25",
+   "description": "K itself signed S's row, a row of the identity's own roster (class phone) that another identity authors: K's own word over a row that cannot bind it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b",
+    "ccaeec2611ed5aa3"
+   ],
+   "occurrences": [
+    "8b5c87379eb445bd",
+    "0bab2804eb2ff219"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "strangers_rotation_record_refutes_nothing",
+   "section": "rc25",
+   "description": "S files a record of D's key that names S's own record as its predecessor and signs it under A's iss. D did not sign it: it refutes nothing, and D's statement as A waits on a row that links them.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "waiting:proof",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3",
+    "ccaeec2611ed5aa3",
+    "2ed0521ebd5cb652"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "proof"
+   ]
+  },
+  {
+   "id": "failed_rotation_signed_by_the_key",
+   "section": "rc25",
+   "description": "D itself signed that record under A's iss: its own claim of a rotation from a record that is not A's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3",
+    "ccaeec2611ed5aa3",
+    "455d00bc3f7fcbcc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agent_authored_add_links_nothing",
+   "section": "rc25",
+   "description": "The agent's own key authors an occurrence of class agent for K, with G's voice and K's own. It adds no key, since a stolen key would then add a second: it links nothing and refutes nothing, and K's statement as G waits. (Through 27.3.0 this row bound K.)",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:proof",
+   "records": [
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "dcff52f3bf93024c",
+    "bb6b5bad3119e82d"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "proof"
+   ]
+  },
+  {
+   "id": "agent_authored_add_off_its_rule_refutes_nothing",
+   "section": "rc25",
+   "description": "The same row with no refs.head, off the family's payload rule. It could link nothing as written, so it refutes nothing.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "waiting:proof",
+   "records": [
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "26e4e81a4e42bb10",
+    "85618c3b3da1dd2e"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agent_authored_add_beside_the_owners",
+   "section": "rc25",
+   "description": "Both rows are held: the owner's add binds K.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "dcff52f3bf93024c",
+    "bb6b5bad3119e82d",
+    "38b7cd673fb6eb34",
+    "9a8958de62e64389"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "agent_authored_server_class_links_at_the_door",
+   "section": "rc25",
+   "description": "The agent's own key authors an occurrence of class server for K. The door reads the row itself and links it, as it links any row of an identity's own roster; that it adds no key to an agent is the fold's (CC 3.3.6: whatever class it states or leaves out).",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "bf9e720b5db1865c",
+    "610e9bc6bf27ddda"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agent_authored_no_class_links_at_the_door",
+   "section": "rc25",
+   "description": "The same with no device_class, placed at federation: the door links it and the fold denies it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "4437e1b2328c902f",
+   "expect": "valid",
+   "records": [
+    "955510f79709cc37",
+    "18ad0bb39277408b"
+   ],
+   "occurrences": [
+    "1d9751b532bab5c5",
+    "0a51f49c1d1e476f"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "owner_add_under_a_person",
+   "section": "rc25",
+   "description": "An occurrence of class agent names a person, A, as its identity. An agent's key is never bound under a person; K's own voice over the row types K a machine's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0af8d8ae2d852d25",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "00eb7993cf437dac",
+    "dcd8137267f9a104",
+    "18ad0bb39277408b",
+    "955510f79709cc37"
+   ],
+   "occurrences": [
+    "11def06ecebac007",
+    "450d37384594b321"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "no_class_at_federation_binds",
+   "section": "rc25",
+   "description": "A's occurrence of D states no device_class and is placed at federation: a class is read at self alone, so the row need not state one. D signs as A. (Through 27.3.0 this row linked nothing.)",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "valid",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3"
+   ],
+   "occurrences": [
+    "ad986fbc43173b01",
+    "d203be257cb6104d"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "no_class_at_self_fails",
+   "section": "rc25",
+   "description": "The same row placed at self and addressed to no contact: there the class is required, and the row is off its family's rule.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3"
+   ],
+   "occurrences": [
+    "5567f3d6f15ac7c9",
+    "2661afe72d8bf94b"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "no_class_at_self_for_a_contact_binds",
+   "section": "rc25",
+   "description": "Placed at self and addressed to one contact (for_key_id): the class is optional there.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "valid",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3"
+   ],
+   "occurrences": [
+    "219b674d738a92af",
+    "9319c2f5c48fcb74"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "class_at_self_binds",
+   "section": "rc25",
+   "description": "Placed at self with the class phone.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "valid",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3"
+   ],
+   "occurrences": [
+    "53b02063fa8bb430",
+    "da0a808c4c964dec"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "unknown_class_fails",
+   "section": "rc25",
+   "description": "A class outside the closed set, at federation: where the member is present it is one of the six.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "0d08aa5cac84c51e",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "dcd8137267f9a104",
+    "264801807a8b38e3"
+   ],
+   "occurrences": [
+    "38f34340aaf6e992",
+    "e15a443f106ced3f"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "user_record_inside_the_agent_term",
+   "section": "rc25",
+   "description": "M's own records: agent over [T0, T0+5000) and user from T0+1, with no end. A statement at T0+100 is inside the agent record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "aff5890184aa5d90",
+   "expect": "valid",
+   "records": [
+    "809df10482fc0c04",
+    "e65a4298542dc1c8"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "user_record_of_a_machine_key_gives_no_term",
+   "section": "rc25",
+   "description": "The same key at T0+6000, after its agent record's end. Its user record concludes nothing for its term, so no record covers the instant. (Through 27.3.0 the user record kept the key live.)",
+   "level": "statement",
+   "directory": "records",
+   "statement": "fa4bd88a20bc05c0",
+   "expect": "waiting:covering",
+   "records": [
+    "809df10482fc0c04",
+    "e65a4298542dc1c8"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "covering"
+   ]
+  },
+  {
+   "id": "cosigned_agent_binding_types_the_key",
+   "section": "rc25",
+   "description": "M2's only record says user. O's binding of M2, of kind agent, is held with M2's own cosign: by its own word M2 is a machine's key, and its user record gives no term.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ed83be51a59f1e37",
+   "expect": "waiting:covering",
+   "records": [
+    "00eb7993cf437dac",
+    "dd7740ad442f00ce"
+   ],
+   "occurrences": [],
+   "bindings": [
+    "57d247d05329a5c4",
+    "c83e5634e640dbf5"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "binding_without_cosign_types_nobody",
+   "section": "rc25",
+   "description": "The same binding held with O's voice only: a binding another party signed over a key types nobody, and M2's user record stands.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ed83be51a59f1e37",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "dd7740ad442f00ce"
+   ],
+   "occurrences": [],
+   "bindings": [
+    "57d247d05329a5c4"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "cosigned_node_leaf_types_the_key",
+   "section": "rc25",
+   "description": "The same with the canonical node leaf: either leaf types the key a machine's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ed83be51a59f1e37",
+   "expect": "waiting:covering",
+   "records": [
+    "00eb7993cf437dac",
+    "dd7740ad442f00ce"
+   ],
+   "occurrences": [],
+   "bindings": [
+    "236e480c1889e403",
+    "566b46841e41d983"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "row_of_another_leaf_types_nobody",
+   "section": "rc25",
+   "description": "A cosigned row of the ownership family under another dimension (ownership:steward:agent:v1) is neither leaf and types nobody.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ed83be51a59f1e37",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "dd7740ad442f00ce"
+   ],
+   "occurrences": [],
+   "bindings": [
+    "a8086fbcfb2b87a3",
+    "a5721133f838dc21"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "wards_binding_types_nobody",
+   "section": "rc25",
+   "description": "A guardian's binding of a ward (kind user), cosigned by the ward's key, names no machine kind: M2 stays a person's key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ed83be51a59f1e37",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "dd7740ad442f00ce"
+   ],
+   "occurrences": [],
+   "bindings": [
+    "94ef2f8c7c5925b2",
+    "d1f7f1ed13715a84"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "own_statement_over_agent_occurrence_types_the_key",
+   "section": "rc25",
+   "description": "K3's only record says user. An occurrence of class agent names K3, authored by the agent's own key (so it adds no key), with K3's own voice. That voice types K3 a machine's, whoever authored the row: its user record gives no term.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "39f50c31e57e5cee",
+   "expect": "waiting:covering",
+   "records": [
+    "955510f79709cc37",
+    "abafc07da85c628d"
+   ],
+   "occurrences": [
+    "47c6d7e35c5b16be",
+    "7e851985f9a14138"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agent_occurrence_without_own_voice_types_nobody",
+   "section": "rc25",
+   "description": "The same row with its author's voice only: a row types a key only by that key's own signature.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "39f50c31e57e5cee",
+   "expect": "valid",
+   "records": [
+    "955510f79709cc37",
+    "abafc07da85c628d"
+   ],
+   "occurrences": [
+    "47c6d7e35c5b16be"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "key_typed_by_occurrence_is_never_a_persons",
+   "section": "rc25",
+   "description": "KP's record says pipeline. A's roster binds KP as a phone, with both voices. KP also signed an occurrence of class agent that names it, which types it a machine's: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "5a0e1ff3f991f2ba",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "dcd8137267f9a104",
+    "955510f79709cc37",
+    "d86eeb8910caf659"
+   ],
+   "occurrences": [
+    "274885b3ae87e24a",
+    "fa6605b6ff50a8c1",
+    "4bedace663be9f54",
+    "b8b7ded90eb52bfd"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "same_key_without_the_agent_occurrence",
+   "section": "rc25",
+   "description": "Without the occurrence of class agent, A's roster binds KP.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "5a0e1ff3f991f2ba",
+   "expect": "valid",
+   "records": [
+    "dcd8137267f9a104",
+    "955510f79709cc37",
+    "d86eeb8910caf659"
+   ],
+   "occurrences": [
+    "274885b3ae87e24a",
+    "fa6605b6ff50a8c1"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "trace_by_an_added_key_with_a_node_record",
+   "section": "rc25",
+   "description": "KN's own record says node. The owner's add binds it to the agent, and its own voice over that row types it an agent's key wherever a rule asks its kind: its trace signed as the agent reads. (Through 27.3.0: trace_signer_not_agent.)",
+   "level": "statement",
+   "directory": "records",
+   "statement": "ece379c475d48baf",
+   "expect": "valid",
+   "records": [
+    "00eb7993cf437dac",
+    "955510f79709cc37",
+    "12a7bd1cb871c204"
+   ],
+   "occurrences": [
+    "c038f2c495f1906f",
+    "4a9be1076835294f"
+   ],
+   "bindings": [
+    "a420f7416bc9171b",
+    "a5441e8602010745"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "trace_by_a_node_key",
+   "section": "rc25",
+   "description": "A node key with no such occurrence signs a trace as itself: refused.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "3a677a8acb1df418",
+   "expect": "invalid:trace_signer_not_agent",
+   "records": [
+    "12a7bd1cb871c204"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  }
+ ],
+ "occurrence_payloads": [
+  {
+   "id": "class_absent_at_self",
+   "description": "No device_class, cohort_scope self, no for_key_id.",
+   "payload_hex": "a66472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656473656c666f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "malformed:device_class"
+  },
+  {
+   "id": "class_absent_at_self_for_a_contact",
+   "description": "No device_class, cohort_scope self with for_key_id.",
+   "payload_hex": "a76472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6a666f725f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a513944453567465632683848666a52744f5f57546d69665f41735546704b6f77694c6441644159586834636b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656473656c666f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "valid"
+  },
+  {
+   "id": "class_absent_at_federation",
+   "description": "No device_class, cohort_scope federation.",
+   "payload_hex": "a66472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656a66656465726174696f6e6f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "valid"
+  },
+  {
+   "id": "class_absent_unplaced",
+   "description": "No device_class and no cohort_scope: the payload rule admits it; a seat's binding is held to `server` by the genesis reader's own rule.",
+   "payload_hex": "a56472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "valid"
+  },
+  {
+   "id": "class_absent_in_a_community",
+   "description": "No device_class, cohort_scope community.",
+   "payload_hex": "a76472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f706569636f6d6d756e6974796c636f6d6d756e6974795f6964783167726f75702d573570374d584769666837757a4572515a79734b38694668307a7041665869746a2d3148556d7a687442306f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "valid"
+  },
+  {
+   "id": "class_unknown_at_federation",
+   "description": "A class outside the closed set.",
+   "payload_hex": "a76472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656a66656465726174696f6e6c6465766963655f636c61737367746f61737465726f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "malformed:device_class"
+  },
+  {
+   "id": "class_not_text",
+   "description": "device_class an integer.",
+   "payload_hex": "a76472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656a66656465726174696f6e6c6465766963655f636c617373076f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "malformed:device_class"
+  },
+  {
+   "id": "class_agent_owner_authored",
+   "description": "An owner's add of a key to an agent.",
+   "payload_hex": "a76472656673a264616c736fa1656369746573818202822f5820139168c18f5f7ecd2caf9ac1775102a7f54e9c6439d64ac4531c9817921b534664686561648202822f5820ff46a0c906d748d9cf52be959d98fdbd7202d930b0c09f99ec7b8495065e098866617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a4b417476564b526e4f423569564d554557497539436f596975545f34326a5966744458536f54537a386c736b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656a66656465726174696f6e6c6465766963655f636c617373656167656e746f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a30552d3946574f472d63334e324d317057536f7538656b5731455336664631652d315f7a2d683232624b63716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a524e34664a505a6256484353496f58695839485f4450465751714c4e644b39785765765665307859474c6b",
+   "expect": "valid"
+  },
+  {
+   "id": "class_phone_at_self",
+   "description": "The class stated at self.",
+   "payload_hex": "a76472656673a164686561648202822f582022d6590893685942f19d8b5f75944ba4b5cf771abc16d458bd32f148667ac7c166617574686f72784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d6b61737365727465645f61741b0000019a86e8e0006c636f686f72745f73636f70656473656c666c6465766963655f636c6173736570686f6e656f6964656e746974795f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a31764356747a696834592d324c366b6b65414e686963754a51674f5562557878705332624a37515264474d716f6363757272656e63655f6b65795f6964784d75726e3a696574663a706172616d733a6f617574683a636b743a7368612d3235363a757142494b4f6a6577596841555253434e797355514e66386e4b66546e325a476c74723255515976463234",
+   "expect": "valid"
+  }
+ ]
+}

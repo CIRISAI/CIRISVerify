@@ -19,6 +19,7 @@ it; its successor is the replayed one. Tests are under
 |---|---|---|
 | `row_statements_v8.json`, `row_statements_v8_refusals.json` | `gen_row_statements_v8.py` | `edition2_row_vectors_v8.rs` |
 | `row_statements_v1.json` … `_v7.json`, `_v5_refusals.json`, `_v7_refusals.json` | `gen_row_statements.py`, `_v2.py` … `_v7.py` | not replayed |
+| `key_of_iss_v6.json`, `key_of_iss_v6_pool_0.json`, `key_of_iss_v6_pool_1.json` (the cases, and each statement once) | `gen_key_of_iss_v6.py` | `edition2_key_of_iss_v6_vectors.rs` |
 | `key_of_iss_v5.json`, `key_of_iss_v5_1.json`, `key_of_iss_v5_2.json` (three parts of one set) | `gen_key_of_iss_v5.py` | `edition2_key_of_iss_vectors.rs` |
 | `key_of_iss_v1.json` … `_v4.json` | `gen_key_of_iss.py`, `_v2.py` … `_v4.py` | not replayed |
 | `key_of_iss_model.tsv` | CIRISConstitution's KeyOfIss model (`formal/key_of_iss`) | `edition2_key_of_iss_model.rs` |
@@ -252,6 +253,39 @@ carried and not read (an eviction is no input to step 8); the test records the
 one answer that moves (`occurrence_evicted`).
 
     python3 -I gen_key_of_iss_v5.py
+
+`key_of_iss_v6.json` holds the cases CIRISConstitution rc25 (59a7f514) adds for
+an agent in several places (CC 3.3.6, CC 2.6.1.7, CC 3.2, CC 3.3.7, CC
+2.6.1.4), written by `gen_key_of_iss_v6.py` and replayed by
+`tests/edition2_key_of_iss_v6_vectors.rs`:
+
+- an owner's add of a key to an agent: an occurrence of class `agent` whose
+  author is the agent's owner binds where the identity is an agent's by its
+  own word and the reader holds the owner-binding the row cites (either
+  machine leaf), with the owner's voice and the cosign of the agent's own key;
+  what is not held is waited on by name;
+- an occurrence of class `agent` that a key of the agent authors adds no key,
+  links nothing and refutes nothing;
+- `device_class` is required only on a row that states `cohort_scope` `self`
+  and carries no `for_key_id`;
+- a key's kind is its own word (its record, its cosign of an owner-binding of
+  either machine leaf, its statement over an occurrence of class `agent` that
+  names it), and a `user` or `accord_holder` record of a machine's key gives
+  no term;
+- a row refutes only what the key itself signed.
+
+A case names its statements by reference (`statement`, `records`,
+`occurrences`, `bindings`, and `held_rows` for rows the caller holds
+elsewhere), and the two pool files give each statement's bytes once, keyed by
+the first 16 hex digits of its SHA-256. `expect` is `valid`,
+`waiting:{kid,record,voice,covering,proof,row}` or
+`invalid:<token>[:<detail>]`; `waiting_on_hex` is the kid or row id the first
+thing waited on names, `waiting_kid_hex` the key whose voice it is, and
+`waiting_all` every thing waited on, in order. `occurrence_payloads` are
+`identity:occurrence` payloads read alone by the family's payload rule. The
+v5 set is unchanged and still replayed.
+
+    python3 -I gen_key_of_iss_v6.py OUTDIR
 
 `key_of_iss_v1.json` (`gen_key_of_iss.py`), `key_of_iss_v2.json`,
 `key_of_iss_v3.json` and `key_of_iss_v4.json` (`gen_key_of_iss_v2.py` … `_v4.py`)

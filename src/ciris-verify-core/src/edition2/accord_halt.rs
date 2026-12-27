@@ -455,6 +455,7 @@ pub(crate) fn invalid_token(i: &Invalid) -> String {
         Invalid::RecoveryKeyIsNotASigner => "recovery_key_is_not_a_signer".into(),
         Invalid::StatementAfterRevocation => "kid_not_of_iss:statement_after_revocation".into(),
         Invalid::RotationAfterRevocation => "kid_not_of_iss:rotation_after_revocation".into(),
+        Invalid::MachineKeyUnderPerson => "kid_not_of_iss:machine_key_under_person".into(),
         Invalid::ValidUntilNotAfterAssertedAt => "valid_until_not_after_asserted_at".into(),
         Invalid::BodyNumberUnrepresentable => "body_number_unrepresentable".into(),
         Invalid::DialHintMalformed => "dial_hint_malformed".into(),
