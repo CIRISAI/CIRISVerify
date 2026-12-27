@@ -118,7 +118,12 @@ def accord_latch_status(latch: Optional[dict], halt_fuse_secs: Optional[int] = N
     (none across a reboot), so no wall-clock setting can shorten a halt. The
     returned ``latch`` is the advanced state: persist it in place of the one
     passed in. Returns ``{"paused", "halt_id", "confirmed", "elapsed_ms",
-    "remaining_ms", "signal", "latch"}``; ``signal`` is
+    "remaining_ms", "halts", "signal", "latch"}``. The node is paused while
+    any halt stands: ``halts`` lists every halt that stands (``halt_id``,
+    ``confirmed``, ``elapsed_ms``), and ``halt_id``, ``confirmed`` and
+    ``elapsed_ms`` are the first of them. ``remaining_ms`` is the time until
+    the node is no longer paused if no further row arrives, ``None`` where a
+    confirmed halt stands. ``signal`` is
     ``"monotonic_regressed"`` when the clock read lower than at the checkpoint
     (nothing was counted), else ``None``. A latch of the 23.4 shape is
     refused (``ValueError``); re-apply the held accord rows instead.

@@ -95,7 +95,9 @@ the node's own clock and is the one no operator command moves.
 
 1. **The fuse is a duration, not a deadline.** Each latched halt carries `elapsed_ms: u64`, the
    monotonic time this node has counted since it received the halt. A lone halt lapses when
-   `elapsed_ms >= halt_fuse_secs × 1000`. No wall-clock instant enters the comparison.
+   `elapsed_ms >= halt_fuse_secs × 1000`, the fuse being the one in force when that halt latched.
+   No wall-clock instant enters the comparison. Each halt counts its own time: the latch keeps
+   every halt, and a node is paused while any stands (CC 4.2.1.1).
 2. **Elapsed time is accumulated, not computed from an origin.** The host reads a monotonic clock
    `m` and the boot identity `b` at each checkpoint. Between two checkpoints of the same boot it adds
    `m − m_prev` (saturating). Across a boot change, or if `m < m_prev` within one boot, it adds
@@ -117,14 +119,14 @@ the node's own clock and is the one no operator command moves.
    carries a smaller `elapsed_ms` and extends the halt. The one rollback that loses a halt is a
    store that no longer holds the halt row, which is a store fault, not a clock fault (§11, TT-3).
 5. **A confirmation is judged on the same count.** `lifecycle:confirmed` confirms a lone halt only
-   while `elapsed_ms < halt_fuse_secs × 1000` at the checkpoint taken when it is applied. A
-   resumption (`lifecycle:active`) ends any halt and reads no clock.
-6. **The wall clock stays only where CC puts it.** `apply_forward` compares the receipt instant to
-   a halt's signed `valid_until` (a halt past its `valid_until` that a held resumption names does
-   not fire, CC 4.2.1.1). That is a comparison of two wall instants and stays one. Phase 0 keeps the
-   caller's instant there; a wrong reading changes only whether an already-resumed halt re-fires,
-   and a clock set back makes it re-fire, which leans toward firing. From Phase 1 the comparison
-   uses trusted time and an `Undecidable` answer fires (§4.5).
+   while `elapsed_ms < halt_fuse_secs × 1000` at the checkpoint taken when it is applied. One held
+   before the halt it names confirms that halt when it latches, at a count of zero. A resumption
+   (`lifecycle:active`) ends the halt it names and reads no clock.
+6. **The latch reads no wall clock.** An earlier cut compared the receipt instant to a halt's
+   signed `valid_until`: a halt past it that a held resumption named did not fire, and one inside
+   it did. CC 4.2.1.3 reads without that condition: a resumption held before the halt it names
+   keeps that halt from latching whenever the halt arrives. The comparison is gone, and no wall
+   instant decides anything in the latch.
 7. **`received_at` stays as a report.** The wall instant of receipt is kept as
    `received_wall_ms: Option<u64>` for logs and the trust surface. Nothing reads it to decide.
 
@@ -157,9 +159,9 @@ differ on Android, Apple and Windows.
 - Pure tier: `HaltLatch::advance(&mut self, now: MonotonicReading) -> Option<FuseSignal>` applies
   rule 2 (`FuseSignal::MonotonicRegressed`, token `monotonic_regressed`);
   `active_halt(fuse)` / `is_paused(fuse)` / `remaining_ms(fuse)` take no instant;
-  `apply_forward(row, now: MonotonicReading, received_wall_ms: Option<u64>, fuse)`. An unknown
-  `received_wall_ms` reads as within the halt's `valid_until`, so it fires. A fuse too large to
-  state in milliseconds never lapses. The module reads no clock.
+  `apply_forward(row, now: MonotonicReading, received_wall_ms: Option<u64>, fuse)`.
+  `received_wall_ms` is a report and decides nothing. A fuse too large to state in milliseconds
+  never lapses. The module reads no clock.
 - Host tier (`host` feature): `FuseMeter::read()` gives a `MonotonicReading` from the clock and boot
   identity of §3.3: `CLOCK_BOOTTIME` and `/proc/sys/kernel/random/boot_id` on Linux and Android,
   `CLOCK_MONOTONIC` (which counts sleep on Apple) and SHA-256 of `kern.boottime` on macOS and iOS,
@@ -303,7 +305,6 @@ direction of CC 2.6.7.
 | `cosign_near(signed_at, sth_signed_at)` | 2.6.7 line 2 | `|signed_at − sth_signed_at| <= SKEW` | n/a: reads no clock |
 | `witness_received(signed_at)` | CC 5.3.1 | `|signed_at − mid| <= SKEW − radius` | refuse |
 | `attachable(newest_cosign)` | CC 3.2 T4a | `hi − newest_cosign <= attach_window_secs` | do not attach (`trust_root_head_stale`) |
-| `halt_received_after(valid_until)` | CC 4.2.1.1 | `lo > valid_until` | **not after: the halt fires** |
 | `key_record_live(valid_until)` | CC 2.4.1.1 | `hi < valid_until` | refuse |
 
 Three rows read no clock and stay that way: `cosign_near` compares two signed instants; a

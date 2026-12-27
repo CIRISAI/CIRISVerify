@@ -3100,13 +3100,27 @@ fn latch_status(
     fuse: u64,
 ) -> serde_json::Value {
     let signal = latch.advance(reading);
+    // A halt read from a latch an earlier release stored takes the fuse in
+    // force now, and the returned latch keeps it.
+    latch.adopt_fuse(fuse);
     let active = latch.active_halt(fuse).cloned();
+    let halts: Vec<serde_json::Value> = latch
+        .active_halts(fuse)
+        .map(|h| {
+            serde_json::json!({
+                "halt_id": h.halt_id,
+                "confirmed": h.confirmed,
+                "elapsed_ms": h.elapsed_ms,
+            })
+        })
+        .collect();
     serde_json::json!({
         "paused": active.is_some(),
         "halt_id": active.as_ref().map(|h| h.halt_id.clone()),
         "confirmed": active.as_ref().map(|h| h.confirmed),
         "elapsed_ms": active.as_ref().map(|h| h.elapsed_ms),
         "remaining_ms": latch.remaining_ms(fuse),
+        "halts": halts,
         "signal": signal.map(|s| s.token()),
         "latch": latch,
     })
@@ -3125,7 +3139,12 @@ fn latch_status(
 ///
 /// Input JSON: `{"latch": <state or null>, "halt_fuse_secs": <u64, optional,
 /// default 86400>}`. Output JSON: `{"paused", "halt_id", "confirmed",
-/// "elapsed_ms", "remaining_ms", "signal", "latch"}`; `signal` is
+/// "elapsed_ms", "remaining_ms", "halts", "signal", "latch"}`. The node is
+/// paused while any halt stands. `halts` lists every halt that stands
+/// (`halt_id`, `confirmed`, `elapsed_ms`), in the order the latch was handed
+/// them; `halt_id`, `confirmed` and `elapsed_ms` are the first of them;
+/// `remaining_ms` is the time until the node is no longer paused if no
+/// further row arrives, null where a confirmed halt stands. `signal` is
 /// `"monotonic_regressed"` when the clock read lower than at the checkpoint
 /// within one boot (nothing was counted), else null.
 ///
@@ -8768,6 +8787,11 @@ mod tests {
         assert_eq!(s["halt_id"], "h1");
         assert_eq!(s["remaining_ms"], FUSE_MS - 3_600_000);
         assert!(s["latch"]["checkpoint"].is_object(), "{s}");
+        // Every halt that stands is listed, and a halt read from a latch an
+        // earlier release stored takes the fuse in force at this reading.
+        assert_eq!(s["halts"].as_array().unwrap().len(), 1, "{s}");
+        assert_eq!(s["halts"][0]["halt_id"], "h1");
+        assert_eq!(s["latch"]["halts"][0]["fuse_secs"], FUSE_MS / 1000, "{s}");
         // The returned latch, passed back, keeps counting from its checkpoint.
         let s2 = call(serde_json::json!({ "latch": s["latch"] }));
         assert!(s2["remaining_ms"].as_u64().unwrap() <= FUSE_MS - 3_600_000);

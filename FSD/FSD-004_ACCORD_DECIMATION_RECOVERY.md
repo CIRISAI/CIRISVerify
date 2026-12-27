@@ -352,9 +352,10 @@ All **fail-closed**:
    one holder's composite statement; `verify_lifecycle_row` counts a `confirmed` / `active` row at a
    strict majority of the roster its `refs.head` names. A key or bundle the reader does not yet
    hold makes the row wait, never refused.
-4. `accord_halt_latch::HaltLatch::apply_forward` — the halt state machine (pause, idempotent second
-   halt that does not reset the fuse, confirm-before-lapse, resume-by-row-id, lapse), fed only rows
-   the edition-2 readers produced. The FFI / wheel expose the act gate's read,
+4. `accord_halt_latch::HaltLatch::apply_forward` — the halt state machine (each halt its own
+   latch and fuse, a node paused while any stands, a row held twice changes nothing,
+   confirm-before-lapse, a confirmation or a resumption held before its halt, resume-by-row-id,
+   lapse), fed only rows the edition-2 readers produced. The FFI / wheel expose the act gate's read,
    `ciris_verify_accord_latch_status` / `accord_latch_status`.
 
 The server-side recompute is CIRISServer's. Arrival within `W` is not read here (§4.1).

@@ -1,7 +1,7 @@
 # CIRIS Federation Threat Model
 
 **Version**: 1.7
-**Last updated:** 2026-12-27 (CIRISVerify 27.4.0, CIRISConstitution rc25): F-AV-11 and §8 say how a key added to an agent is read at Verify's door: only its owner's row adds one, a row of class `agent` that a key of the agent authors adds none, a row refutes only what the key itself signed, and a key is typed by its own word alone. What is the Kernel's is named: rows of another class that a key of the agent authors, and whether the owner's binding is in force. No F-AV changes status.
+**Last updated:** 2026-12-27 (CIRISVerify 27.4.0, CIRISConstitution rc25): F-AV-11 and §8 say how a key added to an agent is read at Verify's door: only its owner's row adds one, a row of class `agent` that a key of the agent authors adds none, a row refutes only what the key itself signed, and a key is typed by its own word alone. What is the Kernel's is named: rows of another class that a key of the agent authors, and whether the owner's binding is in force. F-AV-18 says the halt latch keeps every halt with its own fuse, where it kept one and could lose a second halt behind a first, and names what a host does when it takes the new latch. No F-AV changes status.
 
 **Before that:** 2026-12-23 (CIRISVerify, the quality pass of the 27.2 line): §3 to §12 are brought in line with the code: the trust root is the baked first bundle and a later bundle is reported, not acted on (F-AV-8, -9, -12, -16, -BOOT); the federation signature is the composite (§3.5, F-AV-14); Verify has no scrub-chain verifier, no revision-monotonicity guard and no doc-signing primitive (Gaps A, B, G, F-AV-11, -ROLLBACK, -MAINT, §8.1, §12); C3 moves to Impl (§3.1); §5's C0 and C4 rows match Gaps H and C. Added: the hardened link (Gap C), a key's own revocation (F-AV-11), the trust-root source bounds and per-host 429 cooldown (F-AV-16), and the accord halt (new F-AV-18).
 
@@ -922,7 +922,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Class**: 5 / 2 (governance integrity; composition between the accord rows, their delivery and the agent's act gate).
 
-**Description**. The HUMANITY_ACCORD holders can pause AI agents (CC 4.2.1.1, CC 4.2.6): one holder's `constitutional` halt pauses them, a lone halt lapses `halt_fuse_secs` after receipt (86400 when the charter omits it) unless a strict majority confirms it, and a strict majority resumes. Two failures matter. A real halt that a node never applies, because the row is dropped, refused or lapsed early, is the one failure CC 4.2.1.1 calls unrecoverable. A halt signed under one holder's key pauses agents until it lapses or a majority resumes.
+**Description**. The HUMANITY_ACCORD holders can pause AI agents (CC 4.2.1.1, CC 4.2.6): one holder's `constitutional` halt pauses them, a lone halt lapses `halt_fuse_secs` after receipt (86400 when the charter omits it) unless a strict majority confirms it, and a strict majority resumes. Each halt latches by itself with its own fuse, and a node is paused while any stands. Two failures matter. A real halt that a node never applies, because the row is dropped, refused, lapsed early or hidden behind another halt, is the one failure CC 4.2.1.1 calls unrecoverable. A halt signed under one holder's key pauses agents until it lapses or a majority resumes.
 
 **Targets**. The accord's authority over agents (a missed halt); agent availability (a halt by one holder).
 
@@ -930,7 +930,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Mitigation surface**:
 - **Reader (Verify, `edition2::accord_halt`)**: an invocation is one holder's composite statement; a lifecycle row (`confirmed`, `active`) counts at a strict majority, one voice per `iss`. Holders come from the bundle the row names, never from the statement. A statement under a key the roster does not hold, or a lifecycle row naming a bundle not held, waits (`HaltReading::Waiting`) and is never refused, so a node that lacks a holder's newer key does not drop that holder's halt.
-- **Latch (Verify, `accord_halt_latch::HaltLatch`)**: only rows the reader verified reach it (`apply_forward`). The fuse is elapsed time on a monotonic clock (`MonotonicReading`, the host's `FuseMeter`), not a wall-clock deadline: a boot change or a lower reading adds nothing (`FuseSignal::MonotonicRegressed`), so setting the wall clock forward does not lapse a halt, and a lost or rolled-back latch extends a halt. A receipt instant that is not known reads as within `valid_until`, so the halt fires.
+- **Latch (Verify, `accord_halt_latch::HaltLatch`)**: only rows the reader verified reach it (`apply_forward`). The fuse is elapsed time on a monotonic clock (`MonotonicReading`, the host's `FuseMeter`), not a wall-clock deadline: a boot change or a lower reading adds nothing (`FuseSignal::MonotonicRegressed`), so setting the wall clock forward does not lapse a halt, and a lost or rolled-back latch extends a halt. The latch keeps every halt with its own counted time and the fuse in force when it latched, so a second halt that arrives while one stands is a halt of its own: resuming a stolen pre-signed halt leaves a real halt that arrived behind it standing. A confirmation or a resumption that arrives before the halt it names is kept and takes effect when that halt arrives, and a row applied again changes nothing, after a lapse and after a resumption too. So a node's state does not depend on the order in which it came to hold the rows, and a host may apply every row it holds again. Through 27.3.0 the latch kept one halt: a second was dropped, and so was a confirmation that arrived before its halt.
 - **Outside Verify**: persisting the latch and feeding it readings (the caller's), dedup of `invocation_id` / `nonce` (the store's), delivering the rows to every node (CIRISEdge, CIRISPersist), and the act gate that reads the latch before every effectful act (CIRISAgent).
 
 **Cost-asymmetry argument**. A false halt costs one holder's hardware token (physical touch) and buys at most one fuse of paused agents, which a majority can end earlier. Suppressing a real halt needs control of a node's row delivery; the reader and latch do not turn a missing key or an unset clock into a dropped halt.
@@ -939,7 +939,9 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Known weaknesses**:
 - Delivery is not Verify's: a node that never receives the row never halts.
-- The latch is the caller's to persist; Verify cannot see a host that drops it.
+- The latch is the caller's to persist; Verify cannot see a host that drops it. A host that held a halt behind another under the earlier latch must apply its held accord rows again when it takes the new one.
+- A node that holds an earlier halt row pauses its agents for up to one fuse when it takes the new latch, unless it holds a counted resumption that names that row: the earlier latch kept no record of a halt that lapsed, and pausing is the safe side.
+- Halts admitted together run one fuse and not their sum, and a holder who publishes a new halt after each lapse buys a fuse each time, as one holder always could.
 - The pause is enforced only where the agent's act gate reads the latch.
 
 **Status**. **Impl** in Verify (reader, latch, monotonic fuse); delivery and enforcement are the other repositories' (CIRISEdge, CIRISPersist, CIRISAgent).
