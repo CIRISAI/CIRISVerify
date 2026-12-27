@@ -284,30 +284,44 @@ impl SoftwareSecureBlobStorage {
         Ok(())
     }
 
-    /// Generate and store a random master key.
+    /// Generate and store a random master key, where none is stored.
     ///
     /// The master key is stored in a special file and used to derive
-    /// per-blob encryption keys.
+    /// per-blob encryption keys. Where a master key file is already there,
+    /// that key is loaded and none is stored: a stored master key is never
+    /// replaced, since every blob under it would be lost, and of several
+    /// callers that find none, one stores its key and the others load it.
     pub fn init_with_random_key(&self) -> Result<(), KeyringError> {
         let mut master_key = [0u8; 32];
         crate::mint_key_material(&mut master_key, "a software blob master key")?;
 
         // Store the master key (this is the weak point for software-only mode)
-        // The file is created readable by its owner alone (Unix) and put in
-        // place by a rename: at no moment do other users read the key.
+        // The file is created readable by its owner alone (Unix) and appears
+        // whole: at no moment do other users read the key.
         let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
-        durable::write_private(&master_key_path, &master_key).map_err(|e| {
+        let created = durable::create_private(&master_key_path, &master_key).map_err(|e| {
             KeyringError::StorageFailed {
                 reason: format!("Failed to write master key: {}", e),
             }
-        })?;
-
-        self.init_with_master_key(&master_key)?;
+        });
+        let stored = match created {
+            Ok(durable::Created::New) => self.init_with_master_key(&master_key),
+            // Another caller's master key is the file: load it.
+            Ok(durable::Created::Existing) => match self.try_load_master_key() {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(KeyringError::StorageFailed {
+                    reason: "the master key file appeared and is gone".into(),
+                }),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
 
         // Zero the local copy
         master_key.iter_mut().for_each(|b| *b = 0);
+        stored?;
 
-        tracing::info!("Generated and stored random master key");
+        tracing::info!("Master key ready");
         Ok(())
     }
 
@@ -1133,6 +1147,130 @@ mod tests {
             .collect();
         v.sort();
         v
+    }
+
+    /// Storages opened at once on a fresh directory end with one master key:
+    /// one stores it and the others load it, so a blob one of them stores is
+    /// read by all. A caller left with a master key the file does not hold
+    /// would lose every blob it stored.
+    #[test]
+    fn storages_opened_at_once_share_one_master_key() {
+        const CALLERS: usize = 10;
+        let dir = TempDir::new().unwrap();
+        let start = std::sync::Barrier::new(CALLERS);
+        std::thread::scope(|s| {
+            for i in 0..CALLERS {
+                let (dir, start) = (dir.path(), &start);
+                s.spawn(move || {
+                    let storage = SoftwareSecureBlobStorage::new("shared", dir).unwrap();
+                    start.wait();
+                    storage
+                        .store(&format!("blob-{i}"), &[u8::try_from(i).unwrap(); 16])
+                        .expect("every caller stores");
+                });
+            }
+        });
+        // One master key, and a storage opened afterwards reads every blob.
+        let masters = names(dir.path())
+            .into_iter()
+            .filter(|n| n.contains("master"))
+            .count();
+        assert_eq!(masters, 1);
+        let after = SoftwareSecureBlobStorage::new("shared", dir.path()).unwrap();
+        for i in 0..CALLERS {
+            assert_eq!(
+                after.load(&format!("blob-{i}")).unwrap(),
+                vec![u8::try_from(i).unwrap(); 16],
+                "blob-{i}"
+            );
+        }
+        assert!(names(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
+    }
+
+    /// The environment variables that turn
+    /// [`a_child_stores_the_blob_it_is_told_to`] into a storing process: the
+    /// storage directory, and the file whose appearance starts it.
+    const CHILD_DIR: &str = "CIRIS_STORAGE_TEST_CHILD_DIR";
+    const CHILD_GO: &str = "CIRIS_STORAGE_TEST_CHILD_GO";
+
+    /// A process of its own for
+    /// [`processes_started_at_once_share_one_master_key`]: it waits for the
+    /// start file, opens the storage and stores one blob under its process
+    /// id. Run on its own it does nothing.
+    #[test]
+    fn a_child_stores_the_blob_it_is_told_to() {
+        let (Some(dir), Some(go)) = (std::env::var_os(CHILD_DIR), std::env::var_os(CHILD_GO))
+        else {
+            return;
+        };
+        let go = PathBuf::from(go);
+        let waited = std::time::Instant::now();
+        while !go.exists() {
+            assert!(waited.elapsed().as_secs() < 30, "no start signal");
+            std::thread::yield_now();
+        }
+        let storage = SoftwareSecureBlobStorage::new("shared", PathBuf::from(dir)).unwrap();
+        let name = format!("blob-{}", std::process::id());
+        storage.store(&name, &[7u8; 16]).unwrap();
+        println!("CHILD stored {name}");
+    }
+
+    /// Programs that start on one fresh home in the same instant end with one
+    /// master key, and a blob each of them stored is read afterwards. Before,
+    /// each minted a master key of its own and one file held the last: the
+    /// others' blobs were unreadable after a restart.
+    #[test]
+    fn processes_started_at_once_share_one_master_key() {
+        const CHILDREN: usize = 6;
+        let dir = TempDir::new().unwrap();
+        let signal = TempDir::new().unwrap();
+        let go = signal.path().join("go");
+        let children: Vec<_> = (0..CHILDREN)
+            .map(|_| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "storage::tests::a_child_stores_the_blob_it_is_told_to",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
+                    .env(CHILD_DIR, dir.path())
+                    .env(CHILD_GO, &go)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        // Let every child reach its wait, then start them together.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::fs::write(&go, b"").unwrap();
+
+        let mut stored = vec![];
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "a child failed");
+            let text = String::from_utf8_lossy(&out.stdout);
+            let name = text
+                .lines()
+                .find_map(|l| l.split("CHILD stored ").nth(1))
+                .unwrap_or_else(|| panic!("a child said nothing: {text}"))
+                .trim()
+                .to_owned();
+            stored.push(name);
+        }
+        assert_eq!(stored.len(), CHILDREN);
+
+        let masters = names(dir.path())
+            .into_iter()
+            .filter(|n| n.contains("master"))
+            .count();
+        assert_eq!(masters, 1);
+        let after = SoftwareSecureBlobStorage::new("shared", dir.path()).unwrap();
+        for name in &stored {
+            assert_eq!(after.load(name).unwrap(), vec![7u8; 16], "{name}");
+        }
+        assert!(names(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
     }
 
     #[test]

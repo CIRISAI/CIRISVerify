@@ -93,7 +93,8 @@ impl PluginTpmSecureBlobStorage {
 
         let seal_path = storage_dir.join(format!("{alias}.tpmplugin_seal"));
         let superseded: Vec<super::SupersededLegacyKey> = Vec::new();
-        let master = if seal_path.exists() {
+        // The master the seal file holds.
+        let open_sealed = || -> Result<[u8; MASTER_SECRET_SIZE], KeyringError> {
             let sealed = std::fs::read(&seal_path).map_err(|e| KeyringError::StorageFailed {
                 reason: format!("read seal file: {e}"),
             })?;
@@ -109,13 +110,25 @@ impl PluginTpmSecureBlobStorage {
             }
             let mut m = [0u8; MASTER_SECRET_SIZE];
             m.copy_from_slice(&unsealed);
-            m
+            Ok(m)
+        };
+        let master = if seal_path.exists() {
+            open_sealed()?
         } else {
-            // Genesis: mint a FRESH TPM master.
+            // Genesis: mint a FRESH TPM master. Of several callers that find
+            // no seal file, one stores its master and the others unseal that
+            // one: a blob sealed under a master no file holds would be lost.
             let mut m = [0u8; MASTER_SECRET_SIZE];
             crate::mint_key_material(&mut m, "a TPM blob master secret")?;
             let sealed = plugin.seal(&m)?;
-            write_atomic(&seal_path, &sealed)?;
+            let created = super::durable::create_private(&seal_path, &sealed).map_err(|e| {
+                KeyringError::StorageFailed {
+                    reason: format!("write {}: {e}", seal_path.display()),
+                }
+            })?;
+            if created == super::durable::Created::Existing {
+                m = open_sealed()?;
+            }
 
             // No supersession here (CIRISVerify#311). This path runs only for
             // an alias with nothing on disk — `create_platform_storage` reopens

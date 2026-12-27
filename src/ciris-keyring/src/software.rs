@@ -161,64 +161,76 @@ impl SoftwareSigner {
 
         // Open the key that is there. A file that is present and cannot be
         // read as a key is never minted over: that would replace an identity
-        // with a new one on a read fault. Only absence mints.
-        let existing = match std::fs::read(&key_path) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                tracing::error!(alias = %alias, error = %e, "SoftwareSigner: key file unreadable");
-                return Err(KeyringError::StorageFailed {
-                    reason: format!("key file for '{alias}' is present and cannot be read: {e}"),
-                });
-            },
-        };
-        let signing_key = match existing {
-            Some(bytes) => {
-                let key = SigningKey::from_slice(&bytes[..]).map_err(|_| {
-                    tracing::error!(
+        // with a new one on a read fault. Only absence mints, and of several
+        // callers that find none, one mints: the others open its key
+        // (`durable::create_private`).
+        let mut signing_key = None;
+        for _ in 0..3 {
+            match std::fs::read(&key_path) {
+                Ok(bytes) => {
+                    let key = SigningKey::from_slice(&bytes[..]).map_err(|_| {
+                        tracing::error!(
+                            alias = %alias,
+                            len = bytes.len(),
+                            "SoftwareSigner: key file is not a P-256 key"
+                        );
+                        KeyringError::StorageFailed {
+                            reason: format!(
+                                "key file for '{alias}' is present and is not a P-256 key \
+                                 ({} bytes); it is not replaced",
+                                bytes.len()
+                            ),
+                        }
+                    })?;
+                    tracing::info!(
                         alias = %alias,
-                        len = bytes.len(),
-                        "SoftwareSigner: key file is not a P-256 key"
+                        key_path = ?key_path,
+                        "SoftwareSigner: loaded existing key from disk"
                     );
-                    KeyringError::StorageFailed {
+                    signing_key = Some(key);
+                    break;
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(e) => {
+                    tracing::error!(alias = %alias, error = %e, "SoftwareSigner: key file unreadable");
+                    return Err(KeyringError::StorageFailed {
                         reason: format!(
-                            "key file for '{alias}' is present and is not a P-256 key \
-                             ({} bytes); it is not replaced",
-                            bytes.len()
+                            "key file for '{alias}' is present and cannot be read: {e}"
                         ),
-                    }
-                })?;
-                tracing::info!(
-                    alias = %alias,
-                    key_path = ?key_path,
-                    "SoftwareSigner: loaded existing key from disk"
-                );
-                key
-            },
-            None => {
-                tracing::info!(
-                    alias = %alias,
-                    "SoftwareSigner: generating new ECDSA P-256 key"
-                );
-                let key = crate::mint_p256_signing_key()?;
+                    });
+                },
+            }
 
-                // Persist to disk, readable by its owner alone from creation.
-                let key_bytes = key.to_bytes();
-                crate::storage::durable::write_private(&key_path, &key_bytes).map_err(|e| {
+            tracing::info!(
+                alias = %alias,
+                "SoftwareSigner: generating new ECDSA P-256 key"
+            );
+            let key = crate::mint_p256_signing_key()?;
+
+            // Persist to disk, readable by its owner alone from creation, and
+            // only where no key file is there.
+            let key_bytes = key.to_bytes();
+            let created =
+                crate::storage::durable::create_private(&key_path, &key_bytes).map_err(|e| {
                     tracing::error!("Failed to write key file: {}", e);
                     KeyringError::StorageFailed {
                         reason: format!("Failed to write key file: {}", e),
                     }
                 })?;
-
+            if created == crate::storage::durable::Created::New {
                 tracing::info!(
                     alias = %alias,
                     key_path = ?key_path,
                     "SoftwareSigner: new key generated and saved to disk"
                 );
-                key
-            },
-        };
+                signing_key = Some(key);
+                break;
+            }
+            // Another caller's key is the file: open it.
+        }
+        let signing_key = signing_key.ok_or_else(|| KeyringError::StorageFailed {
+            reason: format!("key file for '{alias}' appears and disappears; no key was opened"),
+        })?;
 
         tracing::warn!(
             "SoftwareSigner: NO HARDWARE BINDING — limited to UNLICENSED_COMMUNITY tier"
@@ -2530,6 +2542,35 @@ mod tests {
         };
         assert!(matches!(err, KeyringError::StorageFailed { .. }), "{err}");
         assert_eq!(std::fs::read(&path).unwrap(), b"not a key");
+    }
+
+    /// Callers that open one alias at once in a fresh directory end with one
+    /// key: one mints it and the others open it. None fails, and none holds
+    /// a key the file does not.
+    #[test]
+    fn callers_at_once_mint_one_key() {
+        const CALLERS: usize = 12;
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(CALLERS);
+        let keys: Vec<Vec<u8>> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    let (dir, start) = (dir.path(), &start);
+                    s.spawn(move || {
+                        start.wait();
+                        let signer =
+                            SoftwareSigner::new("shared", dir).expect("every caller opens");
+                        signer.signing_key.as_ref().unwrap().to_bytes().to_vec()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let on_disk = std::fs::read(dir.path().join("shared.p256.key")).unwrap();
+        for key in &keys {
+            assert_eq!(key, &on_disk, "every caller holds the key the file holds");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     /// A new key file is readable by its owner alone, and no temporary file
