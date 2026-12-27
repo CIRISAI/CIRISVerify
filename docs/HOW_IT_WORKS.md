@@ -63,7 +63,7 @@ CIRISVerify holds a hardware-bound Ed25519 signing key that **is** the agent's i
 
 - `Hardware { hardware_type, blob_path }` — HSM-protected. `blob_path`, when present (for example the TPM plugin signer's sealed key, `<alias>.tpmplugin_signer`), is informational; the file is useless without the HSM.
 - `SoftwareFile { path }` — software seed on disk. **This is the path ephemeral-storage heuristics must check.** A path under `/tmp`, `/var/cache`, or a container writable layer without a mounted volume means the identity churns every restart and the federation's longitudinal score (PoB §2.4 S-factor, 30-day decay window) cannot accumulate.
-- `SoftwareOsKeyring { backend, scope }` — secret-service / Keychain / DPAPI. `scope` distinguishes user-session-bound (disappears at logout) from system-scoped (survives reboot).
+- `SoftwareOsKeyring { backend, scope }` — an OS-managed keyring (secret-service / Keychain / DPAPI). `scope` distinguishes user-session-bound (disappears at logout) from system-scoped (survives reboot). No signer in this build reports it: Verify stores no key in such a keyring (`KeyringStorageSigner` holds its key in memory and reports `InMemory`).
 - `InMemory` — RAM-only by design. The signer has no persistent storage of its own; a higher-level wrapper provides persistence.
 
 Every CIRIS primitive that participates in PoB-style longitudinal scoring (agent, lens, persist, registry) should consult its signer's descriptor at boot and refuse to start if the storage looks ephemeral. Pattern (Python):
@@ -796,7 +796,7 @@ In a persist-bearing stack:
 
 1. Persist's `Engine::__init__` (v0.1.14+) holds a filesystem `flock` during keyring bootstrap. Generates-or-loads the key, populates persist's internal verify Engine, releases the flock.
 2. Higher layers (agent, lens) call persist's API for sign/attest/verify operations. They never construct their own verify Engine. There's no second instance to coordinate with.
-3. The OS keyring backend (TPM via `/dev/tpm0`, Apple `securityd`, Android Binder, Linux Secret Service) is the durable identity store. Persist's verify Engine reads/writes there.
+3. The store behind the signer (TPM via `/dev/tpm0`, Apple `securityd`, Android Binder, or the software tier's key files) is the durable identity store. Persist's verify Engine reads/writes there.
 
 In a verify-only stack:
 

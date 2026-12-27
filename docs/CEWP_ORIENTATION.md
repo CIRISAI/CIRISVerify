@@ -77,7 +77,7 @@ posture is the part that lands here:
 |---|---|---|
 | **client** | strict, trust depth 0 | mobile: Android Keystore / iOS Secure Enclave; desktop: `Ed25519SoftwareSigner` |
 | **proxy = L0 server** | strict, trust depth 0 | `SoftwareSigner` w/ seed file, optional TPM (user laptop) |
-| **server = L1** | trust depth 1 | TPM-backed (`KeyringStorageSigner`) — hosted-operator production posture |
+| **server = L1** | trust depth 1 | TPM-backed (`PluginTpmSigner`, through the runtime-loaded TPM plugin) — hosted-operator production posture |
 | (future) L2+ | trust depth 2+ | as L1 |
 
 The **authentication ≠ trust** invariant (CIRISVerify#28 / `MISSION.md`

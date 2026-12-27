@@ -1,16 +1,17 @@
-//! Integration with the `keyring` crate for cross-platform key storage.
+//! A signer over an entry of the `keyring` crate.
 //!
-//! This module bridges the standard keyring crate (OS keychains) with
-//! our HardwareSigner trait (signing operations).
+//! The `keyring` crate reaches an operating system's key store (the macOS
+//! Keychain, the Windows Credential Manager, the Linux Secret Service) only
+//! where one of its platform features is enabled. This crate enables none of
+//! them, so on every target the entry is `keyring`'s in-memory store: the
+//! key is held by the one [`KeyringStorageSigner`] that stored it, another
+//! signer of the same service and alias does not find it, and it is gone
+//! when that signer is dropped. No operating-system key store is reached and
+//! no D-Bus connection is opened.
 //!
-//! The keyring crate provides:
-//! - macOS Keychain
-//! - Windows Credential Manager
-//! - Linux Secret Service (via D-Bus)
-//!
-//! We extend it with:
-//! - Software-based signing using stored keys
-//! - Platform attestation (minimal, software-only)
+//! The platform factory returns no signer of this kind. A key that outlasts
+//! its process is held by the file-backed and hardware-backed signers and by
+//! the `SecureBlobStorage` tiers.
 
 #[cfg(feature = "keyring-storage")]
 use keyring::Entry;
@@ -19,35 +20,33 @@ use async_trait::async_trait;
 
 use crate::error::KeyringError;
 use crate::signer::{HardwareSigner, KeyGenConfig};
-use crate::types::{
-    ClassicalAlgorithm, HardwareType, KeyringScope, PlatformAttestation, StorageDescriptor,
-};
+use crate::types::{ClassicalAlgorithm, HardwareType, PlatformAttestation, StorageDescriptor};
 
-/// Keyring-backed signer that uses OS keychains for key storage
-/// and provides software-based signing.
+/// A P-256 signer whose key is held in an entry of the `keyring` crate and
+/// signed with in software.
 ///
-/// # Security Note
+/// # Where the key is
 ///
-/// While keys are stored in OS keychains (which may have hardware-backed storage),
-/// signing operations are performed in software. This means:
-/// - Keys are protected at rest by OS keychain security
-/// - Signing does NOT use hardware security modules
-/// - This is classified as SOFTWARE_ONLY for tier restrictions
+/// In memory. This crate enables none of the `keyring` crate's platform
+/// stores, so the entry is that crate's in-memory store on every target:
+/// the key is held by this signer alone, another signer of the same service
+/// and alias does not find it, and it does not outlast this signer.
+/// [`HardwareSigner::storage_descriptor`] reports
+/// [`StorageDescriptor::InMemory`], and the signer is `SoftwareOnly`.
 #[cfg(feature = "keyring-storage")]
 pub struct KeyringStorageSigner {
-    /// Keyring entry for key storage
+    /// The `keyring` entry that holds the key (in memory)
     entry: Entry,
-    /// Service name
-    service: String,
     /// Key identifier/alias
     alias: String,
-    /// Cached signing key (loaded from keyring)
+    /// Cached signing key (loaded from the entry)
     signing_key: Option<p256::ecdsa::SigningKey>,
 }
 
 #[cfg(feature = "keyring-storage")]
 impl KeyringStorageSigner {
-    /// Create a new signer backed by OS keychain.
+    /// Create a signer over the `keyring` entry of `service` and `alias`
+    /// (an in-memory entry of its own: see the type).
     ///
     /// # Arguments
     ///
@@ -67,13 +66,12 @@ impl KeyringStorageSigner {
 
         Ok(Self {
             entry,
-            service: service.to_string(),
             alias,
             signing_key: None,
         })
     }
 
-    /// Load an existing key from the keyring.
+    /// Load the key this signer's entry holds.
     pub fn load_key(&mut self) -> Result<(), KeyringError> {
         let key_bytes = self.entry.get_secret().map_err(|e| match e {
             keyring::Error::NoEntry => KeyringError::KeyNotFound {
@@ -94,7 +92,7 @@ impl KeyringStorageSigner {
         Ok(())
     }
 
-    /// Store a key in the keyring.
+    /// Store a key in this signer's entry.
     pub fn store_key(&self, key_bytes: &[u8]) -> Result<(), KeyringError> {
         self.entry
             .set_secret(key_bytes)
@@ -104,7 +102,7 @@ impl KeyringStorageSigner {
         Ok(())
     }
 
-    /// Generate a new key and store it in the keyring.
+    /// Generate a new key and store it in this signer's entry.
     pub fn generate_and_store(&mut self) -> Result<(), KeyringError> {
         let signing_key = crate::mint_p256_signing_key()?;
         let key_bytes = signing_key.to_bytes();
@@ -115,7 +113,7 @@ impl KeyringStorageSigner {
         Ok(())
     }
 
-    /// Delete the key from the keyring.
+    /// Delete the key from this signer's entry.
     pub fn delete_stored_key(&self) -> Result<(), KeyringError> {
         self.entry
             .delete_credential()
@@ -134,7 +132,7 @@ impl HardwareSigner for KeyringStorageSigner {
     }
 
     fn hardware_type(&self) -> HardwareType {
-        // Keyring storage uses OS-level storage but software signing
+        // The key is held in memory and signing is in software.
         HardwareType::SoftwareOnly
     }
 
@@ -166,15 +164,15 @@ impl HardwareSigner for KeyringStorageSigner {
     }
 
     async fn attestation(&self) -> Result<PlatformAttestation, KeyringError> {
-        // Keyring storage is software-only, so minimal attestation
+        // Software-only: the key is in memory (the `keyring` crate's
+        // in-memory entry), so the attestation says so.
         Ok(PlatformAttestation::Software(
             crate::types::SoftwareAttestation {
                 key_derivation: "random".into(),
-                storage: format!("keyring:{}", self.service),
-                security_warning:
-                    "SOFTWARE_ONLY: OS keyring provides storage-at-rest protection but \
-                              signing is software-based. Limited to UNLICENSED_COMMUNITY tier."
-                        .into(),
+                storage: "memory".into(),
+                security_warning: "SOFTWARE_ONLY: the key is held in memory and signing is \
+                                   software-based. Limited to UNLICENSED_COMMUNITY tier."
+                    .into(),
             },
         ))
     }
@@ -205,40 +203,17 @@ impl HardwareSigner for KeyringStorageSigner {
     }
 
     fn storage_descriptor(&self) -> StorageDescriptor {
-        // The `keyring` crate dispatches to the platform's native OS
-        // keyring at runtime: secret-service on Linux, Keychain on
-        // macOS, Credential Manager (DPAPI) on Windows. We report the
-        // backend by target_os so consumers can apply backend-specific
-        // ephemerality reasoning (a user-session secret-service entry
-        // disappears at logout; a Keychain "login" item likewise; only
-        // system-scoped entries survive reboot, and the keyring crate
-        // does not expose scope distinctly per entry).
-        //
-        // Scope is reported as Unknown: the underlying keyring crate
-        // does not surface user-vs-system scope on a per-entry basis.
-        // Consumers needing certainty must inspect the OS configuration
-        // independently (e.g., gnome-keyring vs system-scope SecretService
-        // collection on Linux).
-        let backend = if cfg!(target_os = "linux") {
-            "secret-service"
-        } else if cfg!(target_os = "macos") {
-            "keychain"
-        } else if cfg!(target_os = "windows") {
-            "dpapi"
-        } else {
-            "keyring"
-        };
-        StorageDescriptor::SoftwareOsKeyring {
-            backend: backend.to_string(),
-            scope: KeyringScope::Unknown,
-        }
+        // The entry is the `keyring` crate's in-memory store on every target
+        // (this crate enables none of its platform stores), so the key is
+        // held by this signer alone and reaches no operating-system key
+        // store.
+        StorageDescriptor::InMemory
     }
 }
 
-/// Create a signer that uses OS keychain for storage.
-///
-/// This provides OS-level secure storage (Keychain, Credential Manager, Secret Service)
-/// but uses software-based signing (not hardware-bound).
+/// Create a [`KeyringStorageSigner`] over the `keyring` entry of `service`
+/// and `alias`. Its key is held in memory by that signer alone and signing is
+/// in software: no operating-system key store is reached (see the type).
 #[cfg(feature = "keyring-storage")]
 pub fn create_keyring_signer(
     service: &str,
@@ -258,12 +233,30 @@ mod tests {
 
     #[tokio::test]
     async fn test_keyring_signer_creation() {
-        // This test requires keyring access which may not be available in CI
-        let result = KeyringStorageSigner::new("ciris-test", "test-key");
-        // Don't assert success - keyring may not be available
-        if let Ok(signer) = result {
-            assert_eq!(signer.algorithm(), ClassicalAlgorithm::EcdsaP256);
-            assert_eq!(signer.hardware_type(), HardwareType::SoftwareOnly);
+        let signer = KeyringStorageSigner::new("ciris-test", "test-key").unwrap();
+        assert_eq!(signer.algorithm(), ClassicalAlgorithm::EcdsaP256);
+        assert_eq!(signer.hardware_type(), HardwareType::SoftwareOnly);
+    }
+
+    /// The key is held by the signer that stored it and by nothing else: a
+    /// second signer of the same service and alias finds none, and the
+    /// descriptor and the attestation say the key is in memory.
+    #[tokio::test]
+    async fn the_key_is_held_in_memory_by_the_one_signer() {
+        let mut first = KeyringStorageSigner::new("ciris-test", "held-in-memory").unwrap();
+        first.generate_and_store().unwrap();
+        assert!(first.key_exists("held-in-memory").await.unwrap());
+        assert_eq!(first.storage_descriptor(), StorageDescriptor::InMemory);
+        match first.attestation().await.unwrap() {
+            PlatformAttestation::Software(a) => assert_eq!(a.storage, "memory"),
+            other => panic!("expected a software attestation, got {other:?}"),
         }
+
+        let mut second = KeyringStorageSigner::new("ciris-test", "held-in-memory").unwrap();
+        assert!(!second.key_exists("held-in-memory").await.unwrap());
+        assert!(matches!(
+            second.load_key(),
+            Err(KeyringError::KeyNotFound { .. })
+        ));
     }
 }

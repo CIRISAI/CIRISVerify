@@ -6,13 +6,15 @@ This document tracks our relationship with the Veilid project and documents dive
 
 | Component | Upstream | Version | Status |
 |-----------|----------|---------|--------|
-| `keyring` crate | [crates.io/keyring](https://crates.io/crates/keyring) | 3.6 | In use |
+| `keyring` crate | [crates.io/keyring](https://crates.io/crates/keyring) | 3.6 | Linked with no platform store enabled |
 | CryptoKind pattern | veilid-core/src/crypto | TBD | Pattern adopted |
 | async patterns (tokio) | veilid-core | TBD | Compatible |
 
-**Note**: We use the standard `keyring` crate from crates.io for OS keychain integration instead of
-Veilid's keyring-manager. This provides cross-platform key storage (macOS Keychain, Windows
-Credential Manager, Linux Secret Service) with a stable, public API.
+**Note**: `ciris-keyring` depends on the standard `keyring` crate from crates.io instead of Veilid's
+keyring-manager, and enables none of its platform features, so the crate's in-memory store is the
+one in use on every target: `KeyringStorageSigner` holds its key in memory and reaches no macOS
+Keychain, Windows Credential Manager or Linux Secret Service. Keys that outlast a process are held
+by the file-backed and hardware-backed signers and the `SecureBlobStorage` tiers.
 
 ## Design Patterns Adopted from Veilid
 
