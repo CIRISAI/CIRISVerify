@@ -156,7 +156,7 @@ pub(crate) fn create_private(path: &Path, data: &[u8]) -> io::Result<Created> {
             Ok(()) => Ok(Created::New),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Created::Existing),
             Err(_) if path.symlink_metadata().is_ok() => Ok(Created::Existing),
-            Err(_) => rename(&temp, path).map(|()| Created::New),
+            Err(_) => rename_private(&temp, path).map(|()| Created::New),
         }
     };
     let out = steps();
@@ -170,7 +170,8 @@ pub(crate) fn create_private(path: &Path, data: &[u8]) -> io::Result<Created> {
 ///
 /// The temporary file is this call's own and is created with mode 0600 on
 /// Unix, so the bytes are at no moment readable by another user, and the
-/// rename leaves either the old file or the new one. The file is flushed
+/// rename leaves either the old file or the new one. Writers of one path at
+/// once each succeed, and the file holds one writer's bytes whole. The file is flushed
 /// where the system allows it; a refused flush is not an error here (callers
 /// that need the bytes stable use [`write`]).
 ///
@@ -183,11 +184,39 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
         file.write_all(data)?;
         let _ = flush(&file);
         drop(file);
-        rename(&temp, path)
+        rename_private(&temp, path)
     };
     steps().inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
     })
+}
+
+/// Rename `from` over `to` for a private write, which promises no flush.
+///
+/// On Windows a rename onto a name that another writer is replacing in the
+/// same instant is refused, "access is denied", though nothing is wrong with
+/// either file. It is tried again for up to about half a second, so writers
+/// of one path take their turn and none fails for the other's sake. A refusal
+/// that lasts is returned.
+fn rename_private(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        const TRIES: u32 = 250;
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(from, to) {
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < TRIES => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                },
+                other => return other,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(from, to)
+    }
 }
 
 fn write_steps(temp: &Path, path: &Path, dir: &Path, data: &[u8]) -> Result<(), Halt> {
@@ -609,7 +638,15 @@ mod tests {
                     start.wait();
                     for _ in 0..25 {
                         write_private(path, &[i; 4096]).unwrap();
-                        let seen = std::fs::read(path).unwrap();
+                        let seen = match std::fs::read(path) {
+                            Ok(seen) => seen,
+                            // Windows can refuse to open a name in the
+                            // instant it is replaced; the write is what
+                            // this test is about.
+                            #[cfg(windows)]
+                            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => continue,
+                            Err(e) => panic!("read: {e}"),
+                        };
                         assert_eq!(seen.len(), 4096, "a reader sees a whole file");
                         assert!(seen.iter().all(|b| *b == seen[0]), "of one writer");
                     }
@@ -617,6 +654,22 @@ mod tests {
             }
         });
         assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+    }
+
+    /// A private write that cannot land fails with the system's error, leaves
+    /// no temporary file, and leaves what is under the name as it was. On
+    /// Windows this goes through every retry of the rename.
+    #[test]
+    fn a_private_write_that_cannot_land_leaves_no_temporary_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // A name that cannot be replaced by a file: a directory that is not empty.
+        let path = dir.path().join("a.blob");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("kept"), b"kept").unwrap();
+
+        assert!(write_private(&path, b"new").is_err());
+        assert_eq!(temporary_files(dir.path()), Vec::<String>::new());
+        assert_eq!(std::fs::read(path.join("kept")).unwrap(), b"kept");
     }
 
     /// The name of the environment variable that turns
