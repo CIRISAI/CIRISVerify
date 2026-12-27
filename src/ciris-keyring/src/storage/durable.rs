@@ -90,6 +90,31 @@ pub(crate) fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     }
 }
 
+/// Write a secret file that only its owner can read, by a temporary file and
+/// a rename, without the promise of [`write`].
+///
+/// The temporary file is created with mode 0600 on Unix, so the bytes are at
+/// no moment readable by another user, and the rename leaves either the old
+/// file or the new one. The file is flushed where the system allows it; a
+/// refused flush is not an error here (callers that need the bytes stable use
+/// [`write`]).
+///
+/// # Errors
+/// The I/O error of the step that failed. The temporary file is removed.
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
+    let temp = temp_path(path)?;
+    let steps = || -> io::Result<()> {
+        let mut file = create_temp(&temp)?;
+        file.write_all(data)?;
+        let _ = flush(&file);
+        drop(file);
+        rename(&temp, path)
+    };
+    steps().inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
+}
+
 fn write_steps(temp: &Path, path: &Path, dir: &Path, data: &[u8]) -> Result<(), Halt> {
     fault::point(fault::Point::Create, None)?;
     let mut file = create_temp(temp).map_err(Halt::Failed)?;

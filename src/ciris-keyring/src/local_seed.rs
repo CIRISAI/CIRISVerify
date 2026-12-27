@@ -1,5 +1,5 @@
-//! Single-call local signing-identity seed loader (CIRISVerify#20 v2.1.0;
-//! renamed from `steward_seed` in v2.4.0 — see "Naming" below).
+//! Single-call local signing-identity seed loader (CIRISVerify#20; see
+//! "Naming" below).
 //!
 //! Returns `(Arc<dyn HardwareSigner>, Option<Arc<dyn PqcSigner>>)` from
 //! filesystem seed files in one shot. Federation consumers (CIRISEdge,
@@ -14,20 +14,13 @@
 //! `MlDsa65SoftwareSigner::from_seed_file` for PQC. This module is the
 //! glue.
 //!
-//! ## Naming (v2.4.0)
+//! ## Naming
 //!
-//! v2.1.0 shipped this as `load_steward_seed` / `StewardSeedConfig` —
-//! incorrect vocabulary. **"Steward"** in CIRIS means a bootstrap-trusted
-//! root identity (the entries in `bootstrap_stewards.json`, e.g. the
-//! CIRISRegistry primary signing key). What this loader actually loads
-//! is a deployment's *local* signing identity (persist's signer, edge's
-//! signer, an agent's signer) — keys the deployment owns and signs its
-//! own work with, not the trust anchor it was born knowing about.
-//!
-//! v2.4.0 renames to `load_local_seed` / `LocalSeedConfig` to match
-//! CIRISPersist v1.5.1 + CIRISEdge `LocalSigner` vocabulary. The
-//! `steward_seed` module survives one minor cycle as deprecated
-//! re-exports; removal in v2.5.0.
+//! `load_local_seed` / `LocalSeedConfig` load a deployment's *local*
+//! signing identity (persist's signer, edge's signer, an agent's signer):
+//! keys the deployment owns and signs its own work with, not a trust
+//! anchor. The names match CIRISPersist's and CIRISEdge's `LocalSigner`
+//! vocabulary.
 //!
 //! ## Config shape
 //!

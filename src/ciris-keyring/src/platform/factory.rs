@@ -1,8 +1,9 @@
 //! Platform detection and signer factory.
 //!
 //! Automatically detects the best available hardware security module
-//! and creates an appropriate signer. Falls back gracefully to software
-//! signing when hardware is unavailable.
+//! and creates an appropriate signer. Selects a software signer when no
+//! hardware signer is available; a key that exists in hardware and does
+//! not open is returned as an error.
 
 #[cfg(feature = "fs")]
 use crate::error::KeyringError;
@@ -260,10 +261,32 @@ pub fn create_hardware_signer(
                 log_storage_descriptor(boxed.as_ref());
                 return Ok(boxed);
             },
-            Err(e) => {
+            // No plugin, no TPM or no signer path: select another signer.
+            Err(e @ KeyringError::NotSupported { .. }) => {
                 tracing::debug!(
                     error = %e,
                     "TPM plugin signer unavailable, continuing signer selection"
+                );
+            },
+            // The TPM is there and the key for this alias lives in it, and it
+            // did not open. Selecting another signer would mint a second
+            // identity over a fault that may pass, so the fault is returned.
+            Err(e)
+                if super::tpm_plugin_signer::PluginTpmSigner::key_exists(
+                    alias,
+                    &default_key_dir(),
+                ) =>
+            {
+                tracing::error!(
+                    error = %e,
+                    "the TPM signing key for this alias did not open; no other signer is selected"
+                );
+                return Err(e);
+            },
+            Err(e) => {
+                tracing::debug!(
+                    error = %e,
+                    "TPM plugin signer could not mint, continuing signer selection"
                 );
             },
         }

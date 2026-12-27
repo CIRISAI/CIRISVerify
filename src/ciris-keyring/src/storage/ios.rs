@@ -76,10 +76,8 @@ pub struct SecureEnclaveSecureBlobStorage {
     wrapper_key_tag: String,
     /// Whether the wrapper key is in Secure Enclave (true) or keychain (false)
     is_secure_enclave: bool,
-    /// Prior-install key material this storage superseded at genesis, if any
-    /// (CIRISVerify#292 ask 4). Surfaced rather than discarded: the keyring
-    /// cannot know whether an archived artifact is a registered federation key,
-    /// but the host can.
+    /// Prior-install key material this storage superseded at genesis
+    /// (CIRISVerify#292 ask 4). Always empty: this storage archives nothing.
     superseded: Vec<crate::storage::SupersededLegacyKey>,
 }
 
@@ -579,12 +577,11 @@ impl SecureEnclaveSecureBlobStorage {
     }
 
     /// Prior-install key material this storage superseded at genesis
-    /// (CIRISVerify#292 ask 4). Empty in the normal case, and empty whenever the
-    /// wrapper key fell back to the keychain — a fallback supersedes nothing.
+    /// (CIRISVerify#292 ask 4). Always empty: this storage archives nothing.
     ///
-    /// A host that maintains a key registry SHOULD check these paths against it:
-    /// an archived artifact may be a **registered** federation key, and the
-    /// keyring has no way to know. The pre-17.0.0 log line asserted the opposite.
+    /// A host that maintains a key registry SHOULD check any paths listed here
+    /// against it: an archived artifact may be a **registered** federation key,
+    /// and the keyring has no way to know.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     #[must_use]
     pub fn superseded_legacy_keys(&self) -> &[crate::storage::SupersededLegacyKey] {

@@ -293,18 +293,14 @@ impl SoftwareSecureBlobStorage {
         crate::mint_key_material(&mut master_key, "a software blob master key")?;
 
         // Store the master key (this is the weak point for software-only mode)
+        // The file is created readable by its owner alone (Unix) and put in
+        // place by a rename: at no moment do other users read the key.
         let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
-        std::fs::write(&master_key_path, master_key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to write master key: {}", e),
+        durable::write_private(&master_key_path, &master_key).map_err(|e| {
+            KeyringError::StorageFailed {
+                reason: format!("Failed to write master key: {}", e),
+            }
         })?;
-
-        // Set restrictive permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o600);
-            let _ = std::fs::set_permissions(&master_key_path, perms);
-        }
 
         self.init_with_master_key(&master_key)?;
 
@@ -478,22 +474,10 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
 
         let path = self.blob_path(key_id);
 
-        // Write atomically
-        let temp_path = path.with_extension("blob.tmp");
-        std::fs::write(&temp_path, &encrypted).map_err(|e| KeyringError::StorageFailed {
+        // Written to a temporary file its owner alone can read, then renamed.
+        durable::write_private(&path, &encrypted).map_err(|e| KeyringError::StorageFailed {
             reason: format!("Failed to write blob: {}", e),
         })?;
-        std::fs::rename(&temp_path, &path).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to rename blob: {}", e),
-        })?;
-
-        // Set restrictive permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o600);
-            let _ = std::fs::set_permissions(&path, perms);
-        }
 
         tracing::debug!(key_id = %key_id, path = ?path, "Stored encrypted blob");
         Ok(())
@@ -601,9 +585,10 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
 // Legacy-key supersession notice (CIRISVerify#141/#145)
 // =============================================================================
 
-/// A legacy at-rest key artifact that was archived because a higher-tier backend
-/// minted a fresh master for the same alias (storage-backend drift between
-/// installs). Non-destructive: the file is renamed, never deleted.
+/// A legacy at-rest key artifact that [`archive_superseded_legacy_keys`]
+/// archived after a higher-tier backend minted a fresh master for the same
+/// alias. Non-destructive: the file is renamed, never deleted. No storage
+/// constructor calls that function, so the storages' lists are empty.
 #[derive(Debug, Clone)]
 #[cfg(feature = "fs")]
 pub struct SupersededLegacyKey {

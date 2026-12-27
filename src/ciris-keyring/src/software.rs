@@ -119,7 +119,10 @@ impl SoftwareSigner {
 
     /// Create a new software signer with persistent storage.
     ///
-    /// Loads existing key from disk or generates and saves a new one.
+    /// Opens the key file of `alias` in `key_dir`, or mints a key and saves
+    /// it where no file is there. A file that is present and unreadable, or
+    /// that is not a P-256 key, is an error and is left as it is: only
+    /// absence mints.
     ///
     /// # Arguments
     ///
@@ -128,7 +131,9 @@ impl SoftwareSigner {
     ///
     /// # Errors
     ///
-    /// Returns error if key generation or file I/O fails.
+    /// [`KeyringError::StorageFailed`] when the key file is present and is
+    /// not a readable key, or when the directory or a new key file cannot be
+    /// written; [`KeyringError::KeyGenerationFailed`] when minting fails.
     #[cfg(feature = "fs")]
     pub fn new(
         alias: impl Into<String>,
@@ -154,52 +159,42 @@ impl SoftwareSigner {
             })?;
         }
 
-        // Try to load existing key
-        let signing_key = if key_path.exists() {
-            match std::fs::read(&key_path) {
-                Ok(bytes) if bytes.len() == 32 => match SigningKey::from_slice(&bytes[..]) {
-                    Ok(key) => {
-                        tracing::info!(
-                            alias = %alias,
-                            key_path = ?key_path,
-                            "SoftwareSigner: loaded existing key from disk"
-                        );
-                        Some(key)
-                    },
-                    Err(e) => {
-                        tracing::warn!(
-                            alias = %alias,
-                            error = %e,
-                            "SoftwareSigner: failed to parse key file, generating new key"
-                        );
-                        None
-                    },
-                },
-                Ok(bytes) => {
-                    tracing::warn!(
-                        alias = %alias,
-                        expected = 32,
-                        actual = bytes.len(),
-                        "SoftwareSigner: invalid key file size, generating new key"
-                    );
-                    None
-                },
-                Err(e) => {
-                    tracing::warn!(
-                        alias = %alias,
-                        error = %e,
-                        "SoftwareSigner: failed to read key file, generating new key"
-                    );
-                    None
-                },
-            }
-        } else {
-            None
+        // Open the key that is there. A file that is present and cannot be
+        // read as a key is never minted over: that would replace an identity
+        // with a new one on a read fault. Only absence mints.
+        let existing = match std::fs::read(&key_path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                tracing::error!(alias = %alias, error = %e, "SoftwareSigner: key file unreadable");
+                return Err(KeyringError::StorageFailed {
+                    reason: format!("key file for '{alias}' is present and cannot be read: {e}"),
+                });
+            },
         };
-
-        // Generate new key if needed
-        let signing_key = match signing_key {
-            Some(key) => key,
+        let signing_key = match existing {
+            Some(bytes) => {
+                let key = SigningKey::from_slice(&bytes[..]).map_err(|_| {
+                    tracing::error!(
+                        alias = %alias,
+                        len = bytes.len(),
+                        "SoftwareSigner: key file is not a P-256 key"
+                    );
+                    KeyringError::StorageFailed {
+                        reason: format!(
+                            "key file for '{alias}' is present and is not a P-256 key \
+                             ({} bytes); it is not replaced",
+                            bytes.len()
+                        ),
+                    }
+                })?;
+                tracing::info!(
+                    alias = %alias,
+                    key_path = ?key_path,
+                    "SoftwareSigner: loaded existing key from disk"
+                );
+                key
+            },
             None => {
                 tracing::info!(
                     alias = %alias,
@@ -207,24 +202,14 @@ impl SoftwareSigner {
                 );
                 let key = crate::mint_p256_signing_key()?;
 
-                // Persist to disk
+                // Persist to disk, readable by its owner alone from creation.
                 let key_bytes = key.to_bytes();
-                std::fs::write(&key_path, &*key_bytes).map_err(|e| {
+                crate::storage::durable::write_private(&key_path, &key_bytes).map_err(|e| {
                     tracing::error!("Failed to write key file: {}", e);
                     KeyringError::StorageFailed {
                         reason: format!("Failed to write key file: {}", e),
                     }
                 })?;
-
-                // Set restrictive permissions on Unix
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let perms = std::fs::Permissions::from_mode(0o600);
-                    if let Err(e) = std::fs::set_permissions(&key_path, perms) {
-                        tracing::warn!("Failed to set key file permissions: {}", e);
-                    }
-                }
 
                 tracing::info!(
                     alias = %alias,
@@ -273,7 +258,7 @@ impl SoftwareSigner {
         if let Some(key_path) = &self.key_path {
             // Persist to disk
             let key_bytes = key.to_bytes();
-            std::fs::write(key_path, &*key_bytes).map_err(|e| {
+            crate::storage::durable::write_private(key_path, &key_bytes).map_err(|e| {
                 tracing::error!("Failed to write key file: {}", e);
                 KeyringError::StorageFailed {
                     reason: format!("Failed to write key file: {}", e),
@@ -514,7 +499,7 @@ pub struct Ed25519SoftwareSigner {
     signing_key: Option<Ed25519SigningKey>,
     alias: String,
     /// When set, indicates the real key is secured by a hardware key (AES-256-GCM
-    /// via Android Keystore, SE ECIES via Secure Enclave, or AES-256-GCM via TPM).
+    /// via Android Keystore, or SE ECIES via Secure Enclave).
     /// The software signer should NOT be used as a fallback.
     /// Format: "HARDWARE_SECURED:{fingerprint}" where fingerprint is first 8 chars of pubkey hex.
     hardware_key_marker: Option<String>,
@@ -643,8 +628,8 @@ impl Ed25519SoftwareSigner {
     /// Set hardware key marker to prevent software fallback.
     ///
     /// When set, this indicates the real key is secured by a hardware key
-    /// (AES-256-GCM via Android Keystore, SE ECIES via Secure Enclave, or
-    /// AES-256-GCM via TPM) and the software signer should NOT be used as a fallback.
+    /// (AES-256-GCM via Android Keystore, or SE ECIES via Secure Enclave) and the
+    /// software signer should NOT be used as a fallback.
     ///
     /// # Arguments
     /// * `fingerprint` - The public key fingerprint (first 8 chars of hex)
@@ -833,8 +818,7 @@ const HW_ACCESS_BACKOFF_MULTIPLIER: u64 = 2;
 ///   Android Keystore (hardware-backed). This provides hardware-level protection
 ///   for Ed25519 keys even though the Keystore doesn't support Ed25519 directly.
 /// - **iOS/macOS**: Keys are encrypted using ECIES with a Secure Enclave key.
-/// - **Linux/Windows with TPM**: Keys are encrypted with an AES-256-GCM key
-///   derived from a TPM signature, providing hardware binding.
+/// - **Linux/Windows**: No hardware wrapper; the key file is written as is.
 ///
 /// # Security Note
 ///
@@ -1604,7 +1588,7 @@ impl MutableEd25519Signer {
     ///
     /// This is used for agent signing keys when no portal key is available.
     /// The key will be:
-    /// - Secured by hardware (Android Keystore, Secure Enclave, TPM) if available
+    /// - Secured by hardware (Android Keystore, Secure Enclave) if available
     /// - Stored as software-only if no hardware is available
     ///
     /// If hardware is available, the hardware marker is set to prevent fallback.
@@ -2260,7 +2244,7 @@ impl MutableEd25519Signer {
     #[must_use]
     pub fn get_seed(&self) -> Option<[u8; 32]> {
         // Software path - get seed from inner signer
-        // The hardware wrappers (Android, iOS, TPM) all store the Ed25519 key
+        // The hardware wrappers (Android, iOS/macOS) store the Ed25519 key
         // encrypted, but the decrypted key is loaded into inner when accessed.
         let inner = self.inner.read().ok()?;
 
@@ -2532,6 +2516,35 @@ mod tests {
         let result = signer.generate_key(&config).await;
         assert!(matches!(result, Err(KeyringError::HardwareError { .. })));
         let _ = signer.delete_key_file(); // Cleanup
+    }
+
+    /// A key file that is present and is no key is refused and left alone.
+    #[test]
+    fn a_key_file_that_is_no_key_is_not_minted_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("damaged.p256.key");
+        std::fs::write(&path, b"not a key").unwrap();
+
+        let Err(err) = SoftwareSigner::new("damaged", dir.path()) else {
+            panic!("a damaged key file is refused");
+        };
+        assert!(matches!(err, KeyringError::StorageFailed { .. }), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"not a key");
+    }
+
+    /// A new key file is readable by its owner alone, and no temporary file
+    /// is left beside it.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_key_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let _signer = SoftwareSigner::new("fresh", dir.path()).expect("a fresh directory mints");
+        let path = dir.path().join("fresh.p256.key");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]
