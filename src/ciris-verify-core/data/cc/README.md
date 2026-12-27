@@ -2,11 +2,18 @@
 
 | File | CC source | CC commit | SHA-256 (LF) |
 |------|-----------|-----------|--------------|
-| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `c44b7c1` (v1.0-rc24) | `c57068365107dff30699657e9b5ca5e64ea47d5350779e5bc75d3a322eea4b70`; source model `9042a4ae7f1439f5f51c77370144916fa138ddf6634a02320df094e5a6882881` |
-| `namespace_registry.json` | `manifests/namespace_registry.json` | `c44b7c1` (v1.0-rc24) | `017f8e2b6eae27f4666264a1bd391eae2a785391b93d953a9a41b8977a809f2d` |
-| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `c44b7c1` (v1.0-rc24) | `fae0b1cd2c9576d8860cc1829c190543d31a5a19c10d2ec64f742b62bc4c02dd`; source model `9042a4ae7f1439f5f51c77370144916fa138ddf6634a02320df094e5a6882881` |
+| `family_authorship.json` | `manifests/family_authorship.json`, CC's canonical extract of the `authorship` and `second_signers` cells of `manifests/family_model.json` | `59a7f51` (rc25, a branch commit) | `592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46`; source model `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
+| `namespace_registry.json` | `manifests/namespace_registry.json` | `59a7f51` (rc25, a branch commit) | `c1351e24500eaa9bbc1a090efb6355fdf14e156ceae0d65d18d3ee11d0823e68` |
+| `family_blind.json` | the `blind` cell of every family of `manifests/family_model.json` (CC 2.6.1.10), cut by `scripts/revendor_cc.py` | `59a7f51` (rc25, a branch commit) | `94a18a8b5640a60f67ab2672da05d8daf2d6675bc9caf90ce0a19e7cb980cb31`; source model `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
 
-27.3.0 is vendored at the tag `v1.0-rc24`: tag object `5ef9b7a0fdbe316cefd51bfe010e381e6de2e08b` over commit
+27.4.0 is vendored at the rc25 branch commit `59a7f514c25bc8fcfbdc45207d535afac19125d4` (not a tag; CIRISConstitution
+had not tagged rc25). Over the rc24 tag no cell of the family model or the registry changes: the family model's
+`device_class` member of `identity:occurrence` becomes optional (required where the row states `cohort_scope` `self`
+and carries no `for_key_id`, and on a seat's binding a genesis bundle names; CC 3.3.7, CC 2.6.1.4), the payload CDDL
+follows it, the refusal table gains one row (`machine_key_under_person`, a detail of `kid_not_of_iss`), and its
+`p2:` / `p3:` line references move. The rules for an agent in several places (CC
+3.3.6, CC 2.6.1.7) are text, read by `edition2::keys`.
+27.3.0 was vendored at the tag `v1.0-rc24`: tag object `5ef9b7a0fdbe316cefd51bfe010e381e6de2e08b` over commit
 `c44b7c16fb0153c7462585fc3b3ae73b111bbe5a`. Over 5134916 it adds three families, `observation:result:{kind}`
 (CC 3.1.9.4), `duty_seat:end` and `ballot:moderator_decline` (CC 4.5.13); no cell of an earlier family changes.
 25.2.0 was vendored at the rc24 branch commit `5134916dc45f3a67ef26729ee7b65e3e6061a5a2` (not a tag), which adds CC
@@ -16,17 +23,17 @@ commit `ac10449b12a71c9614a77efb0e6a625106156c71`. The work was written against 
 had not yet tagged rc24); from 5ca89be to the tag only source digests and the refusal table's `p2:` line references
 moved. 23.15.0 vendored the tag `v1.0-rc23-pre15` (tag object `f54902798337826559bc1a4737edf36bbfb20410`
 over commit `ee06cae20819c987c6572300b9513c62e1f0941c`). The manifests this crate reads or pins, by SHA-256 at
-v1.0-rc24 (`tests/cc_pre11_rules.rs` pins the vendored ones):
+rc25 `59a7f51` (`tests/cc_pre11_rules.rs` pins the vendored ones):
 
 | CC file | SHA-256 |
 |---|---|
-| `manifests/family_model.json` | `9042a4ae7f1439f5f51c77370144916fa138ddf6634a02320df094e5a6882881` |
-| `manifests/namespace_registry.json` | `017f8e2b6eae27f4666264a1bd391eae2a785391b93d953a9a41b8977a809f2d` |
-| `manifests/family_authorship.json` | `c57068365107dff30699657e9b5ca5e64ea47d5350779e5bc75d3a322eea4b70` |
-| `manifests/family_payloads_v2.cddl` | `38d85b78fc64e3c43aab9fd57a3a973cbd404604dc3368f213a7bd6df5dc8446` |
-| `manifests/refusal_tokens.tsv` (409 rows) | `67cd0bcc6ce7fccdcbc3f4d6b704ca8754bd0cad998c07aba83f2aa2fdd7e5ba` |
-| `manifests/namespace_match_vectors.json` | `43c09e7bb24e4e58c777f263849a3da5da5c81675970591057884c885d5323e8` |
-| `manifests/family_select_vectors.json` | `b942987b08b50b7a6c111d79f832c53f89213b26e707beca027d63b2031b1f1a` |
+| `manifests/family_model.json` | `57b4998ed708dcdcea924931564fd75344a1c9aa7715dde53ee49a8754cc3f2c` |
+| `manifests/namespace_registry.json` | `c1351e24500eaa9bbc1a090efb6355fdf14e156ceae0d65d18d3ee11d0823e68` |
+| `manifests/family_authorship.json` | `592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46` |
+| `manifests/family_payloads_v2.cddl` | `dac81c59635a8c9baab8271f2163807c60dc8f4d1bd18502c6a3aa7e17b3deb2` |
+| `manifests/refusal_tokens.tsv` (410 rows) | `6c8c3617a97c760ddb4b009e67c60f0944b3e96539f3ddcbc70731e46b98956b` |
+| `manifests/namespace_match_vectors.json` | `8f68da6bde71b99c3d630aa0f206e866396a7e1b94b55df1cf4972e125e12041` |
+| `manifests/family_select_vectors.json` | `375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07` |
 | `constitution/constants.tsv` | `742bd39c6c5baeff768dfee1904c5b95f382f621b1eee683a7a5ce384b2218e7` |
 | `manifests/signed_object_v2.cddl` | `1cd1c2c66db80032553a570bf429149cadd6bc4a378e033e7450858ba2ae1b8e` |
 | `manifests/family_placement.tsv` | `4570d228a89db66bb980207f185a5c80a75b8a2101a688451d64af940ba7b336` |
@@ -40,9 +47,9 @@ check each token this reader names against its kind there. `further_prev_not_new
 `namespace_registry.json` is embedded by `src/namespace_match.rs` (`include_str!`), the
 port of CC's reference matcher `tools/cc_namespace_match.py`. Its replay vectors are
 vendored from the same commit at `tests/vectors/cc/namespace_match_vectors.json`
-(SHA-256 `43c09e7bb24e4e58c777f263849a3da5da5c81675970591057884c885d5323e8`, 1,437
+(SHA-256 `8f68da6bde71b99c3d630aa0f206e866396a7e1b94b55df1cf4972e125e12041`, 1,437
 vectors) and run by `tests/namespace_match_vectors.rs`, which also checks the registry
-digest above. The registry at v1.0-rc24 holds 202 families (it adds `observation:result:{kind}`, `duty_seat:end`
+digest above. The registry at rc25 59a7f51 holds 202 families, as at v1.0-rc24 (which adds `observation:result:{kind}`, `duty_seat:end`
 and `ballot:moderator_decline`); at rc24 5134916 it held 199 (CC 3.1.12 adds the four `study` families);
 at v1.0-rc24-pre1 (ac10449) it held 195 (rc24 adds
 `provenance:file_manifest:{target}`); at v1.0-rc23-pre15 (ee06cae) it held 194 (pre14 added
@@ -66,13 +73,13 @@ evaluated by `edition2::family::select`, the port of CC's reference evaluator
 family by `namespace_match::bind_leaf`) and the caller's `SelectContext`. CC's replay
 vectors `manifests/family_select_vectors.json` (288 vectors) are vendored at
 `tests/vectors/cc/family_select_vectors.json` (SHA-256
-`b942987b08b50b7a6c111d79f832c53f89213b26e707beca027d63b2031b1f1a`) and run by
+`375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07`) and run by
 `tests/family_select_vectors.rs`, which pins both digests, the commit and the source
 model digest. The `count` cells those vectors also exercise are not in CC's extract:
 `tests/vectors/cc/family_count_cells.json` carries the count cells written as arms, cut
 from the same model (test-only; not embedded):
 
-    git -C ../CIRISConstitution show v1.0-rc24:manifests/family_model.json > /tmp/fm.json
+    git -C ../CIRISConstitution show 59a7f514:manifests/family_model.json > /tmp/fm.json
     python3 -I -c 'import hashlib,json,sys; raw=open(sys.argv[1],"rb").read(); m=json.loads(raw); print(json.dumps({"_meta":{"source":"manifests/family_model.json","source_sha256":hashlib.sha256(raw).hexdigest(),"cells":"count"},"families":{r["family"]:{"value":r["count"].get("value"),"source":r["count"].get("source"),"arms":[{"when":a["when"],"doors":a["doors"]} for a in r["count"]["arms"]]} for r in m["rows"] if r["count"].get("arms")}},indent=1,sort_keys=True))' /tmp/fm.json > family_count_cells.json
 
 To refresh the family files: `git -C ../CIRISConstitution show <commit>:manifests/family_authorship.json`

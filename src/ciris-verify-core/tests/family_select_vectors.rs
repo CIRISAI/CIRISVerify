@@ -1,5 +1,5 @@
 //! Replay CIRISConstitution's `manifests/family_select_vectors.json`
-//! (v1.0-rc24, c44b7c1) against verify's port of the reference selector evaluator
+//! (rc25, 59a7f51) against verify's port of the reference selector evaluator
 //! (`edition2::family::select`, from `tools/cc_family_select.py`).
 //!
 //! For each vector: bind the leaf of `dimension` under `family` (null: the leaf
@@ -26,9 +26,9 @@ use std::collections::BTreeMap;
 const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
-/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc24, c44b7c1).
-const VECTORS_SHA256: &str = "b942987b08b50b7a6c111d79f832c53f89213b26e707beca027d63b2031b1f1a";
-/// CC ships 288 vectors at v1.0-rc24.
+/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC rc25, 59a7f51).
+const VECTORS_SHA256: &str = "375a62ff24b43820e4a11687ebdf167f68fab1ec9ead1e57e5a5cadb0277be07";
+/// CC ships 288 vectors at rc25 (59a7f51).
 const VECTOR_COUNT: usize = 288;
 
 fn lf(s: &str) -> String {
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "c44b7c1");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "59a7f51");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "c57068365107dff30699657e9b5ca5e64ea47d5350779e5bc75d3a322eea4b70"
+        "592197eb52677f90cb9821fde24fbf78563ac55d1742edf4dbd52532c1d06e46"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.
@@ -128,7 +128,7 @@ fn vendored_files_are_the_pinned_ones() {
     assert_eq!(extract["_meta"]["source_sha256"], FAMILY_MODEL_SHA256);
     assert_eq!(vectors["_meta"]["family_model_sha256"], FAMILY_MODEL_SHA256);
     assert_eq!(counts["_meta"]["source_sha256"], FAMILY_MODEL_SHA256);
-    assert_eq!(extract["_meta"]["cc_version"], "1.0-rc24");
+    assert_eq!(extract["_meta"]["cc_version"], "1.0-rc25");
 }
 
 #[test]

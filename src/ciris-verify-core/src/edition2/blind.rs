@@ -20,7 +20,7 @@ use super::{Invalid, Value};
 pub const FAMILY_BLIND_JSON: &str = include_str!("../../data/cc/family_blind.json");
 /// SHA-256 (lowercase hex) of the vendored blind cells, LF line endings.
 pub const FAMILY_BLIND_SHA256: &str =
-    "fae0b1cd2c9576d8860cc1829c190543d31a5a19c10d2ec64f742b62bc4c02dd";
+    "94a18a8b5640a60f67ab2672da05d8daf2d6675bc9caf90ce0a19e7cb980cb31";
 /// The refusal token of a row that carries clear a member its family blinds.
 pub const BLIND_MEMBER_SEALED: &str = "blind_member_sealed";
 
