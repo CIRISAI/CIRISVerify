@@ -272,8 +272,9 @@ aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
 
 **When a stream may be opened.**
 
-- An end says that it reads streams only on a link it holds attributed (see [Confirmation and authentication](#confirmation-and-authentication)). A node opens a stream only on a link it holds attributed itself, and only to an end that has said so on that link. So no stream is on its way before both ends hold the link attributed.
-- A receiver refuses, unread, a stream on a link it does not hold attributed. The link stays open, as it does for a frame of a plane the link may not carry yet.
+- A node says that it reads streams only on a link it holds attributed (see [Confirmation and authentication](#confirmation-and-authentication)). What it said holds for the links between the two nodes for as long as a link it was said on is open; how it is said is the protocol's above this one.
+- A node opens a stream only on a link it holds attributed itself, and only to a node that has said so. A node that has said nothing accepts every stream and reads none where its carrier is older than this seal, and the carrier reports no error.
+- A receiver refuses, unread, a stream on a link it does not hold attributed. The link stays open, as it does for a frame of a plane the link may not carry yet. This is what a stream meets that was opened on a second link to a node before that node held it attributed.
 - A sender opens no stream while a promotion is under way at it: at the responder from sending `msg3` until `CTKC'` verifies, at the initiator from reading `msg3` until it has sent `CTKC'`. After that it opens its streams in phase 1. A stream opened before stays in phase 0 to its end.
 
 **The receiver** reads a stream's sealed meta first, in this order.
@@ -283,7 +284,8 @@ aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
 - **A meta that opens under a number the receiver has had, or one 16,384 or more behind the highest it has had,** is dropped and counted (`stream_dropped_replay`); the link stays open. The receiver keeps the highest number and which of the 16,384 numbers up to it were had (2 KiB for each direction, held from the first stream on). The window is shared by both phases and moves only for a meta that opened, so a forged number cannot push real streams out of it.
 - The window is there because streams do not arrive in the order they were opened: a stream of low priority waits while later ones pass, and a stream its sender gave up before any of it left never arrives. A stream whose meta arrives after 16,384 later numbers is dropped as above.
 - **A record** that does not open, a `len` under 16 or over 16,400, a record after 2^32 of them, or any byte after the last record **closes the link**.
-- **A stream that ends before its last record** is dropped, wherever it ends: after its meta, between two records or inside one. A part of a record is never opened. Nothing of the stream counts as received, whatever units were opened, and the link stays open.
+- **A stream that ends before its last record** is cut short, wherever it ends: after its meta, between two records or inside one. It never counts as whole, a part of a record is never opened, and the link stays open. The units that opened before are authentic and in the sender's order, and no more is known of them. So a reader uses none of them, unless what the stream carries is checked without its end: a part of a file under a digest of the whole, or a run of messages that each carry their own length and are each checked by themselves.
+- **After the last record** a receiver reads on to the carrier's end, to see that no byte follows. It need not wait for that end longer than a bound it sets (some seconds); it then tells the carrier it reads no more, and what arrives later is not read.
 
 **What the seal does not cover, and what follows from it.**
 

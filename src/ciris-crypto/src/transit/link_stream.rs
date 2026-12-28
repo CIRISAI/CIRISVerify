@@ -73,9 +73,10 @@
 //! [`LinkStreamOpener::open`] reads the records. One that does not open, a
 //! length outside the bounds, or a record after the last closes the link. A
 //! stream that ends before its last record opened
-//! ([`LinkStreamOpener::end`]) is dropped, wherever it ends: nothing of it
-//! counts as received, and the link stays open. A part of a record is never
-//! opened.
+//! ([`LinkStreamOpener::end`]) is cut short, wherever it ends: it never
+//! counts as whole, and the link stays open. A part of a record is never
+//! opened. The units that opened before are authentic and in order; whether
+//! they may be used without the end is for what the stream carries to say.
 //!
 //! Neither receiving half remembers a refusal. The caller closes the link
 //! where [`LinkStreamError::closes_link`] says so and uses them no more.
