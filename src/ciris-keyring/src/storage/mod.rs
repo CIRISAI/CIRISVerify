@@ -91,6 +91,39 @@ use crate::error::KeyringError;
 #[cfg(feature = "fs")]
 use std::path::PathBuf;
 
+/// Take a turn at minting the secret `key_id` of `alias` kept under
+/// `storage_dir` ([`durable::mint_turn`]): held from a second look for the
+/// secret until it is stored, so that callers which found none at the same
+/// moment mint one secret between them. The name of the file locked is made
+/// from `alias` and `key_id`, with every character a file name may not carry
+/// replaced.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] where the turn cannot be taken.
+#[cfg(feature = "fs")]
+pub(crate) fn mint_turn(
+    storage_dir: &std::path::Path,
+    alias: &str,
+    key_id: &str,
+) -> Result<durable::MintTurn, KeyringError> {
+    let name: String = format!("{alias}.{key_id}")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    durable::mint_turn(storage_dir, &name).map_err(|e| KeyringError::StorageFailed {
+        reason: format!(
+            "cannot take the minting turn for '{alias}' in {}: {e}",
+            storage_dir.display()
+        ),
+    })
+}
+
 /// Trait for platform-agnostic secure blob storage.
 ///
 /// Implementations provide hardware-backed protection where available
@@ -284,34 +317,44 @@ impl SoftwareSecureBlobStorage {
         Ok(())
     }
 
-    /// Generate and store a random master key.
+    /// Generate and store a random master key, where none is stored.
     ///
     /// The master key is stored in a special file and used to derive
-    /// per-blob encryption keys.
+    /// per-blob encryption keys. Where a master key file is already there,
+    /// that key is loaded and none is stored: a stored master key is never
+    /// replaced, since every blob under it would be lost, and of several
+    /// callers that find none, one stores its key and the others load it.
     pub fn init_with_random_key(&self) -> Result<(), KeyringError> {
         let mut master_key = [0u8; 32];
         crate::mint_key_material(&mut master_key, "a software blob master key")?;
 
         // Store the master key (this is the weak point for software-only mode)
+        // The file is created readable by its owner alone (Unix) and appears
+        // whole: at no moment do other users read the key.
         let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
-        std::fs::write(&master_key_path, master_key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to write master key: {}", e),
-        })?;
-
-        // Set restrictive permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o600);
-            let _ = std::fs::set_permissions(&master_key_path, perms);
-        }
-
-        self.init_with_master_key(&master_key)?;
+        let created = durable::create_private(&master_key_path, &master_key).map_err(|e| {
+            KeyringError::StorageFailed {
+                reason: format!("Failed to write master key: {}", e),
+            }
+        });
+        let stored = match created {
+            Ok(durable::Created::New) => self.init_with_master_key(&master_key),
+            // Another caller's master key is the file: load it.
+            Ok(durable::Created::Existing) => match self.try_load_master_key() {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(KeyringError::StorageFailed {
+                    reason: "the master key file appeared and is gone".into(),
+                }),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
 
         // Zero the local copy
         master_key.iter_mut().for_each(|b| *b = 0);
+        stored?;
 
-        tracing::info!("Generated and stored random master key");
+        tracing::info!("Master key ready");
         Ok(())
     }
 
@@ -478,22 +521,10 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
 
         let path = self.blob_path(key_id);
 
-        // Write atomically
-        let temp_path = path.with_extension("blob.tmp");
-        std::fs::write(&temp_path, &encrypted).map_err(|e| KeyringError::StorageFailed {
+        // Written to a temporary file its owner alone can read, then renamed.
+        durable::write_private(&path, &encrypted).map_err(|e| KeyringError::StorageFailed {
             reason: format!("Failed to write blob: {}", e),
         })?;
-        std::fs::rename(&temp_path, &path).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to rename blob: {}", e),
-        })?;
-
-        // Set restrictive permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o600);
-            let _ = std::fs::set_permissions(&path, perms);
-        }
 
         tracing::debug!(key_id = %key_id, path = ?path, "Stored encrypted blob");
         Ok(())
@@ -601,9 +632,10 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
 // Legacy-key supersession notice (CIRISVerify#141/#145)
 // =============================================================================
 
-/// A legacy at-rest key artifact that was archived because a higher-tier backend
-/// minted a fresh master for the same alias (storage-backend drift between
-/// installs). Non-destructive: the file is renamed, never deleted.
+/// A legacy at-rest key artifact that [`archive_superseded_legacy_keys`]
+/// archived after a higher-tier backend minted a fresh master for the same
+/// alias. Non-destructive: the file is renamed, never deleted. No storage
+/// constructor calls that function, so the storages' lists are empty.
 #[derive(Debug, Clone)]
 #[cfg(feature = "fs")]
 pub struct SupersededLegacyKey {
@@ -867,6 +899,27 @@ pub fn restore_stranded_software_key(alias: &str, storage_dir: &std::path::Path)
     restored
 }
 
+/// Refuse the software tier to an alias whose keys live in the platform's
+/// secure element, on a platform that has one: a software master written now
+/// would be the tier every later open picks, and the keys would stay unread
+/// (CIRISVerify#411).
+#[cfg(feature = "fs")]
+fn refuse_software_over_secure_element(
+    alias: &str,
+    existing: ExistingTier,
+    platform_has_secure_element: bool,
+) -> Result<(), KeyringError> {
+    if platform_has_secure_element && existing == ExistingTier::PlatformSecureElement {
+        return Err(KeyringError::StorageFailed {
+            reason: format!(
+                "the keys of {alias} live in the platform's secure element or keychain, which \
+                 did not open; refusing to start a software store beside them"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Open the secure storage for `alias`, **in the tier its keys already live
 /// in** (CIRISVerify#311).
 ///
@@ -927,8 +980,9 @@ pub fn create_platform_storage(
         },
         ExistingTier::PlatformSecureElement | ExistingTier::None => {},
     }
+    let existing = existing_tier(&alias, &storage_dir);
     #[cfg(feature = "tpm-plugin")]
-    let skip_plugin = existing_tier(&alias, &storage_dir) == ExistingTier::PlatformSecureElement;
+    let skip_plugin = existing == ExistingTier::PlatformSecureElement;
 
     // Runtime-loaded TPM plugin (CIRISVerify#130/#141) — the keyring's sole TPM
     // backend as of v8.0.0. TPM custody works wherever the plugin .so + a device
@@ -1015,6 +1069,16 @@ pub fn create_platform_storage(
             },
         }
     }
+
+    refuse_software_over_secure_element(
+        &alias,
+        existing,
+        cfg!(any(
+            target_os = "android",
+            target_os = "ios",
+            target_os = "macos"
+        )),
+    )?;
 
     // Fall back to software storage
     tracing::info!(
@@ -1118,6 +1182,130 @@ mod tests {
         v
     }
 
+    /// Storages opened at once on a fresh directory end with one master key:
+    /// one stores it and the others load it, so a blob one of them stores is
+    /// read by all. A caller left with a master key the file does not hold
+    /// would lose every blob it stored.
+    #[test]
+    fn storages_opened_at_once_share_one_master_key() {
+        const CALLERS: usize = 10;
+        let dir = TempDir::new().unwrap();
+        let start = std::sync::Barrier::new(CALLERS);
+        std::thread::scope(|s| {
+            for i in 0..CALLERS {
+                let (dir, start) = (dir.path(), &start);
+                s.spawn(move || {
+                    let storage = SoftwareSecureBlobStorage::new("shared", dir).unwrap();
+                    start.wait();
+                    storage
+                        .store(&format!("blob-{i}"), &[u8::try_from(i).unwrap(); 16])
+                        .expect("every caller stores");
+                });
+            }
+        });
+        // One master key, and a storage opened afterwards reads every blob.
+        let masters = names(dir.path())
+            .into_iter()
+            .filter(|n| n.contains("master"))
+            .count();
+        assert_eq!(masters, 1);
+        let after = SoftwareSecureBlobStorage::new("shared", dir.path()).unwrap();
+        for i in 0..CALLERS {
+            assert_eq!(
+                after.load(&format!("blob-{i}")).unwrap(),
+                vec![u8::try_from(i).unwrap(); 16],
+                "blob-{i}"
+            );
+        }
+        assert!(names(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
+    }
+
+    /// The environment variables that turn
+    /// [`a_child_stores_the_blob_it_is_told_to`] into a storing process: the
+    /// storage directory, and the file whose appearance starts it.
+    const CHILD_DIR: &str = "CIRIS_STORAGE_TEST_CHILD_DIR";
+    const CHILD_GO: &str = "CIRIS_STORAGE_TEST_CHILD_GO";
+
+    /// A process of its own for
+    /// [`processes_started_at_once_share_one_master_key`]: it waits for the
+    /// start file, opens the storage and stores one blob under its process
+    /// id. Run on its own it does nothing.
+    #[test]
+    fn a_child_stores_the_blob_it_is_told_to() {
+        let (Some(dir), Some(go)) = (std::env::var_os(CHILD_DIR), std::env::var_os(CHILD_GO))
+        else {
+            return;
+        };
+        let go = PathBuf::from(go);
+        let waited = std::time::Instant::now();
+        while !go.exists() {
+            assert!(waited.elapsed().as_secs() < 30, "no start signal");
+            std::thread::yield_now();
+        }
+        let storage = SoftwareSecureBlobStorage::new("shared", PathBuf::from(dir)).unwrap();
+        let name = format!("blob-{}", std::process::id());
+        storage.store(&name, &[7u8; 16]).unwrap();
+        println!("CHILD stored {name}");
+    }
+
+    /// Programs that start on one fresh home in the same instant end with one
+    /// master key, and a blob each of them stored is read afterwards. Before,
+    /// each minted a master key of its own and one file held the last: the
+    /// others' blobs were unreadable after a restart.
+    #[test]
+    fn processes_started_at_once_share_one_master_key() {
+        const CHILDREN: usize = 6;
+        let dir = TempDir::new().unwrap();
+        let signal = TempDir::new().unwrap();
+        let go = signal.path().join("go");
+        let children: Vec<_> = (0..CHILDREN)
+            .map(|_| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "storage::tests::a_child_stores_the_blob_it_is_told_to",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
+                    .env(CHILD_DIR, dir.path())
+                    .env(CHILD_GO, &go)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        // Let every child reach its wait, then start them together.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::fs::write(&go, b"").unwrap();
+
+        let mut stored = vec![];
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "a child failed");
+            let text = String::from_utf8_lossy(&out.stdout);
+            let name = text
+                .lines()
+                .find_map(|l| l.split("CHILD stored ").nth(1))
+                .unwrap_or_else(|| panic!("a child said nothing: {text}"))
+                .trim()
+                .to_owned();
+            stored.push(name);
+        }
+        assert_eq!(stored.len(), CHILDREN);
+
+        let masters = names(dir.path())
+            .into_iter()
+            .filter(|n| n.contains("master"))
+            .count();
+        assert_eq!(masters, 1);
+        let after = SoftwareSecureBlobStorage::new("shared", dir.path()).unwrap();
+        for name in &stored {
+            assert_eq!(after.load(name).unwrap(), vec![7u8; 16], "{name}");
+        }
+        assert!(names(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
+    }
+
     #[test]
     fn a_software_home_reopens_in_software_and_nothing_is_renamed() {
         let dir = TempDir::new().unwrap();
@@ -1189,6 +1377,22 @@ mod tests {
         assert_eq!(existing_tier("a", dir.path()), ExistingTier::PluginTpm);
         // Another alias's files never count.
         assert_eq!(existing_tier("b", dir.path()), ExistingTier::None);
+    }
+
+    #[test]
+    fn no_software_store_is_started_beside_secure_element_keys() {
+        use ExistingTier::{None, PlatformSecureElement, PluginTpm, Software};
+        let refused = |tier, has| refuse_software_over_secure_element("a", tier, has).is_err();
+        assert!(refused(PlatformSecureElement, true));
+        assert!(!refused(PlatformSecureElement, false));
+        for tier in [None, PluginTpm, Software] {
+            assert!(!refused(tier, true), "{tier:?}");
+        }
+        // The keychain id of a new home is not a key.
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("a.blob_ecies_wrapper_id"), b"x").unwrap();
+        std::fs::write(dir.path().join("a.ed25519_wrapper_id"), b"x").unwrap();
+        assert_eq!(existing_tier("a", dir.path()), None);
     }
 
     #[test]

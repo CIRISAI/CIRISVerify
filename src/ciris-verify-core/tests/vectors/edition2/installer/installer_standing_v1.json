@@ -1,0 +1,1677 @@
+{
+ "_meta": {
+  "cited": "a cited row with its own verdict; its blob is given and need not be held, since a build row stands without it",
+  "expect": "stands; refused:{token} with the row the line fails on; waits:{part} with the row",
+  "facts": "each manifest row as facts beside its signed statement: kind, signer, target, head, stands_on, cites, evidence_refs, supersedes, and its blob's (held, digest, files, codec, project, version, target, and file_digest: the SHA-256 of the one file it lists)",
+  "generator": "gen_installer_v1.py over gen_file_manifest_standing_v1.py's and gen_build_standing_v4.py's definitions (independent of verify)",
+  "slot": "the other rows of the signer held at the platform; no withdrawal is held; every grant is counted, accepted by the owner, and not withdrawn; every head is the bundle in force",
+  "spec": "CC 3.1.2.1 'An installer' at CIRISConstitution rc24 34706ac5; CC 3.1.3.4; CC 2.6.1.4",
+  "statements": "a statement is named by its key in ../build_standing/build_standing_pool_*.json or installer_pool_v1.json"
+ },
+ "bundles": [
+  {
+   "description": "The genesis bundle (gen_genesis_bundles_v6 payload()), a predecessor of G2: A, B, C.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "name": "G1",
+   "prev": null,
+   "view": "holders"
+  },
+  {
+   "description": "Version 2 of the lineage (v6 payload, prev G1): A, B, D. The grants are counted here.",
+   "holder_seeds": [
+    1,
+    2,
+    4
+   ],
+   "id": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+   "name": "G2",
+   "prev": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "view": "holders"
+  },
+  {
+   "description": "Version 3 (prev G2), the bundle in force: A, B, D.",
+   "holder_seeds": [
+    1,
+    2,
+    4
+   ],
+   "id": "e80eea31155ba2f8557448ae052381749186dd15083d455a7a14fe351f0e57c8",
+   "name": "G4",
+   "prev": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+   "view": "holders"
+  },
+  {
+   "description": "The genesis of another lineage (family_key_id another-accord): A, B, C.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "071e023228c2dd74207962fc6d915d3b88ed25e86a1d38d022cbcac09aaa8769",
+   "name": "OTHER",
+   "prev": null,
+   "view": "holders"
+  },
+  {
+   "description": "A version-2 rival of G2 on G1: a fork the reader holds void.",
+   "holder_seeds": [
+    1,
+    2,
+    3
+   ],
+   "id": "b49b05dda96a7151f4ec56056c2afee1522efda0a648a7d9595f31f0134df2bd",
+   "name": "FORK",
+   "prev": "fe8374465a18490d54f0f2a66a4d7bc4c6510b9a20d3c8a0f52bebdbcb0ba3bc",
+   "view": "void_fork"
+  },
+  {
+   "description": "A version-4 successor of G4 the reader does not hold.",
+   "holder_seeds": [],
+   "id": "d13013eaa727bb46c9b1d6ac45d92f62ecbb45c4f8e942eb4d196cdaa53f5b97",
+   "name": "G3",
+   "prev": "e80eea31155ba2f8557448ae052381749186dd15083d455a7a14fe351f0e57c8",
+   "view": "not_held"
+  }
+ ],
+ "cases": [
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "One file, its platform the row's, the grant at the installer's scope, the cited build standing.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "stands",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The second digest is the listed file's own SHA-256: one blob, no chunk manifest.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "stands_whole",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "cf5d488af737477a2c60eecac3940cf5864918cef90ef1bd7bfa2c7a7075e161",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "ff4b848529a41e0ce202a23c77b900caa23fedfe84763c6916cc6a84bf6563f3",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "8b2b059ce4dbe5f2d12d6d58ff1338957a2de4ed89f01a0ed2edaca5848fd20c",
+    "acceptance_statement": "39a24f9ad32dc2ebb2ad10cf32b677b6d3b667962e28e17b5e7485e6c206a5ca",
+    "counted": true,
+    "grant": "190304924208a97769374681d6f46827ea56a0fa3f2efa86311c20affa99e7f7",
+    "grant_statements": [
+     "1d28e2c80fd129db6c75f424f0a23394a6f42bdd764edc1355568310b4839d9e",
+     "8d64cdfc826e30eb9ae347298ca87d4ea18b18a948f26d79788a3bca7af4511b"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The grant holds infra:attest, bare.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "stands_bare_attest",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "77dab3584ef0f53663b6c77aabf0e16fd8783ade2b44d4ea2fa54488dddb8ff5",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "8b2b059ce4dbe5f2d12d6d58ff1338957a2de4ed89f01a0ed2edaca5848fd20c",
+    "statement": "16303410d57d6f97cd59e1bde55e3b2e0ad9a04f2b3fed0c47a594d6ea910689",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The tree blob is not held: the row waits on it.",
+   "expect": {
+    "row": "7048d7a25a90f5c33e26efbe0d4f7dfb47202f6d1c1c733098855a507b32569e",
+    "verdict": "waits:blob"
+   },
+   "id": "blob_not_held",
+   "row": {
+    "blob": {
+     "held": false
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "7048d7a25a90f5c33e26efbe0d4f7dfb47202f6d1c1c733098855a507b32569e",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "db4df53b2f33c80c7cf33e2d971b25366f64ea26d12f2b22046af9bc96defb84",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The blob lists two files.",
+   "expect": {
+    "row": "d636fbe0a3cda599d8ad7db41486aa79cc8607369bce82429c821ccab1be7db5",
+    "verdict": "refused:build_manifest_descriptor_mismatch"
+   },
+   "id": "two_files",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "50c644f47521c8cd0f5ba124bb47505e3dba8b1132990ecd27e9aaa622623c65",
+     "file_digest": null,
+     "files": 2,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "50c644f47521c8cd0f5ba124bb47505e3dba8b1132990ecd27e9aaa622623c65",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "d636fbe0a3cda599d8ad7db41486aa79cc8607369bce82429c821ccab1be7db5",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "12e383ef9f6d60f08af89e1401b2aab45c4c354b7c364fd1599019fcfe61cf92",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The blob lists no file: the codec's name.",
+   "expect": {
+    "row": "a1487fcb80ba762a98ea46f81346d08eb2217b5ae104874884b3a8b9ca17100d",
+    "verdict": "refused:file_manifest_empty_files"
+   },
+   "id": "no_file",
+   "row": {
+    "blob": {
+     "codec": "file_manifest_empty_files",
+     "digest": "57dc65a0afbb7ed5939a7b209d29ccf5852543eeef3ec91d10d60d9a665c67b0",
+     "file_digest": null,
+     "files": 0,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "57dc65a0afbb7ed5939a7b209d29ccf5852543eeef3ec91d10d60d9a665c67b0",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "a1487fcb80ba762a98ea46f81346d08eb2217b5ae104874884b3a8b9ca17100d",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "2c49a877f4cb2d946d57cbcec1c7ea03dc56d08f0df68edd49925550b8e08cac",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The blob's target is another platform.",
+   "expect": {
+    "row": "86be8c4af2cfb81ed5ad29a10cb42d768a8a9c182f3814a0c4a2eb5f849a56b1",
+    "verdict": "refused:build_manifest_descriptor_mismatch"
+   },
+   "id": "other_platform",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "bcdf7faee3c312576b418f8a34f6e62984efcdcc6ad7960890fd3335472e371c",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "macos-arm64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "bcdf7faee3c312576b418f8a34f6e62984efcdcc6ad7960890fd3335472e371c",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "86be8c4af2cfb81ed5ad29a10cb42d768a8a9c182f3814a0c4a2eb5f849a56b1",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "b5ce6312e377a3a6f0623a8ee4506fc4df85d2d296aabf82388f3c67bf507d12",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The blob held is the second digest's: the first is not the blob's.",
+   "expect": {
+    "row": "badbf430c0fc5f574641d19be8acea10c3f6742b35dce0416c0b4023b73b2c0a",
+    "verdict": "refused:build_manifest_descriptor_mismatch"
+   },
+   "id": "digests_swapped",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c",
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "badbf430c0fc5f574641d19be8acea10c3f6742b35dce0416c0b4023b73b2c0a",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "c5d3c13a837dc2a47913c9e6701af628d85729003dc1b58350ab2a862d8fa003",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "One digest only. A reader refuses the row before it is judged.",
+   "expect": {
+    "row": "2b35e34db751e165001ca4c8d1f2f6834cc39d8f9d8d4ad60a0030ee22f5d6ff",
+    "verdict": "refused:edition2_payload_invalid"
+   },
+   "id": "one_digest",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "2b35e34db751e165001ca4c8d1f2f6834cc39d8f9d8d4ad60a0030ee22f5d6ff",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "ba53be96aa3374c9361369bb4dfde48e8bf463b6b83a52643e534d604bee4837",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [],
+   "description": "No manifest row cited. A reader refuses the row before it is judged.",
+   "expect": {
+    "row": "b4f806009d6d9fbc2ea07aeac1059f1b7bec043b811ad0e541919a38c3683544",
+    "verdict": "refused:edition2_payload_invalid"
+   },
+   "id": "no_cites",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "b4f806009d6d9fbc2ea07aeac1059f1b7bec043b811ad0e541919a38c3683544",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "cbeb9a71a067afef3bd1b1359fc19f6d1d6e3244435da2af9d739f0816a6fa55",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "a550a1df1c9a912daf4a51b2d5c7cd645a757168a3e234fa9680de837cf3233e",
+    "acceptance_statement": "2646c64882cc2b9e9d6988304bdb1f22638a22b27dacf996c1d60b7bcc5b0c58",
+    "counted": true,
+    "grant": "29c3119168021d3956d0da68e3ed7cde50d18615dbb2a7f808d6349e6f476aa5",
+    "grant_statements": [
+     "c88bb22101329d2e9041664466114b7d9944d3bab05212a36137991e7d3a3003",
+     "340672e2f281a29b31948db167ca76c9d1e85bf92187762d811a3392820f2b9b"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:build"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The grant reaches agent_files:build, another kind of the same stem.",
+   "expect": {
+    "row": "b8d36f1363a9aee1ac6567e91c18ac478f77d7f20ab3272bee9798c3cad7758e",
+    "verdict": "refused:build_manifest_scope_not_granted"
+   },
+   "id": "scope_build_approval_only",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "b8d36f1363a9aee1ac6567e91c18ac478f77d7f20ab3272bee9798c3cad7758e",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "a550a1df1c9a912daf4a51b2d5c7cd645a757168a3e234fa9680de837cf3233e",
+    "statement": "b25bb6614105f2dd949ed3e0bddf99585c4f51e0de8e198b48a0bc5bb9839480",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "2c213ce1d4a1fc36b5423018d2ef1f5e3a4d3fdbdf1fa0c1fd84a7c2760e4a61",
+    "acceptance_statement": "2186f2b5749b9d1957444551e0b065b3b97f55acd548f525a89426fcecbf2639",
+    "counted": true,
+    "grant": "97bdd41f9b6af35933c671488b42fbdd0e8a7f714fcf84927cb2d9f8cf8c4d57",
+    "grant_statements": [
+     "97a8e057e3a6969490c9ce7790f9f7b764edbf05dc8e41556c8a0a3a6888e4a8",
+     "5ac22f395a0a9365524d4313cbced6e78ce5c1ff3fd61b0c3b9b6786f9257c4d"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-server"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The grant lists ciris-server; the blob's project is ciris-agent.",
+   "expect": {
+    "row": "abe4683149269f171a955af2930d4ecd4b92759bd1b2708062cf398c844f7884",
+    "verdict": "refused:build_manifest_project_not_granted"
+   },
+   "id": "project_not_granted",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "abe4683149269f171a955af2930d4ecd4b92759bd1b2708062cf398c844f7884",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "2c213ce1d4a1fc36b5423018d2ef1f5e3a4d3fdbdf1fa0c1fd84a7c2760e4a61",
+    "statement": "b51a73feabde8c7bbaa57230737a0ce734b9787d1b0abdaa461796f14e09fe5c",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "436c0e9aff12bc8f31b789c601acae70ae7c27fa7554acf02875d036bc714a6d",
+      "acceptance_statement": "b959a3844fa91fba943b756fc54ceecac58c42fc5a850def3f53f89977c985f0",
+      "counted": true,
+      "grant": "1809c3144ecce2a5eb3dd5df298033ce7271a30a28b8350065c63f1d151e1e85",
+      "grant_statements": [
+       "e6bfae68b0cad591843ebe431d81fa0a2ce770ca211f45b2241bf3260ba5559e",
+       "9cc30e5e68aad5465a885aa7466964db89d9d080f98411c2fc2d60622bc53f1e"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:file_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "refused:build_manifest_scope_not_granted",
+     "row": "4da4e081ee6df4596029ceefe7442cf9c6dfb48b471d4324a726f11287bf8754",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "0e3f62ed0d7de788f7da01432fc257104d6ff11f8b6ff70ebe4201742483032c"
+    }
+   ],
+   "description": "The cited build row's own grant does not reach build manifests: the installer is refused, naming that row and that line.",
+   "expect": {
+    "row": "4da4e081ee6df4596029ceefe7442cf9c6dfb48b471d4324a726f11287bf8754",
+    "verdict": "refused:build_manifest_scope_not_granted"
+   },
+   "id": "cited_build_refused",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "4da4e081ee6df4596029ceefe7442cf9c6dfb48b471d4324a726f11287bf8754"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "4e89a5eb8cf3a8acb7d74cca35e3ca60657f13f00debe3c296fb6803ff062bad",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "45996f05419651cb17ab48691f6b91822adebf16648db6d8fcfb1298cf1eed92",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": []
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "3.1.2 supersedes 3.1.1: the later row stands.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "later_version_supersedes",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.2"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "82a1b7e028a36cbbe41267595cd21cc993624be8df5f4aca48a5a398c3ebcbb7",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "408e14948f06dcf2ee34268755238d20fa6eae6e71be4dec89006a5fc0c95481",
+    "supersedes": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "target": "linux-x86_64"
+   },
+   "slot": [
+    {
+     "blob": {
+      "codec": null,
+      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+      "files": 1,
+      "held": true,
+      "project": "ciris-agent",
+      "target": "linux-x86_64",
+      "version": "3.1.1"
+     },
+     "cites": [
+      "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+     ],
+     "evidence_refs": [
+      "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+     ],
+     "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+     "kind": "installer",
+     "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+     "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+     "supersedes": null,
+     "target": "linux-x86_64"
+    }
+   ]
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "3.1.1, superseded by 3.1.2 across versions.",
+   "expect": {
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "verdict": "refused:build_manifest_superseded"
+   },
+   "id": "superseded_by_later_version",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": [
+    {
+     "blob": {
+      "codec": null,
+      "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+      "files": 1,
+      "held": true,
+      "project": "ciris-agent",
+      "target": "linux-x86_64",
+      "version": "3.1.2"
+     },
+     "cites": [
+      "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+     ],
+     "evidence_refs": [
+      "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+     ],
+     "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+     "kind": "installer",
+     "row": "82a1b7e028a36cbbe41267595cd21cc993624be8df5f4aca48a5a398c3ebcbb7",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+     "statement": "408e14948f06dcf2ee34268755238d20fa6eae6e71be4dec89006a5fc0c95481",
+     "supersedes": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+     "target": "linux-x86_64"
+    }
+   ]
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "3.1.1 and 3.1.2, neither superseding: both stand (the alias is uri_alias_conflict).",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "two_versions_first",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": [
+    {
+     "blob": {
+      "codec": null,
+      "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+      "files": 1,
+      "held": true,
+      "project": "ciris-agent",
+      "target": "linux-x86_64",
+      "version": "3.1.2"
+     },
+     "cites": [
+      "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+     ],
+     "evidence_refs": [
+      "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+      "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+     ],
+     "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+     "kind": "installer",
+     "row": "ff3b8e23d2b4b06c15531a3ac8dd86f00a8f716d5967760b450fae5df2337170",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+     "statement": "fde120a9561a68be5b5e96963732f647a55ceb52c12c4a5516e3ae4f3389504e",
+     "supersedes": null,
+     "target": "linux-x86_64"
+    }
+   ]
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "The same two, the other row asked.",
+   "expect": {
+    "row": null,
+    "verdict": "stands"
+   },
+   "id": "two_versions_second",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.2"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "d5e172c039d93b0277054e7e5013b505707114a73409fe0e57eddd69341d660f",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "ff3b8e23d2b4b06c15531a3ac8dd86f00a8f716d5967760b450fae5df2337170",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "fde120a9561a68be5b5e96963732f647a55ceb52c12c4a5516e3ae4f3389504e",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": [
+    {
+     "blob": {
+      "codec": null,
+      "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+      "files": 1,
+      "held": true,
+      "project": "ciris-agent",
+      "target": "linux-x86_64",
+      "version": "3.1.1"
+     },
+     "cites": [
+      "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+     ],
+     "evidence_refs": [
+      "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+      "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+     ],
+     "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+     "kind": "installer",
+     "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+     "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+     "supersedes": null,
+     "target": "linux-x86_64"
+    }
+   ]
+  },
+  {
+   "authority": {
+    "acceptance": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "acceptance_statement": "aae3bc9ef07202e28b6cb6ce196fcdb909bbf92047ae9cc6dd095a51e4b977ff",
+    "counted": true,
+    "grant": "abce0bfee3a1348fb930ea2470e3d16292b8afc3e0df3850fec553e68d1ceec8",
+    "grant_statements": [
+     "ffdc2ca397828eb34539c963ba9bdcbf1da80c9fae9b67bf4c711f37ab335ab3",
+     "1c7d6496c0632b055696bca3b38c3ae2175ffafde72fd09b3431b8870c23f9a1"
+    ],
+    "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+    "projects": [
+     "ciris-agent"
+    ],
+    "scope": [
+     "infra:attest:agent_files:installer"
+    ]
+   },
+   "cited": [
+    {
+     "authority": {
+      "acceptance": "962414d064113ca55c80b6b14992fc4b2ae7208348a71bdfc0ce34b402540bf4",
+      "acceptance_statement": "ab56e679cc485db1f59055aa4162c3475470dd6d73371e70dc93e063f7c44455",
+      "counted": true,
+      "grant": "ebe59dc9679fadc52db4a90b4490178d54d9aafd134abda678daa50eb5130596",
+      "grant_statements": [
+       "c86e1806cdf3ceac593c813067f73a0775f3d7a23ec1675b6c7e252101e3c679",
+       "153252be00886a5894f191a60a70a52cd2feff34fe1572af9f5926ce3242dfdf"
+      ],
+      "grantee": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+      "owner": "urn:ietf:params:oauth:ckt:sha-256:K-APcQoHfjPgIzaT2k1Fac4i7QCaNh9XCp5872Jnwhc",
+      "projects": [
+       "ciris-server"
+      ],
+      "scope": [
+       "infra:attest:provenance:build_manifest"
+      ]
+     },
+     "blob_hex": "a864746f6f6c781a63697269732d6d616e69666573742d746f6f6c2f32332e362e3066666f726d61747763697269732d62696e6172792d6d616e69666573742f316674617267657478187838365f36342d756e6b6e6f776e2d6c696e75782d676e756770726f6a6563746c63697269732d7365727665726776657273696f6e65302e362e306966756e6374696f6e73a37163697269735f7665726966795f696e6974a364686173685820b15dd82d5902282f3a1f543cb1abc812df10b217b11f7b64b8bef6dc7a9a28606473697a651841666f66667365741910407163697269735f7665726966795f7369676ea3646861736858201cfee71f7e40032bc2f2c63ade8520e42a8110d3b5d366cb04f94fa6f63eb2f26473697a651842666f66667365741910807363697269735f7665726966795f617474657374a364686173685820372a98b8899ab11dd5764d54fefe98a176cba01f7f25970138f24c70f0176f8c6473697a651840666f66667365741910006b62696e6172795f6861736858201ce58c2c2803b7264e332ce0126815668b8434b99e4d6d022e09a9aa2808734c6e66756e6374696f6e735f726f6f7458203daa4aa936f951fb85f1e8d9fe8555a830b9efd28fcb94105280cb48357cf433",
+     "kind": "build",
+     "own_verdict": "stands",
+     "row": "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "statement": "18d02d47c10752473af06579e5aa011824cac9cdd58058a7ef36213113897889"
+    }
+   ],
+   "description": "Another file at the same project, version and platform, neither superseding.",
+   "expect": {
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "verdict": "refused:build_manifest_equivocation"
+   },
+   "id": "equivocation",
+   "row": {
+    "blob": {
+     "codec": null,
+     "digest": "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "file_digest": "5846a52241bf5b418b9f739f4027a4998b5a8cc28fd1e3de71cce87333f4f9a4",
+     "files": 1,
+     "held": true,
+     "project": "ciris-agent",
+     "target": "linux-x86_64",
+     "version": "3.1.1"
+    },
+    "cites": [
+     "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+    ],
+    "evidence_refs": [
+     "e3df5bb9bf6a1bd8b467a9e53c975b10086cd89938f1194533030a3be1b133a2",
+     "da9e87bfbc5e2c48b1823aeea63c325e254ae1bb7fc6fabfa123589e6d2ebb8c"
+    ],
+    "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+    "kind": "installer",
+    "row": "91aaa2fb4378ca461a228f6e749626a09a4664b2cb28ff96309de4ee4ebc6314",
+    "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+    "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+    "statement": "4d2384fd314e3b5b7d55609d9142c8cbd7f410aa39cdd305e6ca35711093bc37",
+    "supersedes": null,
+    "target": "linux-x86_64"
+   },
+   "slot": [
+    {
+     "blob": {
+      "codec": null,
+      "digest": "09866a7e73298eda3eda365eeba172b8242bdc2a79d325cff49709e74a2396f5",
+      "file_digest": "69b7e493ec31dca635e2c81dd44e01166fdf089a3d55051518f50ac9405f858c",
+      "files": 1,
+      "held": true,
+      "project": "ciris-agent",
+      "target": "linux-x86_64",
+      "version": "3.1.1"
+     },
+     "cites": [
+      "1bfd296591fbfeb3610b460ffdb9503b5296ecc4834b3af03471eab31c85b241"
+     ],
+     "evidence_refs": [
+      "09866a7e73298eda3eda365eeba172b8242bdc2a79d325cff49709e74a2396f5",
+      "1f6349cfa382aa510fc5f3d5d17933686acebecba2eca1bad99557063a126075"
+     ],
+     "head": "a39d718c891dff1f30128060dc421f18e2b1a614fceeef1e7a7c6828c07b109f",
+     "kind": "installer",
+     "row": "a6dcb8b04744559697210bf104c3cb211ff28adf058a65f11eacab5cb4b36e74",
+     "signer": "urn:ietf:params:oauth:ckt:sha-256:IrQctPr9YO8ylVdUipZjp-4jXngBMC7oL7S2F_5oLXM",
+     "stands_on": "b87f3bd5bb08c88811266d5b37cb5bd7c68d348f8a4b1500c162c93d37e30008",
+     "statement": "73ee26bd6c9bff36258cb23216d23d259c0441a2e62f193f06c91dc66cf51fa7",
+     "supersedes": null,
+     "target": "linux-x86_64"
+    }
+   ]
+  }
+ ],
+ "key_records": [
+  "65bc171fd4802d0d49088e0ef77b3b11fa94deaeebc94e5179b8e7d1d7a5ce79",
+  "7029ca08477eb1a58f6acd4b66bb30b42e67a4e91bdf804744c2e1f7c1ccbb9a",
+  "1f478c2b3d9135d2df19c91c05740d3120a7f8aae8a37425bc82f3245a59fd33",
+  "d9629b5f688920dc657db7a8dcb6cb8a40b6ddbadc9cbdb7219304693e819d09"
+ ],
+ "owner_binding": {
+  "live": [
+   {
+    "cosign": "a0b38f674d3b9d02a1b592a29de3e677e29e75e10d561f20d2eda98af7494d26",
+    "statement": "d89491941d22fc1fcd5005816b184fadd6e089c4004eaa9b57da4582380e1b46"
+   }
+  ],
+  "other_bindings": []
+ }
+}

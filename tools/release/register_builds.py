@@ -130,10 +130,20 @@ def root_only(target: str) -> bool:
     return target.startswith("android-")
 
 
+def one_line(text: str) -> str:
+    """`text` on one line: every control character and line separator becomes a space.
+
+    The runner reads a line that starts with `::name::` as a command to itself
+    (mask a value, stop reading commands), so text a node sent must not be able
+    to start a line of this job's log.
+    """
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", text)
+
+
 def shown(body: object) -> str:
-    """A node's answer for a log: short, and with no long run of hex or base64 in it (rule 4)."""
+    """A node's answer for a log: one line, short, and with no long run of hex or base64 in it (rule 4)."""
     text = body if isinstance(body, str) else json.dumps(body, sort_keys=True)
-    return re.sub(r"[A-Za-z0-9+/_=-]{129,}", "<long value>", text)[:400]
+    return re.sub(r"[A-Za-z0-9+/_=-]{129,}", "<long value>", one_line(text))[:400]
 
 
 # ─── the blob ───────────────────────────────────────────────────────────────
@@ -667,7 +677,7 @@ def register(version: str, blobs_dir: Path, nodes: List[Node], do_send: bool, ma
                 plan = judge(node, version, rows)
                 print(f"  {node.base}: a send would add {len(plan.rows)} rows and {len(plan.blobs)} blobs")
             except RegisterError as e:
-                print(f"::warning::a send would stop: {e}")
+                print(f"::warning::a send would stop: {one_line(str(e))}")
         print("  dry run: nothing sent")
 
 
@@ -748,7 +758,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             else:
                 check(version, args.blobs, nodes)
     except RegisterError as e:
-        print(f"::error::{e}", file=sys.stderr)
+        print(f"::error::{one_line(str(e))}", file=sys.stderr)
         return 1
     return 0
 

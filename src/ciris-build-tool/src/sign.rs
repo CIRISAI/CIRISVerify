@@ -214,6 +214,87 @@ enum Cmd {
         output: PathBuf,
     },
 
+    /// Sign a released installer and send it to one or more nodes
+    /// (`agent_files:installer:{platform}`, CC 3.1.2.1 "An installer";
+    /// CIRISVerify#412). Cuts the file into 512 KiB chunks, writes the
+    /// one-file list and the chunk manifest, and signs one row over both. The
+    /// first node drafts the row (or --head and --stands-on give its refs);
+    /// every node gets the same row, then the file list and, once the row
+    /// stands, the chunks it lacks. Say which earlier installer of the project
+    /// and platform the row supersedes, or that there is none. An interrupted
+    /// run continues with the --head, --stands-on and --asserted-at it prints.
+    RegisterInstaller {
+        /// The installer, as released. Listed by its own name.
+        #[arg(long)]
+        installer: PathBuf,
+
+        /// A node's base URL; repeat for each. Falls back to `$REGISTRY_URL`.
+        #[arg(long, num_args = 1..)]
+        server: Vec<String>,
+
+        /// The project the grant names, e.g. `ciris-agent`.
+        #[arg(long)]
+        project: String,
+
+        /// The version.
+        #[arg(long)]
+        version: String,
+
+        /// The platform, the family's `{platform}`, e.g. `macos-arm64`.
+        #[arg(long)]
+        platform: String,
+
+        /// The row id of the manifest row of a build inside (64 hex digits);
+        /// repeat for each.
+        #[arg(long, num_args = 1.., required = true)]
+        cites: Vec<String>,
+
+        /// The row id of the earlier installer of this project and platform.
+        #[arg(long, required_unless_present = "no_earlier")]
+        supersedes: Option<String>,
+
+        /// There is no earlier installer of this project and platform.
+        #[arg(long, conflicts_with = "supersedes")]
+        no_earlier: bool,
+
+        /// The pipeline's Ed25519 seed (32 bytes, raw).
+        #[arg(long)]
+        ed25519_seed: PathBuf,
+
+        /// The pipeline's ML-DSA-65 seed (32 bytes, raw).
+        #[arg(long)]
+        mldsa_secret: PathBuf,
+
+        /// `refs.head`, with --stands-on: no draft is asked for.
+        #[arg(long, requires = "stands_on")]
+        head: Option<String>,
+
+        /// `refs.also.stands_on`, with --head.
+        #[arg(long, requires = "head")]
+        stands_on: Option<String>,
+
+        /// `asserted_at` in POSIX milliseconds, with --head. Default: now.
+        #[arg(long, requires = "head")]
+        asserted_at: Option<u64>,
+
+        /// Sign and check, send nothing (needs --head and --stands-on).
+        #[arg(long, requires = "head")]
+        dry_run: bool,
+
+        /// How long to wait for a draft, for the row to stand and for the
+        /// joined file, in seconds.
+        #[arg(long, default_value_t = 300)]
+        wait_secs: u64,
+
+        /// The pause between asks while waiting, in seconds.
+        #[arg(long, default_value_t = 5)]
+        poll_secs: u64,
+
+        /// Send a bearer token over plain HTTP (a local node).
+        #[arg(long)]
+        allow_http: bool,
+    },
+
     /// Sign a build as an edition-2 manifest row and register it with a
     /// server 0.7.0 node (CIRISVerify#384). Without --head and --stands-on
     /// the tool asks the node for the row's draft (POST /v1/builds/draft),
@@ -483,19 +564,12 @@ fn main() -> Result<()> {
             let mldsa_secret_path = output_dir.join("mldsa65.secret");
             let mldsa_pub_path = output_dir.join("mldsa65.pub");
 
-            fs::write(&ed_seed_path, ed_seed)?;
+            // The two secret files are created owner-only and never over an
+            // existing file: a key already there is not replaced.
+            write_new_secret(&ed_seed_path, &ed_seed)?;
+            write_new_secret(&mldsa_secret_path, &mldsa_secret)?;
             fs::write(&ed_pub_path, ed_pub)?;
-            fs::write(&mldsa_secret_path, &mldsa_secret)?;
             fs::write(&mldsa_pub_path, &mldsa_pub)?;
-
-            // Restrict secret-key permissions on Unix.
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = std::fs::Permissions::from_mode(0o600);
-                fs::set_permissions(&ed_seed_path, mode.clone())?;
-                fs::set_permissions(&mldsa_secret_path, mode)?;
-            }
 
             eprintln!("Generated keypair in {}", output_dir.display());
             eprintln!("  ed25519.seed   ({}B, mode 0600)", 32);
@@ -596,6 +670,138 @@ fn main() -> Result<()> {
                 hex::encode(Sha256::digest(&bytes)),
                 bytes.len()
             );
+        },
+
+        Cmd::RegisterInstaller {
+            installer,
+            server,
+            project,
+            version,
+            platform,
+            cites,
+            supersedes,
+            no_earlier: _,
+            ed25519_seed,
+            mldsa_secret,
+            head,
+            stands_on,
+            asserted_at,
+            dry_run,
+            wait_secs,
+            poll_secs,
+            allow_http,
+        } => {
+            use ciris_build_tool::edition2::installer::{
+                cut, draft_body, mint, send, sign_draft, InstallerSubject, Pace, RowRefs,
+            };
+            use ciris_build_tool::edition2::routes::{
+                clean, fetch_draft_of, now_ms, HttpTransport, Wait,
+            };
+            use ciris_build_tool::edition2::{
+                load_key, parse_row_id, pipeline_of, DEFAULT_MAX_SKEW_MS,
+            };
+
+            let servers = match (dry_run, server.is_empty()) {
+                (true, _) => Vec::new(),
+                (false, false) => server,
+                (false, true) => vec![std::env::var("REGISTRY_URL").map_err(|_| {
+                    anyhow::anyhow!("pass --server, set REGISTRY_URL, or pass --dry-run")
+                })?],
+            };
+            let nodes = servers
+                .iter()
+                .map(|s| {
+                    let token = std::env::var("REGISTRY_ADMIN_TOKEN").ok();
+                    Ok((clean(s), HttpTransport::new(s, token, allow_http)?))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let cites = cites
+                .iter()
+                .map(|c| parse_row_id(c))
+                .collect::<Result<Vec<_>>>()?;
+            let supersedes = supersedes.as_deref().map(parse_row_id).transpose()?;
+            let key = load_key(&mldsa_secret, &ed25519_seed)?;
+            let installer = cut(&installer, &project, &version, &platform)?;
+            eprintln!(
+                "{}: {} bytes, sha256 {}, {} chunks",
+                installer.file().path,
+                installer.file().size,
+                hex::encode(installer.file().sha256),
+                installer.chunks.chunks().len()
+            );
+            let subject = InstallerSubject {
+                installer: &installer,
+                cites: &cites,
+                supersedes,
+            };
+            let pace = Pace {
+                wait: Wait {
+                    deadline: std::time::Duration::from_secs(wait_secs),
+                    interval: std::time::Duration::from_secs(poll_secs),
+                },
+                ..Pace::default()
+            };
+            let (statement, row_id, refs) = match (&head, &stands_on, nodes.first()) {
+                (Some(h), Some(s), _) => {
+                    let refs = RowRefs {
+                        head: parse_row_id(h)?,
+                        stands_on: parse_row_id(s)?,
+                        asserted_at: match asserted_at {
+                            Some(t) => t,
+                            None => now_ms()?,
+                        },
+                    };
+                    let (statement, row_id) = mint(&key, &subject, &refs)?;
+                    (statement, row_id, refs)
+                },
+                (_, _, Some((_, first))) => {
+                    let body = draft_body(&subject, &pipeline_of(&key));
+                    let draft = fetch_draft_of(first, &body, pace.wait)?;
+                    let signed =
+                        sign_draft(&key, &subject, &draft, now_ms()?, DEFAULT_MAX_SKEW_MS)?;
+                    let refs = RowRefs {
+                        head: signed.refs.head,
+                        stands_on: signed.refs.stands_on,
+                        asserted_at: signed.refs.asserted_at,
+                    };
+                    (signed.statement, signed.row_id, refs)
+                },
+                _ => anyhow::bail!("--dry-run needs --head and --stands-on"),
+            };
+            eprintln!(
+                "Signed and checked: installer row {} ({project} {version} {platform})",
+                hex::encode(row_id)
+            );
+            eprintln!(
+                "To continue this row later: --head {} --stands-on {} --asserted-at {}",
+                hex::encode(refs.head),
+                hex::encode(refs.stands_on),
+                refs.asserted_at
+            );
+            // Each node by itself: one that fails keeps none of the others from
+            // the installer, and the run still fails.
+            let mut failed = Vec::new();
+            for (name, node) in &nodes {
+                eprintln!("== {name}");
+                match send(node, &installer, &statement, &row_id, pace) {
+                    Ok(s) => eprintln!(
+                        "OK: {name} holds the installer ({} chunks sent, {} held before)",
+                        s.sent, s.held
+                    ),
+                    Err(e) => {
+                        eprintln!("FAILED: {name}: {e:#}");
+                        failed.push(name.as_str());
+                    },
+                }
+            }
+            if !failed.is_empty() {
+                anyhow::bail!(
+                    "{} of {} nodes did not take the installer: {}",
+                    failed.len(),
+                    nodes.len(),
+                    failed.join(", ")
+                );
+            }
         },
 
         Cmd::RegisterEdition2 {
@@ -829,4 +1035,46 @@ fn refuse_mismatched_wheel(
         identity.platforms().join(", ")
     );
     Ok(())
+}
+
+/// Write a secret to a file that must not exist yet, readable by its owner
+/// alone from the first byte on Unix.
+fn write_new_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write as _;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).with_context(|| {
+        format!(
+            "create {} (a key file already there is not replaced)",
+            path.display()
+        )
+    })?;
+    file.write_all(bytes)
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_new_secret;
+
+    #[test]
+    fn a_secret_file_is_private_and_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ed25519.seed");
+        write_new_secret(&path, &[7u8; 32]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(write_new_secret(&path, &[9u8; 32]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 32]);
+    }
 }

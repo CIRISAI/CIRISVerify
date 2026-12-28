@@ -4,7 +4,7 @@
 //  C FFI declarations for CIRISVerify hardware-rooted license verification.
 //  Import this header in your Swift project to access the native library.
 //
-//  Generated from: src/ciris-verify-ffi/src/lib.rs (v1.8.4)
+//  Declares a subset of the exports in src/ciris-verify-ffi/src/lib.rs.
 //  License: AGPL-3.0-or-later
 //
 
@@ -164,7 +164,7 @@ int32_t ciris_verify_list_named_keys(
     CirisVerifyHandle handle,
     char **json_out);
 
-/// Free a string returned by ciris_verify_list_named_keys.
+/// Free a C string returned by CIRISVerify (e.g. ciris_verify_list_named_keys).
 void ciris_verify_free_string(char *str);
 
 // ---------------------------------------------------------------------------
@@ -198,7 +198,7 @@ int32_t ciris_verify_audit_trail(
     const char *portal_key_id,
     uint8_t **result_json, size_t *result_len);
 
-/// Get Ed25519 signer diagnostics (JSON string).
+/// Get Ed25519 signer diagnostics (a text string, not JSON).
 int32_t ciris_verify_get_diagnostics(
     CirisVerifyHandle handle,
     uint8_t **diag_data, size_t *diag_len);

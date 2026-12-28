@@ -64,6 +64,7 @@
 //! needs revocation must check it separately. Nothing here should be read as
 //! "this key is not revoked".
 
+use crate::trust_anchor_store::{check_issuers, IssuerRule};
 use x509_parser::der_parser::asn1_rs::{Enumerated, FromDer, Integer, OctetString, Sequence};
 use x509_parser::prelude::*;
 
@@ -419,6 +420,14 @@ pub fn verify_android_key_attestation_with_challenge_policy(
         .map_err(|_| AndroidAttestationError::CertParse { which: "root" })?;
 
     // --- 1. leaf → intermediates → pinned root. ---
+    // Every certificate above the leaf is a CA: a key the TEE attested is not
+    // one, so its holder cannot sign a KeyDescription of its own choosing and
+    // present the genuine chain above it.
+    check_issuers(&chain, IssuerRule::RequireCa).map_err(|e| {
+        AndroidAttestationError::ChainInvalid {
+            detail: e.to_string(),
+        }
+    })?;
     let first_parent = chain.first().map_or_else(|| &root, |c| c);
     leaf.verify_signature(Some(first_parent.public_key()))
         .map_err(|e| AndroidAttestationError::ChainInvalid {
@@ -784,6 +793,11 @@ pub fn verify_apple_app_attest(
     let (_, root_cert) = X509Certificate::from_der(pinned_root_der)
         .map_err(|_| AppAttestError::CertParse { which: "root" })?;
 
+    check_issuers(&intermediates, IssuerRule::RequireCa).map_err(|e| {
+        AppAttestError::ChainInvalid {
+            detail: e.to_string(),
+        }
+    })?;
     let first_parent = intermediates.first().map_or_else(|| &root_cert, |c| c);
     cred_cert
         .verify_signature(Some(first_parent.public_key()))
@@ -1070,6 +1084,9 @@ pub fn verify_tpm_ek_certificate(
     let (_, root) = X509Certificate::from_der(pinned_vendor_root_der)
         .map_err(|_| TpmEkError::CertParse { which: "root" })?;
 
+    check_issuers(&chain, IssuerRule::RequireCa).map_err(|e| TpmEkError::ChainInvalid {
+        detail: e.to_string(),
+    })?;
     let first_parent = chain.first().map_or_else(|| &root, |c| c);
     ek.verify_signature(Some(first_parent.public_key()))
         .map_err(|e| TpmEkError::ChainInvalid {
@@ -1360,6 +1377,110 @@ mod tests {
         );
         assert_eq!(verdict.hardware_class(), "Android_StrongBox");
         assert!(!verdict.refutes("Android_StrongBox"));
+    }
+
+    /// A key the TEE attested signs a leaf of its own, claiming StrongBox for a
+    /// key that is in no hardware, and presents its genuine attestation as the
+    /// issuer. An attested key's certificate is no CA, so it issues nothing.
+    #[test]
+    fn an_attested_key_cannot_issue_a_leaf() {
+        let root_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let root = params("mock root").self_signed(&root_kp).unwrap();
+
+        // The genuine attestation of the attacker's TEE key.
+        let tee_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut tee = params("mock android key");
+        tee.custom_extensions = vec![CustomExtension::from_oid_content(
+            &[1, 3, 6, 1, 4, 1, 11129, 2, 1, 17],
+            key_description(1, b"challenge-1"),
+        )];
+        let tee = tee.signed_by(&tee_kp, &root, &root_kp).unwrap();
+        verify_android_key_attestation(
+            tee.der(),
+            &[],
+            root.der(),
+            &raw_ed(&tee_kp),
+            b"challenge-1",
+        )
+        .expect("the genuine chain verifies");
+
+        // The forged leaf: StrongBox, for a software key.
+        let software_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut forged = params("forged android key");
+        forged.custom_extensions = vec![CustomExtension::from_oid_content(
+            &[1, 3, 6, 1, 4, 1, 11129, 2, 1, 17],
+            key_description(2, b"challenge-1"),
+        )];
+        let forged = forged.signed_by(&software_kp, &tee, &tee_kp).unwrap();
+
+        let err = verify_android_key_attestation(
+            forged.der(),
+            &[tee.der()],
+            root.der(),
+            &raw_ed(&software_kp),
+            b"challenge-1",
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, AndroidAttestationError::ChainInvalid { detail } if detail.contains("not a CA")),
+            "{err:?}"
+        );
+    }
+
+    /// A chain through a CA intermediate verifies, and the same chain is
+    /// refused when the intermediate's path length does not admit it.
+    #[test]
+    fn a_ca_intermediate_issues_within_its_path_length() {
+        use rcgen::{BasicConstraints, IsCa};
+
+        let root_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let root = params("mock root").self_signed(&root_kp).unwrap();
+        let upper_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut upper = params("mock upper CA");
+        upper.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        let upper = upper.signed_by(&upper_kp, &root, &root_kp).unwrap();
+        let batch_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut batch = params("mock batch CA");
+        batch.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        let batch_under_root = batch.clone().signed_by(&batch_kp, &root, &root_kp).unwrap();
+        let batch_under_upper = batch.signed_by(&batch_kp, &upper, &upper_kp).unwrap();
+
+        let leaf_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut leaf = params("mock android key");
+        leaf.custom_extensions = vec![CustomExtension::from_oid_content(
+            &[1, 3, 6, 1, 4, 1, 11129, 2, 1, 17],
+            key_description(2, b"challenge-1"),
+        )];
+        let leaf = leaf
+            .signed_by(&leaf_kp, &batch_under_root, &batch_kp)
+            .unwrap();
+
+        let verdict = verify_android_key_attestation(
+            leaf.der(),
+            &[batch_under_root.der()],
+            root.der(),
+            &raw_ed(&leaf_kp),
+            b"challenge-1",
+        )
+        .expect("leaf, CA intermediate, root");
+        assert_eq!(
+            verdict.keymint_security_level,
+            AndroidSecurityLevel::StrongBox
+        );
+
+        // `upper` admits no CA below it, and `batch` is one.
+        let err = verify_android_key_attestation(
+            leaf.der(),
+            &[batch_under_upper.der(), upper.der()],
+            root.der(),
+            &raw_ed(&leaf_kp),
+            b"challenge-1",
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, AndroidAttestationError::ChainInvalid { detail } if detail.contains("admits 0")),
+            "{err:?}"
+        );
     }
 
     /// The anti-LIFT check: a genuine chain replayed under a different key must
@@ -1791,6 +1912,36 @@ mod tests {
         let (ek, root) = mock_ek("Infineon", &ek_kp);
         let v = verify_tpm_ek_certificate(&ek, &[], &root, &raw_ed(&ek_kp)).unwrap();
         assert_eq!(v.hardware_class(), "TPM_2_0");
+    }
+
+    /// An EK certificate under an intermediate that is no CA is refused, and
+    /// under one that is a CA it verifies.
+    #[test]
+    fn tpm_ek_intermediate_must_be_a_ca() {
+        use rcgen::{BasicConstraints, IsCa};
+
+        let root_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let root = params("mock TPM Root CA").self_signed(&root_kp).unwrap();
+        let mid_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let ek_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+
+        let plain = params("mock TPM intermediate")
+            .signed_by(&mid_kp, &root, &root_kp)
+            .unwrap();
+        let ek = params("").signed_by(&ek_kp, &plain, &mid_kp).unwrap();
+        let err = verify_tpm_ek_certificate(ek.der(), &[plain.der()], root.der(), &raw_ed(&ek_kp))
+            .unwrap_err();
+        assert!(
+            matches!(&err, TpmEkError::ChainInvalid { detail } if detail.contains("not a CA")),
+            "{err:?}"
+        );
+
+        let mut ca = params("mock TPM intermediate");
+        ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        let ca = ca.signed_by(&mid_kp, &root, &root_kp).unwrap();
+        let ek = params("").signed_by(&ek_kp, &ca, &mid_kp).unwrap();
+        verify_tpm_ek_certificate(ek.der(), &[ca.der()], root.der(), &raw_ed(&ek_kp))
+            .expect("an EK under a CA intermediate verifies");
     }
 
     /// Anti-LIFT: a genuine vendor-issued EK cert presented by a party that

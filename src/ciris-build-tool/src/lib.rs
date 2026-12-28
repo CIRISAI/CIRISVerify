@@ -262,13 +262,13 @@ pub fn load_ed25519_pubkey(bytes: Vec<u8>) -> Result<[u8; 32]> {
     Ok(arr)
 }
 
-/// Generate a fresh Ed25519 keypair (seed + public key) using OsRng.
+/// Generate a fresh Ed25519 keypair (seed + public key). The seed is drawn
+/// through `ciris_crypto::random::fill`, which refuses to draw when the
+/// OS RNG failed its startup health check.
 /// Returns `(seed, pubkey)` so callers can persist the seed.
 pub fn generate_ed25519_keypair() -> Result<([u8; 32], [u8; 32])> {
-    use rand_core::{OsRng, RngCore};
-
     let mut seed = [0u8; 32];
-    OsRng.fill_bytes(&mut seed);
+    ciris_crypto::random::fill(&mut seed).map_err(|e| anyhow!("Ed25519 seed: {e}"))?;
 
     let signer = Ed25519Signer::from_seed(&seed).map_err(|e| anyhow!("Ed25519 from_seed: {e}"))?;
     let pub_vec = signer
@@ -280,13 +280,12 @@ pub fn generate_ed25519_keypair() -> Result<([u8; 32], [u8; 32])> {
     Ok((seed, pub_arr))
 }
 
-/// Generate a fresh ML-DSA-65 keypair (seed + public key) using OsRng.
+/// Generate a fresh ML-DSA-65 keypair (seed + public key). The seed is
+/// drawn through `ciris_crypto::random::fill`, as the Ed25519 seed is.
 /// Returns `(seed_bytes, public_bytes)`.
 pub fn generate_mldsa65_keypair() -> Result<(Vec<u8>, Vec<u8>)> {
-    use rand_core::{OsRng, RngCore};
-
     let mut seed = [0u8; 32];
-    OsRng.fill_bytes(&mut seed);
+    ciris_crypto::random::fill(&mut seed).map_err(|e| anyhow!("ML-DSA-65 seed: {e}"))?;
 
     let signer =
         MlDsa65Signer::from_seed(&seed).map_err(|e| anyhow!("ML-DSA-65 from_seed: {e}"))?;

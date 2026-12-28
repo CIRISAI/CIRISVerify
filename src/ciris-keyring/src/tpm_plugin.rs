@@ -6,8 +6,9 @@
 //! `tss-esapi` itself — so it builds on every target (incl. musl) and the wheel
 //! cdylib carries no `libtss2` dependency. TPM is opportunistic: if the plugin
 //! `.so` + libtss2 are present at runtime, sealing is hardware-backed; if not,
-//! `TpmPlugin::load` returns [`KeyringError::NotSupported`] and the caller
-//! falls back to software, exactly as before.
+//! `TpmPlugin::load` returns [`KeyringError::NotSupported`]. A new key then
+//! goes to another tier; a key already sealed under the plugin is not
+//! opened from any other tier (the storage factory returns an error).
 //!
 //! ## Loading
 //!

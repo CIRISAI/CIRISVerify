@@ -24,7 +24,7 @@ pub enum ClassicalAlgorithm {
     EcdsaP256 = 1,
 
     /// Ed25519 Edwards curve
-    /// Used for steward signatures and software-only deployments
+    /// Used for software-only deployments
     Ed25519 = 2,
 
     /// ECDSA with NIST P-384 (secp384r1)
@@ -192,11 +192,11 @@ impl HybridSignature {
 
     /// Serialize to bytes for transmission.
     ///
-    /// Format: crypto_kind || classical || pqc || mode
+    /// Format: crypto_kind || classical algorithm || classical signature ||
+    /// classical public key || pqc algorithm || pqc signature || pqc public
+    /// key || mode, concatenated with no length prefixes.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        // Use CBOR or similar for actual implementation
-        // This is a placeholder showing the concept
         let mut bytes = Vec::with_capacity(self.total_size());
         bytes.extend_from_slice(&self.crypto_kind);
         bytes.push(self.classical.algorithm as u8);

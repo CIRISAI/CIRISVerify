@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "count",
   "source": "manifests/family_model.json",
-  "source_sha256": "345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c"
+  "source_sha256": "2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e"
  },
  "families": {
   "accord:invoke:constitutional:{halt_id}": {
@@ -87,6 +87,16 @@
    "source": "cc-table",
    "value": "moderator_election@subject_group!result"
   },
+  "ballot:moderator_decline": {
+   "arms": [
+    {
+     "doors": "none",
+     "when": "*"
+    }
+   ],
+   "source": "cc-table",
+   "value": "none"
+  },
   "content_class:{class}": {
    "arms": [
     {
@@ -106,6 +116,16 @@
    ],
    "source": "cc-table",
    "value": "none"
+  },
+  "duty_seat:end": {
+   "arms": [
+    {
+     "doors": "moderator_recall@subject_group",
+     "when": "*"
+    }
+   ],
+   "source": "cc-table",
+   "value": "moderator_recall@subject_group"
   },
   "holon:claim": {
    "arms": [
@@ -270,6 +290,16 @@
    "value": "none"
   },
   "objection:{state}": {
+   "arms": [
+    {
+     "doors": "none",
+     "when": "*"
+    }
+   ],
+   "source": "cc-table",
+   "value": "none"
+  },
+  "observation:result:{kind}": {
    "arms": [
     {
      "doors": "none",

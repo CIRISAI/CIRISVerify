@@ -2,8 +2,7 @@
 //!
 //! iOS has the same fundamental networking constraints as Android:
 //! 1. `getaddrinfo()` can hang for 30s on iOS (IPv6 AAAA query timeout)
-//! 2. hickory-resolver's DoH bootstrap triggers this hang
-//! 3. tokio async I/O from FFI threads is unreliable
+//! 2. tokio async I/O from FFI threads is unreliable
 //!
 //! This module mirrors `android_sync.rs`: blocking ureq + rustls with
 //! bundled Mozilla CA certificates (webpki-roots). The trust-root check

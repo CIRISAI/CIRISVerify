@@ -20,8 +20,6 @@ unmaintained = "workspace"
 # Check all deps for unsound code
 unsound = "all"
 ignore = [
-    # atty is pulled transitively via cbindgen build dep
-    "RUSTSEC-2021-0145",
     # curve25519-dalek AVX-512 backend (RUSTSEC-2026-0620): 5.x is at 5.1.0 (fixed);
     # 4.1.3 stays via ed25519-dalek 2.2 / x25519-dalek 2.0 with no fixed 4.x release, and
     # 4.x reaches the AVX-512 backend only on nightly, and every build lane is stable (pinned).
@@ -36,20 +34,13 @@ allow = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
-    "OpenSSL",
     "Zlib",
     "MPL-2.0",
-    "Unicode-DFS-2016",
     "Unicode-3.0",
     "AGPL-3.0-or-later",
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
-
-[[licenses.clarify]]
-name = "ring"
-expression = "MIT AND ISC AND OpenSSL"
-license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
 
 [bans]
 multiple-versions = "warn"
@@ -70,12 +61,8 @@ skip-tree = []
 
 [sources]
 unknown-registry = "deny"
-unknown-git = "warn"
+unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = [
-    "https://gitlab.com/veilid/veilid",
-]
-
-[sources.allow-org]
-github = ["cirisai", "RustCrypto", "aws"]
-gitlab = ["veilid"]
+# No dependency comes from git: every crate is from crates.io or a path in this
+# repository (`vendor/tss-esapi`, see its VENDORED.md).
+allow-git = []

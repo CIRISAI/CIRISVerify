@@ -29,8 +29,8 @@ Strip away the ecosystem and four capabilities remain, each usable standalone:
 |---|---|---|
 | 1 | **Device attestation verification** | Walk an Android Key Attestation, Apple App Attest, TPM 2.0 EK, or YubiKey PIV chain to a pinned vendor root; bind the attested key to the key you actually hold; bind the challenge you actually issued |
 | 2 | **Constrained trust-anchor storage** | An in-memory realization of IETF `draft-ietf-rats-concise-ta-stores-02`, resolving anchors on **(purpose, environment)** together, with 44 vendor roots baked and provenance-tiered |
-| 3 | **Artifact integrity + transparency** | RFC 6962 Merkle log, RFC 8785 JCS canonicalization, per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
-| 4 | **Hybrid post-quantum signing** | Ed25519 + ML-DSA-65 (FIPS 204) with *bound* signatures, X25519 + ML-KEM-768 hybrid KEX, HPKE over X-Wing, fail-secure RNG health checking |
+| 3 | **Artifact integrity + transparency** | RFC 6962 Merkle log, deterministic CBOR (CC 2.6.1.2) as the signed encoding, per-file build manifests, runtime binary self-verification, SD-CWT selective disclosure on signed rows |
+| 4 | **Hybrid post-quantum signing** | The ML-DSA-65-Ed25519 composite (FIPS 204 + Ed25519, neither half verifies alone) on signed rows, tree heads and receipts; a *bound* Ed25519 + ML-DSA-65 pair on the JSON build and function manifests and the attestation proof; X25519 + ML-KEM-768 hybrid KEX, HPKE over X-Wing, fail-secure RNG health checking |
 
 The organizing stance, and the part most worth borrowing: **verify emits
 measurements, never verdicts.** It reports what a chain proved and what it did
@@ -56,12 +56,12 @@ Sigstore), or a horizontally-sharded transparency log (use Trillian).
 | Area | Where verify sits |
 |---|---|
 | **CoTS (concise trust-anchor stores)** | **A data model in Rust, no codec.** A 2026-08-01 survey found no Rust one to adopt; `veraison/corim` (Go) carries the format |
-| **Hybrid PQC signing** | **Ahead.** Every signature is the ML-DSA-65-Ed25519 composite, where most peers are classical or mid-migration |
+| **Hybrid PQC signing** | **Ahead.** Every signed row and federation object carries the ML-DSA-65-Ed25519 composite, where most peers are classical or mid-migration |
 | **Cross-platform device attestation** | **Parity, unusually unified.** Peers do one platform well; verify does four behind one store |
 | **Transparency log** | **Parity on algorithm, behind on scale.** RFC 6962-correct, hybrid-signed heads; not sharded |
-| **Selective disclosure** | **Parity.** SD-JWT salted-digest construction, correctly salted |
+| **Selective disclosure** | **Parity.** SD-CWT salted-digest disclosures on signed rows, correctly salted |
 | **Supply-chain provenance** | **Behind on ecosystem.** No keyless/OIDC identity, no public instance, no SLSA self-assessment |
-| **Revocation** | **Absent everywhere.** Stated plainly rather than implied |
+| **Revocation** | **Keys only.** An edition-2 key's own `key:revocation` is read; no X.509 CRL/OCSP or vendor revocation is checked |
 | **TPM boot state (PCR quotes)** | **Absent.** Verify does device *identity*, not boot *state* |
 
 One claim is made and defended below: a hybrid signature posture ahead of the
@@ -205,8 +205,17 @@ identity anchored in hardware*. Different questions, not competing answers.
 
 in-toto ITE-6/DSSE attestations; SLSA provenance levels.
 
-Verify's signed build provenance is the pipeline-signed `BuildManifest`
-(`security::build_manifest`). The pair-signed manifest Contribution and the
+Verify's build provenance has two forms. The JSON `BuildManifest`
+(`security::build_manifest`) is signed by the release pipeline with the bound
+Ed25519 + ML-DSA-65 pair. On edition 2 a build is described by a
+`ciris-binary-manifest/1` blob (`edition2::build_manifest`) and a
+`ciris-file-manifest/1` blob (`edition2::file_manifest`), each cited by a
+composite-signed `provenance:build_manifest:{target}` or
+`provenance:file_manifest:{target}` row. `edition2::build_standing` reads whether
+such a row stands on a counted `trust:confers` grant. `running_build` compares the
+running module with a binary manifest the host supplies (`HostBuild`, whose row
+standing the host reports), and `edition2::file_tree::check_file_tree` compares an
+installed tree with a file manifest. The pair-signed manifest Contribution and the
 presenter bundle (`manifest_contribution`, `build_attestation_bundle`), which
 added a **presenter binding** in-toto lacks, were removed in 23.3.3; on edition 2
 a presented build is one `attestation:agent_integrity` row (CC), which verify does
@@ -234,8 +243,9 @@ gap rather than an algorithmic one — and a real gap at scale.
 
 ### 10. The Update Framework (TUF) / Notary
 
-Verify has **anti-rollback** (monotonically non-decreasing revocation
-revisions), which is TUF-flavoured, but no delegation hierarchy, no
+Verify's trust root is the genesis bundle baked into the binary, read under the
+holders' baked key thumbprints, so a host cannot roll it back to an older root; a
+later bundle is read and reported, not acted on. There is no delegation hierarchy, no
 threshold-signed role metadata in TUF's sense, and no repository model. If your
 problem is *software update security specifically*, TUF is the mature answer.
 
@@ -354,7 +364,7 @@ people's standards, which is the correct default for security software.
 |---|---|---|
 | CBOR/COSE wire encoding for CoTS | Model only | Veraison, for interop today |
 | PCR quote / boot-state verification | **Absent** | Keylime, `go-attestation` |
-| Revocation checking, any kind | **Absent everywhere.** Nothing here means "not revoked" | Vendor CRL/OCSP directly |
+| Revocation checking for certificates | **Absent.** No X.509 CRL/OCSP or vendor revocation is checked; nothing here means "this certificate is not revoked". An edition-2 key's own `key:revocation` is read | Vendor CRL/OCSP directly |
 | Unlinkable presentation | Committed as a property, staged | BBS+, AnonCreds |
 | Horizontal transparency-log scale | Library, not sharded service | Trillian |
 | Keyless / OIDC signing identity | Not the model | Sigstore |

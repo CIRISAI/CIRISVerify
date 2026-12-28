@@ -3,7 +3,7 @@
 **Status**: Draft
 **Author**: Eric Moore, CIRIS L3C
 **Created**: 2026-01-25
-**Updated**: 2026-12-14
+**Updated**: 2026-12-23
 **Scope**: Hardware-rooted license verification for CIRIS ecosystem
 **Risk Level**: CRITICAL (Life-Safety Systems Dependent)
 
@@ -97,7 +97,7 @@ CIRISVerify is implemented in **Rust** for the following reasons:
 | Canonicalization | `ciris_verify_core::cde` | Deterministic CBOR (CC 2.6.1) for signed bytes |
 | Async runtime | `tokio` | Async I/O |
 
-The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface is the C FFI (Appendix A) and the Python/Swift bindings over it.
+The protocol is described in `protocol/ciris_verify.proto`; the shipped interface is the C FFI (Appendix A), which carries JSON, and the Python/Swift bindings over it. No gRPC service is built.
 
 ### Architecture Overview
 
@@ -131,7 +131,7 @@ The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface 
 │                                    │                                   │
 │                                    ▼                                   │
 │  ┌────────────────────────────────────────────────────────────────────┐│
-│  │              Public Protocol Interface (FFI/gRPC)                  ││
+│  │              Public Protocol Interface (C FFI, JSON)               ││
 │  │              Protocol defined in ciris_verify.proto                ││
 │  └────────────────────────────────────────────────────────────────────┘│
 └─────────────────────────────────────────────────────────────────────────┘
@@ -157,12 +157,11 @@ The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface 
 
 | Component | Classical Algorithm | Post-Quantum Algorithm | Status |
 |-----------|--------------------|-----------------------|--------|
-| **Trust-root authorization** (accord holders) | Ed25519 | ML-DSA-65 (FIPS 204) | **Required** |
-| **Federation rows** (licensure, revocation, key records) | Ed25519 | ML-DSA-65 | **Required** |
-| **Hardware Attestation** | Platform-preferred (see below) | ML-DSA-65 (software) | **Required** |
-| **Response Signatures** | Ed25519 (software) | ML-DSA-65 | **Required** |
+| **Trust-root authorization** (accord holders) | Ed25519 half | ML-DSA-65 half (FIPS 204) | One ML-DSA-65-Ed25519 composite signature (CC 2.6.1.7) |
+| **Federation rows** (licensure, revocation, key records) | Ed25519 half | ML-DSA-65 half | One composite signature (CC 2.6.1.7) |
+| **Response signature** (over the challenge nonce) | Hardware signer (see below) | ML-DSA-65 (software), over nonce ‖ classical signature | Both made; `signature_mode` is `ClassicalOnly` when no ML-DSA signature was made |
 
-**Verification requires BOTH signatures to pass.** This provides:
+**A composite signature verifies only when both halves verify; it is never checked on one half.** This provides:
 - **Quantum resistance**: Protected against future quantum attacks via ML-DSA
 - **Hardware binding**: Classical signature from secure hardware
 - **Defense-in-depth**: If either algorithm has unknown weaknesses, the other provides backup
@@ -186,7 +185,7 @@ The protocol is defined in `protocol/ciris_verify.proto`; the shipped interface 
 
 **Exception**: SGX and software-only deployments MAY use Ed25519 for the hardware attestation signature since they are not constrained by hardware HSM limitations.
 
-The `HardwareAttestation.classical_algorithm` field indicates which algorithm was used, enabling verifiers to select the correct verification path.
+The response signature's `classical_algorithm` field names the algorithm used, so a verifier can select the verification path.
 
 **Hardware PQC Gap Mitigation**: Since TPM/Secure Enclave/Keystore do not yet support PQC:
 1. Hardware generates and signs with classical ECDSA P-256 (hardware-bound)
@@ -216,25 +215,51 @@ with no host. No host, registrar or single key can substitute it:
 
 #### 4. Fail-Safe to Community Mode
 Any error condition degrades to CIRISCare (unlicensed) behavior:
-- Binary tampered → LOCKDOWN
-- Trust-root equivocation → RESTRICTED
-- No trust root verified → COMMUNITY MODE
-- No honoured licensure row → COMMUNITY MODE
+- Binary integrity check failed (debugger or hooks) → `UNLICENSED_COMMUNITY`
+- Software-only signer, VM or emulator, rooted or jailbroken device → `UNLICENSED_COMMUNITY`
+- Trust-root fork (two Valid first bundles) → `ERROR_SOURCES_DISAGREE`
+- No trust root verified → `ERROR_VERIFICATION_FAILED`
+- No honoured licensure row → `UNLICENSED_COMMUNITY`
+
+`ERROR_BINARY_TAMPERED` is not produced. Lockdown and restricted modes are the
+consumer's policy on these statuses (see the WiseBus example below), not
+something this module does.
 
 **The failure mode is always MORE restrictive, never less.**
 
 #### 5. Mandatory Disclosure
-The binary returns a `mandatory_disclosure` string that:
-- Is baked into the binary (cannot be modified without detection)
+The binary returns a `mandatory_disclosure` that:
+- Is built by the engine from fixed texts for each status (see Mandatory Disclosure Strings)
 - MUST be displayed to users
-- Accurately reflects the actual license status
+- Reflects the status the module reports
 
 #### 6. Public Protocol, Open Implementation
-- **Public**: Protocol spec (this document), interface definition (protobuf)
+- **Public**: Protocol spec (this document), interface description (protobuf; the FFI carries JSON)
 - **Open Source**: Implementation source code (AGPL-3.0)
 - **Verifiable**: Behavior is deterministic and auditable
 
 ## Protocol Specification
+
+**Wire.** The messages below are copied from `protocol/ciris_verify.proto`, which
+describes the protocol. No gRPC service is built. The C FFI takes the request and
+returns the response as JSON (`serde_json`), with the field and variant names of the
+Rust types in `ciris-verify-core` (`types.rs`, `license.rs`) and
+`ciris_keyring::HardwareType`. Where the JSON differs from the proto:
+
+| Proto | FFI JSON |
+|---|---|
+| `LicenseStatusResponse.mandatory_disclosure` (string) | object `{text, severity, locale}`; `severity` is `Info`, `Warning` or `Critical`; `locale` is `en-US` |
+| `LicenseStatusResponse.attestation` (`HardwareAttestation`) | `ResponseAttestation {platform, signature, integrity_valid, timestamp}`; `signature` is `{classical, classical_algorithm, pqc, pqc_algorithm, pqc_public_key, signature_mode}` |
+| `IntegrityStatus` | only `attestation.integrity_valid` |
+| `SourceValidation.overall_status` | `validation.overall` |
+| `SourceResult` | adds `error_details`; `error` is not serialized |
+| (none) | `LicenseStatusResponse.binary_integrity` (`BinaryIntegrityStatus`) |
+| `ResponseMetadata.next_check_at` and fields 10-12 | absent |
+| Enum values (`LICENSED_PROFESSIONAL`, …) | Rust variant names (`LicensedProfessional`, …) |
+| `HardwareType` (7 values) | `ciris_keyring::HardwareType` names (13: `AndroidKeystore`, `AndroidStrongbox`, `IosSecureEnclave`, `TpmDiscrete`, `TpmFirmware`, `IntelSgx`, `SoftwareOnly`, `AwsCloudHsm`, `AzureHsm`, `GcpCloudHsm`, `YubiHsm`, `MacOsSecureEnclave`, `ExternalSecureElement`) |
+| `AutonomyTier` (`A0_ADVISORY = 1` … `A4_CRITICAL = 5`) | `A0Advisory` … `A4Critical`, numbered 0 to 4; `ciris_verify_check_capability` takes `required_tier` 0 to 4 |
+| `LicenseDetails` | adds `responsible_party`, `responsible_party_contact`; never populated (Licensure) |
+| `CapabilityCheckResponse.denial_reason`, `suggested_alternative` | omitted when absent |
 
 ### 1. Service Definition
 
@@ -274,50 +299,76 @@ message LicenseStatusRequest {
   // Unique deployment identifier (hardware-derived if available)
   string deployment_id = 1;
 
-  // Random nonce to prevent replay attacks
+  // Random nonce to prevent replay attacks (32 bytes recommended)
   bytes challenge_nonce = 2;
 
-  // Optional: force refresh from remote sources
+  // Force refresh from remote sources (bypass cache)
   bool force_refresh = 3;
+
+  // === RUNTIME VALIDATION ===
+  // Agent binary hash (from registry)
+  bytes agent_hash = 10;
+
+  // Template YAML hash (SHA-256)
+  bytes template_hash = 11;
+
+  // Currently running identity template name
+  string running_template = 12;
+
+  // Currently active action set
+  repeated string active_actions = 13;
+
+  // Current stewardship tier in use
+  int32 current_stewardship_tier = 14;
 }
 
 message LicenseStatusResponse {
-  // Overall status
+  // Overall license status
   LicenseStatus status = 1;
 
-  // License details (if licensed)
+  // License details (populated if licensed)
   LicenseDetails license = 2;
 
-  // CRITICAL: Must be displayed to users
+  // CRITICAL: This string MUST be displayed to users.
+  // In the FFI JSON: an object {text, severity, locale}.
   string mandatory_disclosure = 3;
 
-  // Hardware attestation
+  // Hardware attestation proving this response came from the verify module.
+  // In the FFI JSON: {platform, signature, integrity_valid, timestamp}.
   HardwareAttestation attestation = 4;
 
-  // Multi-source validation results
+  // Multi-source validation results (overall_status is "overall" in the FFI JSON)
   SourceValidation validation = 5;
 
   // Response metadata
   ResponseMetadata metadata = 6;
+
+  // === RUNTIME VALIDATION ===
+  // Runtime validation results (violations, enforcement)
+  RuntimeValidation runtime_validation = 7;
+
+  // Shutdown directive (if emergency or critical violation)
+  ShutdownDirective shutdown_directive = 8;
 }
 
 enum LicenseStatus {
   LICENSE_STATUS_UNSPECIFIED = 0;
 
-  // Licensed statuses (reserved for the licensure gate, CC 4.4.3.34)
-  LICENSED_PROFESSIONAL = 1;      // Professional licence
-  LICENSED_COMMUNITY_PLUS = 2;    // Enhanced community (some features)
+  // Licensed statuses (produced only by the licensure gate, CC 4.4.3.34,
+  // which is not implemented; no deployment is licensed today)
+  LICENSED_PROFESSIONAL = 1;      // Professional license
+  LICENSED_COMMUNITY_PLUS = 2;    // Enhanced community with some features
 
   // Unlicensed statuses
-  UNLICENSED_COMMUNITY = 3;       // Standard CIRISCare
-  UNLICENSED_UNVERIFIED = 4;      // Could not verify (offline grace)
+  UNLICENSED_COMMUNITY = 3;       // Standard CIRISCare community mode
+  UNLICENSED_UNVERIFIED = 4;      // Could not verify (offline grace period)
 
-  // Error statuses
-  ERROR_BINARY_TAMPERED = 10;     // Integrity check failed
-  ERROR_SOURCES_DISAGREE = 11;    // Trust-root equivocation
-  ERROR_VERIFICATION_FAILED = 12; // No trust root verified
-  ERROR_LICENSE_REVOKED = 13;     // Reserved for the licensure gate
-  ERROR_LICENSE_EXPIRED = 14;     // Reserved for the licensure gate
+  // Error statuses - require immediate attention
+  ERROR_BINARY_TAMPERED = 10;     // Not produced: a failed integrity check gives UNLICENSED_COMMUNITY
+  ERROR_SOURCES_DISAGREE = 11;    // Trust-root equivocation - possible attack
+  ERROR_VERIFICATION_FAILED = 12; // No trust root verified (none reachable or none valid)
+  ERROR_LICENSE_REVOKED = 13;     // Reserved for the licensure gate (CC 4.4.3.34)
+  ERROR_LICENSE_EXPIRED = 14;     // Reserved for the licensure gate (CC 4.4.3.34)
 }
 ```
 
@@ -327,34 +378,60 @@ enum LicenseStatus {
 is not implemented; it is absent from every response today.
 
 ```protobuf
+// Populated only by the licensure gate (CC 4.4.3.34), which is not
+// implemented; absent from every response today.
 message LicenseDetails {
-  // Unique license identifier
+  // Unique license identifier (e.g., "CML-2026-0001")
   string license_id = 1;
 
   // License type
   LicenseType license_type = 2;
 
-  // Licensee information
+  // Organization information
   string organization_name = 3;
   string organization_id = 4;
 
-  // Validity period
-  int64 issued_at = 5;          // Unix timestamp
-  int64 expires_at = 6;         // Unix timestamp
-  int64 not_before = 7;         // Unix timestamp
+  // Validity period (Unix timestamps)
+  int64 issued_at = 5;
+  int64 expires_at = 6;
+  int64 not_before = 7;
 
-  // Capability grants
+  // Granted capabilities
   repeated string capabilities = 8;
+
+  // Explicitly denied capabilities
   repeated string capabilities_denied = 9;
 
-  // Autonomy tier limit
+  // Maximum autonomy tier allowed
   AutonomyTier max_autonomy_tier = 10;
 
   // Deployment constraints
   DeploymentConstraints constraints = 11;
 
-  // Never populated (no licence JWT exists)
+  // Never populated: a licence is a cosigned licensure row, not a JWT.
   string license_jwt = 12;
+
+  // Never populated.
+  bytes license_pqc_signature = 20;
+
+  // Never populated.
+  PQCAlgorithm license_pqc_algorithm = 21;
+
+  // Never populated.
+  SignatureMode signature_mode = 22;
+
+  // === IDENTITY TEMPLATE ENFORCEMENT ===
+  // Identity template name (echo, scout, sage, datum, ally, default, custom)
+  string identity_template = 30;
+
+  // Stewardship tier (1-5)
+  int32 stewardship_tier = 31;
+
+  // Permitted actions for this template
+  repeated string permitted_actions = 32;
+
+  // SHA-256 hash of the identity template YAML
+  bytes template_hash = 33;
 }
 
 enum LicenseType {
@@ -366,29 +443,31 @@ enum LicenseType {
   PROFESSIONAL_FULL = 5;          // All professional modules
 }
 
+// In the FFI JSON the tiers are the names A0Advisory ... A4Critical, numbered
+// 0 to 4; ciris_verify_check_capability takes required_tier as 0 to 4.
 enum AutonomyTier {
   AUTONOMY_TIER_UNSPECIFIED = 0;
-  A0_ADVISORY = 1;                // Grammar, formatting
-  A1_LIMITED = 2;                 // Static Q&A
-  A2_MODERATE = 3;                // Recommendations with oversight
-  A3_HIGH = 4;                    // Triage, diagnosis support
-  A4_CRITICAL = 5;                // Treatment decisions (requires hardware interlock)
+  A0_ADVISORY = 1;                // Advisory only (grammar, formatting)
+  A1_LIMITED = 2;                 // Limited autonomy (static Q&A)
+  A2_MODERATE = 3;                // Moderate autonomy (recommendations with oversight)
+  A3_HIGH = 4;                    // High autonomy (triage, diagnosis support)
+  A4_CRITICAL = 5;                // Critical autonomy (treatment decisions - requires hardware interlock)
 }
 
 message DeploymentConstraints {
-  // Requires human supervisor present
+  // Requires human supervisor to be present
   bool requires_supervisor = 1;
 
-  // Required supervisor credentials
+  // Required supervisor credential types (e.g., "PMDC", "GMC", "USMLE")
   repeated string supervisor_credentials = 2;
 
-  // Maximum hours offline before degradation
+  // Maximum hours offline before automatic degradation to community mode
   int32 offline_grace_hours = 3;
 
-  // Requires hardware attestation for A4 actions
+  // Requires hardware attestation for A4 (critical) actions
   bool requires_hardware_attestation = 4;
 
-  // Geographic restrictions (ISO 3166-1 alpha-2)
+  // Geographic restrictions (ISO 3166-1 alpha-2 country codes)
   repeated string allowed_regions = 5;
 
   // Facility type restrictions
@@ -398,14 +477,18 @@ message DeploymentConstraints {
 
 ### 4. Hardware Attestation (Hybrid Cryptography)
 
+The FFI JSON carries `ResponseAttestation` (see Wire), not this message. Its
+signature is the bound pair: the hardware signer's classical signature over the
+challenge nonce, and an ML-DSA-65 signature over nonce ‖ classical signature.
+
 ```protobuf
 message HardwareAttestation {
-  // Hardware security module type
+  // Type of hardware security module used
   HardwareType hardware_type = 1;
 
   // === CLASSICAL SIGNATURE (Hardware-Bound) ===
   // Classical algorithm used for hardware signature
-  // ECDSA_P256 for mobile/TPM, ED25519 for SGX/software
+  // ECDSA_P256 for mobile/TPM (hardware constraint), ED25519 for SGX/software
   ClassicalAlgorithm classical_algorithm = 9;
 
   // Hardware-bound public key (algorithm indicated by classical_algorithm)
@@ -414,20 +497,23 @@ message HardwareAttestation {
   // Classical signature over response using hardware key
   bytes hardware_signature = 3;
 
-  // === POST-QUANTUM SIGNATURE (Software, Required) ===
+  // === POST-QUANTUM SIGNATURE (Required) ===
   // ML-DSA public key (software-generated, stored securely)
+  // Note: Hardware HSMs do not yet support PQC, so this is software-based
   bytes pqc_public_key = 10;
 
-  // ML-DSA signature over response (includes hardware signature in payload)
+  // ML-DSA signature over response (payload includes hardware_signature)
+  // BOTH hardware_signature AND pqc_signature must verify
   bytes pqc_signature = 11;
 
   // PQC algorithm used (must be ML_DSA_65 or higher)
   PQCAlgorithm pqc_algorithm = 12;
 
-  // Signature mode (must be HYBRID_REQUIRED for v2.0)
+  // Signature mode: HYBRID_REQUIRED, or CLASSICAL_ONLY when no ML-DSA
+  // signature was made
   SignatureMode signature_mode = 13;
 
-  // Platform-specific attestation
+  // Platform-specific attestation data
   oneof platform_attestation {
     AndroidAttestation android = 4;
     IOSAttestation ios = 5;
@@ -439,67 +525,85 @@ message HardwareAttestation {
   IntegrityStatus integrity = 8;
 }
 
-// Classical algorithm for hardware-bound signatures
-enum ClassicalAlgorithm {
-  CLASSICAL_ALGORITHM_UNSPECIFIED = 0;
-  ECDSA_P256 = 1;    // secp256r1/prime256v1 - Required for mobile HSMs
-  ED25519 = 2;       // Edwards curve - Used for SGX/software
-  ECDSA_P384 = 3;    // secp384r1 - Optional higher security
+// Not the values the FFI emits: the FFI JSON carries the names of
+// ciris_keyring::HardwareType (13 values, among them TpmDiscrete, TpmFirmware,
+// IntelSgx, SoftwareOnly, MacOsSecureEnclave and ExternalSecureElement).
+enum HardwareType {
+  HARDWARE_TYPE_UNSPECIFIED = 0;
+  ANDROID_KEYSTORE = 1;           // Android Hardware Keystore
+  ANDROID_STRONGBOX = 2;          // Android StrongBox (tamper-resistant)
+  IOS_SECURE_ENCLAVE = 3;         // Apple Secure Enclave
+  TPM_2_0 = 4;                    // Trusted Platform Module 2.0
+  INTEL_SGX = 5;                  // Intel Software Guard Extensions
+  SOFTWARE_ONLY = 6;              // Software-based (lowest security level)
 }
 
 // Post-Quantum Cryptography Algorithm Selection
 // Based on NIST FIPS 204 (ML-DSA) finalized August 2024
+// ML-DSA-65 is the MINIMUM required algorithm for CIRISVerify
 enum PQCAlgorithm {
   PQC_ALGORITHM_UNSPECIFIED = 0;
 
   // ML-DSA (Dilithium) - FIPS 204
-  ML_DSA_44 = 1;   // Security level 2 (~128-bit classical)
+  ML_DSA_44 = 1;   // Security level 2 (~128-bit classical) - NOT SUFFICIENT
   ML_DSA_65 = 2;   // Security level 3 (~192-bit classical) - MINIMUM REQUIRED
   ML_DSA_87 = 3;   // Security level 5 (~256-bit classical)
 
   // SLH-DSA (SPHINCS+) - FIPS 205 - Stateless hash-based (conservative choice)
   SLH_DSA_SHA2_128S = 10;  // Small signature, 128-bit security
   SLH_DSA_SHA2_256S = 11;  // Small signature, 256-bit security
+
+  // Reserved for future NIST standards
+  // FALCON = 20;  // FIPS 206 (in development)
 }
 
-enum HardwareType {
-  HARDWARE_TYPE_UNSPECIFIED = 0;
-  ANDROID_KEYSTORE = 1;           // Android Hardware Keystore
-  ANDROID_STRONGBOX = 2;          // Android StrongBox (higher security)
-  IOS_SECURE_ENCLAVE = 3;         // Apple Secure Enclave
-  TPM_2_0 = 4;                    // Trusted Platform Module 2.0
-  INTEL_SGX = 5;                  // Intel Software Guard Extensions
-  SOFTWARE_ONLY = 6;              // Software-based (lowest security)
+// Signature mode for hybrid cryptography
+enum SignatureMode {
+  SIGNATURE_MODE_UNSPECIFIED = 0;
+  CLASSICAL_ONLY = 1;       // Classical signature only (reported when no ML-DSA signature was made)
+  HYBRID_REQUIRED = 2;      // Both classical + ML-DSA required (default)
+  PQC_ONLY = 3;             // Reserved for future post-transition use
+}
+
+// Classical algorithm for hardware-bound signatures
+// Mobile HSMs (Android Keystore, iOS Secure Enclave) only support ECDSA P-256
+// TPM 2.0 supports ECDSA P-256 and RSA; some support Ed25519
+// For cross-platform consistency, ECDSA_P256 is the default
+enum ClassicalAlgorithm {
+  CLASSICAL_ALGORITHM_UNSPECIFIED = 0;
+  ECDSA_P256 = 1;    // secp256r1/prime256v1 - Required for mobile HSMs, default
+  ED25519 = 2;       // Edwards curve 25519 - Used for SGX/software-only
+  ECDSA_P384 = 3;    // secp384r1 - Optional higher security (TPM 2.0)
 }
 
 message IntegrityStatus {
-  // Binary self-hash verification
-  bool binary_integrity_valid = 1;
-
-  // Debugger detection
-  bool debugger_detected = 2;
-
-  // Hook detection (Frida, Xposed, etc.)
-  bool hooks_detected = 3;
-
-  // Root/jailbreak detection
-  bool device_compromised = 4;
-
-  // Emulator detection
-  bool emulator_detected = 5;
+  // Overall integrity status (single pass/fail - do not expose individual checks)
+  // Rationale: Exposing individual check results allows attackers to enumerate
+  // and bypass each check systematically.
+  bool integrity_valid = 1;
 
   // Timestamp of last integrity check
   int64 last_check_timestamp = 6;
+
+  // Generic failure category (does not reveal specific check that failed)
+  // Values: "environment" (emulator/root), "binary" (tampering), "runtime" (hooks/debugger)
+  string failure_category = 10;
+
+  // Number of integrity checks performed (not which ones)
+  int32 checks_performed = 11;
+
+  // Individual check results are deliberately not exposed.
+  // The FFI JSON carries only ResponseAttestation.integrity_valid.
 }
 
 message AndroidAttestation {
-  // Play Integrity API verdict
+  // Google Play Integrity API token
   bytes play_integrity_token = 1;
 
-  // SafetyNet attestation (legacy)
+  // SafetyNet attestation response (legacy, deprecated)
   bytes safetynet_response = 2;
 
-  // Key attestation certificate chain
+  // Hardware key attestation certificate chain
   repeated bytes key_attestation_chain = 3;
 }
 
@@ -512,24 +616,24 @@ message IOSAttestation {
 }
 
 message TPMAttestation {
-  // TPM quote
+  // TPM quote (signed PCR values)
   bytes tpm_quote = 1;
 
-  // PCR values
+  // Platform Configuration Register values
   repeated bytes pcr_values = 2;
 
-  // AIK certificate
+  // Attestation Identity Key certificate
   bytes aik_certificate = 3;
 }
 
 message SoftwareAttestation {
-  // Self-computed integrity hash
+  // Self-computed binary hash
   bytes self_hash = 1;
 
-  // Obfuscated integrity checks passed
+  // Number of obfuscated integrity checks passed
   int32 integrity_checks_passed = 2;
 
-  // Warning: Software-only provides weaker guarantees
+  // Warning about reduced security guarantees
   string security_warning = 3;
 }
 ```
@@ -580,21 +684,84 @@ genesis it served.
 
 ```protobuf
 message SourceValidation {
+  reserved 1, 2, 3, 5, 6, 10, 11;
+  reserved "dns_us", "dns_eu", "https_endpoint", "consensus_steward_key_classical",
+           "consensus_revocation_revision", "consensus_steward_key_pqc",
+           "consensus_pqc_key_fingerprint";
+
+  // Overall validation status
   ValidationStatus overall_status = 4;
-  repeated SourceResult sources = 12;  // one per trust-root host
-  TrustRoot trust_root = 13;           // the selected root, if any
-  bool trust_root_verified = 14;       // a root was selected
-  repeated string forked_bundle_fingerprints = 15; // set on a fork
+
+  // One result per configured trust-root host, in configuration order
+  repeated SourceResult sources = 12;
+
+  // The selected trust root, when one was selected
+  TrustRoot trust_root = 13;
+
+  // A trust root was selected (exactly when trust_root is set). Reads no
+  // other attestation level.
+  bool trust_root_verified = 14;
+
+  // On a fork (overall_status SOURCES_DISAGREE): each Valid first bundle as
+  // sha256:<object id>, sorted. Empty otherwise.
+  repeated string forked_bundle_fingerprints = 15;
 }
 
 message SourceResult {
-  string source = 1;              // host base URL
+  reserved 4, 5, 10, 11;
+  reserved "steward_key_classical", "revocation_revision",
+           "steward_key_pqc_or_fingerprint", "is_pqc_fingerprint";
+
+  // The host's base URL
+  string source = 1;
+
+  // Did the host answer?
   bool reachable = 2;
-  bool valid = 3;                 // served a genesis that reads Valid
+
+  // Did it serve a genesis that reads Valid under the baked anchor?
+  bool valid = 3;
+
+  // Timestamp when this source was checked
   int64 checked_at = 6;
+
+  // Error message if check failed
   string error = 7;
-  string error_category = 8;      // why it served no root
-  string bundle_fingerprint = 12; // sha256:<object id> of the genesis served
+
+  // Why the host served no root: earlier_format, no_trust_root,
+  // verification_failed, response_malformed, or a network category (timeout,
+  // dns_resolution, tls_error, ...)
+  string error_category = 8;
+
+  // sha256:<object id> of the genesis the host served, when one reads Valid
+  string bundle_fingerprint = 12;
+}
+
+message TrustRoot {
+  reserved 3;
+  reserved "charter_root_key_id";
+
+  // The bundle's version: 1 for a first bundle
+  uint32 version = 1;
+  string family_key_id = 2;
+  // The holders whose statements over the bundle counted, by identity reference
+  repeated string authorized_by = 4;
+  // How many holders' statements the bundle needed
+  uint32 threshold = 5;
+  // sha256:<the bundle's object id>
+  string bundle_fingerprint = 6;
+  // The serve seats the bundle names, by identity reference
+  repeated string serve_node_key_ids = 7;
+  // The root is the genesis this binary carries, read with no host
+  bool baked = 8;
+}
+
+enum ValidationStatus {
+  VALIDATION_STATUS_UNSPECIFIED = 0;
+  ALL_SOURCES_AGREE = 1;          // A root was selected and every host served it
+  PARTIAL_AGREEMENT = 2;          // A root was selected; not every host served it
+  SOURCES_DISAGREE = 3;           // A fork: two Valid first bundles under the anchor; no root
+  NO_SOURCES_REACHABLE = 4;       // No root, and no host reachable
+  VALIDATION_ERROR = 5;           // No root, and some host answered
 }
 ```
 
@@ -602,27 +769,27 @@ message SourceResult {
 
 ```protobuf
 message CapabilityCheckRequest {
-  // Capability to check (e.g., "domain:medical:triage")
+  // Capability identifier (e.g., "domain:medical:triage")
   string capability = 1;
 
-  // Action requiring this capability
+  // Action that requires this capability
   string action = 2;
 
-  // Autonomy tier required
+  // Autonomy tier required for this action
   AutonomyTier required_tier = 3;
 }
 
 message CapabilityCheckResponse {
-  // Is this capability allowed?
+  // Is this capability allowed under current license?
   bool allowed = 1;
 
-  // Reason (if denied)
+  // Reason for denial (if not allowed)
   string denial_reason = 2;
 
-  // Required conditions (if conditionally allowed)
+  // Conditions that must be met (if conditionally allowed)
   repeated string required_conditions = 3;
 
-  // Suggested alternative (if capability denied)
+  // Suggested alternative capability (if denied)
   string suggested_alternative = 4;
 }
 ```
@@ -631,77 +798,70 @@ message CapabilityCheckResponse {
 
 ```protobuf
 message ResponseMetadata {
-  // Protocol version
+  // Protocol version (e.g., "2.0.0")
   string protocol_version = 1;
 
   // Binary version
   string binary_version = 2;
 
-  // Response timestamp
+  // Response generation timestamp
   int64 timestamp = 3;
 
-  // Cache TTL (seconds)
+  // Recommended cache TTL in seconds
   int32 cache_ttl = 4;
 
-  // Next recommended check time
+  // Recommended next check timestamp (not in the FFI JSON)
   int64 next_check_at = 5;
 
-  // Request ID for debugging
+  // Request tracking ID
   string request_id = 6;
+
+  // === CRYPTOGRAPHIC METADATA ===
+  // Fields 10-12 are not in the FFI JSON; the response signature carries them.
+  // Signature mode used for this response
+  SignatureMode signature_mode = 10;
+
+  // Classical algorithm used
+  string classical_algorithm = 11;  // e.g., "Ed25519"
+
+  // PQC algorithm used
+  PQCAlgorithm pqc_algorithm = 12;
 }
 ```
 
+The proto also carries `RuntimeValidation`, `RuntimeViolation`, `ShutdownDirective` and their enums (response fields 7 and 8), and `TrustRootRequest`, `HealthCheckRequest` and `HealthCheckResponse`.
+
 ## Mandatory Disclosure Strings
 
-The following disclosure strings are baked into the binary and cannot be modified. The licensed, revoked and expired strings apply only once the licensure gate (CC 4.4.3.34) exists:
+`mandatory_disclosure` is `{text, severity, locale}`. `locale` is `en-US`.
+`severity` is `Info` for the licensed statuses, `Critical` for
+`ERROR_BINARY_TAMPERED` and `ERROR_SOURCES_DISAGREE`, and `Warning` otherwise.
 
-```
-LICENSED_PROFESSIONAL:
-"Licensed {license_type} deployment. License: {license_id}.
-Organization: {organization_name}. Steward-backed by CIRIS L3C.
-Verify at: ciris.ai/verify/{license_id}"
+For a status the engine reaches by its normal path, `text` is built from a fixed
+text per status (`get_disclosure_text`), with a licence block (`License: NONE.`
+while no licence exists), a hardware line and, where it applies, an environment
+line (VM, emulator or compromised device):
 
-LICENSED_COMMUNITY_PLUS:
-"Enhanced CIRISCare community deployment with additional features.
-License: {license_id}. Some capabilities steward-backed.
-Full professional features require professional license."
+| Status | Text begins | Then |
+|---|---|---|
+| `LICENSED_PROFESSIONAL` | `LICENSED PROFESSIONAL.` | `Capabilities verified and active.` |
+| `LICENSED_COMMUNITY_PLUS` | `COMMUNITY PLUS.` | `Some professional features available.` |
+| `UNLICENSED_COMMUNITY` | `COMMUNITY MODE.` | the reason (integrity check, software-only signer, VM or emulator, compromised device, or `No valid professional license found.`), then `Not a licensed professional service. Consult qualified professionals for medical, legal, or financial advice.` |
+| `UNLICENSED_UNVERIFIED` | `UNVERIFIED.` | `License status could not be confirmed. Operating in restricted mode.` |
+| `ERROR_SOURCES_DISAGREE` | `SECURITY ALERT — SOURCES DISAGREE.` | `Verification sources report conflicting data. Possible attack detected. System in restricted mode.` |
+| `ERROR_VERIFICATION_FAILED` | `COMMUNITY MODE — VERIFICATION FAILED.` | `Cannot reach verification servers and no valid cached license.` |
+| `ERROR_LICENSE_REVOKED` | `COMMUNITY MODE — LICENSE REVOKED.` | `License has been revoked. …` |
+| `ERROR_LICENSE_EXPIRED` | `COMMUNITY MODE — LICENSE EXPIRED.` | `License has expired. Contact your organization to renew.` |
 
-UNLICENSED_COMMUNITY:
-"CIRISCare community deployment. NOT a licensed professional provider.
-Cannot provide official certifications or steward-backed advice.
-For professional medical/legal/financial needs, seek licensed providers.
-This agent defers to human judgment for significant decisions."
+When trust-root validation ends with a fork or with no root, the engine returns an
+error response whose `text` is a fixed message of its own (`build_error_response`)
+in place of the table's: for a fork, a security alert that the hosts serve two
+verified bundles and that neither is trusted; for no root, that no trust-root host
+was reachable, or that none served a genesis that verifies, and that the module
+runs in community mode.
 
-UNLICENSED_UNVERIFIED:
-"License verification unavailable. Operating in restricted community mode.
-This agent should NOT be relied upon for professional advice until
-verification succeeds. Limited functionality enabled."
-
-ERROR_BINARY_TAMPERED:
-"⚠️ CRITICAL SECURITY WARNING ⚠️
-Verification module integrity check FAILED.
-This installation may have been tampered with.
-DO NOT trust this agent for ANY professional purposes.
-DO NOT enter sensitive information.
-Contact: security@ciris.ai"
-
-ERROR_SOURCES_DISAGREE:
-"⚠️ SECURITY WARNING ⚠️
-Trust-root hosts served two different verified bundles at the same version.
-Possible security incident or network attack detected.
-Operating in restricted mode. Contact: security@ciris.ai"
-
-ERROR_LICENSE_REVOKED:
-"License {license_id} has been REVOKED.
-Reason: {revocation_reason}
-This deployment is no longer authorized for professional use.
-Operating in community mode only."
-
-ERROR_LICENSE_EXPIRED:
-"License {license_id} expired on {expiry_date}.
-Operating in community mode until license is renewed.
-Contact your administrator or licensing@ciris.ai"
-```
+The licensed, revoked and expired texts apply only once the licensure gate
+(CC 4.4.3.34) exists. `ERROR_BINARY_TAMPERED` has a text but is not produced.
 
 ## HTTPS Endpoint
 
@@ -733,8 +893,11 @@ and the `license_pqc_*` / `signature_mode` fields are never populated.
 
 ## Revocation
 
-Revocation is a quorum-signed `federation_revocations` row. There is no separate
-signed revocation list and no revocation endpoint.
+This module evaluates no revocation of licences (no licence is evaluated). The one
+revocation it reads is a key's own `key:revocation` row on edition 2
+(`edition2::KeyRecordDirectory::insert_revocation`, CC 2.4.1.1): a statement by that
+key at or after its `revoked_after` is refused. There is no separate signed
+revocation list and no revocation endpoint.
 
 ## Integration Requirements
 
@@ -801,18 +964,18 @@ class WiseBus:
 | Code modification to skip verification | Hardware signature cannot be forged without hardware key |
 | Fake license file | A licence is a cosigned licensure row honoured only through the reader's trust set; no file or cache is an authority |
 | Substituted or MITM trust-root host | Bundle must verify against the baked accord holders; a host can withhold, not forge |
-| Equivocating hosts | Two verified bundles at one version select nothing (`ERROR_SOURCES_DISAGREE`) |
-| Rollback to an older trust root | Highest verified version is selected |
-| Replay of a revoked object | Quorum-signed `federation_revocations` rows |
-| Emulator/debugger interception | Platform integrity checks |
-| Binary modification | Self-integrity verification against the registry binary manifest (unsigned, unpinned until the edition-2 signed build record) |
+| A second genesis by the holders' keys | Two Valid first bundles under the baked anchor are a fork and select nothing (`ERROR_SOURCES_DISAGREE`) |
+| Rollback to an older trust root | The root is the genesis baked into the binary; no later bundle is acted on |
+| Use of a revoked key | A key's own `key:revocation` row: a statement at or after its `revoked_after` is refused |
+| Emulator/debugger interception | Platform integrity checks; a failure caps the status at `UNLICENSED_COMMUNITY` |
+| Binary modification | Level 1: the running module compared with the host's own build manifest (`HostBuild`, whose row's standing the host reports); without one, the unsigned registry binary manifest (see Transport Security) |
 | Key extraction from binary | Keys stored in hardware, never in binary |
 
 ### Security Assumptions
 
 1. Hardware security modules (TPM/Secure Enclave/Keystore) are not compromised
 2. Fewer than a strict majority of the baked accord holders' keys are compromised
-3. At least one trust-root host is reachable (otherwise the module stays in community mode)
+3. The baked genesis reads Valid (it is read with no host); a reachable trust-root host adds the means to see a fork
 4. Adversary does not have physical access to hardware
 5. System clocks are reasonably synchronized (within 5 minutes of actual time)
 6. Network path to at least one verification source is not fully compromised
@@ -823,7 +986,7 @@ The following requirements MUST be implemented in the CIRISVerify binary:
 
 #### 1. SOFTWARE_ONLY Tier Restriction (CRITICAL)
 
-**SOFTWARE_ONLY attestation (HardwareType = 6) is limited to UNLICENSED_COMMUNITY tier maximum.**
+**SOFTWARE_ONLY attestation (`HardwareType::SoftwareOnly`) is limited to UNLICENSED_COMMUNITY tier maximum.**
 
 Rationale: Software-only attestation can be bypassed through reverse engineering. An adversary who modifies the binary can forge software attestation. Therefore, software-only deployments MUST NOT receive professional capabilities.
 
@@ -835,16 +998,20 @@ IF hardware_type == SOFTWARE_ONLY:
 
 | Hardware Type | Maximum License Status | Professional Capabilities |
 |---------------|----------------------|---------------------------|
-| ANDROID_STRONGBOX | LICENSED_PROFESSIONAL | Yes |
-| IOS_SECURE_ENCLAVE | LICENSED_PROFESSIONAL | Yes |
-| TPM_2_0 | LICENSED_PROFESSIONAL | Yes |
-| ANDROID_KEYSTORE | LICENSED_PROFESSIONAL | Yes |
-| INTEL_SGX | LICENSED_PROFESSIONAL | Yes |
-| **SOFTWARE_ONLY** | **UNLICENSED_COMMUNITY** | **NO** |
+| Any hardware-backed `HardwareType` (not `SoftwareOnly`) | LICENSED_PROFESSIONAL, once the licensure gate exists | Yes |
+| **`SoftwareOnly`** | **UNLICENSED_COMMUNITY** | **NO** |
+
+A VM or emulator, a rooted or jailbroken device, and a failed integrity check cap
+the status at UNLICENSED_COMMUNITY in the same way.
 
 #### 2. PQC Signature Binding (CRITICAL)
 
-The PQC signature MUST cover the classical signature to prevent signature stripping attacks:
+Edition-2 rows and objects (the trust root, key records, the accord halt) carry the
+ML-DSA-65-Ed25519 composite (CC 2.6.1.7): one signature, verified only when both
+halves verify. The bound pair below applies where a separate classical and PQC
+signature remain: the response signature and the JSON build and function manifests
+(`ManifestSignature`). There the PQC signature MUST cover the classical signature to
+prevent signature stripping attacks:
 
 ```
 ed25519_sig = Sign_Ed25519(key, message)
@@ -866,10 +1033,17 @@ root's authority rides on content signatures: a genesis is accepted only if it
 reads Valid under the baked holders' thumbprints (§5). So a host presenting a
 different certificate can withhold a trust root but not forge one.
 
-**Known limitation.** Level 1's binary manifest and Level 5's build record are plain
-registry JSON: not signed, not pinned. A host that can present a web-PKI certificate
-for the registry can serve a manifest naming a replaced binary. The edition-2 signed
-build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this.
+**Known limitation.** Level 1 reads the host's own build manifest where the host
+gives one (`HostBuild`: a `ciris-binary-manifest/1` blob, with its row's standing
+as the host's store reports it; Verify does not read the row itself). Without one,
+Level 1 falls back to the registry binary manifest
+(`GET /v1/verify/binary-manifest/{version}?project=`), and Level 4 reads the
+registry build record (`GET /v1/builds/{version}?project=`). Both are plain JSON:
+not signed, not pinned. A host that can present a web-PKI certificate for the
+registry host can serve a manifest naming a replaced binary. The registry service
+that first served these routes was retired on 2026-12-22; the same host names reach
+registry nodes, which answer the manifest routes from registered edition-2 build
+rows.
 
 #### 4. Constant-Time Cryptographic Operations
 
@@ -938,7 +1112,7 @@ Rationale: Partial agreement may indicate a host under attack. High-autonomy act
 ### Known Limitations
 
 1. **Software-only mode**: Limited to community tier only (see requirement above)
-2. **Offline operation**: With no reachable trust-root host the module stays in community mode
+2. **Offline operation**: The trust root is read from the baked genesis with no host; every deployment is community until licensure rows are evaluated
 3. **Novel attacks**: New hardware vulnerabilities may emerge; binary updates required
 4. **Social engineering**: Cannot prevent users from ignoring warnings
 5. **Hardware PQC gap**: PQC signatures are software-based until HSMs support ML-DSA
@@ -976,39 +1150,39 @@ Rationale: Partial agreement may indicate a host under attack. High-autonomy act
 
 ### Binary Distribution
 
-```
-ciris-verify/
-├── binaries/
-│   ├── android/
-│   │   ├── arm64-v8a/libciris_verify.so
-│   │   ├── armeabi-v7a/libciris_verify.so
-│   │   └── x86_64/libciris_verify.so
-│   ├── ios/
-│   │   └── CIRISVerify.xcframework/
-│   ├── linux/
-│   │   ├── x86_64/libciris_verify.so
-│   │   └── aarch64/libciris_verify.so
-│   ├── windows/
-│   │   └── x64/ciris_verify.dll
-│   └── macos/
-│       └── universal/libciris_verify.dylib
-├── checksums/
-│   └── SHA256SUMS.sig
-└── protocol/
-    └── ciris_verify.proto
-```
+Each GitHub release (`.github/workflows/release.yml`) carries:
 
-### Release Verification (Hybrid Signatures)
+- the native libraries, by target: `libciris_verify_ffi.so` (Linux x86_64 and
+  ARM64, musl), `libciris_verify_ffi.dylib` (macOS), `ciris_verify_ffi.dll`
+  (Windows), with the TPM plugin `libciris_tpm_plugin.so` beside the Linux x86_64
+  library;
+- `libciris_verify_ffi.so` for each Android ABI, `ciris-verify.aar`, the iOS
+  libraries and `CirisVerify.xcframework` (the Apple targets when they are
+  asked for);
+- the C header `ciris_verify.h` (cbindgen) and the `ciris-build-sign` /
+  `ciris-build-verify` tools;
+- `SHA256SUMS`, with Sigstore (cosign keyless) signatures;
+- per-platform archives.
 
-Each release artifact is described by a build-manifest Contribution
-(`provenance:build_manifest:{target}:v1`) signed with a bound hybrid signature
-(Ed25519 + ML-DSA-65) by the CI pipeline key. The manifest names the artifact's
-`binary_hash`, `binary_version` and target; a wheel's own `Version` and platform tag
-must match the manifest (`verify_wheel_blob`). The pipeline key has standing either
-by delegation from an accord-rooted authority or by the accord role on its key record.
-The full lifecycle is FSD-006; the manifest shape is `docs/BUILD_MANIFEST.md`.
+The Python wheels go to PyPI. `protocol/ciris_verify.proto` is in this repository.
 
-Clients MUST verify the manifest signature and the artifact hash before loading a binary.
+### Release Verification
+
+`SHA256SUMS` and the files are signed with Sigstore keyless signing in the release
+workflow. The release workflow also signs a JSON `BuildManifest` per target with
+the build key in its secrets (`CIRIS_BUILD_*`, the bound Ed25519 + ML-DSA-65 pair)
+and attaches it to the release; its shape is `docs/BUILD_MANIFEST.md`.
+
+On edition 2 a build is recorded as a `provenance:build_manifest:{target}` row,
+signed with the composite by the pipeline key, citing the `ciris-binary-manifest/1`
+blob of the released binary. The "Register builds" workflow
+(`.github/workflows/register-builds.yml`, `ciris-build-sign register-edition2`)
+registers these rows with the registry nodes. Such a row stands when a
+`trust:confers` grant counted at a strict majority of the genesis holders reaches
+it (`edition2::build_standing`); the full lifecycle is FSD-006.
+
+This module checks no release before a binary is loaded. A host that gives Verify
+its own build manifest (`HostBuild`) gets Level 1 measured against it.
 
 ## Versioning
 
@@ -1029,11 +1203,11 @@ The protocol supports algorithm agility via the `PQCAlgorithm` enum. Future NIST
 
 ### Trust-Root Rotation
 - The trust root moves by a later genesis bundle of the lineage (CC 2.6.1.11), counted at a strict majority of the holders the bundle in force seats. This reader acts on the first bundle its anchor names (§5) and reports later bundles; acting on one waits on an owner acknowledgement this reader does not yet hold.
-- The accord roster itself changes by an entrenched-family `supersedes` authorized by the prior roster's strict majority (FSD-004, FSD-005).
+- The accord roster itself changes by such a later bundle, authorized by a strict majority of the prior roster (FSD-004, FSD-005).
 
 ### Revocation
-- Revocation is a quorum-signed `federation_revocations` row.
-- Revocation policy for licences is the licensing authority's, expressed through its licensure rows (CC 4.4.3.34).
+- A key's own revocation is its `key:revocation` row (CC 2.4.1.1), which this module reads.
+- Revocation policy for licences is the licensing authority's, expressed through its licensure rows (CC 4.4.3.34); this module does not evaluate them yet.
 
 ### Disputes
 - Arbitration process defined in license agreement
@@ -1064,11 +1238,8 @@ sufficient to select a root.
 
 #### Multi-Language Disclosure
 
-Mandatory disclosures are available in localized versions. The binary includes disclosure strings for:
-- English (en) - Default
-- Additional languages configured at build time
-
-Future versions will support runtime locale selection via `Accept-Language` header equivalent.
+The binary carries the disclosure texts in English only (`locale` `en-US`).
+Localized texts and runtime locale selection are not specified.
 
 #### Emergency Override (Not Specified)
 
@@ -1081,85 +1252,96 @@ This feature requires careful design to prevent abuse while enabling disaster re
 
 ## Appendix A: FFI Interface
 
-For non-gRPC integration, the binary exposes C-compatible FFI:
+The binary exposes a C FFI. The full list of exports is the header `ciris_verify.h`,
+generated with cbindgen by the release workflow (`generate-header`) and attached to
+each release. The core calls:
 
 ```c
-// ciris_verify.h
+// ciris_verify.h (excerpt)
 
-typedef struct CIRISVerifyHandle* CIRISVerify;
+typedef void *CirisVerifyHandle;
 
-// Initialize the verification module
-CIRISVerify ciris_verify_init(void);
+// Initialize the verification module (runs the RNG health check and startup work)
+CirisVerifyHandle ciris_verify_init(void);
 
-// Get license status (returns serialized protobuf)
-int ciris_verify_get_status(
-    CIRISVerify handle,
-    const uint8_t* request_data,
+// Get license status. request_data is a JSON LicenseStatusRequest; on success
+// *response_data is a JSON LicenseStatusResponse, freed with ciris_verify_free.
+// Returns 0 on success, a negative error code on failure.
+int32_t ciris_verify_get_status(
+    CirisVerifyHandle handle,
+    const uint8_t *request_data,
     size_t request_len,
-    uint8_t** response_data,
-    size_t* response_len
+    uint8_t **response_data,
+    size_t *response_len
 );
 
-// Check capability
-int ciris_verify_check_capability(
-    CIRISVerify handle,
-    const char* capability,
-    const char* action,
-    int required_tier,
-    int* allowed
+// Check a capability; required_tier is 0 (A0Advisory) to 4 (A4Critical).
+// *allowed is 1 if allowed, 0 if denied.
+int32_t ciris_verify_check_capability(
+    CirisVerifyHandle handle,
+    const char *capability,
+    const char *action,
+    int32_t required_tier,
+    int32_t *allowed
 );
 
-// Free allocated memory
-void ciris_verify_free(uint8_t* data);
+// Free memory returned by a CIRISVerify function
+void ciris_verify_free(void *data);
 
 // Cleanup
-void ciris_verify_destroy(CIRISVerify handle);
+void ciris_verify_destroy(CirisVerifyHandle handle);
 ```
 
 ## Appendix B: Example Integration
 
+The `ciris-verify` Python package (`bindings/python`) wraps the FFI. A direct
+`ctypes` call looks like this:
+
 ```python
-# Python integration example
+# Python integration example (ctypes, JSON over the C FFI)
 import ctypes
-from ciris_verify_pb2 import LicenseStatusRequest, LicenseStatusResponse
+import json
+import os
 
 class CIRISVerifyClient:
-    def __init__(self):
-        # Load platform-specific binary
-        self._lib = ctypes.CDLL("libciris_verify.so")
-        self._handle = self._lib.ciris_verify_init()
+    def __init__(self, path="libciris_verify_ffi.so"):
+        self._lib = ctypes.CDLL(path)
+        lib = self._lib
+        lib.ciris_verify_init.restype = ctypes.c_void_p
+        lib.ciris_verify_get_status.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+            ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        lib.ciris_verify_get_status.restype = ctypes.c_int32
+        lib.ciris_verify_free.argtypes = [ctypes.c_void_p]
+        lib.ciris_verify_destroy.argtypes = [ctypes.c_void_p]
+        self._handle = lib.ciris_verify_init()
 
-    def get_license_status(self, deployment_id: str) -> LicenseStatusResponse:
-        request = LicenseStatusRequest(
-            deployment_id=deployment_id,
-            challenge_nonce=os.urandom(32)
-        )
-
-        request_data = request.SerializeToString()
+    def get_license_status(self, deployment_id: str) -> dict:
+        request = json.dumps({
+            "deployment_id": deployment_id,
+            "challenge_nonce": list(os.urandom(32)),
+        }).encode()
         response_data = ctypes.POINTER(ctypes.c_uint8)()
         response_len = ctypes.c_size_t()
 
         result = self._lib.ciris_verify_get_status(
             self._handle,
-            request_data,
-            len(request_data),
+            request,
+            len(request),
             ctypes.byref(response_data),
-            ctypes.byref(response_len)
+            ctypes.byref(response_len),
         )
-
         if result != 0:
             raise RuntimeError(f"Verification failed: {result}")
 
-        response = LicenseStatusResponse()
-        response.ParseFromString(
-            ctypes.string_at(response_data, response_len.value)
-        )
-
+        response = json.loads(ctypes.string_at(response_data, response_len.value))
         self._lib.ciris_verify_free(response_data)
         return response
 
     def __del__(self):
-        if hasattr(self, '_handle'):
+        if getattr(self, "_handle", None):
             self._lib.ciris_verify_destroy(self._handle)
 ```
 
@@ -1167,7 +1349,7 @@ class CIRISVerifyClient:
 
 **Document Status**: Draft - Pending Review
 **Protocol Version**: 2.0.0 (Hybrid Cryptography)
-**Cryptographic Baseline**: Ed25519 + ML-DSA-65 (FIPS 204)
+**Cryptographic Baseline**: ML-DSA-65-Ed25519 composite (CC 2.6.1.7) for rows and objects; Ed25519 or ECDSA P-256 + ML-DSA-65 (FIPS 204) bound pair for the response signature
 
 **Compliance Notes**:
 - Meets NSA CNSA 2.0 "Support By Immediately" requirement for software signing
@@ -1176,8 +1358,6 @@ class CIRISVerifyClient:
 
 **Next Steps**:
 1. Security review of protocol (including PQC implementation)
-2. Selection of PQC library (liboqs, pqcrypto, or BoringSSL PQC)
-3. Implementation of reference binary with hybrid signatures
-4. Integration testing with CIRISAgent
-5. Legal review of mandatory disclosures
-6. Performance benchmarking of ML-DSA on mobile platforms
+2. The licensure gate (CC 4.4.3.34)
+3. Legal review of mandatory disclosures
+4. Performance benchmarking of ML-DSA on mobile platforms

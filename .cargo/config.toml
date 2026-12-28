@@ -3,7 +3,6 @@
 
 [alias]
 # Convenience aliases
-xtask = "run --package xtask --"
 
 [build]
 # Parallel compilation

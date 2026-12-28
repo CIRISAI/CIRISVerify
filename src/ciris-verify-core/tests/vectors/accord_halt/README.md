@@ -177,7 +177,25 @@ only, and an unheld statement waits (above).
   then active; a late confirmation; notify and drill never latch; a second halt
   does not reset the fuse; the held-resumption sequences below; and a rotated
   holder's halt, read under the roster that seats its key, fires
-  (`rotated_holder_halt_fires`).
+  (`rotated_holder_halt_fires`). Three of these thirteen sequences were written
+  to the rule before CIRISConstitution rc25 (a second halt changed nothing; a
+  held resumption stopped only a halt past its `valid_until`). The file stays
+  byte-identical, and the replay records the seven steps whose answers move
+  (`MOVED` in `tests/accord_halt_vectors_v2.rs`).
+
+`accord_halt_latch_v3.json` (`gen_accord_halt_latch_v3.py`) holds the latch
+sequences of the rule as it stands (CC 4.2.1.1, CC 4.2.1.3): each halt latches
+by itself with its own fuse and a node is paused while any stands; a second
+halt stands after the first is resumed or has lapsed; halts admitted together
+lapse after one fuse; a confirmation held before its halt confirms it when it
+latches; a resumption held before its halt keeps it from latching, inside its
+`valid_until` or not; a row applied again changes nothing, after a lapse and
+after a resumption too; and a latch stored by a release that kept one halt
+(`start_latch`) reads as that halt. Its steps name the rows of
+`accord_halt_v2.json` by case id, so the generator signs nothing. A `check`
+step also lists the halts that stand (`standing`).
+
+    python3 -I gen_accord_halt_latch_v3.py > accord_halt_latch_v3.json
 
 A drill verifies as a halt does (one holder, CC 4.2.1.1: "a drill rehearses the
 fire path") and never touches the latch; a lifecycle row naming it is refused,
@@ -200,23 +218,27 @@ CC ruled on the points rc20 64c5918 left open:
   (`valid_until_not_after_asserted_at`).
 - **A resumption held before its halt** is the latch's. The latch keeps the
   row id each applied `lifecycle:active` names (whether or not that halt was
-  in force), and a halt received after its `valid_until` that one of them names
-  does not fire (CC 4.2.1.1). A halt received within its `valid_until` (or at
-  exactly it, which is not after it) fires: the text's exception is only for a
-  halt past its `valid_until`. The held resumption, applied again, ends it.
-  Sequences: `resumption_held_then_late_halt` (does not fire),
+  in force), and a halt one of them names does not latch, whenever it arrives
+  (CC 4.2.1.3 at rc25; the halt's `valid_until` is not read). v2's sequences
+  were written to the earlier reading, in which only a halt past its
+  `valid_until` was stopped: `resumption_held_then_late_halt` (does not fire),
   `resumption_held_then_halt_at_valid_until` and
-  `resumption_held_then_halt_within_valid_until` (fire),
-  `late_halt_without_resumption_fires`, `other_resumption_held_then_late_halt`.
+  `resumption_held_then_halt_within_valid_until` (filed as firing; they do not
+  fire now, and the replay records it), `late_halt_without_resumption_fires`,
+  `other_resumption_held_then_late_halt`.
 - **The roster** is the reader's: the bundle in force is the one the row names,
   by `accord_root` for an invocation and `refs.head` for a lifecycle row
   (`named_accord_root`, `named_head`, `HaltRoster::find_by_head`,
   `HaltRoster::from_placements_by_head`); an invocation naming another accord
   is `other_accord`, and a lifecycle row read under another bundle's roster
   waits on the bundle it names.
-- **Dedup** of `invocation_id` (per kind) and the single use of `nonce` within
-  `valid_until` are the store's duty, and nothing here checks them: a replayed
-  row verifies again.
+- **A shared `invocation_id` or `nonce`** is read by nothing here: a row held
+  twice verifies again. A `constitutional` row that shares one with another
+  row is a halt of its own, known by its row id; a store hands it to the latch
+  and never drops, ranks or joins halts by an id or nonce they share (CC
+  4.2.1.1, rc25 5d946ed1). A second `notify` or `drill` with an id or nonce
+  already held within `valid_until` is kept and changes nothing, which is the
+  store's to note.
 
 Still as the text stands:
 

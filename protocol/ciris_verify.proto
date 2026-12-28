@@ -5,9 +5,15 @@
 // The server implementation is open-source (AGPL-3.0).
 //
 // CRYPTOGRAPHIC BASELINE:
-// - Classical: Ed25519
-// - Post-Quantum: ML-DSA-65 (FIPS 204)
-// - Signature Mode: HYBRID_REQUIRED (both signatures mandatory)
+// - Response signature: the hardware signer's classical signature (ECDSA P-256
+//   or Ed25519) over the challenge nonce, and an ML-DSA-65 (FIPS 204) signature
+//   over nonce || classical signature. signature_mode reports CLASSICAL_ONLY
+//   when no ML-DSA signature was made.
+// - Edition-2 rows and objects (the trust root among them): the
+//   ML-DSA-65-Ed25519 composite (CC 2.6.1.7).
+//
+// The C FFI does not carry this encoding: it carries JSON with the field and
+// variant names of the Rust types. FSD-001 lists where the two differ.
 //
 // See FSD/FSD-001_CIRISVERIFY_PROTOCOL.md for full specification.
 
@@ -77,13 +83,15 @@ message LicenseStatusResponse {
   // License details (populated if licensed)
   LicenseDetails license = 2;
 
-  // CRITICAL: This string MUST be displayed to users
+  // CRITICAL: This string MUST be displayed to users.
+  // In the FFI JSON: an object {text, severity, locale}.
   string mandatory_disclosure = 3;
 
-  // Hardware attestation proving this response came from the verify module
+  // Hardware attestation proving this response came from the verify module.
+  // In the FFI JSON: {platform, signature, integrity_valid, timestamp}.
   HardwareAttestation attestation = 4;
 
-  // Multi-source validation results
+  // Multi-source validation results (overall_status is "overall" in the FFI JSON)
   SourceValidation validation = 5;
 
   // Response metadata
@@ -110,7 +118,7 @@ enum LicenseStatus {
   UNLICENSED_UNVERIFIED = 4;      // Could not verify (offline grace period)
 
   // Error statuses - require immediate attention
-  ERROR_BINARY_TAMPERED = 10;     // Integrity check failed - possible attack
+  ERROR_BINARY_TAMPERED = 10;     // Not produced: a failed integrity check gives UNLICENSED_COMMUNITY
   ERROR_SOURCES_DISAGREE = 11;    // Trust-root equivocation - possible attack
   ERROR_VERIFICATION_FAILED = 12; // No trust root verified (none reachable or none valid)
   ERROR_LICENSE_REVOKED = 13;     // Reserved for the licensure gate (CC 4.4.3.34)
@@ -186,6 +194,8 @@ enum LicenseType {
   PROFESSIONAL_FULL = 5;          // All professional modules
 }
 
+// In the FFI JSON the tiers are the names A0Advisory ... A4Critical, numbered
+// 0 to 4; ciris_verify_check_capability takes required_tier as 0 to 4.
 enum AutonomyTier {
   AUTONOMY_TIER_UNSPECIFIED = 0;
   A0_ADVISORY = 1;                // Advisory only (grammar, formatting)
@@ -246,7 +256,8 @@ message HardwareAttestation {
   // PQC algorithm used (must be ML_DSA_65 or higher)
   PQCAlgorithm pqc_algorithm = 12;
 
-  // Signature mode (must be HYBRID_REQUIRED)
+  // Signature mode: HYBRID_REQUIRED, or CLASSICAL_ONLY when no ML-DSA
+  // signature was made
   SignatureMode signature_mode = 13;
 
   // Platform-specific attestation data
@@ -261,6 +272,9 @@ message HardwareAttestation {
   IntegrityStatus integrity = 8;
 }
 
+// Not the values the FFI emits: the FFI JSON carries the names of
+// ciris_keyring::HardwareType (13 values, among them TpmDiscrete, TpmFirmware,
+// IntelSgx, SoftwareOnly, MacOsSecureEnclave and ExternalSecureElement).
 enum HardwareType {
   HARDWARE_TYPE_UNSPECIFIED = 0;
   ANDROID_KEYSTORE = 1;           // Android Hardware Keystore
@@ -297,7 +311,7 @@ enum PQCAlgorithm {
 // Signature mode for hybrid cryptography
 enum SignatureMode {
   SIGNATURE_MODE_UNSPECIFIED = 0;
-  CLASSICAL_ONLY = 1;       // Not accepted
+  CLASSICAL_ONLY = 1;       // Classical signature only (reported when no ML-DSA signature was made)
   HYBRID_REQUIRED = 2;      // Both classical + ML-DSA required (default)
   PQC_ONLY = 3;             // Reserved for future post-transition use
 }
@@ -330,6 +344,7 @@ message IntegrityStatus {
   int32 checks_performed = 11;
 
   // Individual check results are deliberately not exposed.
+  // The FFI JSON carries only ResponseAttestation.integrity_valid.
 }
 
 message AndroidAttestation {
@@ -552,13 +567,14 @@ message ResponseMetadata {
   // Recommended cache TTL in seconds
   int32 cache_ttl = 4;
 
-  // Recommended next check timestamp
+  // Recommended next check timestamp (not in the FFI JSON)
   int64 next_check_at = 5;
 
   // Request tracking ID
   string request_id = 6;
 
   // === CRYPTOGRAPHIC METADATA ===
+  // Fields 10-12 are not in the FFI JSON; the response signature carries them.
   // Signature mode used for this response
   SignatureMode signature_mode = 10;
 

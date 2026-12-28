@@ -67,11 +67,26 @@ fn file_is_pinned() {
     );
 }
 
-#[test]
-fn composers_read_their_targets_leaf() {
-    let f: J = serde_json::from_str(FILE).unwrap();
-    let cases = f["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 19);
+/// The answers of `composer_v2.json` that moved when a membership change came
+/// to be placed in the group it names (CC 2.1): the case, and what it reads
+/// now. Each is a membership change that carries no `group_kind`,
+/// which the door refuses; the file states `valid` for both.
+/// `group_placement_v1.json` restates the two readings on rows placed in
+/// their group ([`rows_placed_in_their_group_read_their_own_leaf`]).
+const GROUP_PLACEMENT_MOVED: [(&str, &str); 2] = [
+    (
+        "supersedes_states_own_dimension",
+        "invalid:edition2_payload_invalid:group_kind",
+    ),
+    (
+        "scores_ignores_target",
+        "invalid:edition2_payload_invalid:group_kind",
+    ),
+];
+
+/// The cases whose reading is off what they state, moved answers apart.
+fn off_the_file(cases: &[J]) -> Vec<String> {
+    let mut off = vec![];
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let target = c.get("target").map(|t| TargetRow {
@@ -89,6 +104,36 @@ fn composers_read_their_targets_leaf() {
             &VendoredFamilyModel,
             &ctx,
         );
-        assert_eq!(label(got), c["expect"].as_str().unwrap(), "{id}");
+        let got = label(got);
+        let stated = c["expect"].as_str().unwrap();
+        let want = GROUP_PLACEMENT_MOVED
+            .iter()
+            .find(|(moved, _)| *moved == id)
+            .map_or(stated, |(_, now)| *now);
+        if got != want {
+            off.push(format!("{id}: {want} -> {got}"));
+        }
     }
+    off
+}
+
+#[test]
+fn composers_read_their_targets_leaf() {
+    let f: J = serde_json::from_str(FILE).unwrap();
+    let cases = f["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 19);
+    let off = off_the_file(cases);
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
+}
+
+/// The readings [`GROUP_PLACEMENT_MOVED`] names, on rows placed in their
+/// group (`group_placement_v1.json`, `gen_group_placement_v1.py`).
+#[test]
+fn rows_placed_in_their_group_read_their_own_leaf() {
+    let f: J =
+        serde_json::from_str(include_str!("vectors/edition2/group_placement_v1.json")).unwrap();
+    let cases = f["composers"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    let off = off_the_file(cases);
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
 }

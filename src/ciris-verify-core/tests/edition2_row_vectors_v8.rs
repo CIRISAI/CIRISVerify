@@ -513,6 +513,24 @@ fn family_label(verdict: FamilyVerdict) -> String {
     }
 }
 
+/// The answers of `row_statements_v8.json` that moved when a membership
+/// change came to be placed in the group it names (CC 2.1): the case, and
+/// what it reads now. Both are a membership change that carries no
+/// `group_kind`, which the door refuses before any family reading; the file
+/// states `valid` and `family_invalid:author_column`.
+/// `group_placement_v1.json` restates the two readings on rows placed in
+/// their group ([`group_placement_family_cases`]).
+const GROUP_PLACEMENT_MOVED: [(&str, &str); 2] = [
+    (
+        "v_leaf_counted",
+        "invalid:edition2_payload_invalid:group_kind",
+    ),
+    (
+        "v_leaf_counted_with_author",
+        "invalid:edition2_payload_invalid:group_kind",
+    ),
+];
+
 fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
     let mut off = vec![];
     for c in cases.as_array().unwrap() {
@@ -529,6 +547,12 @@ fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
         };
         let got = family_label(verdict);
         let want = c["expect"].as_str().unwrap();
+        if let Some((_, now)) = GROUP_PLACEMENT_MOVED.iter().find(|(moved, _)| *moved == id) {
+            if got != *now {
+                off.push(format!("{id}: {now} (the file: {want}) -> {got}"));
+            }
+            continue;
+        }
         if got != want {
             off.push(format!("{id}: {want} -> {got}"));
             continue;
@@ -549,6 +573,17 @@ fn run_family_cases(cases: &J, model: &dyn FamilyModel) {
         }
     }
     assert!(off.is_empty(), "answers off the text: {off:#?}");
+}
+
+/// The two readings [`GROUP_PLACEMENT_MOVED`] names, on rows placed in their
+/// group (`group_placement_v1.json`, `gen_group_placement_v1.py`).
+#[test]
+fn group_placement_family_cases() {
+    let f: J =
+        serde_json::from_str(include_str!("vectors/edition2/group_placement_v1.json")).unwrap();
+    let cases = &f["family_vendored"];
+    assert_eq!(cases.as_array().unwrap().len(), 2);
+    run_family_cases(cases, &VendoredFamilyModel);
 }
 
 #[test]

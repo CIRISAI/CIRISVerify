@@ -25,9 +25,11 @@
 //! key covering the instant ([`MissingKey::CoveringRecord`]; CC 2.4.1.1: such
 //! a row is retryable).
 
+use super::family_shapes::OWNERSHIP_FAMILY;
 use super::{
-    cde, identity_ref_thumbprint, row_id, thumbprint, verify_row_statement, Digest32, Invalid,
-    KeyDirectory, KeyLookup, KeyOf, MissingKey, Value, Verdict, VerifiedRow,
+    cde, identity_ref_thumbprint, is_composer, row_id, sig_structure, thumbprint,
+    verify_row_statement, Digest32, Invalid, KeyDirectory, KeyLookup, KeyOf, MissingKey, Value,
+    Verdict, VerifiedRow,
 };
 use crate::prelude::*;
 use ciris_crypto::composite::{CompositePublicKey, COSE_ALG};
@@ -44,8 +46,25 @@ pub const KEY_REVOCATION_FAMILY: &str = "key:revocation";
 /// How deep a chain of key records is followed before the key is refused.
 pub const MAX_RECORD_DEPTH: usize = 8;
 
+/// The family of an identity occurrence (CC 3.3.6).
+pub const OCCURRENCE_FAMILY: &str = "identity:occurrence";
+/// The `device_class` of a key added to an agent (CC 3.3.6).
+const AGENT_CLASS: &str = "agent";
+
 const NO_END: [&str; 2] = ["user", "accord_holder"];
 const MUST_END: [&str; 2] = ["node", "agent"];
+
+/// Whether a record's roles hold a machine's (`node` or `agent`).
+fn machine_typed(r: &KeyRecord) -> bool {
+    r.identity_type
+        .iter()
+        .any(|t| MUST_END.contains(&t.as_str()))
+}
+
+/// Whether a record's roles hold a person's (`user` or `accord_holder`).
+fn person_typed(r: &KeyRecord) -> bool {
+    r.identity_type.iter().any(|t| NO_END.contains(&t.as_str()))
+}
 
 /// Why a key record's payload is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,6 +385,15 @@ pub struct KeyRecordDirectory {
     statements: BTreeMap<Digest32, Vec<Vec<u8>>>,
     /// Admitted `identity:occurrence` statements, by the occurrence key.
     occurrences: BTreeMap<Digest32, Vec<Vec<u8>>>,
+    /// Owner-binding statements (`ownership:{relation}:{target_kind}:{version}`),
+    /// by row id.
+    owner_bindings: BTreeMap<Digest32, Vec<Vec<u8>>>,
+    /// The row ids of the owner-bindings held, by the key their `sub` names.
+    bindings_of: BTreeMap<Digest32, BTreeSet<Digest32>>,
+    /// The row id of every row held that is no owner-binding: a key record,
+    /// an occurrence, a revocation, and each row the caller holds elsewhere
+    /// ([`Self::hold_row`]).
+    held_rows: BTreeSet<Digest32>,
     /// The bundle in force's seats: issuer thumbprint to the seated key.
     seats: BTreeMap<Digest32, CompositePublicKey>,
     /// A bundle in force the caller knows of and does not hold.
@@ -397,6 +425,7 @@ impl KeyRecordDirectory {
     /// payload `key` to file it under.
     pub fn insert(&mut self, statement: Vec<u8>) -> Option<Digest32> {
         let kid = record_kid(&statement)?;
+        self.note_held(&statement);
         let all = self.statements.entry(kid).or_default();
         if !all.contains(&statement) {
             all.push(statement);
@@ -406,8 +435,9 @@ impl KeyRecordDirectory {
 
     /// Hold an admitted `identity:occurrence` statement (CC 3.3.6), filed
     /// under the key its `occurrence_key_id` names: way (d) of the key check.
-    /// Both voices of the row are inserted this way, the identity's (a live
-    /// roster key's) and the bound key's own (proof of possession).
+    /// Both voices of the row are inserted this way, the author's (a live
+    /// roster key's, or on an agent's occurrence its owner's) and the bound
+    /// key's own (proof of possession).
     ///
     /// Admission is the caller's: an occurrence lands under the two paths of
     /// CC 3.3.6.4, and the lone path turns on when this node first held the
@@ -418,16 +448,105 @@ impl KeyRecordDirectory {
     /// authorship, and authority is the caller's to read (CC 2.6.1.8 step 8,
     /// rc24 f4b36c48).
     ///
+    /// Which way a row is read turns on the row itself (CC 3.3.6, CC 2.6.1.7,
+    /// rc25 5d946ed1):
+    ///
+    /// - `device_class` `agent`, `author` the `identity_key_id`: a key of the
+    ///   agent authors it, and it adds no key. It is kept, links nothing and
+    ///   refutes nothing, so a statement of the key it names waits.
+    /// - `device_class` `agent`, `author` another identity: the agent's
+    ///   owner adds the key. It binds where the identity is an agent's by its
+    ///   own word (a record of its own that states `agent`, or its cosign of
+    ///   a binding of the `agent` leaf), and the reader holds the
+    ///   owner-binding the row cites under `refs.also.cites`
+    ///   ([`Self::insert_owner_binding`]): that binding's `sub` the
+    ///   occurrence's `identity_key_id`, its `author` the occurrence's
+    ///   `author`, its dimension either leaf of a machine's binding
+    ///   (`ownership:responsible_party:node:v1` or `…:agent:v1`), held with
+    ///   the owner's voice and the cosign of the agent's own key; and the
+    ///   occurrence carries its author's voice and the added key's own. The
+    ///   row may cite other rows beside the binding. What is not held is
+    ///   waited on by name ([`MissingKey::Row`] for a cited row,
+    ///   [`MissingKey::Voice`], [`MissingKey::Kid`]). Whether the binding is
+    ///   in force in a statement's past is the caller's to read.
+    /// - any other class, or none: a row of the identity's own roster, its
+    ///   `author` the `identity_key_id`, with the identity's voice.
+    ///
     /// Returns the kid it is filed under, or `None` if `occurrence_key_id`
     /// names no key.
     pub fn insert_occurrence(&mut self, statement: Vec<u8>) -> Option<Digest32> {
         let p = payload_of(&statement)?;
         let kid = identity_ref_thumbprint(p.get_text("occurrence_key_id")?.as_text()?)?;
+        self.note_held(&statement);
         let all = self.occurrences.entry(kid).or_default();
         if !all.contains(&statement) {
             all.push(statement);
         }
         Some(kid)
+    }
+
+    /// Hold an owner-binding statement (CC 3.2; family
+    /// `ownership:{relation}:{target_kind}:{version}`), filed under the key
+    /// its CWT `sub` names. Both voices of a binding are inserted this way:
+    /// the owner's, and the cosign of the key owned (the role `bound_node`,
+    /// that key signing as itself).
+    ///
+    /// The directory reads a binding for two things, each when a lookup
+    /// reaches it and never here:
+    ///
+    /// - the owner-binding an agent's occurrence cites
+    ///   ([`Self::insert_occurrence`]);
+    /// - a key's kind: a binding of either machine leaf
+    ///   (`ownership:responsible_party:node:v1` or `…:agent:v1`), cosigned by
+    ///   the key it owns, types that key a machine's, live or ended (CC
+    ///   2.4.1.1, CC 3.2). Only the key's own cosign does: a binding another
+    ///   party signed over a key types nobody.
+    ///
+    /// Which binding of a key is live, and whether one stands against an end,
+    /// are the caller's.
+    ///
+    /// Returns the kid it is filed under, or `None` if the bytes are not a
+    /// statement of the ownership family whose `sub` names a key.
+    pub fn insert_owner_binding(&mut self, statement: Vec<u8>) -> Option<Digest32> {
+        let (family, sub) = family_and_sub(&statement)?;
+        if family != OWNERSHIP_FAMILY {
+            return None;
+        }
+        let kid = identity_ref_thumbprint(&sub)?;
+        let row = peek(&statement)?.row_id;
+        self.bindings_of.entry(kid).or_default().insert(row);
+        let all = self.owner_bindings.entry(row).or_default();
+        if !all.contains(&statement) {
+            all.push(statement);
+        }
+        Some(kid)
+    }
+
+    /// Note a row the caller holds that is no other input of this directory:
+    /// an eviction, a build manifest's provenance row, any row another row
+    /// may cite. Only its row id is kept. An owner's add of a key to an agent
+    /// cites the agent's owner-binding among other rows
+    /// ([`Self::insert_occurrence`]), and a cited row the directory does not
+    /// know is waited on, since it may be the binding; one noted here is
+    /// held and is no binding. A statement of the ownership family is filed
+    /// as [`Self::insert_owner_binding`] files it. Key records, occurrences
+    /// and revocations given to this directory are known already.
+    ///
+    /// Returns the row id, or `None` if the bytes are no row statement.
+    pub fn hold_row(&mut self, statement: &[u8]) -> Option<Digest32> {
+        let row = peek(statement)?.row_id;
+        if family_and_sub(statement).is_some_and(|(f, _)| f == OWNERSHIP_FAMILY) {
+            self.insert_owner_binding(statement.to_vec());
+        } else {
+            self.held_rows.insert(row);
+        }
+        Some(row)
+    }
+
+    fn note_held(&mut self, statement: &[u8]) {
+        if let Some(pk) = peek(statement) {
+            self.held_rows.insert(pk.row_id);
+        }
     }
 
     /// Hold a `key:revocation:v1` statement (CC 2.4.1.1), filed under the key
@@ -454,6 +573,7 @@ impl KeyRecordDirectory {
             return None;
         }
         let kid = identity_ref_thumbprint(&sub)?;
+        self.note_held(&statement);
         let all = self.revocations.entry(kid).or_default();
         if !all.contains(&statement) {
             all.push(statement);
@@ -576,11 +696,13 @@ impl KeyRecordDirectory {
             self.seat(kid, iss),
             self.occurrence(kid, iss, at, depth),
         ]) {
-            KeyOf::No if !self.disproved(kid, iss, at, depth) => {
-                KeyOf::Waiting(vec![MissingKey::Proof {
+            KeyOf::No => match self.disproved(kid, iss, at, depth) {
+                Disproof::None => KeyOf::Waiting(vec![MissingKey::Proof {
                     kid: *kid,
                     iss: *iss,
-                }])
+                }]),
+                Disproof::MachineKeyOfPerson => KeyOf::MachineKeyOfPerson,
+                Disproof::FailedLink => KeyOf::No,
             },
             other => other,
         }
@@ -590,12 +712,29 @@ impl KeyRecordDirectory {
     /// way proves it (CC 2.6.1.7, rc24 e47784eb; CC 2.6.1.8 step 8). It does
     /// where
     ///
-    /// - `kid` is a machine's key and `iss` a person: a `node` or `agent` key
-    ///   is never bound under one;
-    /// - a held row that would link the two fails on what is held: a record of
-    ///   `kid` under `iss` that names another key's record and is no valid
-    ///   rotation, or an occurrence of `iss` that names `kid` and breaks its
-    ///   own rule.
+    /// - `kid` is a machine's key and `iss` a person
+    ///   ([`Disproof::MachineKeyOfPerson`]): a `node` or `agent` key is never
+    ///   bound under one. Both kinds are read from each key's own word alone
+    ///   ([`Self::is_machine`], [`Self::is_person`]);
+    /// - a held row that would link the two fails on what is held
+    ///   ([`Disproof::FailedLink`]): a record of `kid` under `iss` that names
+    ///   another key's record and is no valid rotation, or an occurrence of
+    ///   `iss` that names `kid` and breaks its own rule.
+    ///
+    /// **A row refutes only what `kid` itself signed.** A row that names a
+    /// key costs its author nothing, so one that `kid` did not sign refutes
+    /// nothing about `kid`, whoever authored it and whatever it says: else
+    /// any party could turn the waiting statements of another's key into
+    /// refused ones by handing a reader a row that names it. The signature
+    /// is checked under the key's own bytes ([`Self::own_word`]).
+    ///
+    /// An occurrence `kid` signed breaks its own rule where its payload is
+    /// off the family's rule; where it is a row of the identity's own roster
+    /// and another identity authors it; where `kid`'s own voice over it is
+    /// refused; or, on an owner's add of a key to an agent, where the row
+    /// cites no row, where every row it cites is held and none is that
+    /// owner's binding of that agent, or where all the row names is held and
+    /// the identity's own word says `node` and not `agent`.
     ///
     /// Nothing else does, and the statement waits on the occurrence or
     /// rotation that links them ("while neither is held the statement
@@ -603,24 +742,36 @@ impl KeyRecordDirectory {
     /// evidence: every device's key has one, and it may arrive before the
     /// occurrence. Nor is a record under `iss` that names no predecessor, an
     /// occurrence of another identity, one of `iss` whose span does not cover
-    /// the instant, or an eviction (it ends authority, not authorship).
+    /// the instant, an eviction (it ends authority, not authorship), or an
+    /// occurrence of class `agent` that a key of the agent authors (it adds
+    /// no key and refutes nothing, CC 3.3.6).
+    ///
+    /// A failed link is not final: a row that links the key, held later,
+    /// proves it and the statement reads Valid. A machine's key under a
+    /// person stays so, since a key's own word that it is a machine's is
+    /// never taken back; it lifts only where the person's own key later
+    /// states that it is a machine's too.
     ///
     /// Known difference: a seat ends at the first later bundle in force that
     /// does not seat its key, and CC answers Invalid where the reader holds
     /// the earlier bundle that seated it. This directory is given only the
     /// seats in force, so it waits there. Neither answer gives authority.
-    fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> bool {
+    fn disproved(&self, kid: &Digest32, iss: &Digest32, at: u64, depth: usize) -> Disproof {
         if self.is_machine(kid, depth) && self.is_person(iss, depth) == Some(true) {
-            return true;
+            return Disproof::MachineKeyOfPerson;
         }
+        let Some(key) = self.key_bytes(kid) else {
+            return Disproof::None;
+        };
         let records = self.statements.get(kid).map_or(&[][..], Vec::as_slice);
         let failed_rotation = records.iter().any(|s| {
-            peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss)))
+            peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid) && pk.iss.is_some_and(|i| ct_eq(&i, iss)))
                 && payload_of(s).is_some_and(|p| target_in(&p).is_some())
+                && signature_verifies(s, &key)
         });
         let occurrences = self.occurrences.get(kid).map_or(&[][..], Vec::as_slice);
-        failed_rotation
-            || occurrences.iter().any(|s| {
+        let failed_occurrence = || {
+            occurrences.iter().any(|s| {
                 let names_iss = payload_of(s).is_some_and(|p| {
                     p.get_text("identity_key_id")
                         .and_then(Value::as_text)
@@ -631,10 +782,28 @@ impl KeyRecordDirectory {
                     && peek(s).is_some_and(|pk| {
                         matches!(
                             self.occurrence_row(kid, iss, &pk.row_id, occurrences, at, depth),
-                            KeyOf::No
+                            Link::Fails
                         )
                     })
             })
+        };
+        if failed_rotation || failed_occurrence() {
+            Disproof::FailedLink
+        } else {
+            Disproof::None
+        }
+    }
+
+    /// Whether `kid` itself signed one of these voices: a statement whose
+    /// `kid` it is, its signature verifying under the key's own bytes. It
+    /// says only that the key put its name to the row, whatever else the
+    /// statement is.
+    fn own_word(&self, kid: &Digest32, voices: &[&Vec<u8>]) -> bool {
+        self.key_bytes(kid).is_some_and(|key| {
+            voices.iter().any(|s| {
+                peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)) && signature_verifies(s, &key)
+            })
+        })
     }
 
     /// Way (c): the bundle in force seats `kid` for `iss`.
@@ -651,8 +820,9 @@ impl KeyRecordDirectory {
     }
 
     /// The records of `kid` that `kid` itself signed and that verify: the
-    /// only ones the guard reads. A statement filed under `kid` and signed by
-    /// another key never speaks for `kid`'s roles (insertion defers checking).
+    /// only records the guard reads. A statement filed under `kid` and signed
+    /// by another key never speaks for `kid`'s roles (insertion defers
+    /// checking).
     fn own_records(&self, kid: &Digest32, depth: usize) -> Vec<KeyRecord> {
         self.own_record_rows(kid, depth)
             .into_iter()
@@ -671,32 +841,118 @@ impl KeyRecordDirectory {
             .collect()
     }
 
+    /// The key whose thumbprint is `kid`, where a seat or a held record of it
+    /// carries its bytes. The bytes hash to `kid`, so they are that key's
+    /// whoever signed the record.
+    fn key_bytes(&self, kid: &Digest32) -> Option<CompositePublicKey> {
+        if let Some(k) = self.seats.values().find(|k| ct_eq(&thumbprint(k), kid)) {
+            return Some(k.clone());
+        }
+        self.statements.get(kid)?.iter().find_map(|s| record_key(s))
+    }
+
+    /// The machine kinds `kid`'s own word gives it beside its records (CC
+    /// 2.4.1.1, CC 3.2, CC 3.3.6 at rc25 5d946ed1), each from a statement
+    /// `kid` signed as itself that verifies:
+    ///
+    /// - its cosign of an owner-binding whose `sub` it is, of either machine
+    ///   leaf ([`MACHINE_BINDING_LEAVES`]): the kind that leaf names, the
+    ///   binding live or ended (a guardian's binding of a ward is neither
+    ///   leaf and types nobody);
+    /// - its statement over an `identity:occurrence` of class `agent` that
+    ///   names it as `occurrence_key_id`: `agent`, whoever authored the row
+    ///   and whether or not the row binds it. A row that states no class, or
+    ///   another, types nobody, and no row types its author or its identity.
+    ///
+    /// That is the key's kind and not its membership: whose key it is stays
+    /// with step 8. As a record does, such a statement types its key whatever
+    /// became of the key since. Empty where no such statement is held, or no
+    /// held record or seat carries the key to check it under.
+    fn stated_kinds(&self, kid: &Digest32, depth: usize) -> Vec<&'static str> {
+        let as_itself = |s: &&Vec<u8>| {
+            peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid) && pk.iss.is_some_and(|i| ct_eq(&i, kid)))
+        };
+        // Read from the bytes first, so only a statement that could type the
+        // key is verified.
+        let bindings: Vec<(&Vec<u8>, &'static str)> = self
+            .bindings_of
+            .get(kid)
+            .into_iter()
+            .flatten()
+            .filter_map(|row| self.owner_bindings.get(row))
+            .flatten()
+            .filter(as_itself)
+            .filter_map(|s| Some((s, binding_kind(&payload_of(s)?)?)))
+            .collect();
+        let occurrences: Vec<&Vec<u8>> = self
+            .occurrences
+            .get(kid)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(as_itself)
+            .filter(|s| payload_of(s).is_some_and(|p| adds_agent_key(&p, kid)))
+            .collect();
+        if bindings.is_empty() && occurrences.is_empty() {
+            return Vec::new();
+        }
+        let Some(key) = self.key_bytes(kid) else {
+            return Vec::new();
+        };
+        let own = Scoped {
+            dir: self,
+            depth: depth + 1,
+            own: *kid,
+            own_key: Some(key),
+        };
+        let mut kinds: Vec<&'static str> = Vec::new();
+        for (s, kind) in bindings {
+            if matches!(verify_row_statement(s, &own), Verdict::Valid(r)
+                if r.family == OWNERSHIP_FAMILY && r.row_type == BINDING_ROW_TYPE)
+            {
+                kinds.push(kind);
+            }
+        }
+        for s in occurrences {
+            if matches!(verify_row_statement(s, &own), Verdict::Valid(r)
+                if r.family == OCCURRENCE_FAMILY && !is_composer(&r.row_type))
+            {
+                kinds.push(AGENT_CLASS);
+            }
+        }
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
     /// The roles of `kid` at `at`: the union of its own verified records
-    /// covering the instant (`[asserted_at, valid_until)`); `None` when none
-    /// covers it.
+    /// covering the instant (`[asserted_at, valid_until)`) and the kinds its
+    /// own word gives it ([`Self::stated_kinds`]); `None` when it has none.
+    /// A record of a machine's key that states `user` or `accord_holder`
+    /// gives no role (CC 2.4.1.1).
     fn types_at(&self, kid: &Digest32, at: u64, depth: usize) -> Option<Vec<String>> {
-        let covering: Vec<KeyRecord> = self
-            .own_records(kid, depth)
+        let records = self.own_records(kid, depth);
+        let stated = self.stated_kinds(kid, depth);
+        let machine = !stated.is_empty() || records.iter().any(machine_typed);
+        let mut types: Vec<String> = records
             .into_iter()
             .filter(|r| r.asserted_at <= at && r.valid_until.is_none_or(|v| at < v))
+            .filter(|r| !(machine && person_typed(r)))
+            .flat_map(|r| r.identity_type)
+            .chain(stated.into_iter().map(String::from))
             .collect();
-        (!covering.is_empty()).then(|| {
-            let mut types: Vec<String> =
-                covering.into_iter().flat_map(|r| r.identity_type).collect();
-            types.sort();
-            types.dedup();
-            types
-        })
+        types.sort();
+        types.dedup();
+        (!types.is_empty()).then_some(types)
     }
 
     /// Whether the identity whose genesis key is `iss` is a person, by its
     /// genesis key's own verified records; `None` when none is held.
     ///
     /// A key's type is what any record of it the reader holds states, and a
-    /// key a held record types `node` or `agent` founds no self (CC 2.4.1.1,
-    /// rc24 96dda2fb; CIRISConstitution 2026-12-20): such a key is no person
-    /// whatever else its records say. Otherwise it is a person where one of
-    /// its records is the genesis record of a self: typed `user` (or
+    /// machine's key founds no self (CC 2.4.1.1, rc24 96dda2fb;
+    /// CIRISConstitution 2026-12-20): such a key is no person whatever else
+    /// its records say ([`Self::is_machine`]). Otherwise it is a person where
+    /// one of its records is the genesis record of a self: typed `user` (or
     /// `accord_holder`), carrying no `room`, its `author` its `sub` (rc24
     /// 0465e0c1). `key-record-members` names no `author`, and only the key's
     /// own statements are read here, so a record with no `author` is read as
@@ -704,26 +960,41 @@ impl KeyRecordDirectory {
     fn is_person(&self, iss: &Digest32, depth: usize) -> Option<bool> {
         let rows = self.own_record_rows(iss, depth);
         (!rows.is_empty()).then(|| {
-            let machine = rows
-                .iter()
-                .any(|(_, r)| r.identity_type.iter().any(|t| t == "node" || t == "agent"));
+            let machine = rows.iter().any(|(_, r)| machine_typed(r))
+                || !self.stated_kinds(iss, depth).is_empty();
             !machine
                 && rows.iter().any(|(row, r)| {
                     r.room_key.is_none()
                         && row.author.as_deref().is_none_or(|a| a == row.sub)
-                        && r.identity_type
-                            .iter()
-                            .any(|t| t == "user" || t == "accord_holder")
+                        && person_typed(r)
                 })
         })
     }
 
-    /// Whether `kid`'s own verified record makes it a machine's key (`node`
-    /// or `agent`); `false` when none is held.
+    /// Whether `kid` is a machine's key (`node` or `agent`), by its own word
+    /// alone: a verified record of its own that says so, its cosign of an
+    /// owner-binding of that kind, or its statement over an occurrence of
+    /// class `agent` that names it ([`Self::stated_kinds`]). `false` when
+    /// none is held.
     fn is_machine(&self, kid: &Digest32, depth: usize) -> bool {
-        self.own_records(kid, depth)
-            .iter()
-            .any(|r| r.identity_type.iter().any(|t| t == "node" || t == "agent"))
+        self.own_records(kid, depth).iter().any(machine_typed)
+            || !self.stated_kinds(kid, depth).is_empty()
+    }
+
+    /// Which machine kinds `kid`'s own word states, as `(node, agent)`: from
+    /// its own verified records, whatever instant they cover, and from
+    /// [`Self::stated_kinds`]. A record that states both (one key for a node
+    /// and its agent) gives both.
+    fn machine_word(&self, kid: &Digest32, depth: usize) -> (bool, bool) {
+        let records = self.own_records(kid, depth);
+        let stated = self.stated_kinds(kid, depth);
+        let says = |kind: &str| {
+            stated.contains(&kind)
+                || records
+                    .iter()
+                    .any(|r| r.identity_type.iter().any(|t| t == kind))
+        };
+        (says("node"), says(AGENT_CLASS))
     }
 
     /// Way (d): an admitted `identity:occurrence` of `iss` binds `kid` at `at`.
@@ -739,16 +1010,20 @@ impl KeyRecordDirectory {
         let mut waiting = None;
         for row_id in &rows {
             match self.occurrence_row(kid, iss, row_id, all, at, depth) {
-                KeyOf::Yes => return KeyOf::Yes,
-                KeyOf::Waiting(m) => {
+                Link::Yes => return KeyOf::Yes,
+                Link::Waiting(m) => {
                     waiting.get_or_insert(m);
                 },
-                _ => {},
+                Link::Fails | Link::Nothing => {},
             }
         }
         waiting.map_or(KeyOf::No, KeyOf::Waiting)
     }
 
+    /// One held occurrence row, read for `kid` under `iss` at `at` (CC 3.3.6,
+    /// CC 2.6.1.7). Which arm reads it turns on the row itself. A row that
+    /// fails on what is held refutes ([`Link::Fails`]) only where `kid`
+    /// itself signed it ([`Self::own_word`]); else it is [`Link::Nothing`].
     fn occurrence_row(
         &self,
         kid: &Digest32,
@@ -757,49 +1032,82 @@ impl KeyRecordDirectory {
         all: &[Vec<u8>],
         at: u64,
         depth: usize,
-    ) -> KeyOf {
+    ) -> Link {
         let voices: Vec<&Vec<u8>> = all
             .iter()
             .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.row_id, row_id)))
             .collect();
+        match self.read_occurrence(kid, iss, row_id, &voices, at, depth) {
+            Link::Fails if !self.own_word(kid, &voices) => Link::Nothing,
+            link => link,
+        }
+    }
+
+    /// [`Self::occurrence_row`] before the test of who signed the row.
+    fn read_occurrence(
+        &self,
+        kid: &Digest32,
+        iss: &Digest32,
+        row_id: &Digest32,
+        voices: &[&Vec<u8>],
+        at: u64,
+        depth: usize,
+    ) -> Link {
         let Some(p) = voices.first().and_then(|s| payload_of(s)) else {
-            return KeyOf::No;
+            return Link::Nothing;
         };
         let text = |m: &str| p.get_text(m).and_then(Value::as_text);
         let thumb = |m: &str| text(m).and_then(identity_ref_thumbprint);
-        // The payload (CC 3.3.6): of this identity, binding this key, authored
-        // by the identity, a device class from the closed set.
+        // Of this identity, binding this key (CC 3.3.6). An occurrence of
+        // another identity refutes nothing.
         if !thumb("identity_key_id").is_some_and(|i| ct_eq(&i, iss))
             || !thumb("occurrence_key_id").is_some_and(|k| ct_eq(&k, kid))
-            || text("author") != text("identity_key_id")
         {
-            return KeyOf::No;
+            return Link::Nothing;
+        }
+        let adds_to_agent = text("device_class") == Some(AGENT_CLASS);
+        let by_identity = text("author") == text("identity_key_id");
+        // A key of the agent authors an add of class `agent`: it adds no
+        // key, since a stolen key would then add a second (CC 3.3.6, rc25
+        // 5d946ed1). The row is kept, links nothing and refutes nothing.
+        if adds_to_agent && by_identity {
+            return Link::Nothing;
         }
         // The family's payload rule, the one the genesis reader applies.
         if super::check_identity_occurrence(&p).is_err() {
-            return KeyOf::No;
+            return Link::Fails;
         }
-        let Some(class) = text("device_class") else {
-            return KeyOf::No;
+        // An add of class `agent` is its owner's row, under neither path of
+        // CC 3.3.6.4. Every other row, one that states no class among them,
+        // is a row of the identity's own roster and the identity authors it.
+        let owner = if adds_to_agent {
+            let Some(owner) = thumb("author") else {
+                return Link::Fails;
+            };
+            Some(owner)
+        } else if by_identity {
+            None
+        } else {
+            return Link::Fails;
         };
         // A key is a person's or a machine's, never both (CC 2.4.1.1).
-        if class == "agent" || self.is_machine(kid, depth) {
+        if owner.is_some() || self.is_machine(kid, depth) {
             match self.is_person(iss, depth) {
-                Some(true) => return KeyOf::No,
+                Some(true) => return Link::Fails,
                 Some(false) => {},
-                None => return KeyOf::Waiting(vec![MissingKey::Kid(*iss)]),
+                None => return Link::Waiting(vec![MissingKey::Kid(*iss)]),
             }
         }
         // It covers the statement's instant, [asserted_at, valid_until).
         let Some(from) = p.get_text("asserted_at").and_then(Value::as_u64) else {
-            return KeyOf::No;
+            return Link::Fails;
         };
         // A span that begins after the instant is no disproof (CC 2.6.1.7
         // step 8, CIRISConstitution 2026-12-01): it says the key is this
         // identity's from `from` and nothing about `at`, so the statement
         // waits on an occurrence covering it.
         if at < from {
-            return KeyOf::Waiting(vec![MissingKey::Proof {
+            return Link::Waiting(vec![MissingKey::Proof {
                 kid: *kid,
                 iss: *iss,
             }]);
@@ -808,30 +1116,105 @@ impl KeyRecordDirectory {
             .and_then(Value::as_u64)
             .is_some_and(|u| at >= u)
         {
-            return KeyOf::Waiting(vec![MissingKey::CoveringRecord {
+            return Link::Waiting(vec![MissingKey::CoveringRecord {
                 kid: *kid,
                 at_ms: at,
             }]);
         }
-        // The bound key's own voice (possession), signed as itself: its
-        // `iss` is the occurrence key, way (a) of step 8, since it is not yet
-        // an occurrence (CC 3.3.6, CC 3.3.6.4). A statement by the key under
-        // the identity's `iss` is no proof of possession.
-        let Some(own) = voices.iter().find(|s| {
-            peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid) && pk.iss.is_some_and(|i| ct_eq(&i, kid)))
-        }) else {
-            return KeyOf::Waiting(vec![MissingKey::Voice {
+        let Some(owner) = owner else {
+            // The identity's own roster: the bound key's voice, then the
+            // identity's.
+            if let Err(l) = self.possession(kid, row_id, voices, at, depth) {
+                return l;
+            }
+            return match self.voice_as(iss, kid, row_id, voices, depth) {
+                Ok(()) => Link::Yes,
+                Err(missing) => Link::Waiting(missing),
+            };
+        };
+        // The owner's add: the added key's voice, the owner's voice, and the
+        // owner-binding the row cites, held with both of its voices (CC
+        // 2.6.1.7, CC 3.2). Everything not held is named together.
+        let mut missing: Vec<MissingKey> = Vec::new();
+        match self.possession(kid, row_id, voices, at, depth) {
+            Ok(()) => {},
+            Err(Link::Waiting(m)) => missing.extend(m),
+            Err(l) => return l,
+        }
+        if let Err(m) = self.voice_as(&owner, kid, row_id, voices, depth) {
+            missing.extend(m);
+        }
+        match self.cited_binding(&p, iss, &owner, depth) {
+            Ok(()) => {},
+            Err(Link::Waiting(m)) => missing.extend(m),
+            Err(l) => return l,
+        }
+        // `agent` stands only under an agent's own identity (CC 2.6.1.4, CC
+        // 3.3.6): the identity is an agent's by its own word, a record of
+        // its own that states `agent` or its cosign of a binding of the
+        // `agent` leaf. While something the row names is not held, that word
+        // may still come with it (the cosign of the binding it cites), so
+        // the add waits. With all of it held, a word that says `node` and not
+        // `agent` fails the add, which lifts if the identity later states
+        // `agent`; a word that says neither waits on one that does.
+        let (node, agent) = self.machine_word(iss, depth);
+        if !agent && missing.is_empty() {
+            return if node {
+                Link::Fails
+            } else {
+                Link::Waiting(vec![MissingKey::Proof {
+                    kid: *kid,
+                    iss: *iss,
+                }])
+            };
+        }
+        if missing.is_empty() {
+            Link::Yes
+        } else {
+            let mut named = Vec::new();
+            for m in missing {
+                if !named.contains(&m) {
+                    named.push(m);
+                }
+            }
+            Link::Waiting(named)
+        }
+    }
+
+    /// The bound key's own voice over an occurrence (possession), signed as
+    /// itself: its `iss` is the occurrence key, way (a) of step 8, since it
+    /// is not yet an occurrence (CC 3.3.6, CC 3.3.6.4). A statement by the
+    /// key under the identity's `iss` is no proof of possession. Where the
+    /// key's own voices are held and every one is refused, the row fails;
+    /// the caller counts that only where the key's signature is on the row.
+    fn possession(
+        &self,
+        kid: &Digest32,
+        row_id: &Digest32,
+        voices: &[&Vec<u8>],
+        at: u64,
+        depth: usize,
+    ) -> Result<(), Link> {
+        let own: Vec<&&Vec<u8>> = voices
+            .iter()
+            .filter(|s| {
+                peek(s)
+                    .is_some_and(|pk| ct_eq(&pk.kid, kid) && pk.iss.is_some_and(|i| ct_eq(&i, kid)))
+            })
+            .collect();
+        if own.is_empty() {
+            return Err(Link::Waiting(vec![MissingKey::Voice {
                 kid: *kid,
                 row: *row_id,
-            }]);
-        };
+            }]));
+        }
         let own_key = match self.resolve(kid, at, depth + 1) {
             KeyLookup::Held(k) => *k,
             KeyLookup::Waiting(m) | KeyLookup::Uncovered { missing: m, .. } => {
-                return KeyOf::Waiting(m)
+                return Err(Link::Waiting(m))
             },
-            KeyLookup::NotHeld => return KeyOf::Waiting(vec![MissingKey::Kid(*kid)]),
-            _ => return KeyOf::No,
+            KeyLookup::NotHeld => return Err(Link::Waiting(vec![MissingKey::Kid(*kid)])),
+            _ => return Err(Link::Fails),
         };
         let inner = Scoped {
             dir: self,
@@ -839,37 +1222,158 @@ impl KeyRecordDirectory {
             own: *kid,
             own_key: Some(own_key),
         };
-        match verify_row_statement(own, &inner) {
-            Verdict::Valid(_) => {},
-            Verdict::Waiting { missing } => return KeyOf::Waiting(missing),
-            Verdict::Invalid(_) => return KeyOf::No,
+        let mut waiting = None;
+        for o in own {
+            match verify_row_statement(o, &inner) {
+                Verdict::Valid(_) => return Ok(()),
+                Verdict::Waiting { missing } => {
+                    waiting.get_or_insert(missing);
+                },
+                Verdict::Invalid(_) => {},
+            }
         }
-        // The identity's voice: a statement by another key whose `iss` is the
-        // identity, its key proved the identity's by step 8 one level deeper.
+        Err(waiting.map_or(Link::Fails, Link::Waiting))
+    }
+
+    /// A voice over the row `row_id` whose `iss` is `who`, by a key other
+    /// than `not`, its key proved `who`'s by step 8 one level deeper. `Err`:
+    /// what the voice waits on, or the voice itself where none is held.
+    fn voice_as(
+        &self,
+        who: &Digest32,
+        not: &Digest32,
+        row_id: &Digest32,
+        voices: &[&Vec<u8>],
+        depth: usize,
+    ) -> Result<(), Vec<MissingKey>> {
         let deeper = Deeper {
             dir: self,
             depth: depth + 1,
         };
         let mut waiting = None;
-        for v in voices
-            .iter()
-            .filter(|s| peek(s).is_some_and(|pk| !ct_eq(&pk.kid, kid)))
-        {
+        for v in voices.iter().filter(|s| {
+            peek(s).is_some_and(|pk| !ct_eq(&pk.kid, not) && pk.iss.is_some_and(|i| ct_eq(&i, who)))
+        }) {
             match verify_row_statement(v, &deeper) {
-                Verdict::Valid(r)
-                    if identity_ref_thumbprint(&r.iss).is_some_and(|i| ct_eq(&i, iss)) =>
-                {
-                    return KeyOf::Yes;
-                },
+                Verdict::Valid(_) => return Ok(()),
                 Verdict::Waiting { missing } => {
                     waiting.get_or_insert(missing);
                 },
-                _ => {},
+                // A voice that fails is refused alone.
+                Verdict::Invalid(_) => {},
             }
         }
-        KeyOf::Waiting(waiting.unwrap_or_else(|| {
+        Err(waiting.unwrap_or_else(|| {
             vec![MissingKey::Voice {
-                kid: *iss,
+                kid: *who,
+                row: *row_id,
+            }]
+        }))
+    }
+
+    /// The owner-binding an owner's add of a key to an agent cites under
+    /// `refs.also.cites` (CC 2.6.1.7, CC 3.2, rc25 5d946ed1): held, its `sub`
+    /// the agent `agent`, its `author` the occurrence's (`owner`), its
+    /// dimension either leaf of a machine's binding
+    /// ([`MACHINE_BINDING_LEAVES`]: the canonical `node` leaf binds an agent's
+    /// key too), with the owner's voice and the cosign of the agent's own key
+    /// (the role `bound_node`: the binding's `sub`, signing as itself). An owner's signature alone proves no authority over the
+    /// agent, so a binding held with that voice only waits on the cosign.
+    ///
+    /// The set may cite other rows too (the added key's own record, the rows
+    /// that seat the owner's device, the owner's earlier evictions of the
+    /// key). A cited row that is not held may be the binding, and is waited
+    /// on by name; the caller says which rows it holds
+    /// ([`Self::hold_row`]). One that is held and is not that owner's
+    /// binding of that agent is passed over: a row's id covers its row type,
+    /// family, `sub`, `author` and payload, so what a held row says is fixed
+    /// by the id that names it. Where the row cites nothing, or every row it
+    /// cites is held and none is the binding, it fails.
+    fn cited_binding(
+        &self,
+        occurrence: &Value,
+        agent: &Digest32,
+        owner: &Digest32,
+        depth: usize,
+    ) -> Result<(), Link> {
+        let cites = cites_in(occurrence);
+        if cites.is_empty() {
+            return Err(Link::Fails);
+        }
+        let author = occurrence.get_text("author").and_then(Value::as_text);
+        let mut not_held = Vec::new();
+        let mut waiting: Option<Vec<MissingKey>> = None;
+        for cited in &cites {
+            let voices: Vec<&Vec<u8>> = self
+                .owner_bindings
+                .get(cited)
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .collect();
+            let Some(first) = voices.first() else {
+                // Held and no binding (the added key's record, a seat row of
+                // the owner's device, an eviction), or not held at all.
+                if !self.held_rows.contains(cited) {
+                    not_held.push(MissingKey::Row(*cited));
+                }
+                continue;
+            };
+            let is_the_binding = binding_facts(first).is_some_and(|(sub, payload)| {
+                ct_eq(&sub, agent)
+                    && payload.get_text("author").and_then(Value::as_text) == author
+                    && binding_kind(&payload).is_some()
+            });
+            if !is_the_binding {
+                continue;
+            }
+            let mut missing = Vec::new();
+            if let Err(m) = self.voice_as(owner, agent, cited, &voices, depth) {
+                missing.extend(m);
+            }
+            if let Err(m) = self.cosign(agent, cited, &voices, depth) {
+                missing.extend(m);
+            }
+            if missing.is_empty() {
+                return Ok(());
+            }
+            waiting.get_or_insert(missing);
+        }
+        match waiting {
+            Some(m) => Err(Link::Waiting(m)),
+            None if !not_held.is_empty() => Err(Link::Waiting(not_held)),
+            None => Err(Link::Fails),
+        }
+    }
+
+    /// The cosign of an owner-binding by the key it owns (CC 3.2, "The first
+    /// binding"): a statement over the row by `key`, signing as itself,
+    /// valid one level deeper.
+    fn cosign(
+        &self,
+        key: &Digest32,
+        row_id: &Digest32,
+        voices: &[&Vec<u8>],
+        depth: usize,
+    ) -> Result<(), Vec<MissingKey>> {
+        let deeper = Deeper {
+            dir: self,
+            depth: depth + 1,
+        };
+        let mut waiting = None;
+        for v in voices.iter().filter(|s| {
+            peek(s).is_some_and(|pk| ct_eq(&pk.kid, key) && pk.iss.is_some_and(|i| ct_eq(&i, key)))
+        }) {
+            match verify_row_statement(v, &deeper) {
+                Verdict::Valid(_) => return Ok(()),
+                Verdict::Waiting { missing } => {
+                    waiting.get_or_insert(missing);
+                },
+                Verdict::Invalid(_) => {},
+            }
+        }
+        Err(waiting.unwrap_or_else(|| {
+            vec![MissingKey::Voice {
+                kid: *key,
                 row: *row_id,
             }]
         }))
@@ -916,13 +1420,13 @@ impl KeyRecordDirectory {
         // waits or is refused hides no other. A record covers `[asserted_at,
         // valid_until)`: the end instant itself is not covered (CC 2.6.2; CWT
         // `exp`).
-        let mut key: Option<CompositePublicKey> = None;
+        let mut records: Vec<KeyRecord> = Vec::new();
         let mut waits: BTreeMap<Digest32, Vec<MissingKey>> = BTreeMap::new();
         for st in own {
-            let rec = match verify_row_statement(st, &self.scoped(kid, st, depth)) {
+            match verify_row_statement(st, &self.scoped(kid, st, depth)) {
                 Verdict::Valid(row) if row.family == KEY_RECORD_FAMILY => {
                     match check_key_record(&row.payload) {
-                        Ok(rec) if ct_eq(&rec.kid, kid) => rec,
+                        Ok(rec) if ct_eq(&rec.kid, kid) => records.push(rec),
                         _ => continue,
                     }
                 },
@@ -930,27 +1434,38 @@ impl KeyRecordDirectory {
                     if let Some(pk) = peek(st) {
                         waits.entry(pk.row_id).or_insert(missing);
                     }
-                    continue;
                 },
-                _ => continue,
-            };
-            // The key's own revocation took effect by the instant: final,
-            // ahead of any wait on a record (CC 2.4.1.1).
+                _ => {},
+            }
+        }
+        // The key's own revocation took effect by the instant: final, ahead
+        // of any wait on a record (CC 2.4.1.1).
+        if let Some(rec) = records.first() {
             if self
                 .revocation_bound(kid, &rec.key)
                 .is_some_and(|b| at >= b)
             {
-                return KeyLookup::Revoked(Box::new(rec.key));
+                return KeyLookup::Revoked(Box::new(rec.key.clone()));
             }
-            if rec.asserted_at <= at && rec.valid_until.is_none_or(|u| at < u) {
-                return KeyLookup::Held(Box::new(rec.key));
-            }
-            key = Some(rec.key);
         }
-        match (key, waits.into_values().next()) {
+        // A record of a machine's key that states `user` or `accord_holder`
+        // concludes nothing, for the key's kind and for its term (CC 2.4.1.1,
+        // rc25 5d946ed1): a person's record has no end, and would keep a
+        // machine's key live past the end its own record states.
+        let machine =
+            records.iter().any(machine_typed) || !self.stated_kinds(kid, depth).is_empty();
+        let covering = records.iter().find(|rec| {
+            !(machine && person_typed(rec))
+                && rec.asserted_at <= at
+                && rec.valid_until.is_none_or(|u| at < u)
+        });
+        if let Some(rec) = covering {
+            return KeyLookup::Held(Box::new(rec.key.clone()));
+        }
+        match (records.pop(), waits.into_values().next()) {
             // A record not yet held may cover the instant.
-            (Some(key), _) => KeyLookup::Uncovered {
-                key: Box::new(key),
+            (Some(rec), _) => KeyLookup::Uncovered {
+                key: Box::new(rec.key),
                 missing: vec![MissingKey::CoveringRecord {
                     kid: *kid,
                     at_ms: at,
@@ -1303,14 +1818,120 @@ fn target_of(row: &VerifiedRow) -> Option<Digest32> {
 
 /// [`target_of`] over a payload.
 pub(crate) fn target_in(payload: &Value) -> Option<Digest32> {
-    let t = payload.get_text("refs")?.get_text("target")?;
-    match t.as_array()? {
+    row_ref_digest(payload.get_text("refs")?.get_text("target")?)
+}
+
+/// The row id an edition-2 `row-ref` names (`[2, [-16, digest]]`).
+fn row_ref_digest(v: &Value) -> Option<Digest32> {
+    match v.as_array()? {
         [ed, id] if ed.as_u64() == Some(super::EDITION) => match id.as_array()? {
             [alg, d] if alg.as_i64() == Some(-16) => d.as_bytes()?.try_into().ok(),
             _ => None,
         },
         _ => None,
     }
+}
+
+/// The row ids a payload names under `refs.also.cites`.
+fn cites_in(payload: &Value) -> Vec<Digest32> {
+    payload
+        .get_text("refs")
+        .and_then(|r| r.get_text("also"))
+        .and_then(|a| a.get_text("cites"))
+        .and_then(Value::as_array)
+        .map(|c| c.iter().filter_map(row_ref_digest).collect())
+        .unwrap_or_default()
+}
+
+/// The row type of an owner-binding (CC 3.2).
+const BINDING_ROW_TYPE: &str = "delegates_to";
+
+/// The two leaves of an owner-binding of a machine's key (CC 2.6.1.4, CC
+/// 3.1), each with the kind it names. `ownership:responsible_party:node:v1`
+/// is the canonical leaf and binds a `node` or an `agent` key alike.
+const MACHINE_BINDING_LEAVES: [(&str, &str); 2] = [
+    ("ownership:responsible_party:node:v1", "node"),
+    ("ownership:responsible_party:agent:v1", AGENT_CLASS),
+];
+
+/// The machine kind an owner-binding's dimension names: `node` or `agent`,
+/// where the dimension is one of [`MACHINE_BINDING_LEAVES`]. `None` for any
+/// other dimension of the family (a guardian's binding of a ward, say), and
+/// where the payload carries none.
+fn binding_kind(payload: &Value) -> Option<&'static str> {
+    let dimension = payload.get_text("dimension")?.as_text()?;
+    MACHINE_BINDING_LEAVES
+        .iter()
+        .find(|(leaf, _)| *leaf == dimension)
+        .map(|(_, kind)| *kind)
+}
+
+/// Whether an occurrence payload states the class `agent` and names `kid`
+/// as its `occurrence_key_id` (CC 3.3.6).
+fn adds_agent_key(payload: &Value, kid: &Digest32) -> bool {
+    let text = |m: &str| payload.get_text(m).and_then(Value::as_text);
+    text("device_class") == Some(AGENT_CLASS)
+        && text("occurrence_key_id")
+            .and_then(identity_ref_thumbprint)
+            .is_some_and(|k| ct_eq(&k, kid))
+}
+
+/// What an owner-binding statement's own bytes say, read without verifying
+/// it: the key its CWT `sub` names and its payload, where it is a
+/// `delegates_to` row of the ownership family.
+fn binding_facts(statement: &[u8]) -> Option<(Digest32, Value)> {
+    let Value::Tag(18, inner) = cde::decode(statement).ok()? else {
+        return None;
+    };
+    let a = inner.as_array()?;
+    let prot = cde::decode(a.first()?.as_bytes()?).ok()?;
+    if prot.get_int(-70001)?.as_text()? != BINDING_ROW_TYPE
+        || prot.get_int(-70002)?.as_text()? != OWNERSHIP_FAMILY
+    {
+        return None;
+    }
+    let sub = identity_ref_thumbprint(prot.get_int(15)?.get_int(2)?.as_text()?)?;
+    let payload = cde::decode(a.get(2)?.as_bytes()?).ok()?;
+    Some((sub, payload))
+}
+
+/// What is held against a key being an issuer's, where no way proves it.
+enum Disproof {
+    /// Nothing: the statement waits on a row that links them.
+    None,
+    /// The key is a machine's and the issuer a person.
+    MachineKeyOfPerson,
+    /// A row the key signed, which would link them, fails on what is held.
+    FailedLink,
+}
+
+/// Whether a statement's signature verifies under `key`, and nothing more:
+/// no rule of the row is read.
+fn signature_verifies(statement: &[u8], key: &CompositePublicKey) -> bool {
+    let Ok(Value::Tag(18, inner)) = cde::decode(statement) else {
+        return false;
+    };
+    let Some([prot, _, payload, sig]) = inner.as_array() else {
+        return false;
+    };
+    match (prot.as_bytes(), payload.as_bytes(), sig.as_bytes()) {
+        (Some(prot), Some(payload), Some(sig)) => {
+            key.verify(&sig_structure(prot, payload), sig).is_ok()
+        },
+        _ => false,
+    }
+}
+
+/// How one held occurrence row reads for a key and an issuer.
+enum Link {
+    /// It binds the key at the instant.
+    Yes,
+    /// It would bind it, and something it needs is not held.
+    Waiting(Vec<MissingKey>),
+    /// It would link the key to the issuer and fails on what is held.
+    Fails,
+    /// It links nothing and refutes nothing.
+    Nothing,
 }
 
 /// What the chain needs of a statement, read without verifying it: its
@@ -1366,7 +1987,8 @@ fn record_kid(statement: &[u8]) -> Option<Digest32> {
 }
 
 /// The strongest answer of several ways: Yes, else the first wait, else a
-/// link failed only by its predecessor's revocation, else No.
+/// link failed only by its predecessor's revocation, else No. No way answers
+/// that the key is a machine's under a person: that is read after them all.
 fn best(ways: impl IntoIterator<Item = KeyOf>) -> KeyOf {
     let mut waiting = None;
     let mut revoked = false;

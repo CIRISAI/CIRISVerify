@@ -19,16 +19,16 @@
 //! then available wherever the plugin `.so` + libtss2 happen to be present at
 //! runtime; absent → the keyring's existing `NotSupported` fallback.
 //!
-//! # Status — staged
+//! # Surface (ABI v3)
 //!
-//! - **Stage 1:** the C ABI surface + ABI version + the `available` detection
-//!   vertical slice.
-//! - **Stage 2 (this):** `seal` / `unseal` implemented in the `real` backend —
-//!   a pure (no-file-I/O) port of `ciris_keyring::storage::tpm`'s SRK-parented
-//!   `KeyedHash` sealing (see `backend.rs`). The sealed blob is opaque.
-//! - **Later:** `sign` / `quote` (the native `TpmSigner` path — they will use
-//!   [`CIRIS_TPM_NOT_IMPLEMENTED`] until staged in), then the keyring `dlopen`
-//!   client, then the flip that removes `tss-esapi` from the keyring entirely.
+//! - `available` detection and the ABI version.
+//! - `seal` / `unseal`: SRK-parented `KeyedHash` sealing with no file I/O
+//!   (see `backend.rs`). The sealed blob is opaque.
+//! - An ECDSA P-256 signer (`signer_create` / `signer_public` /
+//!   `signer_sign`), an attestation key and `quote`, and the EK certificate.
+//!
+//! The keyring loads this plugin at runtime (`ciris_keyring::tpm_plugin`)
+//! and links no `tss-esapi` itself.
 //!
 //! # ABI discipline
 //!

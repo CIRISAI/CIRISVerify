@@ -1,7 +1,7 @@
 //! Function-level integrity verification.
 //!
 //! Verifies that critical functions have not been modified since the
-//! manifest was generated. Uses early constructor for pre-main verification.
+//! manifest was generated. Runs as part of self-verification (Level 1).
 //!
 //! ## Design
 //!
@@ -9,20 +9,20 @@
 //! at the function level, extending the existing file manifest pattern:
 //!
 //! 1. **Build time**: `ciris-manifest-tool` extracts function symbols from
-//!    the compiled binary, hashes their bytes, and signs with steward key.
+//!    the compiled binary and hashes their bytes.
 //!
-//! 2. **Runtime**: A high-priority constructor loads the manifest, verifies
-//!    its signature, then hashes each function in memory and compares.
+//! 2. **Runtime**: self-verification fetches the manifest from the registry,
+//!    hashes each function in memory and compares. The manifest's
+//!    `signature` member is read but not checked on this path.
 //!
-//! 3. **Fail-secure**: Any mismatch results in `abort()` - no execution of
-//!    potentially tampered code.
+//! 3. **Result**: a mismatch is reported as a failed function check; it
+//!    does not stop the process.
 //!
 //! ## Security Properties
 //!
 //! - **Opaque individual results**: Never reveals WHICH function failed (prevents targeted bypass)
 //! - **Clear overall status**: Reports verified/tampered/unavailable to client
 //! - **Constant-time**: All hash comparisons use `constant_time_eq()`
-//! - **Bound signatures**: PQC covers (manifest || classical_sig)
 //! - **ASLR-safe**: Offsets relative to runtime code base
 //! - **Fail-secure degradation**: Per threat model Section 7, failures → MORE restrictive modes
 
@@ -153,8 +153,8 @@ pub struct ManifestMetadata {
 
 /// Hybrid signature for the manifest.
 ///
-/// Uses the same bound signature pattern as other CIRISVerify signatures:
-/// the PQC signature covers (canonical_manifest || classical_signature).
+/// The earlier bound pair: the PQC signature covers
+/// (canonical_manifest || classical_signature).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestSignature {
     /// Classical Ed25519 signature (base64).
@@ -169,7 +169,7 @@ pub struct ManifestSignature {
     /// PQC algorithm name.
     pub pqc_algorithm: String,
 
-    /// Steward key identifier.
+    /// Signing key identifier.
     pub key_id: String,
 }
 
@@ -282,8 +282,8 @@ struct CanonicalManifest<'a> {
 
 /// Steward public key for manifest signature verification.
 ///
-/// These keys are embedded at compile time and used to verify that function
-/// manifests were signed by the trusted steward key pair.
+/// The caller supplies the key pair a build manifest is checked against
+/// (`verify_build_manifest`, `ciris-build-verify`).
 pub struct StewardPublicKey {
     /// Ed25519 public key (32 bytes).
     pub ed25519: &'static [u8; 32],
@@ -293,18 +293,13 @@ pub struct StewardPublicKey {
 
 /// Verify a hybrid Ed25519 + ML-DSA-65 signature over canonical bytes.
 ///
-/// Primitive-agnostic core of all CIRIS build-manifest signature
-/// verification. The PQC signature is bound to the classical
-/// signature: it covers `canonical || classical_signature`. Both
-/// signatures must verify for this function to return `Ok(true)`.
+/// Signature check of the earlier `BuildManifest` form. The PQC
+/// signature is bound to the classical signature: it covers
+/// `canonical || classical_signature`. Both signatures must verify for
+/// this function to return `Ok(true)`.
 ///
-/// Used by:
-/// - `verify_manifest_signature` (legacy `FunctionManifest` path).
-/// - `verify_build_manifest` (v1.8 generic `BuildManifest` path).
-///
-/// This is the load-bearing piece of FSD-001 §2 "Hybrid Cryptography
-/// Day-1" — every build authenticity claim across the CIRIS federation
-/// flows through this routine.
+/// Used by `verify_build_manifest` (the generic `BuildManifest` path that
+/// `ciris-build-verify` runs).
 pub fn verify_hybrid_signature(
     canonical: &[u8],
     signature: &ManifestSignature,
@@ -366,9 +361,8 @@ pub fn verify_hybrid_signature(
 
 /// Verify all critical functions at runtime.
 ///
-/// This function is called from the high-priority constructor.
-/// On any failure, the caller should call `std::process::abort()` to prevent
-/// execution of tampered code.
+/// Called by self-verification with the manifest fetched from the registry.
+/// The caller reports the result; it does not stop the process.
 ///
 /// # Arguments
 ///
@@ -488,7 +482,6 @@ pub fn verify_functions(manifest: &FunctionManifest) -> FunctionIntegrityResult 
                 info.image_size
             );
             // Linux uses dl_iterate_phdr which gives segment base directly
-            // TODO: may need similar adjustment for Linux shared libraries
             (info.base, 0usize, info.image_size)
         },
         None => {

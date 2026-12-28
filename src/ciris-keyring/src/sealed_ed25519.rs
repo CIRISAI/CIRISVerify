@@ -65,6 +65,12 @@ impl SealedEd25519Signer {
     /// otherwise, if `adopt_seed` is `Some`, that 32-byte seed is sealed
     /// byte-identically (the software→hardware migration); otherwise a fresh
     /// seed is generated from the OS CSPRNG and sealed.
+    ///
+    /// Callers that find no seed at the same moment take turns: one seals a
+    /// seed and each of the others opens that one, so every caller returns a
+    /// signer of the seed the store holds. A caller that passed `adopt_seed`
+    /// and lost its turn therefore returns the seed that was sealed first,
+    /// not its own.
     pub fn open_or_create(
         alias: impl Into<String>,
         seed_dir: impl Into<PathBuf>,
@@ -79,6 +85,16 @@ impl SealedEd25519Signer {
         match Self::open_existing(alias.clone(), seed_dir.clone()) {
             Ok(signer) => Ok(signer),
             Err(KeyringError::KeyNotFound { .. }) => {
+                // One caller mints. The turn is held from a second look for
+                // the seed until it is stored, so of several callers that
+                // found none, in one process or in several, one seals a seed
+                // and the others open it: none is left signing with a seed
+                // the store does not hold.
+                let _turn = crate::storage::mint_turn(&seed_dir, &alias, SEED_KEY_ID)?;
+                match Self::open_existing(alias.clone(), seed_dir.clone()) {
+                    Err(KeyringError::KeyNotFound { .. }) => {},
+                    opened => return opened,
+                }
                 let storage = create_platform_storage(&alias, &seed_dir)?;
                 let mut s = [0u8; SEED_LEN];
                 match adopt_seed {
@@ -411,6 +427,152 @@ mod tests {
             get_platform_ed25519_signer("fed-key", &dir).is_err(),
             "the factory re-opens — it must not mint on a missing seed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Of several threads that find no seed at once on a fresh home, one seals
+    /// a seed and the others open it: every caller holds the seed the store
+    /// holds. Before the minting turn each sealed a seed of its own, the last
+    /// write stayed, and the others signed with seeds no restart could open.
+    #[tokio::test]
+    async fn of_several_threads_one_mints_the_seed() {
+        const CALLERS: usize = 12;
+        let dir = tmpdir();
+        let start = std::sync::Barrier::new(CALLERS);
+        let signers: Vec<SealedEd25519Signer> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    let (dir, start) = (&dir, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        SealedEd25519Signer::open_or_create("fed-key", dir, None).unwrap()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let stored = SealedEd25519Signer::open("fed-key", &dir)
+            .unwrap()
+            .public_key()
+            .await
+            .unwrap();
+        for signer in &signers {
+            assert_eq!(
+                signer.public_key().await.unwrap(),
+                stored,
+                "every caller holds the stored seed"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A caller that adopts a seed while another mints returns the seed that
+    /// was sealed first: both hold one key, and it is the stored one.
+    #[tokio::test]
+    async fn an_adopter_that_loses_its_turn_opens_the_sealed_seed() {
+        let dir = tmpdir();
+        let seed = [0x42u8; SEED_LEN];
+        let start = std::sync::Barrier::new(2);
+        let (minted, adopted) = std::thread::scope(|s| {
+            let (dir, start) = (&dir, &start);
+            let a = s.spawn(move || {
+                start.wait();
+                SealedEd25519Signer::open_or_create("fed-key", dir, None).unwrap()
+            });
+            let b = s.spawn(move || {
+                start.wait();
+                SealedEd25519Signer::adopt("fed-key", dir, &seed).unwrap()
+            });
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let stored = SealedEd25519Signer::open("fed-key", &dir)
+            .unwrap()
+            .public_key()
+            .await
+            .unwrap();
+        assert_eq!(minted.public_key().await.unwrap(), stored);
+        assert_eq!(adopted.public_key().await.unwrap(), stored);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The name of the environment variable that turns
+    /// [`a_child_mints_the_seed_it_is_told_to`] into a minter.
+    const CHILD_DIR: &str = "CIRIS_SEALED_ED25519_TEST_CHILD_DIR";
+
+    /// A minter in a process of its own, for
+    /// [`of_several_processes_one_mints_the_seed`]: it waits for the file
+    /// `go` in the directory it is given, mints or opens the seed there and
+    /// prints its public key. Run on its own it does nothing.
+    #[tokio::test]
+    async fn a_child_mints_the_seed_it_is_told_to() {
+        let Some(dir) = std::env::var_os(CHILD_DIR) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        let go = dir.join("go");
+        let waited = std::time::Instant::now();
+        while !go.exists() {
+            assert!(waited.elapsed().as_secs() < 30, "no start signal");
+            std::thread::yield_now();
+        }
+        let signer =
+            SealedEd25519Signer::open_or_create("fed-key", dir.join("home"), None).unwrap();
+        let pk = signer.public_key().await.unwrap();
+        let hex: String = pk.iter().map(|b| format!("{b:02x}")).collect();
+        println!("CHILD {hex}");
+    }
+
+    /// Of several processes that find no seed at once on a fresh home, one
+    /// seals a seed and the others open it: two programs that start in the
+    /// same instant end with one identity.
+    #[tokio::test]
+    async fn of_several_processes_one_mints_the_seed() {
+        const CHILDREN: usize = 6;
+        let dir = tmpdir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let children: Vec<_> = (0..CHILDREN)
+            .map(|_| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "sealed_ed25519::tests::a_child_mints_the_seed_it_is_told_to",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
+                    .env(CHILD_DIR, &dir)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        // Let every child reach its wait, then start them together.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::fs::write(dir.join("go"), b"").unwrap();
+
+        let mut keys = Vec::new();
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "a child failed");
+            let text = String::from_utf8_lossy(&out.stdout);
+            let key = text
+                .lines()
+                .find_map(|l| l.split("CHILD ").nth(1))
+                .unwrap_or_else(|| panic!("a child said nothing: {text}"))
+                .trim()
+                .to_owned();
+            keys.push(key);
+        }
+        let stored = SealedEd25519Signer::open("fed-key", dir.join("home"))
+            .unwrap()
+            .public_key()
+            .await
+            .unwrap();
+        let stored: String = stored.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(keys.len(), CHILDREN);
+        for key in &keys {
+            assert_eq!(key, &stored, "every process holds the stored seed");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

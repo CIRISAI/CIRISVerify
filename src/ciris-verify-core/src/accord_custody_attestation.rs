@@ -60,6 +60,7 @@
 //! ["std", "pqc"]` verifies custody. `test_support` needs only `std` (plus its
 //! own `test-support` feature).
 
+use crate::trust_anchor_store::{check_issuers, IssuerRule};
 use x509_parser::der_parser::asn1_rs::FromDer;
 use x509_parser::prelude::*;
 
@@ -201,6 +202,14 @@ pub fn verify_yubikey_piv_attestation(
     let (_, cert_root) = X509Certificate::from_der(pinned_root_der)
         .map_err(|_| CustodyError::CertParse { which: "root" })?;
 
+    // A certificate above the 9c leaf that states its constraints must be a CA
+    // within its path length. A YubiKey's f9 certificate says `cA = TRUE,
+    // pathLen 0`, so a key attested in a slot cannot issue a 9c certificate
+    // for another key under a genuine chain.
+    check_issuers(&chain, IssuerRule::WhereStated).map_err(|e| CustodyError::ChainInvalid {
+        detail: e.to_string(),
+    })?;
+
     // 9c signed by chain[0] (f9); chain[i] signed by chain[i+1]; chain.last by root.
     cert_9c
         .verify_signature(Some(chain[0].public_key()))
@@ -325,8 +334,8 @@ pub mod test_support {
     use super::TOUCH_POLICY_ALWAYS;
     use ciris_crypto::{ClassicalSigner, Ed25519Signer, MlDsa65Signer, PqcSigner};
     use rcgen::{
-        Certificate, CertificateParams, CustomExtension, DistinguishedName, DnType, KeyPair,
-        PKCS_ED25519,
+        BasicConstraints, Certificate, CertificateParams, CustomExtension, DistinguishedName,
+        DnType, IsCa, KeyPair, PKCS_ED25519,
     };
 
     /// A mock Yubico PIV attestation CA. Mint several FIPS-attested members under
@@ -457,9 +466,11 @@ pub mod test_support {
         ) -> MockAttestedMember {
             let leaf_kp = keypair_from_seed(&seed);
 
-            // f9 device cert (carries the FIPS `.10` extension when `fips`).
+            // f9 device cert (carries the FIPS `.10` extension when `fips`),
+            // a CA with path length 0 as a YubiKey's is.
             let f9_kp = KeyPair::generate_for(&PKCS_ED25519).expect("keygen");
             let mut f9_params = params("YubiKey PIV Attestation (MOCK f9)");
+            f9_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
             if fips {
                 f9_params.custom_extensions = vec![CustomExtension::from_oid_content(
                     &[1, 3, 6, 1, 4, 1, 41482, 3, 10],
@@ -704,6 +715,93 @@ mod tests {
             verify_yubikey_piv_attestation(&c9d, &[], &rootd, &expected).unwrap_err(),
             CustodyError::ChainInvalid { .. }
         ));
+    }
+
+    /// Extensions of a slot-9c attestation certificate: firmware and policy.
+    fn slot_extensions(touch: u8) -> Vec<CustomExtension> {
+        vec![
+            CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 41482, 3, 3],
+                vec![0x04, 0x03, 5, 7, 4],
+            ),
+            CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 41482, 3, 8],
+                vec![0x04, 0x02, 0x01, touch],
+            ),
+        ]
+    }
+
+    /// A key a YubiKey attested in a slot signs a 9c certificate for another
+    /// key and presents its own, genuine, attestation as the issuer. The f9
+    /// certificate says path length 0, so nothing below it may issue.
+    #[test]
+    fn a_slot_key_cannot_issue_a_9c_certificate() {
+        use rcgen::{BasicConstraints, IsCa};
+
+        let root_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let root = params("root (test)").self_signed(&root_kp).unwrap();
+        let f9_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut f9p = params("f9 (test)");
+        f9p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        f9p.custom_extensions = vec![CustomExtension::from_oid_content(
+            &[1, 3, 6, 1, 4, 1, 41482, 3, 10],
+            vec![],
+        )];
+        let f9 = f9p.signed_by(&f9_kp, &root, &root_kp).unwrap();
+
+        // The genuine attestation of the attacker's slot key: no constraints,
+        // as a YubiKey writes it.
+        let slot_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut slot = params("slot 9c (test)");
+        slot.custom_extensions = slot_extensions(TOUCH_POLICY_ALWAYS);
+        let slot = slot.signed_by(&slot_kp, &f9, &f9_kp).unwrap();
+
+        // The genuine chain verifies for the slot key.
+        verify_yubikey_piv_attestation(slot.der(), &[f9.der()], root.der(), &raw_ed(&slot_kp))
+            .expect("the genuine chain verifies");
+
+        // The forged 9c certificate, for a key that is in no token.
+        let software_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut forged = params("forged 9c (test)");
+        forged.custom_extensions = slot_extensions(TOUCH_POLICY_ALWAYS);
+        let forged = forged.signed_by(&software_kp, &slot, &slot_kp).unwrap();
+
+        let err = verify_yubikey_piv_attestation(
+            forged.der(),
+            &[slot.der(), f9.der()],
+            root.der(),
+            &raw_ed(&software_kp),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, CustodyError::ChainInvalid { detail } if detail.contains("admits 0")),
+            "{err:?}"
+        );
+    }
+
+    /// A certificate above the leaf that says it is no CA issues nothing.
+    #[test]
+    fn an_issuer_that_says_it_is_no_ca_is_refused() {
+        use rcgen::IsCa;
+
+        let root_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let root = params("root (test)").self_signed(&root_kp).unwrap();
+        let f9_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut f9p = params("f9 (test)");
+        f9p.is_ca = IsCa::ExplicitNoCa;
+        let f9 = f9p.signed_by(&f9_kp, &root, &root_kp).unwrap();
+        let leaf_kp = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let mut leaf = params("9c (test)");
+        leaf.custom_extensions = slot_extensions(TOUCH_POLICY_ALWAYS);
+        let leaf = leaf.signed_by(&leaf_kp, &f9, &f9_kp).unwrap();
+
+        let err =
+            verify_yubikey_piv_attestation(leaf.der(), &[f9.der()], root.der(), &raw_ed(&leaf_kp))
+                .unwrap_err();
+        assert!(
+            matches!(&err, CustodyError::ChainInvalid { detail } if detail.contains("not a CA")),
+            "{err:?}"
+        );
     }
 
     /// The CIRISPersist shape (`default-features = false, features = ["std",

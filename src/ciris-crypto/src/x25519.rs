@@ -69,8 +69,8 @@ fn rng_health_gate() -> Result<(), CryptoError> {
 ///
 /// `CryptoError::RngHealthCheckFailed` if the SP 800-90B startup RNG
 /// health latch is `Failed` (fail-secure; no key drawn — CIRISVerify#74).
-/// `CryptoError::Other` if the OS CSPRNG is unavailable (extremely
-/// rare on a healthy system; mirrors what `random::fill` reports).
+/// An OS CSPRNG failure inside `StaticSecret::random_from_rng` panics;
+/// it is not returned as an error.
 pub fn generate_ephemeral_keypair() -> Result<([u8; 32], [u8; 32]), CryptoError> {
     rng_health_gate()?;
     let secret = StaticSecret::random_from_rng(OsRng);

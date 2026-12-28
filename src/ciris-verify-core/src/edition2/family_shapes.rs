@@ -18,9 +18,15 @@
 //!   is an unknown leaf of a closed family and is refused by the matcher.
 //! - **keeps** ([`check_membership_keeps`]): a `membership:keeps` row holds
 //!   further of a leaver's rows good for one end it cites. It is counted, it
-//!   names the roster head it is counted over, it cites exactly one row, and
-//!   it carries `refs.trusted_through`. Whether the row cited is an end of
-//!   that member's seat needs the cited row held, so that half is the fold's.
+//!   names the roster head it is counted over, it cites at least one row, and
+//!   it carries `refs.trusted_through`. Besides that one end it MAY cite
+//!   other rows, those its count reads: the ends of the other members who
+//!   have left, since it is counted over the members at its head less each
+//!   whose end is in its past, and in a private room the places of its
+//!   voices' room keys (CC 3.1.3.2, rc24 c5bf97f0). That exactly one of the
+//!   rows cited is a removal or resignation row of that member needs the
+//!   cited rows held, so that half is the fold's: none, or more than one,
+//!   concludes nothing there, `keeps_cites_no_end`, which no door answers.
 //!
 //! - **receipts** ([`check_act_ack`]): an `act:ack` row names each act it
 //!   acknowledges in `refs.also.ack` (1 to 256; nothing is covered by
@@ -59,10 +65,18 @@
 //!   under `prev` (and `further_prev` beside it); a landing
 //!   (`window:landed`, `window:refused`) names its signer's held row in
 //!   `refs.prev` and what it counted under `also.cites`, and nothing else
-//!   (CC 3.3.6.4; a held row's `prev`: rc24, text to follow). Neither carries
+//!   (CC 3.3.6.4; a held row's `prev`: rc24 f4b36c48). Neither carries
 //!   a score. Which rows a held row may name under `prev`, whether the row
 //!   under a landing's `prev` is that signer's held row of the same opener,
 //!   and whether the window has elapsed, need rows held and are the fold's.
+//!
+//! - **the end of a duty seat** ([`check_duty_seat_end`]): a `duty_seat:end`
+//!   row ends one holder's seat for one duty in one room (CC 4.5.13). It is
+//!   counted and carries no `author` and no score; it is placed at
+//!   `community` and names the room in `community_id`, the holder (its CWT
+//!   `sub`), the duty, and the roster heads its voices stand on under
+//!   `refs.head`. It names no target. Whether the duty is in force in the
+//!   room and whether its voices meet a count are the fold's.
 //!
 //! Each needs nothing beyond the row.
 
@@ -76,6 +90,8 @@ use super::{family, is_identity_ref, Invalid, Value};
 pub const MEMBERSHIP_FAMILY: &str = "membership:.stage";
 /// The family id of `objection:{state}`.
 pub const OBJECTION_FAMILY: &str = "objection:.state";
+/// The family id of `key_grant:{axis}`.
+pub const KEY_GRANT_FAMILY: &str = "key_grant:.axis";
 /// The family id of `trust:{job}:{version}`.
 pub const TRUST_FAMILY: &str = "trust:.job:.version";
 /// The token of a new root edge that names no head (CC 3.2 T4a). The fold's:
@@ -99,7 +115,11 @@ pub const COHORT_SCOPES: [&str; 7] = [
     "biosphere",
     "federation",
 ];
-/// The token of a `membership:keeps` row that cites no row, or several.
+/// The fold's reason for a `membership:keeps` row that cites no removal or
+/// resignation row of that member, or more than one (CC 3.1.3.2): the row
+/// concludes nothing. It is never a refusal, and no reader of this crate
+/// answers it: a keeps row that cites no row at all breaks its payload table
+/// and reads [`Invalid::PayloadInvalid`].
 pub const KEEPS_CITES_NO_END: &str = "keeps_cites_no_end";
 /// The leaf vouch's family id (registry prefix `mls:leaf_vouch`).
 pub const LEAF_VOUCH_FAMILY: &str = "mls:leaf_vouch";
@@ -151,6 +171,9 @@ pub const TRACE_RUN_KINDS: [&str; 6] = [
     "battery",
     "mock",
 ];
+/// `duty_seat:end` (CC 4.5.13, CC 3.1.3): the end of one duty seat by a
+/// count.
+pub const DUTY_SEAT_END_FAMILY: &str = "duty_seat:end";
 /// The key-plane revocation family (CC 2.4.1.1, CC 3.1.3).
 pub const KEY_REVOCATION_FAMILY: &str = super::keys::KEY_REVOCATION_FAMILY;
 
@@ -239,8 +262,9 @@ pub fn check_act_ack(payload: &Value) -> Result<(), Invalid> {
 /// No edge carries `refs.head` or `scope`; `service_key` is present exactly
 /// where `trust_classes` contains `transparency`; and no edge carries both
 /// `service_key` and `attached_head_digest`. That a new root edge without
-/// the digest is refused ([`TRUST_ROOT_HEAD_UNNAMED`]) needs a held lineage
-/// of the name in `sub`, so it is the fold's and not checked here.
+/// the digest is admitted and attaches no root ([`TRUST_ROOT_HEAD_UNNAMED`])
+/// needs a held lineage of the name in `sub`, so it is the fold's and not
+/// checked here.
 ///
 /// `trust_classes`, where present, is a non-empty sorted set of class ids
 /// with no repeat, and `trust_depth`, where present, is `0..=5`
@@ -341,8 +365,11 @@ fn service_key_segment(key: &Value) -> Option<String> {
 ///
 /// # Errors
 ///
-/// [`Invalid::KeepsCitesNoEnd`] (token `keeps_cites_no_end`) where
-/// `refs.also.cites` is absent or holds more than one row-ref;
+/// [`Invalid::PayloadInvalid`] naming `refs` (token
+/// `edition2_payload_invalid`) where `refs.also.cites` is absent or holds no
+/// row-ref: the row breaks its payload table, which the row alone shows. One
+/// row or more passes; that exactly one of them is a removal or resignation
+/// row of that member is the fold's (CC 3.1.3.2, [`KEEPS_CITES_NO_END`]);
 /// [`Invalid::Malformed`] naming `author` (the row is counted), `refs` (no
 /// `refs.head`, or no `refs.trusted_through`), or a member that is absent or
 /// off its type (`group_kind`, `group`, `member`).
@@ -359,8 +386,8 @@ pub fn check_membership_keeps(payload: &Value) -> Result<(), Invalid> {
         .and_then(|a| a.get_text("cites"))
         .and_then(Value::as_array)
         .map_or(0, <[Value]>::len);
-    if cites != 1 {
-        return Err(Invalid::KeepsCitesNoEnd);
+    if cites == 0 {
+        return Err(Invalid::PayloadInvalid { member: "refs" });
     }
     if !matches!(
         payload.get_text("group_kind").and_then(Value::as_text),
@@ -424,17 +451,17 @@ pub fn check_delegation_term(payload: &Value) -> Result<(), Invalid> {
 /// `owner_binding`), `scope` (not a non-empty array of text),
 /// `delegation_valid_from` / `asserted_at` (not an integer),
 /// `delegation_valid_until` (not an integer, or not later than the start),
-/// `cohort_scope` (outside the seven), `community_id` / `family_id` (present
-/// or absent against `cohort_scope`, or not a group-ref), `on_behalf_of`
-/// (not a group-ref, or carried without `refs`), or `refs` (carried without
-/// `on_behalf_of`, without `head`, or with any other role).
+/// `on_behalf_of` (not a group-ref, or carried without `refs`), or `refs`
+/// (carried without `on_behalf_of`, without `head`, or with any other role).
+///
+/// Its placement is read as every row's is ([`check_cohort_placement`]):
+/// [`Invalid::PayloadInvalid`] (token `edition2_payload_invalid`) naming
+/// `cohort_scope` (absent, or outside the seven), or `community_id` /
+/// `family_id` (present or absent against `cohort_scope`, or not a
+/// group-ref). A row that states no scope is refused under that token on
+/// every table (CC 2.1, rc24 e7fd4ec6).
 pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
     let text = |name: &str| payload.get_text(name).and_then(Value::as_text);
-    let group = |name: &'static str, wanted: bool| match payload.get_text(name) {
-        None if !wanted => Ok(()),
-        Some(v) if wanted && v.as_text().is_some_and(is_group_ref) => Ok(()),
-        _ => Err(bad(name)),
-    };
     if !text("author").is_some_and(is_identity_ref) {
         return Err(bad("author"));
     }
@@ -449,14 +476,7 @@ pub fn check_owner_binding(payload: &Value) -> Result<(), Invalid> {
         super::check_set(a, "scope")?;
     }
     check_delegation_term(payload)?;
-    let Some(cohort) = text("cohort_scope").filter(|c| COHORT_SCOPES.contains(c)) else {
-        return Err(bad("cohort_scope"));
-    };
-    group(
-        "community_id",
-        matches!(cohort, "community" | "affiliations"),
-    )?;
-    group("family_id", cohort == "family")?;
+    check_cohort_placement(payload)?;
     let refs = payload.get_text("refs");
     match payload.get_text("on_behalf_of") {
         None if refs.is_some() => return Err(bad("refs")),
@@ -682,6 +702,67 @@ pub fn check_cohort_placement(payload: &Value) -> Result<&str, Invalid> {
     Ok(cohort)
 }
 
+/// A roster, a membership change, a `keeps` row and a resignation are
+/// placed in the group they name (CC 2.1, rc24 e7fd4ec6): the group a
+/// `group:roster` row, a `membership:widening` or `membership:removal` row,
+/// a `membership:keeps` row or a `membership:resignation` carries in `group`
+/// is the group it is placed in, so no two readers see two groups in one
+/// row. Other rows that carry a group take no such rule: an owner-binding
+/// made for an organisation and a replication consent are placed elsewhere.
+///
+/// - Placed at `family`: `group_kind` is `family` and `family_id` equals
+///   `group`.
+/// - Placed at `community` or `affiliations`: `group_kind` is `community`
+///   and `community_id` equals `group` (an affiliation is a community, and
+///   its rows are placed in it).
+/// - Such a row is placed at no other scope.
+///
+/// The reader applies it after the family's own shape rule. That
+/// `cohort_scope` is one of the seven and the id a group-ref is
+/// [`check_cohort_placement`]'s.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `cohort_scope` (absent, or a scope
+/// other than the three), `group_kind` (not the kind the scope asks),
+/// `group` (absent or not text), or `family_id` / `community_id` (not equal
+/// to `group`).
+pub fn check_group_row_placement(payload: &Value) -> Result<(), Invalid> {
+    let (kind, id) = match text_of(payload, "cohort_scope") {
+        Some("family") => ("family", "family_id"),
+        Some("community" | "affiliations") => ("community", "community_id"),
+        _ => return Err(invalid("cohort_scope")),
+    };
+    if text_of(payload, "group_kind") != Some(kind) {
+        return Err(invalid("group_kind"));
+    }
+    let group = text_of(payload, "group").ok_or(invalid("group"))?;
+    if text_of(payload, id) != Some(group) {
+        return Err(invalid(id));
+    }
+    Ok(())
+}
+
+/// An epoch key grant placed in a community names that community (CC 2.1,
+/// rc24 e7fd4ec6): a `key_grant:epoch` row placed at `community` or
+/// `affiliations` carries a
+/// `community_id` equal to its `community`, the community whose epoch key it
+/// wraps. Placed at any other scope there is no id to compare and no rule.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `community_id`.
+pub fn check_epoch_grant_placement(payload: &Value) -> Result<(), Invalid> {
+    let in_a_community = matches!(
+        text_of(payload, "cohort_scope"),
+        Some("community" | "affiliations")
+    );
+    if in_a_community && text_of(payload, "community_id") != text_of(payload, "community") {
+        return Err(invalid("community_id"));
+    }
+    Ok(())
+}
+
 /// A reply's placement (`membership-reply`, CC 2.6.1.4, CC 2.1): it states
 /// `cohort_scope` and the group id pair it asks. Nothing here depends on the
 /// row the reply answers: a reply is placed as that row is (a proposal's
@@ -733,6 +814,53 @@ pub fn check_membership_resignation(sub: &str, payload: &Value) -> Result<(), In
         || refs_member(payload, "target").is_some()
         || refs_member(payload, "answers").is_some()
     {
+        return Err(invalid("refs"));
+    }
+    Ok(())
+}
+
+/// `duty_seat:end:v1` (`duty-seat-end`, CC 2.6.1.4, CC 4.5.13, CC 3.1.3),
+/// with the statement's CWT `sub`: the end of one duty seat by a count. The
+/// row is counted and carries no `author`; its type is `scores` and it
+/// carries no score; it states its `dimension`; it is placed at `community`
+/// and names the room in `community_id`; `holder` is the one key the seat
+/// names, equal to `sub` (as a membership change's `member` is), so every
+/// voice of one recall signs one row and the recalls of two holders are two
+/// rows; `duty` is the one duty; and `refs.head` names the newest counted
+/// roster head its voices stand on (further heads under `further_heads`,
+/// which [`super::check_refs`] holds to a set). It names no target: it ends
+/// that holder's seat for that duty however the holder was seated.
+///
+/// Whether `duty` is in force in the room, whether `holder` holds that seat,
+/// and whether the row's voices meet the members' recall or the duty
+/// holders' own count need rows held and are the fold's.
+///
+/// # Errors
+///
+/// [`Invalid::PayloadInvalid`] naming `author` or `score` (present),
+/// `dimension` (absent), `cohort_scope` (absent or not `community`),
+/// `community_id`, `holder`, `sub` (not the holder), `duty` or `refs`
+/// (`refs.head` absent or `refs.target` present).
+pub fn check_duty_seat_end(sub: &str, payload: &Value) -> Result<(), Invalid> {
+    if payload.get_text("author").is_some() {
+        return Err(invalid("author"));
+    }
+    if payload.get_text("score").is_some() {
+        return Err(invalid("score"));
+    }
+    if text_of(payload, "dimension").is_none() {
+        return Err(invalid("dimension"));
+    }
+    if check_cohort_placement(payload)? != "community" {
+        return Err(invalid("cohort_scope"));
+    }
+    if identity_member(payload, "holder")? != sub {
+        return Err(invalid("sub"));
+    }
+    if text_of(payload, "duty").is_none() {
+        return Err(invalid("duty"));
+    }
+    if refs_member(payload, "head").is_none() || refs_member(payload, "target").is_some() {
         return Err(invalid("refs"));
     }
     Ok(())
@@ -1217,8 +1345,19 @@ pub(super) fn check_family_shape(
                 check_reply(payload)?;
                 check_reply_placement(payload)
             },
-            Some("keeps") => check_membership_keeps(payload),
-            Some("resignation") => check_membership_resignation(sub, payload),
+            Some("keeps") => {
+                check_membership_keeps(payload)?;
+                check_group_row_placement(payload)
+            },
+            Some("resignation") => {
+                check_membership_resignation(sub, payload)?;
+                check_group_row_placement(payload)
+            },
+            Some("widening" | "removal") => check_group_row_placement(payload),
+            _ => Ok(()),
+        },
+        KEY_GRANT_FAMILY => match family::dimension_leaf(family_id, payload).as_deref() {
+            Some("epoch") => check_epoch_grant_placement(payload),
             _ => Ok(()),
         },
         ACT_ACK_FAMILY => check_act_ack(payload),
@@ -1237,6 +1376,7 @@ pub(super) fn check_family_shape(
         ),
         OWNERSHIP_FAMILY => check_owner_binding(payload),
         KEY_REVOCATION_FAMILY => check_key_revocation(sub, payload),
+        DUTY_SEAT_END_FAMILY => check_duty_seat_end(sub, payload),
         LEAF_VOUCH_FAMILY => check_leaf_vouch(sub, payload),
         MLS_KEY_PACKAGE_FAMILY => check_mls_key_package(payload),
         MLS_COMMIT_FAMILY => check_mls_commit(payload),
@@ -1408,10 +1548,22 @@ mod tests {
                 Err(Invalid::SetOrder { member: "scope" })
             );
         }
-        assert_eq!(check(without(node(), "cohort_scope")), bad("cohort_scope"));
+        // Its placement is read as every row's is: `edition2_payload_invalid`.
+        let placed = |member| Err(Invalid::PayloadInvalid { member });
+        assert_eq!(
+            check(without(node(), "cohort_scope")),
+            placed("cohort_scope")
+        );
         assert_eq!(
             check(with(node(), "cohort_scope", t("room"))),
-            bad("cohort_scope")
+            placed("cohort_scope")
+        );
+        assert_eq!(
+            Invalid::PayloadInvalid {
+                member: "cohort_scope"
+            }
+            .token(),
+            Some("edition2_payload_invalid")
         );
         assert_eq!(
             check(with(node(), "delegation_valid_until", t("2027-01-01"))),
@@ -1433,13 +1585,16 @@ mod tests {
         // The group member the placement asks, and no other.
         assert_eq!(
             check(with(node(), "community_id", gref(5))),
-            bad("community_id")
+            placed("community_id")
         );
         assert_eq!(
             check(with(node(), "cohort_scope", t("family"))),
-            bad("family_id")
+            placed("family_id")
         );
-        assert_eq!(check(without(org(), "community_id")), bad("community_id"));
+        assert_eq!(
+            check(without(org(), "community_id")),
+            placed("community_id")
+        );
         // on_behalf_of iff refs, and refs only head.
         assert_eq!(
             check(with(
@@ -1618,6 +1773,241 @@ mod tests {
         assert_eq!(
             Invalid::TraceFieldShape { member: "trace" }.token(),
             Some("trace_field_shape_violation")
+        );
+    }
+
+    /// A roster or a membership row, as far as its placement goes: its own
+    /// group members and where it is placed.
+    fn group_row(kind: &str, scope: &str, id: &'static str) -> Vec<(&'static str, Value)> {
+        vec![
+            ("group_kind", t(kind)),
+            ("group", gref(5)),
+            ("cohort_scope", t(scope)),
+            (id, gref(5)),
+        ]
+    }
+
+    #[test]
+    fn a_row_of_its_group_is_placed_in_that_group() {
+        let ok = |p| check_group_row_placement(&map(p));
+        let refused = |p, member: &'static str| {
+            assert_eq!(ok(p), Err(Invalid::PayloadInvalid { member }), "{member}");
+        };
+        assert_eq!(ok(group_row("family", "family", "family_id")), Ok(()));
+        assert_eq!(
+            ok(group_row("community", "community", "community_id")),
+            Ok(())
+        );
+        // An affiliation is a community, and its rows are placed in it.
+        assert_eq!(
+            ok(group_row("community", "affiliations", "community_id")),
+            Ok(())
+        );
+
+        // The id of the placement is the row's own group.
+        refused(
+            with(
+                group_row("community", "community", "community_id"),
+                "community_id",
+                gref(6),
+            ),
+            "community_id",
+        );
+        refused(
+            with(
+                group_row("family", "family", "family_id"),
+                "family_id",
+                gref(6),
+            ),
+            "family_id",
+        );
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "community_id",
+            ),
+            "community_id",
+        );
+        // The kind is the one the scope asks.
+        refused(
+            group_row("family", "community", "community_id"),
+            "group_kind",
+        );
+        refused(group_row("community", "family", "family_id"), "group_kind");
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "group_kind",
+            ),
+            "group_kind",
+        );
+        refused(
+            without(group_row("community", "community", "community_id"), "group"),
+            "group",
+        );
+        // Such a row is placed at no other scope, and states one.
+        for scope in ["self", "species", "biosphere", "federation", "room"] {
+            refused(
+                with(
+                    without(
+                        group_row("community", "community", "community_id"),
+                        "community_id",
+                    ),
+                    "cohort_scope",
+                    t(scope),
+                ),
+                "cohort_scope",
+            );
+        }
+        refused(
+            without(
+                group_row("community", "community", "community_id"),
+                "cohort_scope",
+            ),
+            "cohort_scope",
+        );
+    }
+
+    #[test]
+    fn an_epoch_grant_in_a_community_names_that_community() {
+        let ok = |p| check_epoch_grant_placement(&map(p));
+        let grant = |scope: &str| {
+            vec![
+                ("axis", t("epoch")),
+                ("community", gref(5)),
+                ("cohort_scope", t(scope)),
+            ]
+        };
+        for scope in ["community", "affiliations"] {
+            assert_eq!(ok(with(grant(scope), "community_id", gref(5))), Ok(()));
+            assert_eq!(
+                ok(with(grant(scope), "community_id", gref(6))),
+                Err(Invalid::PayloadInvalid {
+                    member: "community_id"
+                })
+            );
+            // It carries its community.
+            assert_eq!(
+                ok(without(
+                    with(grant(scope), "community_id", gref(5)),
+                    "community"
+                )),
+                Err(Invalid::PayloadInvalid {
+                    member: "community_id"
+                })
+            );
+        }
+        // Placed anywhere else there is no id to compare.
+        assert_eq!(ok(grant("self")), Ok(()));
+        assert_eq!(ok(with(grant("family"), "family_id", gref(6))), Ok(()));
+        assert_eq!(ok(grant("federation")), Ok(()));
+        // The family id the reader dispatches on is registered.
+        assert!(crate::namespace_match::is_registered_family_id(
+            KEY_GRANT_FAMILY
+        ));
+    }
+
+    /// CC's sample of a `duty_seat:end` row (CC 2.6.1.4, `duty-seat-end`).
+    fn duty_seat_end() -> Vec<(&'static str, Value)> {
+        vec![
+            ("dimension", t("duty_seat:end:v1")),
+            ("cohort_scope", t("community")),
+            ("community_id", gref(5)),
+            ("holder", iref()),
+            ("duty", t("moderate")),
+            ("refs", Value::Map(vec![(t("head"), row_ref())])),
+            ("asserted_at", Value::Uint(1_763_200_000_123)),
+        ]
+    }
+
+    #[test]
+    fn a_duty_seats_end_names_the_room_the_holder_and_the_duty() {
+        // The row's `sub` is its holder.
+        let holder = super::super::identity_ref(&[7; 32]);
+        let ok = |p| check_duty_seat_end(&holder, &map(p));
+        let refused = |p, member: &'static str| {
+            assert_eq!(ok(p), Err(Invalid::PayloadInvalid { member }), "{member}");
+        };
+        assert_eq!(ok(duty_seat_end()), Ok(()));
+        // Further heads beside the head (their set shape is `check_refs`'s).
+        let heads = Value::Map(vec![
+            (t("head"), row_ref()),
+            (t("further_heads"), Value::Array(vec![row_ref()])),
+        ]);
+        assert_eq!(ok(with(duty_seat_end(), "refs", heads)), Ok(()));
+        // A duty the room's policy declares is any text; the fold reads
+        // whether it is in force.
+        assert_eq!(ok(with(duty_seat_end(), "duty", t("greet"))), Ok(()));
+
+        // Counted: it carries no author. Its type is `scores`, with no score.
+        refused(with(duty_seat_end(), "author", iref()), "author");
+        refused(
+            with(duty_seat_end(), "score", Value::int(1_000_000)),
+            "score",
+        );
+        refused(without(duty_seat_end(), "dimension"), "dimension");
+        // Placed at `community`, with the room in `community_id`.
+        refused(without(duty_seat_end(), "cohort_scope"), "cohort_scope");
+        refused(
+            with(
+                without(duty_seat_end(), "community_id"),
+                "cohort_scope",
+                t("federation"),
+            ),
+            "cohort_scope",
+        );
+        refused(
+            with(duty_seat_end(), "cohort_scope", t("affiliations")),
+            "cohort_scope",
+        );
+        refused(without(duty_seat_end(), "community_id"), "community_id");
+        refused(
+            with(duty_seat_end(), "community_id", t("room-5")),
+            "community_id",
+        );
+        // CC's four refused payloads, and their like.
+        refused(without(duty_seat_end(), "holder"), "holder");
+        refused(
+            with(duty_seat_end(), "holder", Value::Bytes(vec![7; 32])),
+            "holder",
+        );
+        refused(without(duty_seat_end(), "duty"), "duty");
+        refused(with(duty_seat_end(), "duty", Value::Uint(1)), "duty");
+        // It names the roster head its voices stand on, and no target.
+        refused(without(duty_seat_end(), "refs"), "refs");
+        let target = Value::Map(vec![(t("head"), row_ref()), (t("target"), row_ref())]);
+        refused(with(duty_seat_end(), "refs", target), "refs");
+        let no_head = Value::Map(vec![(t("further_heads"), Value::Array(vec![row_ref()]))]);
+        refused(with(duty_seat_end(), "refs", no_head), "refs");
+
+        // The holder is the row's `sub`: the room, or another identity, is not.
+        let room = gref(5);
+        for other in [
+            room.as_text().unwrap(),
+            &super::super::identity_ref(&[8; 32]),
+        ] {
+            assert_eq!(
+                check_duty_seat_end(other, &map(duty_seat_end())),
+                Err(Invalid::PayloadInvalid { member: "sub" })
+            );
+        }
+
+        // The reader's call reaches the rule by the family id.
+        assert_eq!(
+            check_family_shape(DUTY_SEAT_END_FAMILY, &holder, &map(duty_seat_end())),
+            Ok(())
+        );
+        assert_eq!(
+            check_family_shape(
+                DUTY_SEAT_END_FAMILY,
+                &holder,
+                &map(without(duty_seat_end(), "duty"))
+            ),
+            Err(Invalid::PayloadInvalid { member: "duty" })
+        );
+        assert_eq!(
+            Invalid::PayloadInvalid { member: "duty" }.token(),
+            Some("edition2_payload_invalid")
         );
     }
 }

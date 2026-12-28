@@ -5,15 +5,17 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2026-12-22 (the removal pass, for 27.0.0): the check of Verify's own functions against a build key baked into the binary, made at every start over the network, is removed with that key (`bootstrap_stewards.json`). Level 1 never read its result. Level 1 reads the host's own build manifest where the host gives one (26.3.0): the running module's file and its code in memory against the manifest, with the row's standing from the host's store. AV-4 no longer names a monotonic revision guard: the function had no caller since 21.0.0 dropped the revocation list it guarded, and is removed; AV-4's primary mitigations never rested on it. No vector changes status.
+**Last updated:** 2026-12-27 (27.4.0): AV-82 and AV-83 are new. AV-82 covers a further key added to an agent (CIRISConstitution rc25): which row adds one, what a stolen key of the agent cannot do at the door, a person's record of a machine's key, and what stays with the Kernel. AV-83 covers a row that names a key it does not belong to: such a row refutes nothing unless the key itself signed it. AV-14 says the sealed seeds and the wallet seed are now minted in turn, and what is still not.
 
-**Before that:** 2026-12-14 (the earlier-form cut, for 24.0.0): `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, and AV-42 is restated to what Verify still checks (the signed `transport_destination` of an `identity:occurrence` row and the RNS destination-hash recompute; no transport-epoch guard and no enforcement policy remain here, so its status moves from Mitigated to Partial in Verify); `ceg_error`, `holds_bytes` and the `FederationKeyset` rotation primitive are removed and §11.1 no longer lists them; the key-record producers (`federation_self_record`, `self_at_login`, `federation_identity`, the `identity create` command and its C export) and the file outbox (`ceg_outbox`) are removed, so §3.10 names no Verify producer, AV-43 is restated as the rule for a host that drains a file outbox (Verify writes none, and its status moves from Mitigated to Not in Verify), and AV-44 no longer cites `identity create`; `verify_founder_quorum` is removed; the v4 JSON GenesisBundle trust root and what it was read with (`genesis_bundle`, `accord_genesis`, `threshold`, `jcs`) are removed, and the trust root is the edition-2 genesis bundle baked into the binary and read under the holders' composite-key thumbprints (AV-3, §6, §9, §11.1 restated: a host can no longer deny the root, a fork selects none, and a later bundle is not acted on, so moving the root needs a release until owner acknowledgement is read). Earlier (2026-11-20, v23.3.3): the earlier-form pair-signed verifiers and producers are removed — `provenance::verify_provenance_chain` (key-directory provenance is the admitting substrate's walk), `sign_occurrence_revocation` (AV-45 now names no verify producer) and the other self-at-login producers; the pair-signed `doc_integrity` primitive is removed (no caller; governance-doc integrity is the CODEOWNERS two-person rule plus the changelog gate, and doc signing is not implemented). Earlier (v23.1.0): the CC 5.3.3.10 link handshake is CTKX v2 (`ciris_crypto::transit`, mutual X-Wing, `docs/TRANSIT_HANDSHAKE_V2.md`); `transit_kex` (CTKX v1) is deleted, and the Signal row of the peer comparison now names `transit`. Earlier (v23.0.0): certificate pinning removed (#321); AV-5 states that Level 1 / Level 5 read an unsigned, unpinned registry manifest until the edition-2 signed build record; roster changes are a strict majority of the standing roster with holder recovery replacing the steward backstop (#302); transparency-log STHs, witness cosignatures and the CC Part 6 substrate objects are signed with the CC 2.6.1.7 composite ML-DSA-65-Ed25519, with no bound-hybrid form (#326). Earlier revisions are in git history.
+**Before that:** 2026-12-26 (27.3.0; the quality pass of 2026-12-23 and what followed it): statuses and text brought in line with the code. AV-46 and AV-50 have no code behind them in Verify and are marked so; AV-1, AV-2, AV-4, AV-5, AV-8 to AV-14, AV-36, AV-45, AV-49, the audit row, §1, §5, §5.1, §7, §8, §9, §10 Gap 6 (no longer marked closed: no successor algorithm is implemented) and §11 drop removed code and the retired registry and say what the code does (the response signature covers the nonce; the SoC flag is reported, not applied; a binary-integrity failure caps at COMMUNITY; the engine's log is in memory and unsigned; PBKDF2 enforces only a non-zero count); AV-78 to AV-81 cover the host-given build manifest, the hardened link's stored state, the registry rate limit and installer rows. The agent-file check is named Level 4, as the code's `level` numbers it (it was written Level 5). §7 states how a trust-root host slower than a call's network limit is read (`network_timeout_ms`). AV-80 states what the registry client keeps for the process: a host's cooldown, and a read that ended "not found". AV-14 (2026-12-27) names the stores Verify uses (no D-Bus Secret Service on Linux; the unused `secret-service` dependency is removed, RUSTSEC-2026-0724) and says which key files are created exclusively and which sealed seeds are not.
+
+**Earlier:** 2026-12-22 (the removal pass, for 27.0.0): the check of Verify's own functions against a build key baked into the binary, made at every start over the network, is removed with that key (`bootstrap_stewards.json`). Level 1 never read its result. Level 1 reads the host's own build manifest where the host gives one (26.3.0): the running module's file and its code in memory against the manifest, with the row's standing from the host's store. AV-4 no longer names a monotonic revision guard: the function had no caller since 21.0.0 dropped the revocation list it guarded, and is removed; AV-4's primary mitigations never rested on it. No vector changes status. Earlier (2026-12-14, the earlier-form cut, for 24.0.0): `FederationEnvelope`, `TransportEpochGuard` and `EnvelopeVerifyPolicy` are removed, and AV-42 is restated to what Verify still checks (the signed `transport_destination` of an `identity:occurrence` row and the RNS destination-hash recompute; no transport-epoch guard and no enforcement policy remain here, so its status moves from Mitigated to Partial in Verify); `ceg_error`, `holds_bytes` and the `FederationKeyset` rotation primitive are removed and §11.1 no longer lists them; the key-record producers (`federation_self_record`, `self_at_login`, `federation_identity`, the `identity create` command and its C export) and the file outbox (`ceg_outbox`) are removed, so §3.10 names no Verify producer, AV-43 is restated as the rule for a host that drains a file outbox (Verify writes none, and its status moves from Mitigated to Not in Verify), and AV-44 no longer cites `identity create`; `verify_founder_quorum` is removed; the v4 JSON GenesisBundle trust root and what it was read with (`genesis_bundle`, `accord_genesis`, `threshold`, `jcs`) are removed, and the trust root is the edition-2 genesis bundle baked into the binary and read under the holders' composite-key thumbprints (AV-3, §6, §9, §11.1 restated: a host can no longer deny the root, a fork selects none, and a later bundle is not acted on, so moving the root needs a release until owner acknowledgement is read). Earlier (2026-11-20, v23.3.3): the earlier-form pair-signed verifiers and producers are removed — `provenance::verify_provenance_chain` (key-directory provenance is the admitting substrate's walk), `sign_occurrence_revocation` (AV-45 now names no verify producer) and the other self-at-login producers; the pair-signed `doc_integrity` primitive is removed (no caller; governance-doc integrity is the CODEOWNERS two-person rule plus the changelog gate, and doc signing is not implemented). Earlier (v23.1.0): the CC 5.3.3.10 link handshake is CTKX v2 (`ciris_crypto::transit`, mutual X-Wing, `docs/TRANSIT_HANDSHAKE_V2.md`); `transit_kex` (CTKX v1) is deleted, and the Signal row of the peer comparison now names `transit`. Earlier (v23.0.0): certificate pinning removed (#321); AV-5 states that Level 1 / Level 5 read an unsigned, unpinned registry manifest until the edition-2 signed build record; roster changes are a strict majority of the standing roster with holder recovery replacing the steward backstop (#302); transparency-log STHs, witness cosignatures and the CC Part 6 substrate objects are signed with the CC 2.6.1.7 composite ML-DSA-65-Ed25519, with no bound-hybrid form (#326). Earlier revisions are in git history.
 
 ## 1. Scope
 
 ### What CIRISVerify Protects
 
-CIRISVerify is the hardware-rooted license verification module for the CIRIS ecosystem. It also serves as the **build-attestation substrate primitive** for the PoB federation — every CIRIS peer (agent, lens, persist, registry, and CIRISVerify itself) signs and validates its build manifests through one shared code path (`verify_build_manifest`).
+CIRISVerify is the hardware-rooted license verification module for the CIRIS ecosystem. It also serves as the **build-attestation substrate primitive** for the PoB federation. On the mesh a build is its pipeline's own signed edition-2 row (`provenance:build_manifest:{target}`, CC 3.1.2.1) over a `ciris-binary-manifest/1` blob, read through one shared code path (`edition2::build_manifest`, `edition2::build_standing`, `running_build`). The signed JSON `BuildManifest` and its check (`verify_build_manifest`) remain for the release artifact.
 
 It protects against:
 
@@ -68,16 +70,17 @@ Attack vectors organized by adversary goal. Each lists the attack, primary mitig
 
 - **§3.1 License Fraud** — adversary wants to claim a license tier they don't have (AV-1..AV-6)
 - **§3.2 Federation Identity** — adversary wants stable misidentification or evasion of longitudinal scoring (AV-7, AV-8)
-- **§3.3 Build Provenance** — adversary wants to strip or forge "this primitive's CI signed this binary" attestation (AV-9)
+- **§3.3 Build Provenance** — adversary wants to strip or forge "this primitive's CI signed this binary" attestation, or run or serve a build other than the one named (AV-9, AV-78, AV-81)
 - **§3.4 Supply Chain** — adversary wants to ship malicious code through legitimate signing channels (AV-11, AV-12)
 - **§3.5 Hardware Trust Anchor** — adversary wants to extract or counterfeit hardware-bound signing keys (AV-13)
-- **§3.6 Operational / Reliability** — non-adversarial failure modes that still cost availability (AV-10)
+- **§3.6 Operational / Reliability** — non-adversarial failure modes that still cost availability (AV-10, AV-80)
 - **§3.7 Multi-Instance Cohabitation** — multiple CIRISVerify instances on one host racing on shared keyring state (AV-14)
 - **§3.8 Federation Crypto Authority** — symmetric / KDF / MAC / RNG surface (AV-35..AV-41)
 - **§3.9 Transport-Identity Binding** (AV-42)
 - **§3.10 Self-at-Login Device Identity** (AV-43..AV-45)
+- **§3.11 Hardened Link** — adversary wants a session with a linked peer to run without the link, or the link's stored state lost, copied or rolled back (AV-79)
 
-AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical bytes) are catalogued in the §4 matrix.
+AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical bytes) are catalogued in the §4 matrix. AV-52 to AV-77 are held for entries proposed elsewhere (#349; FSD-007 §11; FSD-008 §11) and are not used here.
 
 ---
 
@@ -87,21 +90,21 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Attack**: Fork the open-source code, remove license checks, deploy as "licensed" agent.
 
-**Primary mitigation**: Hardware-bound signing key. The verification response is signed by a key stored in the device's HSM. A forked binary cannot produce valid signatures because it lacks the hardware key. The key IS the identity — it cannot be copied from the source code.
+**Primary mitigation**: Hardware-bound signing key. The verification response carries a signature over the caller's challenge nonce by a key stored in the device's HSM (AV-5 states what it covers). A forked binary on another device cannot produce that signature because it lacks the hardware key. The key IS the identity — it cannot be copied from the source code. No licence is honoured until the licensure-row gate exists (CC 4.4.3.34), so every deployment is community.
 
-**Secondary**: Binary integrity check at startup; transparency log records all verification events for after-the-fact audit.
+**Secondary**: Debugger and hook detection at start, and the Level 1 comparison of the running module at attestation (AV-2, AV-78). The engine appends each verification to an in-memory Merkle log for the life of the process; it is not persisted and its heads are not signed (see the Audit row in §4).
 
-**Residual**: A forked binary running on a SOFTWARE_ONLY device can produce locally-valid-looking output, but it's permanently capped at COMMUNITY tier (§5.1 invariant). Federation peers won't accept its output as professionally-licensed regardless of internal claims.
+**Residual**: A forked binary running on a SOFTWARE_ONLY device can produce locally-valid-looking output, but it's permanently capped at COMMUNITY tier (§5 invariant). Federation peers won't accept its output as professionally-licensed regardless of internal claims.
 
 #### AV-2: Runtime Modification to Fake Licensed Status
 
 **Attack**: Modify the running binary in memory to return fake "licensed" status.
 
-**Primary mitigation**: Binary self-integrity verification at startup (hash comparison against signed manifest). Anti-debugging detection (ptrace, Frida, Xposed). Platform integrity checks (root/jailbreak detection). All checks return opaque pass/fail to prevent targeted bypasses (FSD-001 §"Integrity Check Opacity").
+**Primary mitigation**: At start, debugger and hook detection (ptrace, Frida, Xposed); a failure caps the tier at COMMUNITY. Platform integrity checks (root/jailbreak, emulator) cap the tier likewise. At attestation, Level 1 compares the running module with a build manifest: the host's (`HostBuild`, AV-78) where the host gives one, else the registry's unsigned binary manifest (AV-5, known limitation). All checks return opaque pass/fail to prevent targeted bypasses (FSD-001 §"Integrity Check Opacity").
 
-**Secondary**: Hybrid signature on attestation responses — even if the binary is modified to claim higher tier, a downstream consumer verifying the response signature against the deployment's registered key, and the licence against the licensing authority's cosigned row, will reject.
+**Secondary**: A licence is honoured only from a licensing authority's cosigned row in the reader's own trust set (CC 4.4.3.34), never from a peer's claim; until that gate exists no deployment is licensed.
 
-**Residual**: A rooted device with a memory-patched binary can produce locally-correct UX (mandatory disclosure suppressed) but cannot forge valid signatures. The downstream verifier (e.g., another agent in the federation) catches the lie.
+**Residual**: A rooted device with a memory-patched binary can produce locally-correct UX (mandatory disclosure suppressed). It cannot produce a cosigned licensure row, so a downstream reader that reads the licence from its own trust set is not misled. A module that has been altered can also alter its own Level 1 reading: the reading is evidence for the party that holds the module, not proof to another.
 
 #### AV-3: Verification Endpoint Spoofing
 
@@ -119,7 +122,7 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Primary mitigation**: Challenge nonce (32+ bytes) binds each attestation response to the request, preventing simple response replay. Revocation is a quorum-signed `federation_revocations` row; there is no separate signed revocation list to roll back. The trust root cannot be rolled back: it is the genesis baked into the binary, and a host cannot replace it (AV-3). No licence is honoured until the licensure-row gate exists (CC 4.4.3.34), so there is no licence to replay; the local cache is never an authority for a licence.
 
-**Secondary**: Transparency log records verification events.
+**Secondary**: The engine's in-memory transparency log records verification events for the life of the process (not persisted, heads not signed).
 
 **Residual**: A revocation row a node has not yet received cannot take effect at that node; propagation timeliness is FEDERATION_THREAT_MODEL §3.3 Gap A (R1).
 
@@ -127,13 +130,13 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Attack**: Intercept attestation responses and modify them to claim higher trust level.
 
-**Primary mitigation**: Hybrid cryptographic signatures (Ed25519 + ML-DSA-65) over all response data. PQC signature is bound to classical signature (covers `challenge_nonce || classical_sig`), preventing signature stripping. Remote attestation proof export allows third parties to independently verify hardware binding.
+**Primary mitigation**: The response carries two signatures over the caller's challenge nonce: a classical signature by the device key (ECDSA P-256 on TPM, Keystore and Secure Enclave), and an ML-DSA-65 signature over `challenge_nonce || classical_sig` by a key the engine generates at start, so the PQC half cannot be stripped and reattached. They prove possession of the device key for this request. Remote attestation proof export (`export_attestation_proof`) lets a third party check the hardware binding.
 
 **Secondary**: TLS with web-PKI roots protects the transport's privacy and availability. No certificate is pinned: the trust root rides on content signatures (the holders' composite statements over the baked genesis, CC 5.3.4), so a host presenting another certificate can neither forge nor withhold it. Levels 1 and 5 do not yet have that property (below).
 
-**Known limitation — Level 1 and Level 5 inputs are unsigned**: Level 1 compares the running binary's hash (constant time) with the registry's binary manifest (`GET /v1/verify/binary-manifest/{version}`), and Level 5 compares agent files with the registry's build record. Both are plain JSON over web-PKI TLS: not signed and not pinned. An attacker who controls a registry host, or can present a web-PKI certificate for one, can serve a manifest naming a replaced binary or file set, and Level 1 / Level 5 would pass. Trusted-channel provisioning (app stores, PyPI) is the mitigation today. The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this; until then the `attestation:self_verify` / `attestation:agent_integrity` entries do not name a build.
+**Known limitation — Level 1 and Level 4 inputs are unsigned**: Level 1 compares the running binary's hash (constant time) with the registry's binary manifest (`GET /v1/verify/binary-manifest/{version}`), and Level 4 compares agent files with the registry's build record. Both are plain JSON over web-PKI TLS: not signed and not pinned. An attacker who controls a registry host, or can present a web-PKI certificate for one, can serve a manifest naming a replaced binary or file set, and Level 1 / Level 4 would pass. Trusted-channel provisioning (app stores, PyPI) is the mitigation today. Where the host gives its own build manifest (`HostBuild`, AV-78), Level 1 is decided from it and not from the registry; its standing is the host's report. Level 4 still reads the registry's build record: the installed-file check against a file-tree manifest (`edition2::file_tree::check_file_tree`) exists but Level 4 does not call it.
 
-**Residual**: A complete crypto break of both Ed25519 AND ML-DSA-65 simultaneously. ML-DSA-65 is NIST-standardized post-quantum; Ed25519 is classical. Hybrid means both must fall, and this is enforced: federation-tier verification rejects a classical-only signature (`HybridPolicy::RequireHybrid`), so a break of Ed25519 alone does not forge an accepted attestation, grant or binding — see §3.2 AV-8 and `FEDERATION_THREAT_MODEL.md` F-AV-14. Ed25519 verification is strict (small-order `A`/`R` rejected).
+**Residual**: A complete crypto break of both Ed25519 AND ML-DSA-65 simultaneously. ML-DSA-65 is NIST-standardized post-quantum; Ed25519 is classical. For edition-2 rows, transparency STHs and witness cosignatures, and the substrate objects, every signature is the CC 2.6.1.7 composite ML-DSA-65-Ed25519 (`ciris_crypto::composite`, COSE alg -70100), which verifies only when both halves do; no classical-only path reads them — see §3.2 AV-8 and `FEDERATION_THREAT_MODEL.md` F-AV-14. Ed25519 verification is strict (small-order `A`/`R` rejected).
 
 #### AV-6: Emulator/Debugger Interception
 
@@ -165,9 +168,9 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Primary mitigation**: `verify_build_manifest(bytes, expected_primitive, &trusted_pubkey)` validates `manifest.primitive == expected_primitive` BEFORE checking the signature. The primitive discriminant is part of the canonical bytes the hybrid signature covers, so a cross-primitive replay would have to forge a signature valid under a *different* primitive's key — equivalent to the original key-compromise problem, not a new attack surface.
 
-**Secondary**: Per-primitive trusted-pubkey lookup means the wrong primitive's signature does not match the expected primitive's pinned key. For build-manifest Contributions (`provenance:build_manifest:{target}:v1`) the pipeline key's standing is the substrate's: either conferred by delegation from an accord-rooted authority or held as the accord role on its key record (FSD-006); verify checks that the presented blessing names the signing pipeline.
+**Secondary**: Per-primitive trusted-pubkey lookup means the wrong primitive's signature does not match the expected primitive's pinned key. On the edition-2 path (`provenance:build_manifest:{target}` rows) a pipeline's grant is a counted `trust:confers` row that names the projects it may attest (`projects`), and `edition2::build_standing` refuses a build row whose project is not among them or a grant that carries a scope outside `PIPELINE_SCOPES` (FSD-008). In a running node, whether a row stands is the Kernel's verdict.
 
-**Key-directory provenance**: every `federation_keys` row carries a scrub-signature (recursive provenance — each row signed by another row, terminating at a self-signed anchor). Verify's walk over that chain (`provenance::verify_provenance_chain`) had no caller and was removed in 23.3.3; the chain is walked by the admitting substrate (CIRISPersist / CIRISRegistry). Verify still checks each `KeyRecord`'s own scrub signature and subject binding (`federation_self_record`, `subject_binding`), hybrid-required at federation tier (`HybridPolicy::RequireHybrid`; classical-only acceptance is confined to the explicit `AllowClassicalPending` local-tier path). On edition 2 a key's record and rotation chain are read by `edition2::KeyRecordDirectory`.
+**Key-directory provenance**: on edition 2 a key's record and rotation chain are read by `edition2::KeyRecordDirectory`. A key is live only by its own statement over its own record (CC 2.4.1.1), and every statement is checked as a CC 2.6.1.7 composite; there is no classical-only path. What is not held waits (`MissingKey`, including `MissingKey::Proof` where no held row links a key to the statement's `iss`) and is never refused for being absent. Property tests over the published cases check that no answer depends on the order of arrival and that holding less never refuses what holding all admits. Walking a directory's provenance is the admitting substrate's (CIRISPersist / CIRISRegistry).
 
 **Residual**: A primitive whose pipeline key has no standing in the substrate cannot have its manifests rooted; the consumer sees no standing, never a false pass.
 
@@ -179,16 +182,31 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 #### AV-9: Build Manifest Write-Without-Read
 
-**Attack**: A registered build manifest's original CI signature is lost on registry round-trip. Registry's legacy POST endpoint flattens `BuildManifest` into the `function_manifests` table and re-signs it under the registry's own key on GET. Per-primitive attribution ("CIRISVerify's pipeline signed this") collapses into "registry vouches for this", and an auditor asking which primitive's CI signed a binary gets the wrong answer.
+**Attack**: A registered build manifest's original CI signature is lost on registry round-trip, so per-primitive attribution ("CIRISVerify's pipeline signed this") collapses into "registry vouches for this", and an auditor asking which primitive's CI signed a binary gets the wrong answer.
 
-**Primary mitigation**: The registry's current POST endpoint preserves the original CI signature in storage ([`CIRISRegistry/docs/TRUST_CONTRACT.md`](https://github.com/CIRISAI/CIRISRegistry/blob/main/docs/TRUST_CONTRACT.md) §2.3 documents both POST cases). Verifiers distinguish which path served a manifest by `signature.key_id`:
+**Primary mitigation**: A build is registered as its pipeline's own signed edition-2 row, `provenance:build_manifest:{target}` (CC 3.1.2.1), over a `ciris-binary-manifest/1` blob, sent to the registry nodes by `ciris-build-sign register-edition2` (for this repository, from the `register-builds.yml` workflow and `tools/release/register_builds.py`). The row carries the pipeline's composite signature wherever it is stored or served, so attribution does not depend on the store. Its standing is read from a counted `trust:confers` grant (`edition2::build_standing`; in a running node, the Kernel's verdict).
 
-- a per-primitive pipeline key → original CI signature preserved (Case (i)) → trust chain to the publishing primitive's key; the registry verifies the inbound hybrid signature against its `trusted_primitive_keys` before storing;
-- the registry's own key → legacy POST path, registry-resigned (Case (ii)) → trust chain only back to the registry.
+**Secondary**: the GitHub release artifact `ciris-verify-{tag}-signed-build-manifests.tar.gz` carries a pipeline-signed JSON `BuildManifest` for each target (checked by `verify_build_manifest` / `ciris-build-verify`).
 
-**Secondary (always available)**: the GitHub release artifact `signed-build-manifests.tar.gz` preserves the original CI-signed `BuildManifest` end to end, Sigstore-signed alongside the binary archives. Build-manifest Contributions (FSD-006) carry the pipeline signature and `evidence_refs: [manifest_hash]` independently of any registry read path.
+**Residual**: Level 1 reads the registry's unsigned binary manifest where the host gives no build manifest of its own (AV-5, known limitation), so on that path attribution rests on the registry host and TLS.
 
-**Residual**: A registry GET returning the original posted `BuildManifest` (`GET /v1/verify/build-manifest/{primitive}/{ver}/{target}`) is a registry-side item; until it exists, per-primitive attribution is read from the release artifact or the Contribution, not from the legacy registry GET.
+#### AV-78: Host-given build manifest decides Level 1
+
+**Attack**: A host that embeds Verify runs a build other than the one its pipeline signed, and Level 1 still reports the build as valid.
+
+**Primary mitigation**: Where the host gives a `HostBuild` (`running_build::set_host_build`, or `host_build` in an attestation request), Level 1 is decided from it and not from the registry. `binary_valid` holds only where the manifest's row stands and the running module's file is the manifest's (`canonical_binary_hash` against `binary_hash`); `functions_valid` only where the row stands and every function in memory matches the manifest's table (`running_build::check_running_build`). The module measured is the one that holds Verify's code, found by address, so a host that folds Verify in is the module measured. No other file is hashed in place of one not found, and code is read only inside the module's own mapped image.
+
+**Secondary**: The comparison answers `equal`, `not_equal` or `not_checked:{reason}`, and `not_checked` is never a pass. On iOS neither half can refute (the store signs, moves and encrypts what it installs), so the reading there is `not_checked`.
+
+**Residual**: Verify reads no row on this path: `stands` is the host's report of the Kernel's verdict from its own store, so the standing half of Level 1 rests on the host. A module that has been altered can alter its own reading; it is evidence for the party that holds the module, not proof to another. FSD-008 §11 lists the host-build threats in detail.
+
+#### AV-81: Substituted installer bytes
+
+**Attack**: The installer a node serves or runs is not the file the pipeline's installer row names: altered in storage, joined from the wrong chunks, or cut short.
+
+**Primary mitigation**: An installer is named by a pipeline's `agent_files:installer:{platform}` row (CC 3.1.2.1) over a `ciris-file-manifest/1` blob that lists exactly one file. `edition2::installer` reads the row (`read_installer_row`), holds the blob against it (`check_installer_blob`: one file, the blob's `target` the platform), holds a chunk manifest against both (`check_chunk_manifest`: 512 KiB chunks, total size the file's), and checks the joined bytes piece by piece against the listed size and SHA-256 (`FileCheck`, constant-time digest comparison). A node that joins chunks MUST ask `FileCheck` before it serves or runs the file. `ciris-build-sign register-installer` refuses to sign unless told the earlier installer (`--supersedes`) or that there is none (`--no-earlier`).
+
+**Residual**: Whether an installer row stands is the Kernel's answer (CIRISKernel#158), not Verify's. Asking `FileCheck` before serving or running is the node's; bytes that fail it are no installer, and the row still stands.
 
 ---
 
@@ -200,7 +218,7 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 **Primary mitigation**: Sigstore identity binding via GitHub Actions OIDC (release artifacts are signed under `https://github.com/CIRISAI/CIRISVerify/.github/workflows/release.yml@refs/tags/vX.Y.Z`). Release notes include the expected signer identity for human review.
 
-**Secondary**: Hybrid signature on the BuildManifest provides a second trust path independent of Sigstore. A token-thief who does not also hold the pipeline build-signing key can produce a Sigstore-valid binary but not a validly signed BuildManifest.
+**Secondary**: The pipeline's signed build row (`provenance:build_manifest:{target}`, AV-9) is a second trust path independent of Sigstore. Its key is held in the GitHub environment `build-registry`, which admits the main branch only and holds each run until the owner approves it, so a tag cannot reach it. A token-thief who does not also hold the pipeline key can produce a Sigstore-valid binary but not a signed build row.
 
 **Residual**: No continuous Rekor-monitor running against the CIRIS signing identity. A rogue signing event under our OIDC identity would not be detected automatically — only by humans noticing an unexpected release. **Action**: integrate `rekor-monitor` against `https://github.com/CIRISAI/CIRISVerify/...` identity, alarm to maintainers on unexpected entries. See §10 SOTA gap #2.
 
@@ -214,9 +232,9 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 **Residual (open)**: No two-person-rule on **releases** (single-maintainer signoff is the current path). No multi-maintainer signing key. No SBOM published with releases (CISA / EU CRA gap). No reproducible builds means source-vs-binary divergence cannot be independently verified. **Action items**: §10 SOTA gaps #3 (SBOM), #4 (reproducible builds), #5 (two-person-rule on releases).
 
-**Governance documents**: distinct from release signing — the **authoritative threat-model + governance documents** (`FEDERATION_THREAT_MODEL.md`, this file, `MISSION.md`) have (a) a two-person-rule via `.github/CODEOWNERS` requiring reviewer approval on every edit, (b) a CI `threat-model-changelog` gate rejecting an authoritative-doc edit with no changelog delta (a silent F-AV-status downgrade is diffable by construction). Post-publication tamper detection by a signature is **not** implemented: the pair-signed `doc_integrity` primitive never had a caller and was removed in 23.3.3, and a signed doc would be an edition-2 composite row. This closes Phase 1 of the meta-class (FEDERATION_THREAT_MODEL.md §6.7 F-AV-MAINT); the *release-signing* two-person-rule above is a separate open item.
+**Governance documents**: distinct from release signing — the **authoritative threat-model + governance documents** (`FEDERATION_THREAT_MODEL.md`, this file, `MISSION.md`) have (a) a code-owner review via `.github/CODEOWNERS` on every edit (the file names a single owner; whether a second person must approve is set by branch protection, which the repository tree does not show), (b) a CI `threat-model-changelog` gate rejecting an authoritative-doc edit with no changelog delta (a silent F-AV-status downgrade is diffable by construction). Post-publication tamper detection by a signature is **not** implemented: the pair-signed `doc_integrity` primitive never had a caller and was removed in 23.3.3, and a signed doc would be an edition-2 composite row. This closes Phase 1 of the meta-class (FEDERATION_THREAT_MODEL.md §6.7 F-AV-MAINT); the *release-signing* two-person-rule above is a separate open item.
 
-**Related (registry-side, finer-grained)**: [`CIRISRegistry/docs/THREAT_MODEL.md`](https://github.com/CIRISAI/CIRISRegistry/blob/main/docs/THREAT_MODEL.md) AV-34 ("Build-signing key compromise (CI-side)") catalogues the surface where per-primitive build-signing keys held in GHA secrets are load-bearing trust anchors for the federation. Their dual-secret-co-requirement defense (publishing requires BOTH the build-signing key AND `REGISTRY_ADMIN_TOKEN`) and per-repo isolation (compromise of one repo's GHA can publish only that primitive's manifests) extend AV-12's mitigation surface across the federation. Their hardening proposals (cosign verification on uploaded manifests, M-of-N signing for high-stakes primitives, SLSA attestation in extras) target the same supply-chain class as our SOTA gaps #3-#5.
+**Related (registry-side, finer-grained)**: [`CIRISRegistry/docs/THREAT_MODEL.md`](https://github.com/CIRISAI/CIRISRegistry/blob/main/docs/THREAT_MODEL.md) AV-34 ("Build-signing key compromise (CI-side)") catalogues the surface where per-primitive build-signing keys held in GHA secrets are load-bearing trust anchors for the federation. For CIRISVerify, publishing a build is a row signed by the pipeline key, whose secrets sit in the `build-registry` environment (main branch only, each run held for the owner's approval; `register-builds.yml`). Per-repo isolation (compromise of one repo's pipeline key gives standing only to rows for the projects its grant names, AV-8) extends AV-12's mitigation surface across the federation. Their hardening proposals (cosign verification on uploaded manifests, M-of-N signing for high-stakes primitives, SLSA attestation in extras) target the same supply-chain class as our SOTA gaps #3-#5.
 
 ---
 
@@ -226,7 +244,7 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 **Attack**: Physical access to server hardware running a federation validator (e.g., a CIRISRegistry node, a federation peer running CIRISVerify in a confidential VM). DDR5 memory bus interposition (TEE.fail, Oct 2025, Georgia Tech/Purdue, sub-$1k attack) extracts attestation signing keys from fully-updated Intel SGX/TDX or AMD SEV-SNP machines because memory encryption is deterministic. EMFI on ARM TrustZone skips secure-boot checks reliably.
 
-**Primary mitigation**: Threat model assumption §6.4 says adversary doesn't have physical access. Hardware-vulnerability detection covers SoC-level CVEs (MediaTek CVE-2026-20435 boot ROM EMFI, Qualcomm CVE-2026-21385) and caps attestation to `SOFTWARE_ONLY` for affected devices. See §5.1 for the catalogue of detected hardware vulnerabilities.
+**Primary mitigation**: Threat model assumption §6.4 says adversary doesn't have physical access. Hardware-vulnerability detection covers SoC-level CVEs (MediaTek CVE-2026-20435 boot ROM EMFI, Qualcomm CVE-2026-21385) and reports affected devices as `hardware_trust_degraded`; applying a cap is the consumer's. See §5.1 for the catalogue of detected hardware vulnerabilities.
 
 **Secondary**: HSM-anchored signing keys (FIPS 140-3 Level 3+) for production registry and pipeline signing roles; the accord holders' keys are on YubiKey 5 FIPS tokens. TEE-anchored keys (SGX/TDX/SEV-SNP/CCA) should NOT be used for signing roles in confidential-VM deployments.
 
@@ -240,11 +258,19 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 **Attack surface (operational, not adversarial)**: A `HARDWARE_SECURED:fingerprint` marker file points at a TPM key that has been deleted (`tpm2_evictcontrol` on the wrong handle, OS reinstall, hardware swap). The agent process indefinitely fails its sign() calls because it believes hardware-bound signing is required, but the hardware key is gone. Recovery requires manual marker deletion.
 
-**Primary mitigation**: The keyring detects the case, clears the stale marker, and surfaces `KeyringError::HardwareNotAvailable` instead of a silent stuck state. A re-open opens the tier the key actually lives in and never mints a master or supersedes a live key.
+**Primary mitigation**: The keyring detects the case, clears the stale marker, and surfaces `KeyringError::HardwareNotAvailable` instead of a silent stuck state. A re-open opens the tier the key actually lives in and never mints a master or supersedes a live key. On Apple and Android, `create_platform_storage` never starts a software store beside keys that live in the platform's secure element: where those keys do not open, it refuses.
 
 **Secondary**: Operator-runbook for marker file deletion documented in deployment guidance. On next boot, the agent generates a fresh hardware key and a fresh signed manifest.
 
 **Residual**: Identity continuity lost — the agent that comes back after marker recovery has a different signing key than before, so federation longitudinal scoring (PoB §2.4 S-factor) starts over. This is the correct security tradeoff (cannot recover the "real" identity if hardware key is genuinely gone) but operators should be aware. No silent recovery path; identity loss is loud and visible.
+
+#### AV-80: Registry Rate Limit Stalls Attestation
+
+**Attack surface (availability)**: A registry host answers 429 (rate limited), by load or by choice, and an attestation waits on it past its budget, so a node starts with lower levels than it would otherwise meet. A caller that attests often also spends its own allowance at a host by asking again what the host has just answered.
+
+**Primary mitigation**: `ResilientRegistryClient` keeps a cooldown per host, raised by that host's 429 (to its `Retry-After`, else one second, one hour at most). A race leaves out a host still cooling and never sleeps on one, so one host's 429 does not hold back a host that answers. When every host is cooling, the call returns `VerifyError::RateLimited` at once with the shortest remaining cooldown. The cooldowns are kept for the process, not for one client, so they hold from one attestation to the next (each attestation builds its own client). A read that ended "not found" is kept the same way for five minutes and answered with no host asked. The primary host is asked alone for half a second before the fallbacks, so a read it answers costs one request.
+
+**Residual**: When every host is cooling, the registry-backed checks (Level 1 without a `HostBuild`, Level 4) get no registry answer for that attestation. A manifest registered in the last five minutes can read as not found to a process that asked before it landed, which leaves a level unmet and grants nothing. An OK answer is not remembered, so each attestation asks each read once more. The trust root depends on no host (AV-3).
 
 ---
 
@@ -258,9 +284,9 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 2. **Same-host different-process** — agent and persist running as separate daemons on one box, both using the same keyring alias.
 3. **Misconfigured deployment** — multiple agent worker pods scaled out against shared persistent storage without an orchestrator.
 
-In all three, the **OS-level backend is the actual serialization point**: TPM via `/dev/tpm0` (single-tab, multiplexed in-kernel or via `tpm2-abrmd`), Apple Keychain via `securityd` daemon, Android Keystore via Binder IPC, Linux Secret Service via D-Bus. Multiple Rust signer instances are clients of those daemons; concurrent reads serialize cleanly. Three race windows remain in our caller code:
+In all three, the **store behind the signer is the actual serialization point**: TPM via `/dev/tpm0` (single-tab, multiplexed in-kernel or via `tpm2-abrmd`), Apple Keychain via `securityd` daemon, Android Keystore via Binder IPC, and on a host with none of them the key files of the software tier. Verify uses no D-Bus Secret Service on Linux and opens no D-Bus connection. Multiple Rust signer instances are clients of those daemons or readers of those files; concurrent reads serialize cleanly. Three race windows remain in our caller code:
 
-- **Key-creation TOCTOU**: process A reads "no key for alias", calls `generate_key()`. Concurrently B does the same. Backend rejects the second create on Android Keystore (`KeyStoreException`), may silently overwrite on macOS Keychain depending on `kSecAttrAccessible`, races on TPM persistent-handle allocation.
+- **Key-creation TOCTOU**: process A reads "no key for alias", calls `generate_key()`. Concurrently B does the same. Backend rejects the second create on Android Keystore (`KeyStoreException`) and races on TPM persistent-handle allocation. On Apple platforms a key is created only where the keychain answers `errSecItemNotFound` (or, without the entitlement, in a home that holds no encrypted files; any other status is `StorageFailed`), creation is serialized within one process (`keychain::creation`), and on macOS a new home has its own wrapper keys; two processes creating in one home at once are not serialized against each other. A key file of the file-backed tiers (the software signer's key, the software blob store's master key, the TPM plugin signer's blob and the TPM plugin store's seal file) is created exclusively (`storage::durable::create_private`): of several creators, in one process or in several, one creates the file and the others read it. A blob written through `SecureBlobStorage::store` replaces what is there, so a secret minted into a blob is minted in turn (`storage::durable::mint_turn`, since 27.4.0): the sealed Ed25519 seed and the sealed ML-DSA-65 seed (`open_or_create`, `adopt`) and the wallet seed (`get_wallet_seed`). A caller that finds none takes an exclusive lock on a file beside the secret, looks again, and only then mints and stores; of several callers, in one process or in several, one mints and the others open what it stored. Before 27.4.0 each caller kept the seed it minted and the later write was the one stored, so a caller could sign under a key no restart would open. The lock orders this crate's own minters and stops no other program; on a system without file locks only minters in one process are ordered. The transport identity (`TransportIdentityKeystore::generate_and_store`) writes what it generates over what is there: whether to generate is its caller's decision, and two callers that both decide to are not ordered.
 - **Stale-marker race**: the `HARDWARE_SECURED:fingerprint` marker file is process-local. Single-process stale recovery is handled; concurrent recovery from another process is not locked against.
 - **Cache consistency**: A creates the key, B's `cached_signing_key: Option<...>` is still `None`. B fails its first `sign()` until something flushes the cache. No invalidation path.
 
@@ -270,10 +296,10 @@ The adversarial worst case: an attacker who controls one of the cohabiting proce
 
 In verify-only stacks (registry, sovereign-mode dev, simple CLI tooling), there's structurally one consumer — single process, single instance, no race possible.
 
-**Secondary**: OS-daemon-level serialization (TPM via `/dev/tpm0`, Apple `securityd`, Android Binder, Linux Secret Service) closes the **read** path universally — even in the unusual multi-consumer-without-persist case, concurrent reads serialize cleanly through the OS keyring backend. PoB §3.2 single-key-three-roles enforces same-alias semantics: two instances with the same alias are the *same identity*, not competing identities.
+**Secondary**: serialization in the store behind the signer (TPM via `/dev/tpm0`, Apple `securityd`, Android Binder, the software tier's key files) closes the **read** path universally — even in the unusual multi-consumer-without-persist case, concurrent reads serialize cleanly. PoB §3.2 single-key-three-roles enforces same-alias semantics: two instances with the same alias are the *same identity*, not competing identities.
 
 **Residual (open, only in verify-only multi-process stacks without an external bootstrap step)**:
-- Cold-start key-creation race window in the uncommon multi-consumer-without-persist pattern (e.g., HA replica set running multiple verify-only processes against shared persistent storage). Fix paths: (a) add persist to the stack — surface vanishes; (b) operator-managed pre-bootstrap (`ExecStartPre=flock`); (c) verify-side `flock` scope guards around mutating operations (not implemented; low priority since the pattern is uncommon and avoidable).
+- Cold-start key-creation race window in the uncommon multi-consumer-without-persist pattern (e.g., HA replica set running multiple verify-only processes against shared persistent storage), for what is not created once above: a key a hardware backend creates itself (a TPM persistent handle, an Android Keystore key, an Apple keychain key across two processes) and the transport identity. The file-backed key files, the sealed seeds and the wallet seed are created once (the key-creation paragraph above). Fix paths: (a) add persist to the stack — surface vanishes; (b) operator-managed pre-bootstrap (`ExecStartPre=flock`); (c) a verify-side turn around the remaining mutating operations (not implemented; low priority since the pattern is uncommon and avoidable).
 - An out-of-process verify daemon is unnecessary: persist's process is the singleton when persist is in the stack, and a verify-only stack has one process.
 
 #### Cohabitation contract (operator-facing)
@@ -283,7 +309,7 @@ Authoritative semantics for "is multiple-CIRISVerify-on-one-host OK":
 | Pattern | Same alias | Different alias |
 |---|---|---|
 | Multiple read-only instances | ✅ Safe — OS serializes; same identity by PoB §3.2 | ⚠️ Conceptually wrong — two identities claiming one role |
-| Multiple instances racing on key creation (cold-start) | ⚠️ Race window — backend may reject, may overwrite, may corrupt marker | ✅ No contention but breaks single-key-three-roles |
+| Multiple instances racing on key creation (cold-start) | ⚠️ Race window across processes — backend may reject, may corrupt marker | ✅ No contention but breaks single-key-three-roles |
 | Mid-runtime mutation (delete, rotate, recover stale marker) | ❌ Unsafe — caches diverge; surface `HardwareNotAvailable` storms | ⚠️ Same as above; affects only the mutating instance |
 
 **Recommended deployment posture:**
@@ -315,11 +341,11 @@ The library does NOT detect or prevent reuse. The federation's threat model assu
 
 **Attack surface**: A captured PBKDF2 ciphertext + salt allows offline brute-force of the master password. The cost is `iters × hash_ops` per guess; too-low `iters` shifts the cost into adversary-feasible range. OWASP 2026 recommends 600,000 PBKDF2-HMAC-SHA256 rounds.
 
-**Primary mitigation**: the federation minimum is `iters = 100,000` (CIRISPersist's software-master mode, matching CIRISAgent's `ciris_engine/logic/secrets/encryption.py`). `iters = 0` is rejected with `CryptoError::KdfParameter`.
+**Primary mitigation**: the library rejects only `iters = 0` (`CryptoError::KdfParameter`); any count of 1 or more is accepted. The count is the caller's: CIRISPersist's software-master mode uses `iters = 100,000`, matching CIRISAgent's `ciris_engine/logic/secrets/encryption.py`.
 
 **Secondary**: a master derived with `derive_symmetric_key` (HKDF from a sealed seed, AV-41) has no password to brute-force; only password-derived software masters are exposed to this AV.
 
-**Status**: 🟡 100k iters is the floor, below OWASP's 600k recommendation.
+**Status**: 🟡 Open at the library layer (caller-managed): no floor is enforced; the 100k convention callers use is below OWASP's 600k recommendation.
 
 #### AV-37: HKDF context confusion (cross-domain key reuse)
 
@@ -443,7 +469,57 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 
 **Secondary**: once authorized, the revocation propagates under the R1 timeliness contract and "most recent observed revocation wins" merge (the AV-4 anti-rollback discipline). AV-45 is the *authorization* half; R1 (FEDERATION_THREAT_MODEL §3.3 Gap A) is the *propagation* half.
 
+**What Verify's key check does with an eviction**: nothing. An `identity:occurrence_revocation` is no input to it (CC 2.6.1.8 step 8): a statement by an evicted occurrence's key still reads as authored by that key. An eviction ends authority, not authorship, and whether such a row has authority is the Kernel's answer, which the caller asks.
+
 **Residual**: an owner who enrolled exactly one key and lost it has no surviving key to revoke with and must fall back to out-of-band recovery — the correct security tradeoff (a single-key identity cannot self-heal), and the standing argument for enrolling ≥2 hardware keys at onboarding.
+
+---
+
+### 3.11 Hardened Link — adversary wants a linked session to run without the link, or the link's state lost, copied or rolled back
+
+The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 32-byte secret two devices traded, stepped once per confirmed session (`ciris_crypto::link`), stored as one 78-byte sealed state per peer (`ciris_keyring::link_slot`) and bound into the CC 5.3.3.10 handshake (`ciris_crypto::transit`). FSD-009 is normative. It has not survived outside attack.
+
+#### AV-82: A further key added to an agent
+
+**Attack surface**: an agent may run in several places, each with its own key, and its owner adds the key of each further place by an `identity:occurrence` row (CC 3.3.6, CIRISConstitution rc25). A key so added signs as the agent. Three ways to gain such a key without the owner:
+
+1. **A stolen key of the agent adds a second.** Whoever holds one key of the agent authors an occurrence that names a key of their own, so that revoking the stolen key leaves them a working one.
+2. **A stranger claims to be the owner.** Any identity authors an occurrence of class `agent` over the agent's identity and cites a binding of its own making.
+3. **A person's record keeps a machine's key alive.** A `user` record states no end. A key whose `agent` record has ended, or is short, also carries a `user` record, and signs on under it.
+
+**What Verify's key check does** (`edition2::keys::KeyRecordDirectory`, step 8 of CC 2.6.1.8; CC 2.6.1.7):
+
+- An occurrence of class `agent` whose author is the agent's own identity adds no key. It is kept, links nothing and refutes nothing, and a statement of the key it names waits.
+- An occurrence of class `agent` whose author is another identity binds the key only where the identity is an agent's by its own word, and the reader holds the owner-binding the row cites: its `sub` the agent, its author the occurrence's author, of either machine leaf, with the owner's voice and the cosign of the agent's own key (CC 3.2: an owner's signature alone proves no authority over the agent). The occurrence carries its author's voice and the added key's own. What is not held is waited on by name.
+- A `user` or `accord_holder` record of a machine's key gives no term and no role. A key is a machine's by its own word alone: its own record, its own cosign of an owner-binding of either machine leaf, or its own statement over an occurrence of class `agent` that names it. A binding or a row that another party signed over a key types nobody.
+- A machine's key is never bound under a person's identity: `kid_not_of_iss` with the detail `machine_key_under_person`, which no row held later lifts.
+
+**Residual (open)**:
+
+- **Other classes are the fold's.** The door decides from the row itself. An occurrence that a key of the agent authors with a class other than `agent`, or with none where the row is placed wider than `self`, is a row of an identity's own roster to the door, and it links. That it adds no key under an agent's identity is the Kernel's reading (CC 3.3.6: "whatever class it states or leaves out"). The Kernel through 0.15.0 seats a key from such a row; it reads the author and the class with its added-keys work. Until then way 1 is closed at Verify's door only for a row that states `agent`.
+- **Force is the caller's.** The door reads who authored what on the rows held. Whether the cited binding is in force in a statement's past, and whether a statement stands against the binding's end or against an eviction of the key, is the Kernel's answer, which the caller asks. A statement of an added key under a binding that has since ended reads Valid here and has no authority.
+- **The cosign rests on the agent's first key.** A holder of that key can cosign a binding by an owner of their own choosing. Two live owners read as no owner in the Kernel; the door does not count owners.
+- **A record of a machine's key that states a person's role still verifies as a row.** It gives the key no term and no role; the row itself is not refused.
+
+#### AV-83: A row that names a key it does not belong to
+
+**Attack surface**: the key check answers Invalid, `kid_not_of_iss`, where a held row that would link a key to an identity fails on what is held, and Waiting where nothing held links them. A row that names a key costs its author nothing. Whoever can hand a reader a row (an occurrence that names an agent and a key, with another class or with nothing cited; a key record that names a predecessor of another identity) could turn the waiting statements of another party's key into refused ones, until the row that links the key arrives. A store that drops refused rows would then lose rows that count the next day.
+
+**Primary mitigation**: a row refutes only what the key itself signed (CC 2.6.1.7: "A row refutes nothing about a key that did not sign it, whoever authored it"). A failed occurrence or a failed rotation record counts against a key only where that key's own signature over the row verifies, checked under the key's own bytes (`KeyRecordDirectory::own_word`). The row's author is asked nothing. Through 27.3.0 a row the key had not signed could refute it.
+
+**Secondary**: the answer says which refusal it is. `Invalid::KidNotOfIss` is a failed link, lifted by a row held later that links the key, so a store holds such a statement and does not drop it. `Invalid::MachineKeyUnderPerson` (the same token, detail `machine_key_under_person`) rests on each key's own word about its kind and is not lifted by a row held later.
+
+**Residual**: a key that signs a row which cannot bind it refutes its own statements under that identity until a row that links it is held; that is the key's own doing. A reader that holds no record of a key cannot check its signature, and such a row then refutes nothing.
+
+#### AV-79: Link downgrade, or loss, copy or rollback of the stored link state
+
+**Attack surface**: a session with a peer this end holds a slot for completes without the link; or the stored state is lost, copied to a second live secret, or replaced by an older one.
+
+**Primary mitigation**: An initiator that offered the link has no path to keys without it (`InitiatorOffer::finish` refuses a `msg2` with no link flag, `TransitError::LinkRequired`, and `h3` covers the flag and `f_r`); `ResponderOpened::require_link` and `answer_link` refuse a `msg1` with no offer. The one answer without the link takes a `NoSlot` token, which `link_slot` hands out only where it holds no slot for the peer. `LinkSlots::open` takes an exclusive, non-blocking lock on the store's directory and a slot gives out one hold at a time (`Busy`); a store whose directory was renamed or replaced refuses every write on Unix (`StoreMoved`). `LinkAttempt::settle` writes the new state durably (`SecureBlobStorage::store_durable`) before the session key or a reply leaves the keyring; if the write fails nothing is released and the state is loaded again from the store. A damaged or unreadable slot is reported as that, never as absent. No call returns the stored state or the value. An end one to four steps behind catches up.
+
+**Secondary**: Proofs are compared in constant time; the value, intermediate keys, the session key and every saved state are zeroized; the session part denies panics by lint and draws fresh bytes from the health-latched RNG.
+
+**Residual (caller rules, FSD-009 §8)**: a build that links the slot store MUST NOT call `NoSlot::for_a_build_with_no_slot_store()`, nor `Responder::accept` or `Initiator::start`, for a peer it holds a slot for; the transit module cannot see a slot and raises no refusal there. The store's directory must be in no backup and no sync, and must not be handed to other code: an older state put back whole is not seen. The host must not fork without exec while a store or a hold is alive. Only a refused flush is detected by the durable write; copies an operating system or storage makes are outside the module (FSD-009 §9.2).
 
 ---
 
@@ -451,22 +527,22 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 
 | AV | Attack | Primary Mitigation | Secondary | Status |
 |---|---|---|---|---|
-| AV-1 | Code fork / license-check removal | Hardware-bound signing key | Binary integrity check | ✓ Mitigated |
-| AV-2 | Runtime modification | Binary self-integrity + anti-debug | Platform integrity checks | ✓ Mitigated |
+| AV-1 | Code fork / license-check removal | Hardware-bound key signs the caller's nonce; no licence honoured until CC 4.4.3.34 | Debugger/hook detection at start; Level 1 at attestation | ✓ Mitigated |
+| AV-2 | Runtime modification | Debugger/hook detection at start (caps at COMMUNITY); Level 1 compares the running module at attestation | Platform integrity checks | 🟡 Partial — Level 1 rests on the registry's unsigned manifest or the host's report (AV-5, AV-78) |
 | AV-3 | Endpoint spoofing / trust-root substitution | Edition-2 genesis baked in the binary, read under the baked holder thumbprints; each host read on its own; a second Valid first bundle = fork, no root; later bundles reported, not acted on (CC 5.3.4, 2.6.1.11) | TLS (availability/confidentiality only) | ✓ Mitigated; residual: every holder key can force a fork (denial); a later bundle needs a release |
 | AV-4 | Replay after revocation | Challenge nonce; quorum-signed `federation_revocations` rows; trust root not rollbackable; no licence honoured until CC 4.4.3.34 gate | Transparency log | ✓ Mitigated; residual: revocation propagation (R1) |
-| AV-5 | MITM attestation | Hybrid Ed25519 + ML-DSA-65 (bound), hybrid required at federation tier | Remote attestation proof export | ✓ Mitigated |
+| AV-5 | MITM attestation | Device-key signature over the caller's nonce, ML-DSA-65 (per-process key) bound over it; edition-2 data composite-only | Remote attestation proof export | 🟡 Partial — the signatures prove possession of the device key for the request; Level 1 / Level 4 inputs from the registry are unsigned |
 | AV-6 | Emulator/debugger interception | Platform integrity checks | Timing anomaly detection | ✓ Mitigated |
 | AV-7 | Ephemeral identity storage | `HardwareSigner::storage_descriptor()` + boot-time logging | `--strict-storage` consumer flag, ephemeral-path heuristics | ✓ Mitigated |
-| AV-8 | Cross-primitive identity confusion | Primitive discriminant inside hybrid-sig canonical bytes; per-primitive trusted-pubkey lookup; hybrid-required provenance chain | Pipeline standing from the substrate (delegation or accord role, FSD-006) | ✓ Mitigated |
-| AV-9 | BuildManifest write-without-read | Original CI signature preserved by the registry's current POST path; release artifact `signed-build-manifests.tar.gz` | Build-manifest Contribution carries the pipeline signature | 🟡 Mitigated via release artifact / Contribution; registry GET of the original manifest is registry-side (CIRISRegistry#5) |
+| AV-8 | Cross-primitive identity confusion | Primitive discriminant inside hybrid-sig canonical bytes; per-primitive trusted-pubkey lookup; edition-2 grant names its `projects` | Key records read by `KeyRecordDirectory`, composite-only; what is not held waits | ✓ Mitigated |
+| AV-9 | BuildManifest write-without-read | The build is the pipeline's own signed edition-2 row (`register-edition2`, `register-builds.yml`) | Release artifact `signed-build-manifests.tar.gz` | 🟡 Partial — Level 1 without a `HostBuild` still reads the registry's unsigned manifest |
 | AV-10 | Stale hardware-marker lockup | Stale markers detected and cleared; `HardwareNotAvailable` surfaces the recovery path | Operator runbook for marker deletion | ✓ Mitigated |
-| AV-11 | Sigstore OIDC token theft | OIDC identity binding via `${workflow}@${ref}`; release notes include expected signer | Hybrid BuildManifest signature is a second trust path | 🟡 Partial — no continuous Rekor-monitor (§10 gap #2) |
+| AV-11 | Sigstore OIDC token theft | OIDC identity binding via `${workflow}@${ref}`; release notes include expected signer | Pipeline-signed build row (key in a main-only environment) is a second trust path | 🟡 Partial — no continuous Rekor-monitor (§10 gap #2) |
 | AV-12 | Maintainer compromise / XZ-style | AGPL-3.0 source review; `cargo-audit` + `cargo-deny`; hybrid sig | None — a compromised maintainer signs both halves | ⚠ **Open** — no release two-person-rule, no SBOM, no reproducible builds (§10 gaps #3-#5) |
-| AV-13 | TEE.fail / DDR5 bus interposition | Assumption §6.4 (no physical access); SoC vuln detection caps to SOFTWARE_ONLY | HSM-anchored signing keys (FIPS 140-3 L3+) for production roles | 🟡 Mobile/SoC covered; server-class TEE attacks not modeled (§10 gap #7) |
+| AV-13 | TEE.fail / DDR5 bus interposition | Assumption §6.4 (no physical access); SoC vuln detection reported (`hardware_trust_degraded`), cap is the consumer's | HSM-anchored signing keys (FIPS 140-3 L3+) for production roles | 🟡 Mobile/SoC covered; server-class TEE attacks not modeled (§10 gap #7) |
 | AV-14 | Cross-instance keyring contention | Persist-as-interface: one verify instance per process in persist-bearing stacks; OS-daemon serialization on reads | Cohabitation contract; same alias = same identity (PoB §3.2) | ✓ Surface absent in persist-bearing stacks; 🟡 multi-process verify-only stacks need operator pre-bootstrap |
 | AV-35 | AES-GCM nonce reuse with same key | Caller-managed nonce policy (random 96-bit via `random::fill` or strict per-key counter), documented in `aes_gcm.rs` | Observed reuse triggers key rotation | ⚠ Open at library layer (caller-managed); ✓ policy documented |
-| AV-36 | PBKDF2 iteration count too low | Minimum 100k iters; `iters=0` rejected as `KdfParameter` | Seed-derived masters (`derive_symmetric_key`) skip PBKDF2 | 🟡 100k floor, below OWASP 600k |
+| AV-36 | PBKDF2 iteration count too low | `iters=0` rejected as `KdfParameter`; the count is the caller's (100k by convention) | Seed-derived masters (`derive_symmetric_key`) skip PBKDF2 | 🟡 Open at library layer (caller-managed); no floor enforced; 100k convention below OWASP 600k |
 | AV-37 | HKDF context confusion | Namespacing convention `info = b"ciris-<purpose>-v<n>"` | cargo-deny bans on direct hkdf deps downstream | 🟡 Open at library layer (caller-managed); no runtime info-string registry |
 | AV-38 | HMAC key reused as KDF master | Derived keys per purpose via HKDF | cargo-deny bans on direct hmac/kdf deps | ⚠ Open at library layer (caller-managed); ✓ policy documented |
 | AV-39 | OsRng entropy degradation | `ciris_crypto::random` over `OsRng`; SP 800-90B startup health-check + fail-secure latch honoured by all key generation | Container/embedded entropy guidance | ✓ Server/mobile/desktop covered; 🟡 FIPS-mode + embedded hardening not done |
@@ -475,14 +551,20 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 | AV-42 | Spoofed transport-identity ↔ federation-key binding | `transport_destination` signed inside the `identity:occurrence` row; shape check; RNS dest-hash recompute | Stale-occurrence refusal and enforcement are the admitting store's and the transport's | 🟡 Partial in Verify: no transport-epoch guard, no enforcement policy |
 | AV-43 | CEG-outbox tampering / spoofed relay | Outbox is transport, not trust root — the draining host re-verifies every drained object; Persist signature-blind | The writer reduces `kind`/`id` to a single path segment | Not in Verify: Verify writes no outbox; the rule is the draining host's |
 | AV-44 | PQC-half seed extraction | Hybrid bound signature: the ML-DSA-65 seed alone cannot forge; seed sealed at rest (TPM plugin / SE / StrongBox; software AES-GCM fallback — never plaintext); CSPRNG latch | TPM/SE seal binds the seed to the hardware tier | ✓ Sealed at rest; residual: signing is software — no PQC HSM exists |
-| AV-45 | Lost/stolen-device revocation with the compromised key | Revocation MUST be signed by a surviving key; OR-of-N keyset; threshold-1 bound-hybrid verify against the revoker's pinned pubkeys | R1 propagation + "most recent revocation wins" | ✓ Mitigated (authorization); residual: single-key identities have no surviving revoker |
-| AV-46 | Relayed build-attestation bundle | **Presenter binding** — bundle bound-hybrid-signed by the presenter, `attesting_key_id` MUST equal the pinned presenter member, pubkeys from the caller's directory; carried manifest hash-committed and rooted independently | Optional RFC 6962 inclusion proof must carry *this* manifest as its leaf | ✓ Mitigated. **Does NOT prove remote execution** (unprovable) — it proves an attributable, falsifiable assertion over independently-rooted evidence |
+| AV-45 | Lost/stolen-device revocation with the compromised key | Revocation MUST be signed by a surviving key; OR-of-N keyset; composite signature verified against the revoker's key by the edition-2 reader | R1 propagation + "most recent revocation wins"; authority of an evicted key's rows is the Kernel's | ✓ Mitigated (authorization); residual: single-key identities have no surviving revoker; Verify's key check reads an evicted key's statements as authored |
+| AV-46 | Relayed build-attestation bundle | None in Verify: Verify has no presenter-binding verifier | Local only: `running_build` compares this process's own module (AV-78) | Not in Verify. Nothing here binds a presenter's key to a build it runs |
 | AV-47 | **Lifted device attestation** | The attested key MUST equal the caller-pinned key (`AttestedKeyMismatch` / `KeyIdMismatch`) | Challenge binding — Android `attestationChallenge` (or explicit `GenerationOnly` policy, reported as `challenge_checked`), Apple `nonce = sha256(authData ‖ sha256(challenge))` | ✓ Mitigated (Android, Apple, TPM EK, YubiKey PIV); exercised end to end against mock vendor roots |
 | AV-48 | Over-claimed hardware class | `refutes(claimed_class)` fires iff the peer claimed *stronger* custody than the chain measured | Verify emits measurements, consumers gate; absence is never a failure | ✓ Mitigated. Weight refutations heavily, passes lightly, absence not at all |
-| AV-49 | Unconstrained trust anchor | **CoTS-shaped store** (`trust_anchor_store`, `draft-ietf-rats-concise-ta-stores`): `resolve(purpose, environment)` requires **both** to match | Fail-closed on omission; baked anchors digest-pinned and checked on load | ✓ Mitigated |
-| AV-50 | **Delimiter injection in provenance canonical bytes** | CC 3.1.2.1 v2 canonical bytes are `sha256(JCS({…}))` — structure lives in the encoding, not in delimiters; the line-oriented v1 form (free text with no newline guard) is not emitted | CC 2.6.1.1 omit-vs-materialize; v2 golden vectors pin the JCS form | ✓ Mitigated. The accord-invocation preimage carries no attacker-controlled free text and keeps its line-oriented form |
+| AV-49 | Unconstrained trust anchor | **CoTS-shaped store** (`trust_anchor_store`, `draft-ietf-rats-concise-ta-stores`): `resolve(purpose, environment)` requires **both** to match | Fail-closed on omission; baked anchors digest-pinned and checked on load; every certificate above the leaf must be allowed to issue (`trust_anchor_store::check_issuers`: cA=TRUE for Android, App Attest and TPM EK, and on the YubiKey chain where a certificate states its constraints; pathLenConstraint enforced; keyCertSign where keyUsage is present) | ✓ Mitigated |
+| AV-50 | **Delimiter injection in provenance canonical bytes** | None needed in Verify: it produces and checks no JCS or line-oriented provenance bytes, and no accord-invocation preimage; signed data is CBOR deterministic encoding (`cde`, CC 2.6.1), where structure lives in the encoding | — | Not in Verify. Verify produces and checks no delimited provenance bytes |
 | AV-51 | **Over-trusted anchor provenance** | `AnchorProvenance` records how each anchor was sourced (`CallerSupplied` < `CommunityAggregated` < `VendorOfficial` < `HardwareValidated`); `resolve_x509_min_provenance(purpose, environment, min)` refuses anything below a caller's bar. The 40 TPM EK roots are `CommunityAggregated` (sourced from Microsoft's `TrustedTPM.cab`, a third party to the TPM vendors) | Sourcing recorded in `docs/TPM_ANCHOR_PROVENANCE.md`; only self-signed roots baked, self-signatures cryptographically verified, expired roots excluded | ✓ Mitigated. A `VendorOfficial` demand yields nothing from the TPM set (asserted by test) |
-| Audit | Audit trail tampering | Transparency log with Merkle tree, hybrid-signed heads | Append-only persistent storage | ✓ Mitigated |
+| AV-82 | A further key added to an agent | An add of class `agent` binds only as its owner's row, under the cited owner-binding with the agent's own cosign; one a key of the agent authors adds none; a person's record of a machine's key gives no term | `machine_key_under_person` is not lifted by a later row | 🟡 Partial — rows of another class a key of the agent authors, and whether the binding is in force, are the Kernel's |
+| AV-83 | A row that names a key it does not belong to | A row refutes only what the key itself signed (`KeyRecordDirectory::own_word`) | A failed link and a machine's key under a person are told apart | ✓ Mitigated; residual: a key that signs a row which cannot bind it |
+| AV-78 | Host-given build manifest decides Level 1 | Level 1 passes only where the row stands and the running module's file and code match the manifest (`running_build`) | `not_checked` never a pass (iOS reads `not_checked`) | 🟡 Partial — the comparison is Verify's; `stands` is the host's report |
+| AV-79 | Link downgrade, or loss / copy / rollback of link state | No path to keys without the link once offered; `NoSlot` only where no slot exists; directory lock, one hold, durable write before release | Constant-time proofs; zeroized state | 🟡 Partial — caller rules (FSD-009 §8): no `for_a_build_with_no_slot_store()` in a slot build, no backup, no fork without exec; not yet reviewed by outside attack |
+| AV-80 | Registry rate limit stalls attestation | Per-host cooldown kept for the process; a race skips a cooling host and never sleeps; a "not found" is remembered five minutes | `RateLimited` returned at once when every host cools | ✓ Mitigated (availability); trust root needs no host |
+| AV-81 | Substituted installer bytes | Row, blob, chunk manifest and joined bytes checked (`edition2::installer`, `FileCheck`) | `register-installer` requires `--supersedes` or `--no-earlier` | 🟡 Partial — standing is the Kernel's; asking `FileCheck` before serving is the node's |
+| Audit | Audit trail tampering | The engine appends verification events to an in-memory Merkle log | Signed heads (`SignedTreeHead`, composite) and witness cosigning exist as library API with no production caller | ⚠ Open in the engine — the log is not persisted and its heads are not signed |
 
 **Status legend:** ✓ Mitigated • 🟡 Partial mitigation, residual tracked • ⚠ Open / planned
 
@@ -503,13 +585,13 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 
 **Critical invariant**: `SOFTWARE_ONLY` devices are permanently capped at `UNLICENSED_COMMUNITY` tier. No license upgrade path exists without hardware security.
 
-**YubiKey PIV note**: the canonical hardware backend for the hardware-rooted federation identity is a YubiKey in PIV mode signing **Ed25519** via `CKM_EDDSA` (`ciris_keyring::pkcs11`) — byte-identical to the software Ed25519 signer, so a token-signed binding verifies through the same threshold primitive. **Firmware ≥ 5.7 is required for PIV Ed25519**; older firmware offers only P-256 PIV (also supported, but Ed25519 is the federation default). The PIV signing slot SHOULD be **touch-required** so each federation signature is a physical-presence ceremony. Custody is proven to a remote verifier by `accord_custody_attestation`: `verify_yubikey_piv_attestation` walks the slot-9c attestation certificate through f9 and any intermediates to the pinned **Yubico Attestation Root 1**, requires the attested key to equal the holder's federation Ed25519 key, and requires the FIPS and touch=always extensions. A verified attestation converts to `PlatformAttestation::ExternalSecureElement`. This is orthogonal to AV-44: the token holds the Ed25519 half; the ML-DSA-65 PQC half is a sealed-at-rest seed (TPM/SE/StrongBox, software-sealed fallback).
+**YubiKey PIV note**: the canonical hardware backend for the hardware-rooted federation identity is a YubiKey in PIV mode signing **Ed25519** via `CKM_EDDSA` (`ciris_keyring::pkcs11`) — byte-identical to the software Ed25519 signer, so the token's signature is the Ed25519 half of a CC 2.6.1.7 composite (`ciris_keyring::composite`) like any other. **Firmware ≥ 5.7 is required for PIV Ed25519**; older firmware offers only P-256 PIV (also supported, but Ed25519 is the federation default). The PIV signing slot SHOULD be **touch-required** so each federation signature is a physical-presence ceremony. Custody is proven to a remote verifier by `accord_custody_attestation`: `verify_yubikey_piv_attestation` walks the slot-9c attestation certificate through f9 and any intermediates to the pinned **Yubico Attestation Root 1**, requires the attested key to equal the holder's federation Ed25519 key, and requires the FIPS and touch=always extensions; it returns a `CustodyVerdict`. The PKCS#11 signer reports its own hardware type as `ExternalSecureElement`, independent of any custody attestation. This is orthogonal to AV-44: the token holds the Ed25519 half; the ML-DSA-65 PQC half is a sealed-at-rest seed (TPM/SE/StrongBox, software-sealed fallback).
 
 ---
 
 ## 5.1 Known Hardware Vulnerabilities
 
-CIRISVerify detects known hardware vulnerabilities that compromise TEE security. Devices with these vulnerabilities are treated equivalently to emulators—attestation is capped at `SOFTWARE_ONLY` level.
+CIRISVerify detects known hardware vulnerabilities that compromise TEE security and reports them through `ciris_verify_get_hardware_info` (`HardwareInfo`: `hardware_trust_degraded`, `limitations`, `should_cap_attestation()`). Neither the licence tier nor the attestation level reads this report: applying a cap is the consumer's. (Every deployment is community today in any case, until the licensure-row gate, CC 4.4.3.34.)
 
 ### CVE-2026-20435: MediaTek Boot ROM EMFI Vulnerability
 
@@ -526,7 +608,7 @@ CIRISVerify detects known hardware vulnerabilities that compromise TEE security.
 
 **Detection**: CIRISVerify identifies vulnerable chipsets via `Build.HARDWARE` and `Build.BOARD` system properties on Android.
 
-**Mitigation**: Devices with affected chipsets have `hardware_trust_degraded = true` and `HardwareLimitation::VulnerableSoC` in their limitations. Professional license tiers are not available on these devices.
+**Mitigation**: Devices with affected chipsets are reported with `hardware_trust_degraded = true` and `HardwareLimitation::VulnerableSoC` in their limitations. Withholding professional tiers on these devices is the consumer's decision from that report.
 
 **`boundary_degraded` vs `hardware_trust_degraded` — two orthogonal signals**: a CVE-degraded device like the above is the **forced/involuntary** case — hardware was expected and is compromised → `hardware_trust_degraded = true`. This is distinct from the **software-baseline** case — no secure element is present at all (community / pure-software mode) → `boundary_degraded = true`. The two never both apply to one condition:
 
@@ -536,7 +618,7 @@ CIRISVerify detects known hardware vulnerabilities that compromise TEE security.
 | Hardware present, CVE/rooted/emulator forced down | **false** | **true** |
 | No secure element at all (software-only) | **true** | false |
 
-`boundary_degraded = (detected hardware_type == SoftwareOnly)` is **authored by Verify** on the attestation result, not derived by the consumer from `!hardware_backed` (a lossy proxy that conflates the two cases). Only Verify knows hardware-absent vs hardware-present-but-failed. Consumers surface both fields; they do not compute them. Informational severity (the forced case carries the warning/critical weight via `hardware_trust_degraded`).
+`hardware_trust_degraded` is carried by the hardware report (`ciris_verify_get_hardware_info`), not by the attestation result. `boundary_degraded = (detected hardware_type == SoftwareOnly)` is **authored by Verify** on the attestation result, not derived by the consumer from `!hardware_backed` (a lossy proxy that conflates the two cases). Only Verify knows hardware-absent vs hardware-present-but-failed. Consumers surface both fields; they do not compute them. Informational severity (the forced case carries the warning/critical weight via `hardware_trust_degraded`).
 
 ### CVE-2026-21385: Qualcomm Security Component Vulnerability
 
@@ -546,9 +628,11 @@ CIRISVerify detects known hardware vulnerabilities that compromise TEE security.
 | Status | Under limited, targeted exploitation (CISA KEV catalog) |
 | Patchable | YES (March 2026 Android Security Patch) |
 
-**Mitigation**: Devices running Qualcomm chipsets should apply the March 2026 security patch. CIRISVerify tracks `Build.VERSION.SECURITY_PATCH` and can warn about outdated patch levels.
+**Mitigation**: Devices running Qualcomm chipsets should apply the March 2026 security patch. CIRISVerify reads `Build.VERSION.SECURITY_PATCH`: a Qualcomm device whose patch level is before 2026-03-01 is reported as `HardwareLimitation::VulnerableSoC` with `hardware_trust_degraded = true`, as the MediaTek case is. A patch level before 2025-09-01 on any device adds the warning-only `OutdatedPatchLevel`.
 
 ### Other Hardware Limitations
+
+The last column is `HardwareLimitation::caps_attestation()`, a recommendation in the report. The engine applies its own caps for an emulator and a rooted or jailbroken device (`is_emulator`, `is_device_compromised`: tier capped at COMMUNITY); the other rows are reported only.
 
 | Limitation | Impact | Caps Attestation? |
 |------------|--------|-------------------|
@@ -578,12 +662,14 @@ All failures degrade to MORE restrictive modes, never less:
 
 | Failure Condition | Resulting Mode | Rationale |
 |-------------------|---------------|-----------|
-| Binary integrity check failed | LOCKDOWN | Possible active tampering |
-| Trust-root equivocation (two verified bundles at one version) | RESTRICTED | Possible attack on the trust root |
-| No trust-root host reachable, or none verifies | COMMUNITY | No trust root selected |
+| Binary integrity check failed (debugger or hooks detected) | COMMUNITY | Possible active tampering; nothing is blocked, the tier is capped |
+| Trust-root fork (a second Valid first bundle under the baked anchor, from any source) | RESTRICTED | Possible attack on the trust root; no root is selected |
+| No trust root selected (the baked genesis does not read Valid, and no host serves one that does) | COMMUNITY | No trust root |
 | No honoured licensure row (CC 4.4.3.34; the gate is not implemented) | COMMUNITY | No licence |
 | Signature verification failed | COMMUNITY | Cannot verify authenticity |
 | Hardware attestation failed | COMMUNITY | Cannot verify hardware binding |
+
+A trust-root host that is unreachable, rate limited, slower than the call's network limit (`network_timeout_ms`, 8 seconds at most through the C entry point) or serves nothing that verifies changes nothing about the root: the baked genesis is selected without any host, and the status is `PartialAgreement`. A second bundle that only such a host would have served is not seen in that call, so whoever can delay a host's answer can keep a fork from being read there for as long as the delay lasts.
 
 ---
 
@@ -596,20 +682,24 @@ Per-AV residuals are documented in-place under each attack vector in §3. This s
 | AV | Surface | Residual summary |
 |---|---|---|
 | AV-1 | License Fraud | SOFTWARE_ONLY tier cap is the floor — local fakes can't claim Professional through downstream verifiers |
-| AV-2 | License Fraud | Memory-patched binary on rooted device fakes UX locally but cannot forge downstream signatures |
-| AV-3 | License Fraud | All hosts can deny service; forging a root needs a strict majority of the baked accord-holder keys |
+| AV-2 | License Fraud | Memory-patched binary on rooted device fakes UX locally but cannot produce a cosigned licensure row; an altered module can alter its own Level 1 reading |
+| AV-3 | License Fraud | No host can deny or substitute the root (it is baked); every holder's keys together can force a fork (no root, a denial); a later bundle needs a release |
 | AV-4 | License Fraud | A revocation not yet received at a node cannot take effect there (R1 propagation) |
-| AV-5 | License Fraud | Requires breaking Ed25519 AND ML-DSA-65 simultaneously |
+| AV-5 | License Fraud | The response signatures cover the caller's nonce; Level 1 / Level 4 registry inputs are unsigned; composite forgery requires breaking Ed25519 AND ML-DSA-65 |
 | AV-6 | License Fraud | Hypervisor-level intercepts that hide from in-VM checks; defense-in-depth via downstream sig verify |
 | AV-7 | Federation Identity | Operator override (`CIRIS_PERSIST_KEYRING_PATH_OK=1`); consumer ignoring the descriptor |
 | AV-8 | Federation Identity | A pipeline key without substrate standing cannot root its manifests (fails closed) |
-| AV-9 | Build Provenance | Per-primitive attribution read from the release artifact or Contribution until the registry serves the original manifest |
+| AV-9 | Build Provenance | Level 1 without a `HostBuild` reads the registry's unsigned binary manifest |
 | AV-10 | Operational | Identity continuity loss after hardware-key recovery; correct security tradeoff |
 | AV-11 | Supply Chain | No continuous Rekor-monitor on CIRIS identity (action: §10 gap #2) |
 | AV-12 | Supply Chain | No two-person-rule, SBOM, reproducible builds (actions: §10 gaps #3, #4, #5) |
 | AV-13 | Hardware | Server-class TEE attacks (TEE.fail) not modeled; HSM-anchored signing keys for prod |
 | AV-14 | Operational | Surface absent in persist-bearing stacks (persist holds the one verify Engine); uncommon multi-process verify-only pattern needs operator pre-bootstrap |
 | AV-51 | Trust Anchors | TPM vendor roots are third-party-aggregated (`CommunityAggregated`), not vendor-official; no TPM vendor publishes a machine-fetchable root endpoint |
+| AV-78 | Build Provenance | The standing half of Level 1 is the host's report; an altered module can alter its own reading |
+| AV-79 | Hardened Link | Caller rules (FSD-009 §8) are not checked by Verify; an older state put back whole is not seen; not yet reviewed by outside attack |
+| AV-80 | Operational | When every registry host is cooling, registry-backed checks get no answer for that attestation |
+| AV-81 | Build Provenance | Installer standing is the Kernel's; asking `FileCheck` before serving or running is the node's |
 
 ### 8.2 Cross-cutting residuals
 
@@ -617,11 +707,11 @@ These don't belong to a single AV because the failure mode crosses surfaces:
 
 1. **Hardware supply chain compromise**: If HSM manufacturers are compromised, attestation data can be forged across all hardware-anchored AVs (1, 5, 13). Mitigation: use hardware from multiple manufacturers; monitor for HSM vulnerability disclosures; defense-in-depth via per-primitive signing-key separation.
 
-2. **Zero-day in HSM firmware**: Undisclosed vulnerabilities in TPM/SE firmware could allow key extraction. Cross-cuts AV-1, AV-2, AV-13. Mitigation: hybrid crypto means both classical AND PQC must be broken; firmware update monitoring. CIRISVerify detects known vulnerabilities (e.g., CVE-2026-20435 on MediaTek) and degrades affected devices to `SOFTWARE_ONLY` level.
+2. **Zero-day in HSM firmware**: Undisclosed vulnerabilities in TPM/SE firmware could allow key extraction. Cross-cuts AV-1, AV-2, AV-13. Mitigation: hybrid crypto means both classical AND PQC must be broken; firmware update monitoring. CIRISVerify detects known vulnerabilities (e.g., CVE-2026-20435 on MediaTek) and reports affected devices as `hardware_trust_degraded`; the consumer applies the cap (§5.1).
 
 3. **Clock manipulation**: If system clock is skewed by more than 5 minutes, expiry-based protections (AV-4) and timestamp-based replay defenses weaken. Mitigation: multi-source timestamp cross-checking; NTP hardening guidance for deployments.
 
-4. **Accord-holder key compromise** (AV-3 worst case): an adversary holding every holder's keys can sign a second genesis and so make every node that reads it select no root; one holding a strict majority can sign later bundles, which this reader does not act on. Mitigation: the holders' Ed25519 keys are on touch-required YubiKey 5 FIPS tokens with custody attestations; the ML-DSA-65 halves are sealed at rest (portable USB-wrapped mode requires the token, its PIN and touch to unwrap); the roster changes only by an entrenched-family `supersedes` the prior roster's majority authorizes (FSD-004, FSD-005).
+4. **Accord-holder key compromise** (AV-3 worst case): an adversary holding every holder's keys can sign a second genesis and so make every node that reads it select no root; one holding a strict majority can sign later bundles, which this reader does not act on. Mitigation: the holders' Ed25519 keys are on touch-required YubiKey 5 FIPS tokens with custody attestations; the ML-DSA-65 halves are sealed at rest (portable USB-wrapped mode requires the token, its PIN and touch to unwrap); the roster changes only by a later genesis bundle counted at a strict majority of the holders the bundle in force seats (CC 2.6.1.11; FSD-004, FSD-005), which this reader does not act on until a release bakes it; a committed recovery key signs no row before its recovery (`recovery_key_is_not_a_signer`).
 
 5. **Quantum computer capable of breaking both Ed25519 and ML-DSA-65** (AV-5 + AV-9 + AV-12 worst case): current quantum computers cannot break either. Hybrid approach means BOTH must fall. ML-DSA-65 provides NIST-standardized post-quantum resistance. Mitigation: algorithm agility allows future upgrades — see §10 gap #6 for the formal migration plan.
 
@@ -631,28 +721,28 @@ These don't belong to a single AV because the failure mode crosses surfaces:
 
 ## 9. Federation-Level Security
 
-The build-manifest substrate (`BuildPrimitive`, `verify_build_manifest`, the `ciris-build-sign` / `ciris-build-verify` CLIs, build-manifest Contributions) introduces federation-scale threat surfaces that single-primitive thinking doesn't cover.
+The build-manifest substrate (the edition-2 build and installer rows with `edition2::build_manifest`, `edition2::build_standing`, `edition2::installer` and `running_build`; the release artifact's JSON `BuildManifest` with `BuildPrimitive` and `verify_build_manifest`; the `ciris-build-sign` / `ciris-build-verify` CLIs) introduces federation-scale threat surfaces that single-primitive thinking doesn't cover.
 
 ### 9.1 Trust topology
 
 | Trust anchor | Held by | Used for |
 |---|---|---|
-| Baked HUMANITY_ACCORD holders (A1/B1/C1) | Every CIRISVerify binary (their composite-key thumbprints, the anchor) | Signing the genesis bundle trust root (CC 5.3.4, 2.6.1.11); the genesis-mesh rooting anchor for provenance chains |
+| Baked HUMANITY_ACCORD holders (A1/B1/C1) | Every CIRISVerify binary (their composite-key thumbprints, the anchor) | Signing the genesis bundle trust root (CC 5.3.4, 2.6.1.11); counting the grants a pipeline's standing rests on |
 | Genesis bundle (the trust root) | Every CIRISVerify binary (`trust_root::BAKED_GENESIS`); hosts serve the same statements | The node's trust root: genesis charter, serve seat, and the roster the substrate roots to |
-| Per-primitive pipeline build-signing key | Each primitive's publishing CI; standing by delegation from an accord-rooted authority or the accord role on its key record | Signing the primitive's own `BuildManifest` / build-manifest Contribution |
-| Embedded `Verify` build-manifest pubkey | CIRISVerify binary (compile-time constant) | Self-check: validating CIRISVerify's own runtime against its signed manifest (recursive golden rule) |
+| Per-primitive pipeline build-signing key | Each primitive's publishing CI (for CIRISVerify, the `build-registry` environment, main branch only); standing by a counted `trust:confers` grant naming its projects | Signing the primitive's own build and installer rows, and the release artifact's `BuildManifest` |
+| Host's build manifest and row standing (`HostBuild`) | The host that embeds CIRISVerify, from its own store; the standing is the Kernel's verdict | Level 1: the running module against the manifest (AV-78). The binary carries no build key |
 
 ### 9.2 Trust rotation requirements
 
 - **Trust-root rotation:** a later genesis bundle of the lineage, counted at a strict majority of the holders the bundle in force seats (CC 2.6.1.11). This reader reports it and does not act on it: until owner acknowledgement (CC 3.2) is read, moving the root needs a release that bakes the later bundle.
-- **Accord roster change:** an entrenched-family `supersedes` authorized by the prior roster's strict majority (FSD-004, FSD-005). Changing the baked roster itself requires a binary release.
-- **Pipeline key rotation:** `supersedes` on the grant (past claims keep standing); compromise is `withdraws` (FSD-006).
-- **Algorithm rotation (PQC migration):** a successor algorithm is an enum variant plus a policy change (`HybridSignature::meets_federation_policy()`); the migration protocol is `docs/CRYPTO_AGILITY.md`.
+- **Accord roster change and holder recovery:** a later genesis bundle (CC 2.6.1.11), counted at a strict majority of the roster in force; a recovery is signed under the holder's pre-committed recovery key, which signs no other row (`recovery_key_is_not_a_signer`) (FSD-004, FSD-005). This reader does not act on a later bundle: changing the baked roster requires a binary release.
+- **Pipeline key rotation:** a new grant to the new key; compromise ends the grant by the holders' counted `withdraws` or the owner's withdrawal of its acceptance, and the key's own `key:revocation:v1` (FSD-006, FSD-008).
+- **Algorithm rotation (PQC migration):** for edition-2 data the algorithm is the COSE `alg` of each signature (the composite, -70100, is the only one read; another `alg` is refused), and the genesis charter may carry a `suites` map (CC 2.6.1.13) naming signature, key-exchange and digest suites, whose shape this reader checks; the migration protocol is `docs/CRYPTO_AGILITY.md`.
 
 ### 9.3 Open federation issues
 
-- **AV-9 registry read path** — the registry-mediated legacy read path does not preserve per-primitive attribution (CIRISRegistry#5). Workaround: release artifact or Contribution.
-- **Confused deputy across primitives** — verify-side defenses are the primitive in canonical bytes plus a separate trusted pubkey per primitive; registry-side enforcement of "manifest signature must match primitive" belongs to the same registration path.
+- **AV-9 registry read path** — Level 1 without a host's build manifest still reads the registry's unsigned binary manifest (AV-5, known limitation).
+- **Confused deputy across primitives** — verify-side defenses are the primitive in canonical bytes plus a separate trusted pubkey per primitive for the release artifact, and the grant's `projects` for edition-2 rows (AV-8).
 
 ---
 
@@ -700,17 +790,17 @@ Gaps against current best practice in software-supply-chain attestation. None ar
 
 **Action**: GitHub branch protection requiring 2+ approvers on release-tag-creating PRs; a two-operator key-ceremony procedure for pipeline build-signing key rotation.
 
-### Gap 6: PQC algorithm-agility plan — ✓ closed
+### Gap 6: PQC algorithm-agility plan — 🟡 plan written, successors not implemented
 
 **SOTA**: NIST IR 8547 deprecation timeline (quantum-vulnerable algos by 2035); algorithm-agility patterns mandate config-not-code rotation.
 
-**Resolution**: the hybrid schema is algorithm-agile — every signature is self-describing (`crypto_kind` + tagged `ClassicalAlgorithm` + tagged `PqcAlgorithm` + `SignatureMode`), and `PqcAlgorithm` enumerates ML-DSA-44/65/87 **and SLH-DSA-128s/256s** (FIPS 205 hash-based fallback). A successor algorithm is an enum variant plus a policy decision, never a wire-format break. `HybridSignature::meets_federation_policy()` is the single agility gate, and `docs/CRYPTO_AGILITY.md` specifies the migration protocol (additive accept → emit → retire, with transparency-log history staying verifiable under retired algorithms).
+**Resolution**: edition-2 data names its algorithm in each COSE signature's `alg` (today only the CC 2.6.1.7 composite, -70100, is read), and the genesis charter may carry a `suites` map (CC 2.6.1.13). A successor algorithm is a new `alg` and suite, not a wire-format break. The older self-describing `ciris_crypto::HybridSignature` (`crypto_kind`, a tag for each half and a mode) is used by no crate outside `ciris-crypto`; its `PqcAlgorithm` names ML-DSA-44/87 and SLH-DSA-128s/256s beside ML-DSA-65, and only ML-DSA-65 has an implementation. There is no single agility gate function; `docs/CRYPTO_AGILITY.md` specifies the migration protocol (additive accept → emit → retire, with transparency-log history staying verifiable under retired algorithms).
 
 ### Gap 7: Server-class TEE attacks not modeled
 
 **SOTA**: TEE.fail (Oct 2025, Georgia Tech / Purdue, sub-$1k) breaks Intel SGX/TDX and AMD SEV-SNP via DDR5 bus interposition. PSA Level-3 RoT IP with SCA + fault-injection resistance is the new bar.
 
-**CIRISVerify position**: Mobile/SoC vulnerability detection caps attestation to SOFTWARE_ONLY for known-bad chips. Server-class TEEs (used by registry-side, by federation peers running confidential VMs) are NOT modeled. A TEE.fail-equivalent against a registry validator could extract its signing keys.
+**CIRISVerify position**: Mobile/SoC vulnerability detection reports known-bad chips (`hardware_trust_degraded`); the consumer applies the cap. Server-class TEEs (used by registry-side, by federation peers running confidential VMs) are NOT modeled. A TEE.fail-equivalent against a registry validator could extract its signing keys.
 
 **Action**: registry-side item (CIRISRegistry threat model); CIRISVerify's recommendation is HSM-anchored signing keys for production registry and pipeline roles, not TEE-anchored.
 
@@ -750,22 +840,22 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 
 ### 11.1 Covered
 
-- ✅ **Hybrid signing** (Ed25519 + ML-DSA-65 with bound classical-inside-PQC signatures) — `HybridSigner`/`HybridVerifier`; PQC binding tested against signature-stripping attacks; Ed25519 verification strict by default.
+- ✅ **Hybrid signing** — the CC 2.6.1.7 composite ML-DSA-65-Ed25519 (`ciris_crypto::composite`) for every edition-2 signature; the bound classical-inside-PQC pair (`HybridSigner`/`HybridVerifier`), PQC binding tested against signature-stripping attacks; Ed25519 verification strict by default.
 - ✅ **Accord-authorized trust root** (CC 5.3.4) — the baked edition-2 genesis read by `edition2::genesis` under the baked holder thumbprints (`trust_root`), hosts read on their own, `validation::select_over` (fork detection).
 - ✅ **Hardware-bound identity** (TPM 2.0 via the runtime-loaded plugin, Android Keystore / StrongBox, iOS Secure Enclave, YubiKey PIV over PKCS#11, software fallback) — `HardwareSigner` trait, `StorageDescriptor` for transparency about identity material location.
-- ✅ **Build attestation** (BuildManifest validator, function-level integrity, file-tree integrity, multi-target sign + register, build-manifest Contributions, wheel identity check) — registry round-trip locked by post-release-verify CI; Sigstore + GitHub Actions OIDC for CI signing.
-- ✅ **Runtime integrity** (`verify_tree`, Algorithm A shared with `ciris-build-sign sign --tree`, missing/extra/mismatch verdicts) — Python FFI exposed; live-registry CI gate.
-- ✅ **License tier enforcement + mandatory disclosure** — `LicenseEngine`, fail-secure degradation (LOCKDOWN / RESTRICTED / COMMUNITY), capability gating against `PROHIBITED_CAPABILITIES`. Every deployment is community until the licensure-row gate (CC 4.4.3.34).
+- ✅ **Build attestation** (edition-2 build and installer rows: `edition2::build_manifest`, `edition2::build_standing`, `edition2::installer`, `edition2::file_tree::check_file_tree`; the running module against a manifest, `running_build`; the release artifact's `BuildManifest` validator; wheel identity check; `ciris-build-sign` `register-edition2` / `register-installer`) — Sigstore + GitHub Actions OIDC for CI signing. Level 4 does not yet call the file-tree check (AV-5).
+- ✅ **Runtime integrity** (`verify_tree`, Algorithm A shared with `ciris-build-sign sign --tree`, missing/extra/mismatch verdicts) — Python FFI exposed; `post-release-verify.yml` installs each released wheel and runs an attestation against the registry hosts.
+- ✅ **License tier enforcement + mandatory disclosure** — `LicenseEngine`, fail-secure degradation (RESTRICTED on a trust-root fork, COMMUNITY otherwise; §7). Capability gating against the tier is the consumer's (the agent's `PROHIBITED_CAPABILITIES`). Every deployment is community until the licensure-row gate (CC 4.4.3.34).
 - ✅ **Federation symmetric authority** — AES-256-GCM (with and without AAD), XChaCha20-Poly1305, PBKDF2, HKDF, HMAC, OsRng — single audit point. NIST GCM + RFC 5869 + RFC 4231 vectors locked.
-- ✅ **Key exchange** — X25519 + ML-KEM-768 hybrid KEX, `key_grant` DEK wrap, HPKE over X-Wing, the A/V per-hop transit key.
+- ✅ **Key exchange** — X25519 + ML-KEM-768 hybrid KEX, `key_grant` DEK wrap, HPKE over X-Wing, the CC 5.3.3.10 X-Wing link handshake (`transit`, CTKX v2) and, behind feature `link`, the hardened link's session part (`link`, AV-79).
 - ✅ **Wallet signing** (secp256k1 EVM, EIP-155 field-level transaction construction, EIP-712, address recovery).
-- ✅ **Hardware vulnerability detection** (CVE-2026-20435 MediaTek, CVE-2026-21385 Qualcomm) — caps attestation to SOFTWARE_ONLY for known-bad chips.
+- 🟡 **Hardware vulnerability detection** (CVE-2026-20435 MediaTek, CVE-2026-21385 Qualcomm) — reported through `ciris_verify_get_hardware_info` (`hardware_trust_degraded`); the cap is the consumer's (§5.1).
 - ✅ **Device attestation** — Android Key Attestation, Apple App Attest, TPM 2.0 EK, YubiKey PIV, each to a pinned vendor root in a CoTS-shaped constrained store (AV-47..AV-49, AV-51).
 - 🟡 **Transport-identity binding (AV-42)** — shape check of the signed `transport_destination` (`edition2::check_identity_occurrence`), `transport_binding::verify_destination_hash`, deterministic `derive_transport_identity`. No envelope verifier, transport-epoch guard or enforcement policy.
 - ✅ **M-of-N count over composite statements** — the genesis reader counts holder statements (every holder for a first bundle, `edition2::strict_majority` after); the halt reader likewise (`edition2::count`).
-- ✅ **Scalar-attestation surface** — `federation_provenance` carries `AttestationEntry { dimension, score, attester, source_ref }` measurements; the response composes no verdict (the §1.4 authentication ≠ trust invariant). `AttestBundle` projects the same data into named measurement fields; tier mapping is consumer policy.
-- ✅ **Transparency-log witness cosigning receiver** — `SignedTreeHead::cosign`, `TrustedWitness`, `witness_quorum_met`; the STH and every cosignature are the CC 2.6.1.7 composite ML-DSA-65-Ed25519 signature, verified under the witness's pinned composite key; cosignatures count only with a verifying `WitnessConsistencyProof`.
-- ✅ **Canonicalization discipline** — CBOR deterministic encoding (`cde`, CC 2.6.1), `canonical_subject` (CC 2.3.2.1). RFC 8785 JCS (`jcs`) is removed in 24.0.0.
+- 🟡 **Scalar-attestation surface** — only the dimension-name registry remains (`federation_provenance::dim`); Verify emits no attestation entries. Tier mapping is consumer policy (the §1.4 authentication ≠ trust invariant).
+- ✅ **Transparency-log witness cosigning receiver** — `SignedTreeHead::cosign`, `TrustedWitness`, `witness_quorum_met`; the STH and every cosignature are the CC 2.6.1.7 composite ML-DSA-65-Ed25519 signature, verified under the witness's pinned composite key; cosignatures count only with a verifying `WitnessConsistencyProof`. Library API: the engine's own log is in memory and signs no head (§4, Audit).
+- ✅ **Canonicalization discipline** — CBOR deterministic encoding (`cde`, CC 2.6.1), `canonical_subject` (CC 2.3.2.1). Verify has no RFC 8785 JSON canonicalizer.
 
 ### 11.2 Deferred / Roadmap (scheduled work, not blind spots)
 
@@ -773,16 +863,16 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 - ⏳ **SBOM publishing** (Gap 3) — `cargo-cyclonedx` integration. SPDX 3.0 + CycloneDX 1.6 dual format per CISA minimum elements + EU CRA Dec 2027 mandate.
 - ⏳ **Continuous Rekor monitoring** (Gap 2) — `rekor-monitor` against CIRISVerify's identity, alarm on rogue entries.
 - ⏳ **Two-person release rule** (Gap 5) — branch protection requiring 2+ approvers on release-tag-creating PRs; two-operator key ceremony for pipeline key rotation.
-- ✓ **PQC algorithm-agility** (Gap 6) — `HybridSignature::meets_federation_policy()` + `docs/CRYPTO_AGILITY.md`.
+- 🟡 **PQC algorithm-agility** (Gap 6) — COSE `alg` per signature and the charter's `suites`; `docs/CRYPTO_AGILITY.md`; no successor algorithm is implemented.
 - ⏳ **In-hardware symmetric derivation** (AV-41) — derivation is HKDF in software from a sealed seed.
-- ⏳ **PBKDF2 iteration bump** (AV-36) — 100k → 600k+.
+- ⏳ **PBKDF2 iteration floor** (AV-36) — the library enforces only a non-zero count; callers use 100k, below 600k+.
 - ⏳ **Licensure-row gate** (CC 4.4.3.34) — until it exists, no deployment is licensed.
 
 ### 11.3 Out of scope by design (boundary defense, not omission)
 
 These are NOT gaps. They are deliberate boundary choices respecting adjacent primitives' domains:
 
-- ❌ **Ratcheted session protocols** (Double Ratchet, MLS) — verify supplies KEX and AEAD primitives and the STREAM chunk nonce (`stream_seal`); session and group protocols belong to CIRISEdge and the transport (CIRISEdge `FSD/CIRIS_EDGE.md` §AV-15).
+- ❌ **Ratcheted session protocols** (Double Ratchet, MLS) — verify supplies KEX and AEAD primitives and the STREAM chunk nonce (`stream_seal`); session and group protocols belong to CIRISEdge and the transport (CIRISEdge `FSD/CIRIS_EDGE.md` §AV-15). The hardened link's secret, stepped once per confirmed session (`link`, `link_slot`; AV-79), is Verify's.
 - ❌ **Aggregate signature schemes** (FROST, BLS aggregation) — not in scope. A **count of distinct composite statements** (the genesis and halt readers, §11.1) meets the accord demand. True signature aggregation (one short signature standing in for N) requires either pairing-based BLS or schnorr-only FROST; neither maps cleanly onto the hybrid Ed25519 + ML-DSA-65 contract. Deferring matches the demand-driven principle — no consumer needs sub-linear signature size today.
 - ❌ **Zero-knowledge proofs / homomorphic encryption** — speculative; no concrete privacy-preserving attestation use case in the federation today. HE is 100-1000× overhead at the state of the art; not federation-ready.
 - ❌ **Application-layer transport** — that's CIRISEdge's role over Reticulum (leviculum) and its other transports. We're substrate; they're transport. Different layer, different ownership.
@@ -803,7 +893,7 @@ Where the federation could push us further (if the substrate threat model evolve
 - **Aggregate-signature primitive** (BLS / FROST) if some federation operation needs sub-linear signature size at scale — generic M-of-N hybrid singletons cover today's demand (§11.3 #3).
 - **In-hardware symmetric derivation** where a platform offers it (§11.2).
 - **FIPS-mode RNG draws** if FedRAMP / CMMC compliance becomes a federation requirement (AV-39 secondary).
-- **Production population of the scalar-attestation surface** depends on downstream emitters: CIRISRegistry (`provenance:slsa:{level}` / `cert_validity:{authority}` emission + STH witness cosigning endpoint) and CIRISAgent (periodic `run_attestation` + bundle surfacing). The verify-side receivers exist.
+- **A scalar-attestation surface** would depend on downstream emitters: CIRISRegistry (`provenance:slsa:{level}` / `cert_validity:{authority}` emission + STH witness cosigning endpoint) and CIRISAgent (periodic `run_attestation`). Verify keeps only the dimension-name registry and the STH witness receiver.
 
 ---
 
@@ -816,7 +906,7 @@ This threat model is updated whenever:
 - A real-world incident in a CIRIS deployment surfaces a class not yet catalogued.
 - A new producer or transport surface is added.
 
-Every edit records a changelog line (the `Last updated` stamp) and passes the CODEOWNERS two-person rule.
+Every edit records a changelog line (the `Last updated` stamp, checked by the CI `threat-model-changelog` gate) and needs the code owner's review under `.github/CODEOWNERS`.
 
 **Companion documents:**
 - [`FSD/FSD-001_CIRISVERIFY_PROTOCOL.md`](../FSD/FSD-001_CIRISVERIFY_PROTOCOL.md) — protocol spec

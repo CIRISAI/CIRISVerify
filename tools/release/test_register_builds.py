@@ -177,6 +177,15 @@ class Reading(unittest.TestCase):
         self.assertIn("does not decode", said)
         self.assertIn(rb.HEAD, rb.shown(rb.HEAD))  # a row id is public and stays readable
 
+    def test_node_text_cannot_start_a_line_of_the_log(self) -> None:
+        # A runner reads `::name::` at the start of a line as a command to itself.
+        said = rb.shown("27.0.0\n::stop-commands::x\r::add-mask::y\u2028::error::z\x1b[2K")
+        self.assertNotRegex(said, r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+        self.assertEqual(len(said.splitlines()), 1)
+        self.assertEqual(rb.one_line("a\nb"), "a b")
+        nested = rb.shown({"version": "1\n::add-mask::q"})
+        self.assertEqual(len(nested.splitlines()), 1)
+
 
 class TheSet(unittest.TestCase):
     def setUp(self) -> None:

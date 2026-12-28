@@ -264,6 +264,14 @@ impl UsbWrappedMlDsa65Signer {
 
         let salt = hex::decode(&blob.salt_b64).map_err(|e| invalid(format!("salt: {e}")))?;
         let nonce = hex::decode(&blob.nonce_b64).map_err(|e| invalid(format!("nonce: {e}")))?;
+        // The file is read from removable media: a nonce of another length is
+        // refused here, before the touch, and never reaches the AEAD.
+        if nonce.len() != 12 {
+            return Err(invalid(format!(
+                "nonce is {} bytes, AES-256-GCM takes 12",
+                nonce.len()
+            )));
+        }
         let ciphertext =
             hex::decode(&blob.ciphertext_b64).map_err(|e| invalid(format!("ciphertext: {e}")))?;
 

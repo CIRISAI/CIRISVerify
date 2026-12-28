@@ -109,11 +109,15 @@ pub mod composite;
 /// glue that CIRISEdge, CIRISPersist, and CIRISLensCore would otherwise each
 /// write separately.
 ///
-/// Named `local_seed`, not `steward_seed`: "steward" in CIRIS means a
-/// bootstrap-trusted root identity (`bootstrap_stewards.json`); this
-/// loader loads a deployment's *local* signing identity.
+/// Named `local_seed`: this loader loads a deployment's *local* signing
+/// identity, not a trust anchor.
 #[cfg(all(feature = "fs", feature = "pqc-ml-dsa"))]
 pub mod local_seed;
+
+/// The Apple keychain: names, statuses, and whether a call is waiting for
+/// macOS to answer (CIRISVerify#411).
+#[cfg(feature = "fs")]
+pub mod keychain;
 
 /// Generic secure blob storage abstraction.
 pub mod storage;
@@ -173,15 +177,13 @@ pub mod keyring_storage;
 
 pub use error::KeyringError;
 
-/// Run the SP 800-90B startup health check if nothing has yet
-/// (CIRISVerify#207 item 6).
+/// Run the SP 800-90B startup health check if nothing has yet, and refuse
+/// to mint on a failed verdict (CIRISVerify#207 item 6).
 ///
-/// `ciris_crypto::random::fill` only READS the latch, and an uninitialized
-/// latch reads as healthy. The only production caller of
-/// `run_startup_health_check` is `ciris-verify-ffi` — so a direct
-/// `ciris-keyring` consumer (the documented standalone API, or a downstream
-/// service that links the keyring without the FFI) could reach a mint having
-/// never run the check, and the routing added for #207 would buy nothing.
+/// A keyring consumer that links no FFI never calls
+/// `run_startup_health_check` at start. `ciris_crypto::random::fill` runs the
+/// check on its first draw; this does the same ahead of a mint and turns the
+/// verdict into a keyring error that names the failed test.
 ///
 /// `run_startup_health_check` latches through a `OnceLock`, so calling it here
 /// is idempotent and costs one atomic load after the first mint.
@@ -190,13 +192,8 @@ pub use error::KeyringError;
 /// [`KeyringError::KeyGenerationFailed`] if the startup test fails — refusing
 /// to mint is the fail-secure answer, and the whole point of #74.
 pub(crate) fn ensure_rng_health_checked() -> Result<(), KeyringError> {
-    // An ALREADY-FAILED latch is decisive — do not re-run.
-    //
-    // `run_startup_health_check` is `get_or_init` + `store_state`, so calling
-    // it when the latch is already `Failed` re-runs the test and OVERWRITES
-    // the verdict. That would let a mint proceed off a fresh pass after the
-    // process had already latched a failure, which is exactly the latch's
-    // reason for existing: the verdict is sticky by design.
+    // The latch is what `random::fill` reads, so it is read first: a failed
+    // latch is decisive whatever the startup verdict below says.
     if ciris_crypto::rng_health::is_rng_failed() {
         return Err(KeyringError::KeyGenerationFailed {
             reason: "RNG health latch is FAILED; refusing to mint key material".to_string(),
@@ -280,6 +277,9 @@ pub use types::{
 #[cfg(feature = "fs")]
 pub use platform::{create_hardware_signer, create_software_signer};
 pub use platform::{detect_hardware_type, MaxTier, PlatformCapabilities};
+
+#[cfg(feature = "fs")]
+pub use keychain::{erase_home_keys, keychain_wait, ErasedKeys, KeychainWait};
 
 #[cfg(feature = "fs")]
 pub use storage::create_platform_storage;

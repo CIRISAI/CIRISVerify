@@ -1,6 +1,6 @@
 //! Ed25519 signature operations.
 //!
-//! Used for steward signatures and software-only deployments.
+//! Used for software-only deployments and as a `HybridSigner` classical half.
 //! Note: Most mobile hardware HSMs do NOT support Ed25519.
 
 #[allow(unused_imports)]
@@ -213,14 +213,8 @@ impl Ed25519Verifier {
 impl ClassicalVerifier for Ed25519Verifier {
     /// Verify strictly (CIRISVerify#207 item 1).
     ///
-    /// **This was permissive before 17.0.0**, and every authority gate in this
-    /// workspace reaches Ed25519 through this trait method: the M-of-N
-    /// threshold verifier and everything that inherits it, the provenance
-    /// chain walk, the license JWT gate, binary self-verification, and
-    /// `HybridVerifier`'s classical half. `verify_strict`
-    /// shipped in v10.4.0 for a *downstream's* trace floor and was called by
-    /// nothing inside this workspace — the stricter primitive existed and was
-    /// not invoked on the decisions that matter.
+    /// Every caller that reaches Ed25519 through this trait method, among
+    /// them `HybridVerifier`'s classical half, gets the strict rule.
     ///
     /// Strictness is the default here rather than a flag at ~8 call sites
     /// because a flag is something a **new** call site forgets; see

@@ -30,8 +30,13 @@
 //! The bundle in force is the one the row names: `accord_root` for an
 //! invocation ([`named_accord_root`]) and `refs.head` for a lifecycle row
 //! ([`named_head`], [`HaltRoster::find_by_head`]). A row naming another accord
-//! is refused (`other_accord`). The clock is the caller's, and the per-kind
-//! dedup of `invocation_id` and `nonce` within `valid_until` is the store's.
+//! is refused (`other_accord`). The clock is the caller's. This reader reads
+//! each row alone and compares no `invocation_id` or `nonce` with another
+//! row's: a `constitutional` row that shares one is a halt of its own, known
+//! by its row id, and a store never drops, ranks or joins halts by one (CC
+//! 4.2.1.1, rc25 5d946ed1). A second `notify` or `drill` with an id or nonce
+//! already held within `valid_until` is kept and changes nothing, which is
+//! the store's to note.
 //!
 //! Every reader answers a [`HaltReading`]: Valid, **Waiting**, or Refused. A
 //! reading Waits, and is never refused, where what it lacks is something the
@@ -455,6 +460,7 @@ pub(crate) fn invalid_token(i: &Invalid) -> String {
         Invalid::RecoveryKeyIsNotASigner => "recovery_key_is_not_a_signer".into(),
         Invalid::StatementAfterRevocation => "kid_not_of_iss:statement_after_revocation".into(),
         Invalid::RotationAfterRevocation => "kid_not_of_iss:rotation_after_revocation".into(),
+        Invalid::MachineKeyUnderPerson => "kid_not_of_iss:machine_key_under_person".into(),
         Invalid::ValidUntilNotAfterAssertedAt => "valid_until_not_after_asserted_at".into(),
         Invalid::BodyNumberUnrepresentable => "body_number_unrepresentable".into(),
         Invalid::DialHintMalformed => "dial_hint_malformed".into(),

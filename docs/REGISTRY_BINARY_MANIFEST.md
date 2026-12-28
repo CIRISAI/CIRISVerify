@@ -1,210 +1,126 @@
-# Registry Binary Manifest Implementation
+# Registry Manifest Reads (Level 1 fallback)
 
-> **Known limitation (until edition 2).** The binary manifest is plain JSON fetched over TLS with the bundled web-PKI roots. It is not signed and no certificate is pinned, so whoever controls the registry host, or can present a web-PKI certificate for it, can serve a manifest that names a replaced binary. The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this; Level 1 will verify that record instead.
+What CIRISVerify reads from the registry hosts to check its own binary and
+functions when the host gives it no build manifest of its own.
 
-## Overview
+## Where this sits
 
-CIRISVerify v0.5.2 introduces **Level 2 Binary Self-Verification** - the ability for the CIRISVerify binary to verify its own integrity against a registry-hosted manifest. This closes the "who watches the watchmen" attack vector where a compromised verifier could report false results.
+Level 1 (self-verification) is decided first from a `HostBuild`: a
+`ciris-binary-manifest/1` blob the host supplies for the module it runs, with
+the standing of that blob's signed row as the host's store reports it
+(`running_build::HostBuild`, `FullAttestationRequest.host_build`). Verify
+compares the running module with that blob; it does not read the row itself.
 
-## Required Registry Route
+Only when no `HostBuild` is given does Level 1 read the JSON routes below. These
+responses are **not signed**, and Verify checks no signature over them. They
+come over TLS with the bundled web-PKI roots and no certificate pinning, so a
+match rests on the host that served the answer and on anyone who can present a
+web-PKI certificate for it (THREAT_MODEL AV-5).
 
-### Endpoint
+The registry service that first served these routes was retired on
+2026-12-22. The same host names now reach registry nodes, which answer the two
+manifest routes from the edition-2 build rows of a version once every
+platform's row stands with its blob (`tools/release/register_builds.py`,
+`check`). Builds are registered by the "Register builds" workflow
+(`.github/workflows/register-builds.yml`), not by the release workflow.
 
-```
-GET /v1/verify/binary-manifest/{version}
-```
+## Routes the client reads
 
-### Example Request
+The default base URL is `https://api.registry.ciris-services-1.ai`, with the
+regional hosts as fallbacks (`ResilientRegistryClient`). Every route takes the
+`project` query (`ciris-verify` for Verify's own build).
 
-```
-GET https://api.registry.ciris-services-1.ai/v1/verify/binary-manifest/0.5.2
-```
+An attestation asks the default host first, and the regional hosts only where
+it does not answer OK within half a second. Within one process:
 
-### Response Format
+- A read that ends 404 is not asked again for five minutes
+  (`NOT_FOUND_MEMORY`), so a newly registered build is seen at most five
+  minutes late.
+- A host that answers 429 is left out of every read until its `Retry-After`
+  has passed (one second where the header is absent, one hour at most).
+- An OK answer is not remembered.
+
+The single-host `RegistryClient` behind the CLI's check commands remembers
+nothing and asks every time.
+
+| Route | Client method | Used for |
+|---|---|---|
+| `GET /v1/verify/binary-manifest/{version}?project={project}` | `RegistryClient::get_binary_manifest` | Level 1 fallback: this binary's hash; `ciris-verify self-check` |
+| `GET /v1/verify/function-manifest/{version}/{target}?project={project}` | `RegistryClient::get_function_manifest` | Level 1 fallback: the function table for this target; `ciris-verify function-check` |
+| `GET /v1/verify/function-manifests/{version}?project={project}` | `RegistryClient::list_function_manifest_targets` | `ciris-verify list-manifests` |
+| `GET /v1/builds/{version}?project={project}` | `RegistryClient::get_build_by_version` | Level 4 agent file manifest; `verify_tree` |
+
+### Binary manifest
 
 ```json
 {
-  "version": "0.5.2",
+  "version": "27.3.0",
   "binaries": {
-    "x86_64-unknown-linux-gnu": "sha256:abc123def456...",
-    "aarch64-unknown-linux-gnu": "sha256:789ghi012jkl...",
-    "x86_64-apple-darwin": "sha256:mno345pqr678...",
-    "aarch64-apple-darwin": "sha256:stu901vwx234...",
-    "x86_64-pc-windows-msvc": "sha256:yza567bcd890..."
+    "x86_64-unknown-linux-gnu": "sha256:7d36f92c...",
+    "android-arm64-v8a": "sha256:0eafa7ec..."
   },
-  "generated_at": "2026-02-20T12:00:00Z"
+  "generated_at": "2026-12-23T12:00:00Z"
 }
 ```
-
-### Field Descriptions
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `version` | string | Semantic version of CIRISVerify |
-| `binaries` | object | Map of Rust target triple → SHA-256 hash |
-| `generated_at` | string | ISO 8601 timestamp when manifest was generated |
+| `version` | string | Version of CIRISVerify |
+| `binaries` | object | Target name → SHA-256 of the binary |
+| `generated_at` | string | When the manifest was generated |
 
-### Target Triples
+The client looks up the name `registry::current_target()` gives: the Rust
+target triple of the build, or on Android `android-arm64-v8a`,
+`android-armeabi-v7a` or `android-x86_64`. A hash is lowercase hex, with or
+without the `sha256:` prefix; the client strips the prefix before comparing.
 
-The following targets are built in CI and need hashes:
+### Function manifest
 
-| Target | Platform | Notes |
-|--------|----------|-------|
-| `x86_64-unknown-linux-gnu` | Linux x86_64 | Primary server platform |
-| `aarch64-unknown-linux-gnu` | Linux ARM64 | Raspberry Pi, AWS Graviton |
-| `x86_64-apple-darwin` | macOS Intel | Legacy Mac support |
-| `aarch64-apple-darwin` | macOS Apple Silicon | M1/M2/M3 Macs |
-| `x86_64-pc-windows-msvc` | Windows x64 | Windows desktop |
-| `aarch64-linux-android` | Android ARM64 | Primary mobile |
-| `armv7-linux-androideabi` | Android ARMv7 | Legacy Android |
-| `x86_64-linux-android` | Android x86_64 | Emulators |
+The `FunctionManifest` shape of `security::function_integrity`: `version`,
+`target`, `binary_hash`, `binary_version`, `generated_at`, `functions` (name →
+`{name, offset, size, hash, first_bytes}`), `manifest_hash`, `metadata`, and a
+`signature` member that the client does not check. Android targets have no
+function manifest.
 
-## Hash Format
+`ciris-manifest-tool generate` writes this shape from a built binary, and
+`ciris-manifest-tool detect-target` names a binary's target.
+`ciris-manifest-tool generate-blob` writes the edition-2
+`ciris-binary-manifest/1` blob that the registered rows cite.
 
-Hashes should be lowercase hex-encoded SHA-256, optionally prefixed with `sha256:`:
+## Trust model
 
-```
-"sha256:7d36f92ca90116c184024a0f03af7cec12551c609f78de62ced5e3cffd238de3"
-```
+### What a match shows
 
-or:
+A match says the running binary's hash (and, with the function manifest, its
+mapped functions) equals what the host served. The answer is unsigned, so it
+says nothing beyond the host. The first install must come from a trusted
+channel (Google Play, the App Store, PyPI, a package repository).
 
-```
-"7d36f92ca90116c184024a0f03af7cec12551c609f78de62ced5e3cffd238de3"
-```
+### What this does not protect against
 
-Both formats are accepted by the client.
+- **A host that serves a wrong manifest**, or anyone who can present a web-PKI
+  certificate for the host: the answer is unsigned and no certificate is pinned.
+- **A host that controls both the binary distribution and the manifest.**
+- **A compromised first install.**
 
-## Data Source Options
-
-### Option 1: GitHub Release Integration (Recommended)
-
-The CIRISVerify release workflow uploads a `CHECKSUMS.txt` file as a release asset:
-
-```
-https://github.com/CIRISAI/CIRISVerify/releases/download/v0.5.2/CHECKSUMS.txt
-```
-
-Format:
-```
-7d36f92ca90116c184024a0f03af7cec12551c609f78de62ced5e3cffd238de3  libciris_verify_ffi-x86_64-unknown-linux-gnu.so
-abc123def456789...  libciris_verify_ffi-aarch64-apple-darwin.dylib
-...
-```
-
-The registry can:
-1. Fetch this file on release webhook
-2. Parse and store in database
-3. Serve via the `/v1/verify/binary-manifest/{version}` endpoint
-
-### Option 2: CI Push
-
-The release workflow can POST hashes directly to the registry:
-
-```bash
-curl -X POST https://api.registry.ciris-services-1.ai/v1/verify/binary-manifest \
-  -H "Authorization: Bearer $REGISTRY_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "version": "0.5.2",
-    "binaries": { ... },
-    "generated_at": "2026-02-20T12:00:00Z"
-  }'
-```
-
-## Trust Model
-
-### Recursive Dependency
-
-Binary self-verification has a circular trust dependency:
-
-```
-Level 2 (Self-Check) → needs manifest from → Level 3 (Registry)
-Level 3 (Registry)   → validated by       → Level 2 (This Binary)
-```
-
-### Resolution
-
-1. **Initial Provisioning**: The first install MUST come from a trusted source:
-   - Android: Google Play Store
-   - iOS: Apple App Store
-   - Python: PyPI (`pip install ciris-verify`)
-   - Linux: Official package repositories
-
-2. **Subsequent Updates**: Once a trusted binary is installed, it can verify updates against the registry manifest.
-
-3. **Trust-Root Validation**: Level 3 verifies each registry host's GenesisBundle against the accord holders baked into the binary (CC 5.3.4), so a host can withhold a trust root but cannot substitute one.
-
-### What Self-Verification Does NOT Protect Against
-
-- **Fully compromised registry**: An attacker controlling the registry could update both the binary distribution and the manifest simultaneously.
-- **A forged manifest response**: the manifest is unsigned and the TLS certificate is not pinned, so an attacker who can present a web-PKI certificate for the registry host can serve any manifest.
-- **Compromised initial provisioning**: A malicious app store listing.
-
-### Mitigations
-
-- Trusted app store provisioning
-- The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis; Level 1 will verify it instead of this manifest
-
-Level 3 does not cover this: it verifies the GenesisBundle trust root, not the binary manifest.
-
-## Error Responses
-
-### 404 Not Found
-
-Version not found or route not implemented:
-
-```json
-{
-  "error": "not_found",
-  "message": "Binary manifest not found for version 0.5.2"
-}
-```
-
-### 400 Bad Request
-
-Invalid version format:
-
-```json
-{
-  "error": "bad_request",
-  "message": "Invalid version format"
-}
-```
+Level 3 does not cover this: it verifies the GenesisBundle trust root, not these
+manifests. A `HostBuild` whose row stands is the signed path.
 
 ## Testing
 
-Once implemented, test with:
-
 ```bash
-# Run self-check against registry
 ciris-verify self-check
-
-# Or with custom registry URL
-ciris-verify self-check --registry https://api.registry.ciris-services-1.ai
+ciris-verify self-check --registry https://api.registry.ciris-services-1.ai --project ciris-verify
 ```
 
-Expected output on success:
-```
-[PASS] Binary hash matches registry manifest
-Level 2 verification PASSED. This binary is authentic.
-```
+On a match the CLI prints:
 
-Expected output when route not implemented:
 ```
-[WARN] Could not fetch binary manifest: HTTPS error: 404 Not Found
-The registry may not have implemented the binary manifest route yet.
+[PASS] Binary hash matches registry
+
+Hash matches the registry manifest for this version/platform.
+This suggests (but does not guarantee) the binary is unmodified.
 ```
 
-## Implementation Checklist
-
-- [ ] Add database table for binary manifests
-- [ ] Implement `GET /v1/verify/binary-manifest/{version}` endpoint
-- [ ] Set up GitHub release webhook OR CI push integration
-- [ ] Populate manifest for v0.5.2 release
-- [ ] Test with `ciris-verify self-check`
-
-## Questions?
-
-Contact the CIRISVerify team or open an issue at:
-https://github.com/CIRISAI/CIRISVerify/issues
+When the route answers no manifest it prints a warning, the route it asked,
+and this binary's hash for checking by hand.

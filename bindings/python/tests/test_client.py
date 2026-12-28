@@ -129,6 +129,65 @@ class TestCIRISVerify:
             CIRISVerify(binary_path=str(fake_binary))
 
 
+class TestRunAttestationRequest:
+    """What ``run_attestation_sync`` hands the library."""
+
+    @staticmethod
+    def _client_with_recording_lib():
+        import ctypes
+        import json
+
+        sent = {}
+        answer = b'{"valid": false}'
+        buf = ctypes.create_string_buffer(answer, len(answer))
+
+        class _Lib:
+            @staticmethod
+            def ciris_verify_run_attestation(handle, request, request_len, data_ref, len_ref):
+                sent["request"] = json.loads(request[:request_len])
+                data_ref._obj.value = ctypes.addressof(buf)
+                len_ref._obj.value = len(answer)
+                return 0
+
+            @staticmethod
+            def ciris_verify_free(ptr):
+                pass
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        client._lib = _Lib()
+        client._handle = None
+        client._has_run_attestation_support = True
+        return client, sent
+
+    def test_the_network_limit_is_sent_only_when_given(self):
+        client, sent = self._client_with_recording_lib()
+
+        assert client.run_attestation_sync(b"\x00" * 32) == {"valid": False}
+        assert "network_timeout_ms" not in sent["request"]
+
+        client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=3000)
+        assert sent["request"]["network_timeout_ms"] == 3000
+
+        client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=0)
+        assert sent["request"]["network_timeout_ms"] == 0
+
+    @pytest.mark.parametrize("bad", [-1, 2.5, "3000", True])
+    def test_a_network_limit_the_library_could_not_read_is_refused(self, bad):
+        client, sent = self._client_with_recording_lib()
+        with pytest.raises(ValueError, match="network_timeout_ms"):
+            client.run_attestation_sync(b"\x00" * 32, network_timeout_ms=bad)
+        assert sent == {}, "nothing reached the library"
+
+    @pytest.mark.asyncio
+    async def test_the_mock_takes_the_arguments_of_the_real_client(self):
+        mock = MockCIRISVerify()
+        result = await mock.run_attestation(b"\x00" * 32, host_build=None, network_timeout_ms=3000)
+        assert result["valid"] is True
+        assert mock.run_attestation_sync(b"\x00" * 32, host_build=None, network_timeout_ms=3000)["valid"] is True
+        with pytest.raises(ValueError, match="network_timeout_ms"):
+            mock.run_attestation_sync(b"\x00" * 32, network_timeout_ms=-1)
+
+
 class TestFindBinaryDefenses:
     """Tests for CIRISVerify#13 defensive _find_binary enhancements:
     platform-preferred suffix order + site-packages fallback. Both must
@@ -248,6 +307,74 @@ class TestFindBinaryDefenses:
         client = CIRISVerify.__new__(CIRISVerify)
         with pytest.raises(BinaryNotFoundError):
             client._find_binary(None)
+
+
+class TestLibrarySearchOrder:
+    """Which library the client loads when more than one is around."""
+
+    def test_no_search_path_is_relative_to_the_working_directory(self):
+        from ciris_verify.client import DEFAULT_BINARY_PATHS
+        from pathlib import PurePosixPath, PureWindowsPath
+
+        for system, paths in DEFAULT_BINARY_PATHS.items():
+            for p in paths:
+                absolute = (
+                    PureWindowsPath(p).is_absolute()
+                    if system == "Windows"
+                    else PurePosixPath(p).is_absolute()
+                )
+                assert absolute, f"{system}: {p} is relative to the working directory"
+
+    def test_a_library_in_the_working_directory_is_not_loaded(
+        self, tmp_path, monkeypatch
+    ):
+        import ciris_verify.client as _ciris_verify_client
+        import ciris_verify as _ciris_verify_pkg
+        import platform as _platform
+
+        # A build tree's library below the working directory, and a package
+        # directory that holds none.
+        planted = tmp_path / "cwd" / "target" / "release"
+        planted.mkdir(parents=True)
+        (planted / "libciris_verify_ffi.so").write_bytes(b"\x7fELF")
+        empty = tmp_path / "pkg"
+        empty.mkdir()
+        monkeypatch.chdir(tmp_path / "cwd")
+        monkeypatch.setattr(_ciris_verify_client, "__file__", str(empty / "client.py"))
+        monkeypatch.setattr(_ciris_verify_pkg, "__file__", str(empty / "__init__.py"))
+        monkeypatch.setattr(_platform, "system", lambda: "Linux")
+        monkeypatch.setattr(_ciris_verify_client, "DEFAULT_BINARY_PATHS", {"Linux": []})
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        with pytest.raises(BinaryNotFoundError):
+            client._find_binary(None)
+
+    def test_the_package_library_comes_before_a_system_install(
+        self, tmp_path, monkeypatch
+    ):
+        import ciris_verify.client as _ciris_verify_client
+        import ciris_verify as _ciris_verify_pkg
+        import platform as _platform
+
+        system_lib = tmp_path / "system" / "libciris_verify.so"
+        system_lib.parent.mkdir()
+        system_lib.write_bytes(b"\x7fELF")
+        pkg = tmp_path / "pkg"
+        pkg.mkdir()
+        (pkg / "libciris_verify_ffi.so").write_bytes(b"\x7fELF")
+        monkeypatch.setattr(_ciris_verify_client, "__file__", str(pkg / "client.py"))
+        monkeypatch.setattr(_ciris_verify_pkg, "__file__", str(pkg / "__init__.py"))
+        monkeypatch.setattr(_platform, "system", lambda: "Linux")
+        monkeypatch.setattr(
+            _ciris_verify_client, "DEFAULT_BINARY_PATHS", {"Linux": [str(system_lib)]}
+        )
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        assert client._find_binary(None) == pkg / "libciris_verify_ffi.so"
+
+        # With no library of its own, the system install is found.
+        (pkg / "libciris_verify_ffi.so").unlink()
+        assert client._find_binary(None) == system_lib
 
 
 class TestTreeVerifyTypes:

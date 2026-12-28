@@ -7,9 +7,10 @@ T3 and CC 4.2.6 (rc20; `recovery-commitment-input` in `manifests/signed_object_v
 
 `keys` is a set of `ceg-key` (`{1: 7, 3: -70100, -1: <1984-byte composite pub>}`), sorted
 by the bytewise order of each key's deterministic encoding, with no duplicate (CC
-2.6.1.2). A per-holder commitment has one key. The keys are the composite keys of the
-accord-halt KAT roster in `../accord_halt`. Their seeds (ML-DSA-65 xi / Ed25519) are
-`a1`/`1a` for A1, `b1`/`1b` for B1 and `c1`/`1c` for C1, each repeated 32 times.
+2.6.1.2). A per-holder commitment has one key. The keys are this generator's own
+composite keys, labelled A1, B1 and C1. Their seeds (ML-DSA-65 xi / Ed25519) are
+`a1`/`1a` for A1, `b1`/`1b` for B1 and `c1`/`1c` for C1, each repeated 32 times. They
+are not the keys of the accord-halt roster in `../accord_halt`.
 
 | id | Input | Digest |
 |---|---|---|

@@ -266,15 +266,19 @@ jobs:
       # This guard is source-level precisely so it catches it in every config.
       - name: FFI load path is passive — no loader callbacks (#197)
         run: ./scripts/check-no-loader-callbacks.sh
+      # ctypes passes a Python int as a C int unless argtypes says otherwise:
+      # a call that hands the library its handle without a declaration drops
+      # the upper half of the pointer. Source-level, so it needs no built library.
+      - name: Python binding declares argtypes for every library call
+        run: ./scripts/check-python-ffi-argtypes.sh
       # CIRISVerify#233: verify is the most-cited repo in the CC evidence layer,
       # so a rename here rots a constitutional citation in another repo. This
       # resolves every symbol in evidence/cc_impl.tsv against the tree — a moved
       # symbol fails the build instead of silently invalidating the spec-map.
       # CIRISVerify#11 follow-up: the retired EU registry hostname
-      # (NXDOMAIN) must not reappear in a live code path. v1.12.0 fixed the
-      # desktop config and missed the mobile FFI, where it fed a real DoH
-      # lookup — so the EU leg of DNS consensus failed on every iOS/Android
-      # call, silently, because a dead source degrades rather than errors.
+      # (NXDOMAIN) must not reappear in a live code path, desktop or mobile
+      # FFI; a dead host degrades rather than errors, so nothing else
+      # would show it.
       - name: No retired registry hostnames (#11)
         run: bash scripts/check-no-retired-hostnames.sh
       # CIRIS Logging Standard §5 (CIRISVerify#265): no tracing event may
@@ -292,7 +296,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CIRISAI/CIRISConstitution
-          ref: ac10449b12a71c9614a77efb0e6a625106156c71 # the tag v1.0-rc24-pre1 (the commit 23.16.0 vendors)
+          ref: 5d946ed1bb0d6eb784c1f349c2893e1dcf1d432e # the branch rc25, not a tag (the commit 27.4.0 vendors)
           path: .cc
       - name: CC registry tokens — every emitted family (matcher replay)
         env:

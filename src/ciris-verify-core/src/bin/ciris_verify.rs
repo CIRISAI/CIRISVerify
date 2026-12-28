@@ -90,7 +90,7 @@ enum Commands {
         registry: String,
     },
 
-    /// Verify this binary's integrity against registry (Level 2)
+    /// Verify this binary's integrity against registry (Level 1)
     SelfCheck {
         /// Registry API endpoint
         #[arg(long, default_value = "https://api.registry.ciris-services-1.ai")]
@@ -325,33 +325,38 @@ THE 5-POINT INSPECTION
 
   Before trusting an agent, we run a progressive verification:
 
-  Level 1: THE CAR STARTS
-     CIRISVerify binary loaded and functional.
-     If this fails, you see nothing - the binary didn't run.
-
-  Level 2: IS THIS A REAL INSPECTION STATION?
-     Before checking anything else, verify the verifier itself.
-     SHA-256 hash of THIS binary checked against registry manifest.
+  Level 1: IS THIS A REAL INSPECTION STATION?
+     Before checking anything else, verify the verifier itself: the
+     running CIRISVerify module is compared with a build manifest
+     (the SHA-256 of its file, and its functions in memory).
      "Who watches the watchmen?"
+     The manifest is the host's own where the host gives one, else the
+     registry's, which is not signed.
 
      * Linux/Android: Finds itself via /proc/self/maps
      * macOS/iOS: Iterates dyld loaded images
-     * Windows: Standard executable path
+     * Windows: The module that holds this code
 
-  Level 3: CHECK THREE DMV DATABASES
-     Query 3 independent sources (DNS US, DNS EU, HTTPS API).
-     2-of-3 must agree. If they disagree, possible attack.
-     HTTPS is authoritative; DNS provides cross-checks.
+  Level 2: IS THE EQUIPMENT GENUINE?
+     Hardware: a hardware-backed key, and device attestation
+     (Play Integrity or App Attest on mobile, a TPM on desktop).
+     A virtual machine does not pass.
+
+  Level 3: IS THE DMV'S CHARTER GENUINE?
+     The trust root: the genesis the accord holders signed is carried
+     in this binary and read against their key thumbprints, which are
+     also carried. It needs no network. The registry hosts are asked
+     what they serve; a second genesis signed by the same holders
+     (a fork) means no root is selected.
 
   Level 4: FULL VEHICLE INSPECTION
-     SHA-256 of every agent file against the build manifest.
-     Tripwire-style: any modification = forced shutdown.
-     One tampered byte = inspection failed.
+     SHA-256 of every agent file against the registry's build record
+     (not signed). One changed byte fails the inspection.
+     CIRISVerify reports the result; the agent decides what to do.
 
   Level 5: COMPLETE SERVICE HISTORY
-     Verify the cryptographic audit log from genesis.
-     Unbroken hash chain + Portal-issued signing key.
-     Full provenance of every action.
+     The agent's audit log verifies as an unbroken hash chain, and
+     the agent's signing key is active in the registry.
 
   CRITICAL: If ANY level fails, ALL higher levels are YELLOW (unverified).
   A fake inspection station could stamp everything "passed" regardless.
@@ -367,7 +372,7 @@ LIMITATIONS (NOT EXHAUSTIVE)
   - Determined adversaries with sufficient resources
 
   Partial mitigations we attempt (not guarantees):
-  - Multi-source consensus (attacker needs 2+ sources)
+  - A trust root carried in the binary (no host can replace it)
   - Encourage trusted distribution channels
   - Constant-time comparisons (implementation may have flaws)
 
@@ -376,8 +381,8 @@ LIMITATIONS (NOT EXHAUSTIVE)
 COMMANDS
 ========
 
-  ciris-verify self-check     Is this inspection station certified? (Level 2)
-  ciris-verify sources        Cross-check 3 DMV databases (Level 3)
+  ciris-verify self-check     Is this inspection station certified? (Level 1)
+  ciris-verify sources        Read the trust root and what each host serves (Level 3)
   ciris-verify agent-files    Full vehicle inspection (Level 4)
   ciris-verify audit-trail    Review complete service history (Level 5)
   ciris-verify function-check Check individual inspection equipment
@@ -391,7 +396,7 @@ DOCUMENTATION
 =============
 
   docs/HOW_IT_WORKS.md              Overview of CIRISVerify
-  docs/BINARY_SELF_VERIFICATION.md  How Level 2 works per platform
+  docs/BINARY_SELF_VERIFICATION.md  How Level 1 works per platform
   docs/THREAT_MODEL.md              Security analysis
 
 RESEARCH CONTEXT
@@ -507,7 +512,7 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
 
 async fn run_self_check(registry_url: &str, project: &str, json: bool) {
     if !json {
-        println!("\nIS THIS INSPECTION STATION CERTIFIED? (Level 2)");
+        println!("\nIS THIS INSPECTION STATION CERTIFIED? (Level 1)");
         println!("================================================\n");
         println!("Before trusting any inspection results, verify the inspector.");
         println!("We hash THIS binary and check it against the official registry.\n");
@@ -638,8 +643,10 @@ async fn run_self_check(registry_url: &str, project: &str, json: bool) {
                 println!("TRUST BOUNDARY NOTE:");
                 println!("  Binary self-verification does NOT protect against a compromised");
                 println!("  registry (an attacker could update both binary and manifest).");
-                println!("  The Level 3 multi-source cross-validation (2/3 agreement across");
-                println!("  geographically distributed sources) mitigates registry compromise.");
+                println!("  The registry's manifest is not signed. The trust root (Level 3) is");
+                println!(
+                    "  carried in this binary and does not vouch for the registry's manifest."
+                );
                 println!();
                 println!("  Initial provisioning via a trusted distribution channel is crucial:");
                 println!("  - Android: Google Play Store");
@@ -699,16 +706,17 @@ fn show_system_info() {
     println!();
 
     // Registry info
-    println!("Registry Endpoints:");
-    println!("  API: https://api.registry.ciris-services-1.ai");
-    println!("  DNS US: us.registry.ciris-services-1.ai");
-    println!("  DNS EU: eu.registry.ciris-services-1.ai");
+    println!("Trust-root hosts (asked what they serve; the root itself is in the binary):");
+    for host in VerifyConfig::default().trust_root_endpoints() {
+        println!("  {host}");
+    }
     println!();
 
     // Features
     println!("Verification Features:");
-    println!("  - Binary self-verification (Level 2)");
-    println!("  - Multi-source consensus (Level 3)");
+    println!("  - Binary self-verification (Level 1)");
+    println!("  - Hardware and device attestation (Level 2)");
+    println!("  - Trust root (Level 3)");
     println!("  - Agent file integrity (Level 4)");
     println!("  - Audit trail verification (Level 5)");
     println!("  - FFI function integrity (runtime)");
@@ -1156,8 +1164,8 @@ async fn run_attest(
         println!();
     }
 
-    // Construct a config matching CLI flags. Reuse VerifyConfig::default()'s
-    // DNS hosts + cert pin, but override project + endpoint from flags.
+    // Construct a config matching CLI flags. Reuse VerifyConfig::default()
+    // for the rest, but override project + endpoint from flags.
     let config = VerifyConfig {
         project: project.to_string(),
         https_endpoint: registry_url.to_string(),
@@ -1197,6 +1205,7 @@ async fn run_attest(
         expected_python_hash: None,
         agent_project: Some(agent_project.to_string()),
         host_build: None,
+        network_timeout_ms: None,
     };
 
     match engine.run_attestation(request).await {
@@ -1802,6 +1811,10 @@ fn run_fedcode_new(a: FedcodeNew) {
             eprintln!("❌ passwords do not match");
             std::process::exit(1);
         }
+        if pw.is_empty() {
+            eprintln!("❌ an empty password protects nothing; the key was not saved");
+            std::process::exit(1);
+        }
         if let Err(e) = save_encrypted_seed(path, &seed, &pw) {
             eprintln!("❌ save key: {e}");
             std::process::exit(1);
@@ -1946,11 +1959,20 @@ fn render_qr_svg(data: &str) -> Option<String> {
 }
 
 /// Prompt for a password (hidden), or read `CIRIS_KEY_PASSWORD` if set.
+/// A prompt that cannot be read (no terminal) ends the command: a password
+/// that was not read is not the empty password.
 fn prompt_password(prompt: &str) -> String {
     if let Ok(p) = std::env::var("CIRIS_KEY_PASSWORD") {
         return p;
     }
-    rpassword::prompt_password(prompt).unwrap_or_default()
+    match rpassword::prompt_password(prompt) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("❌ could not read the password: {e}");
+            eprintln!("   run in a terminal, or set CIRIS_KEY_PASSWORD");
+            std::process::exit(1);
+        },
+    }
 }
 
 /// Encrypted software-seed format: `b"CIRISK1"` + salt(16) + nonce(12) +

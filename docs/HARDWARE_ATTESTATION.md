@@ -15,9 +15,9 @@ Enclave OR YubiKey OR HSM", etc.). There is no single boolean
 `is_truly_hardware_attested` flag in verify — a flag would be verify
 making the policy decision, which it must not.
 
-This is the same shape as [`ProvenanceChain`](./THREAT_MODEL.md#av-8)
-verification: verify *exposes* the chain, the consumer pins which
-trust root is trusted.
+The same holds for the chain validators below: verify walks a chain to
+an anchor that the caller's trust-anchor store resolves, and the caller
+chooses the store.
 
 ## The two methods to ask about, on the trait
 
@@ -63,9 +63,42 @@ To hold a key in the Enclave, the app that starts the node has to sign it and
 give it the entitlement. That is the packaging's work and not the library's
 (CIRISVerify#145).
 
+### Keychain prompts
+
+All programs of one user share the login keychain. When a program uses a key
+that another program made, macOS asks the person at the computer first, and the
+call into the keyring returns only after the answer.
+
+- **Names.** On macOS a wrapper key's name is `ciris_blob_ecies_wrapper.<id>` or
+  `ciris_ed25519_wrapper.<id>`, with a random id that is kept beside the
+  encrypted files (`<alias>.blob_ecies_wrapper_id`,
+  `<alias>.ed25519_wrapper_id`). Each home has its own keys, and the name, which
+  every program of the user can read, does not carry the alias. A home that
+  already held encrypted files keeps the shared name they were written under.
+  Keep the id files with the encrypted files when a home is copied or moved:
+  without them the files cannot be opened.
+- **Opening** a storage reads the item's attributes and leaves the key alone.
+  Reading or writing a blob uses the key and can bring up the prompt.
+- **Sealing** needs only the public half of the key, so it never asks. The
+  keyring therefore opens each secret once before it writes it: a question comes
+  while the person is there and not at the next start, and after a refusal
+  nothing is written and the earlier file stays.
+- **Waiting.** The keyring logs a warning once a call has waited two seconds for
+  an answer.
+  `ciris_keyring::keychain_wait()`, `ciris_verify_keychain_wait` in C and
+  `keychain_wait()` in Python say, from another thread, that a call is waiting
+  and for how long. An app can then tell the person that macOS needs an answer.
+- **No answer, or a refusal, is not "no key".** A new key is made only where the
+  keychain says that there is none. On any other error the storage does not open
+  and nothing is written in its place (CIRISVerify#411).
+- **Erasing.** `ciris_keyring::erase_home_keys(dir)` removes the keys that belong
+  to one directory, by its id files. Call it before the files are deleted; what
+  the keys protect cannot be opened afterwards. A shared key stays, because other
+  homes may need it.
+
 ## The hardware-class taxonomy
 
-[`HardwareType`](../src/ciris-keyring/src/types.rs) — twelve variants,
+[`HardwareType`](../src/ciris-keyring/src/types.rs) — thirteen variants,
 ordered roughly by security tier:
 
 | Variant | What |
@@ -81,6 +114,7 @@ ordered roughly by security tier:
 | `AzureHsm` | Azure Dedicated / Managed HSM |
 | `GcpCloudHsm` | Google Cloud HSM |
 | `YubiHsm` | Yubico YubiHSM 2 |
+| `ExternalSecureElement` | User-held token over PKCS#11 (YubiKey PIV, smartcard) |
 | `SoftwareOnly` | No hardware — capped at UNLICENSED_COMMUNITY |
 
 `HardwareType::supports_professional_license()` returns `true` for
@@ -156,6 +190,30 @@ Consumer policy example: *"TPM signer accepted iff `discrete == true`
 AND `ek_cert` chains to a recognized manufacturer CA AND the quote's
 PCR digests match a known-good measurement set."*
 
+### `PlatformAttestation::ExternalSecureElement(ExternalSecureElementAttestation)`
+
+```rust
+pub struct ExternalSecureElementAttestation {
+    /// The §9.4 hardware class established (e.g. "YubiKey_5_FIPS").
+    pub hardware_class: String,
+    /// The token's leaf attestation certificate (DER); for a YubiKey
+    /// PIV key, the slot-9c attestation certificate.
+    pub attestation_cert_der: Vec<u8>,
+    /// The chain above the leaf, leaf-first, up to but excluding the
+    /// pinned root (DER each). For a YubiKey: [f9, …intermediates…].
+    pub attestation_chain_der: Vec<Vec<u8>>,
+    pub firmware: Option<String>,
+    pub serial: Option<u32>,
+    pub fips_certified: bool,
+    pub touch_always: bool,
+}
+```
+
+Maps to `HardwareType::ExternalSecureElement`. A consumer validates
+`attestation_cert_der` through `attestation_chain_der` to its pinned
+Yubico root (`verify_yubikey_piv_attestation`, below) before it relies on
+`fips_certified` / `touch_always`.
+
 ### `PlatformAttestation::Software(SoftwareAttestation)`
 
 The honest variant — no hardware evidence to verify. A consumer that
@@ -178,6 +236,7 @@ match attestation {
     }
     PlatformAttestation::Ios(i) => { /* … */ }
     PlatformAttestation::Tpm(t) => { /* … */ }
+    PlatformAttestation::ExternalSecureElement(e) => { /* … */ }
     PlatformAttestation::Software(_) => {
         // Reject if policy requires hardware.
     }
@@ -233,6 +292,11 @@ environment together):
 | YubiKey PIV | `accord_custody_attestation::verify_yubikey_piv_attestation` | attested key = holder Ed25519; FIPS + touch policy |
 
 A store miss returns `Ok(None)` — no hardware evidence, never a refusal.
+Each validator checks that every certificate above the leaf may issue
+(`trust_anchor_store::check_issuers`): `basicConstraints` with `cA = TRUE`
+on every issuer for Android, App Attest and TPM EK, and on each issuer
+that states its constraints for the YubiKey chain; a `pathLenConstraint`
+is enforced, and a `keyUsage`, where present, must have `keyCertSign`.
 No validator checks revocation. The `play_integrity` /
 `app_attest` modules are request/response types for the registry's
 attestation endpoints; their verdicts are an online third party's and are

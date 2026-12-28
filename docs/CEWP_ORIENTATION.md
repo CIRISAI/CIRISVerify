@@ -47,8 +47,9 @@ CIRISVerify#53) for the measured numbers behind the claim.
 The layer that makes "cryptographic accountability" real rather than a
 slogan:
 
-- **Hybrid sign/verify** (Ed25519 + ML-DSA-65) — every wire artifact in
-  CEWP is signed and verified here. `ciris-crypto::hybrid`.
+- **Composite sign/verify** (ML-DSA-65-Ed25519, CC 2.6.1.7) — edition-2
+  rows and objects are signed and verified with one composite signature.
+  `ciris-crypto::composite`.
 - **HardwareSigner trait family** — TPM / Android Keystore / Secure
   Enclave / SoftwareOnly. Identity rooted in cryptography, not a
   corporate database. `ciris-keyring`.
@@ -62,8 +63,9 @@ slogan:
 - **RNG health-check** — SP 800-90B startup gate, fail-secure
   (CIRISVerify#55). The entropy provenance the rest of the stack
   assumes.
-- **Document integrity** — hybrid-signed governance-doc attestation
-  (CIRISVerify#54). The substrate's own threat model is in-scope.
+- **Governance-doc integrity** — the two-person rule is `.github/CODEOWNERS`
+  and the CI `threat-model-changelog` gate. There is no doc-signing
+  primitive.
 
 ## The L0/L1/L2 tier model — how it touches this repo
 
@@ -75,7 +77,7 @@ posture is the part that lands here:
 |---|---|---|
 | **client** | strict, trust depth 0 | mobile: Android Keystore / iOS Secure Enclave; desktop: `Ed25519SoftwareSigner` |
 | **proxy = L0 server** | strict, trust depth 0 | `SoftwareSigner` w/ seed file, optional TPM (user laptop) |
-| **server = L1** | trust depth 1 | TPM-backed (`KeyringStorageSigner`) — hosted-operator production posture |
+| **server = L1** | trust depth 1 | TPM-backed (`PluginTpmSigner`, through the runtime-loaded TPM plugin) — hosted-operator production posture |
 | (future) L2+ | trust depth 2+ | as L1 |
 
 The **authentication ≠ trust** invariant (CIRISVerify#28 / `MISSION.md`

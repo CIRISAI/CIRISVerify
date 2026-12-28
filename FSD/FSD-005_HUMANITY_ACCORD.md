@@ -82,10 +82,13 @@ The Accord is **not** a service trust root. It is the canonical **entrenched
 `family`** instance under CIRIS Constitution §9.1 / CEG §5.6.8.9:
 
 - `family_key_id: "humanity-accord"`, `family_name: "HUMANITY_ACCORD"`.
-- `consensus_protocol: "quorum:2/3"`, `consensus_protocol_entrenched: true` — the
-  entrenched flag may never be *lifted* by a later supersede (a roster change can
+- `consensus_protocol: "quorum:2/3"`, `consensus_protocol_entrenched: true` — CC's
+  family terms: the entrenched flag may never be *lifted* (a roster change can
   grow/shrink/rotate members but cannot weaken the family below strict majority or
-  drop entrenchment).
+  drop entrenchment). The edition-2 genesis charter Verify reads carries no
+  `consensus_protocol` member; Verify's reader fixes the count in code (a strict
+  majority, and at least two voices where two or more holders are seated:
+  `edition2::meets_root_count`), so no bundle can weaken it.
 - **Structural invisibility:** holder key_ids are name-free (`A1`/`B1`/`C1` …),
   decoupling the cryptographic roster from the humans' identities.
 
@@ -123,7 +126,8 @@ The baked genesis is read on the device with no network (no-TOFU: a host can ser
 the same statements, never a substitute; a second genesis by the same holders is a
 fork and selects no root). A first bundle counts only where every holder it seats
 signed it; a later bundle counts at a strict majority of the holders the bundle in
-force seats (`edition2::strict_majority`), never a constant.
+force seats (`edition2::strict_majority`), never a constant, and at least two voices
+where two or more holders are seated (`edition2::meets_root_count`).
 
 The 2026-06 ceremony's earlier-form genesis (a bound-pair JSON object read by
 `accord_genesis`, with `threshold` and `jcs`) was removed in 24.0.0.
@@ -171,21 +175,24 @@ the CC 4.2.1.1 rule, which the edition-2 reader applies:
 A one-holder halt is an **agent pause** that **lapses `halt_fuse_secs` (24 h)
 after each node receives it** unless a majority `lifecycle:confirmed` names it;
 a majority `lifecycle:active` ends any halt. The node-side rules are
-`accord_halt_latch::HaltLatch::apply_forward` (model `formal/accord_halt/AccordHaltFuse.tla`). The vocabulary is deliberately closed:
+`accord_halt_latch::HaltLatch::apply_forward` (CC's halt models are
+`formal/accord_halt/AccordHaltRow.tla` and `AccordHaltReach.tla` in
+CIRISConstitution). The vocabulary is deliberately closed:
 
-| Kind | Wire | Meaning |
+| Kind | Family | Meaning |
 |------------------|------|---------|
-| `Constitutional` | `accord:invoke` | the halt — `EmergencyShutdown CONSTITUTIONAL` |
-| `Notify` | `accord:invoke` | a non-halting holder notification |
-| `Drill` | `accord:invoke` | a rehearsal, non-binding |
-| `LifecycleConfirmed` | `lifecycle:confirmed` | the majority confirmation that keeps a one-holder halt past its fuse |
-| `LifecycleActive` | `lifecycle:active` | the *only* sanctioned resumption after a constitutional halt |
+| `constitutional` | `accord:invoke:constitutional:{halt_id}` | the halt — `EmergencyShutdown CONSTITUTIONAL` |
+| `notify` | `accord:invoke:notify:{notify_id}` | a non-halting holder notification |
+| `drill` | `accord:invoke:drill:{drill_id}` | a rehearsal, non-binding |
+| `lifecycle:confirmed` | `accord:lifecycle:{kind}`, kind `confirmed` | the majority confirmation that keeps a one-holder halt past its fuse |
+| `lifecycle:active` | `accord:lifecycle:{kind}`, kind `active` | the *only* sanctioned resumption after a constitutional halt |
 
-The `accord:invoke` preimage is normatively closed to `{Constitutional, Notify,
-Drill}` (CC §4.2.1.1); the lifecycle kinds are therefore **wire- and
-scope-isolated** — it signs a *distinct* canonical-bytes domain
-(`LIFECYCLE_DOMAIN_PREFIX = "ciris.accord_lifecycle.v1\n"`), so no signature ever
-crosses the invoke↔lifecycle boundary even with identical id/nonce/payload.
+`accord:invoke` is normatively closed to `{constitutional, notify, drill}`
+(CC §4.2.1.1); the lifecycle kinds are **wire- and scope-isolated** by family:
+every statement is a composite signature over its own row, and the row's family
+(`accord:invoke:…` or `accord:lifecycle:{kind}`) is part of what is signed, so no signature ever crosses the
+invoke↔lifecycle boundary even with identical id/nonce/payload. A lifecycle row
+names the halt's row in `refs.target`.
 
 ### 4.4 Portable high-secure custody (optional)
 
@@ -227,8 +234,10 @@ computing one ML-DSA signature. Call it **"M-of-N quorum custody,"** never
 single-point-of-compromise in the family's declared quorum (invocation thresholds are
 per kind, §4.3). Genesis is `2/3`; the family is growable (the threshold is
 `strict_majority` of the member count) and
-rosters change through an entrenchment-preserving `supersedes` authorized by the
-**prior** roster's quorum.
+rosters change through a later genesis bundle that names its predecessor in
+`prev`, counted at a strict majority of the live holders the **prior** bundle
+seats, and at least two voices where it seats two or more
+(`edition2::meets_root_count`).
 
 ## 6. Honest boundaries
 
@@ -241,9 +250,10 @@ Stated plainly so no consumer or reader over-claims:
    on a verified one-holder `constitutional` invocation is the CIRISServer /
    agent enforcement layer (`PROHIBITED_CAPABILITIES`; open gaps tracked as
    CIRISServer#737 and CIRISAgent#1231). This FSD does not claim end-to-end actuation.
-3. **Recovery under decimation runs on the live quorum.** Firing never needs a
-   quorum (one holder halts). Roster changes and recovery are taken over the live
-   set (FSD-004; on edition 2, later genesis bundles read by `edition2::genesis`); the authoritative server-side recompute is
+3. **Recovery under decimation.** Firing never needs a quorum (one holder
+   halts). A roster change counts at a strict majority of the standing roster; a
+   recovery counts under the holder's committed recovery key alone (FSD-004; on
+   edition 2, later genesis bundles read by `edition2::genesis`); the authoritative server-side recompute is
    CIRISServer's.
 4. **The hardware-class taxonomy and Yubico encodings are pinned to observed
    reality** (validated on fw 5.7.4) but a vendor PKI change is a deliberate
@@ -262,7 +272,7 @@ Each public claim maps to a checkable artifact, so "prove it" gets specifics:
 | Each holder key's Ed25519 half is the holder's hardware key | `trust_root::tests::each_holder_key_ends_in_its_hardware_key` |
 | Verification is **offline / peer-free** | `trust_root::BAKED_GENESIS` is `include_bytes!`-baked and pinned by SHA-256; `validation::tests::the_baked_genesis_is_the_root_with_no_host` |
 | Custody chains to genuine FIPS hardware | `verify_yubikey_piv_attestation` (9c→f9→pinned Yubico root) + the `examples/validate_yubikey_attestation` real-key run |
-| The roster is **named humans on real tokens** | `accord_ceremony_artifacts/`: 6 holder records + 6 custody attestations + the 2-of-3-cosigned genesis |
+| The roster is **named humans on real tokens** | `accord_ceremony_artifacts/`: 6 holder records + 6 custody attestations, their YubiKey chains machine-checked by `tests/accord_ceremony_custody.rs`; the directory's `humanity_accord_genesis.json` is the 2026-06 earlier-form genesis, kept as the record of that ceremony and read by nothing (the live genesis is `trust_root::BAKED_GENESIS`, §4.1) |
 | One holder can pause; no single holder can keep agents paused, confirm, or resume | `edition2::accord_halt` (one statement fires; `verify_lifecycle_row` counts `⌊n/2⌋+1`) + `accord_halt_latch::HaltLatch` (the fuse); `tests/accord_halt_vectors_v2.rs`, `accord_halt_latch::tests::*` |
 | A forged halt does not fire | the halt reader takes keys only from the roster of the bundle in force, never from the statement; `tests/accord_halt_vectors_v2.rs` refusal cases |
 
@@ -310,7 +320,7 @@ defeats).
 ## 10. Relationship to other documents
 
 - **FSD-001** — the CIRISVerify protocol this rides on.
-- **FSD-003** — federation identity codes (the `accord_holder` identity type, §9.3).
+- **FSD-003** — federation identity codes.
 - **FSD-004** — live-quorum roster operation & recovery under decimation; the
   extension of §6.3 here.
 - **CLAUDE.md** — current implementation status, module map, family-vs-community

@@ -2,15 +2,15 @@
 //!
 //! This module implements the complete verification flow:
 //! 1. Binary integrity check
-//! 2. Multi-source validation
-//! 3. License verification (JWT + dual signature)
+//! 2. Trust-root validation (CC 5.3.4)
+//! 3. Licence gate (community until licensure rows are evaluated)
 //! 4. Hardware tier restriction
 //! 5. Response attestation
 //!
 //! ## Security Properties
 //!
 //! - Fail-secure: All errors degrade to MORE restrictive modes
-//! - Multi-source: Requires 2-of-3 source agreement
+//! - Trust root: a verified GenesisBundle must be selected; equivocating hosts select none
 //! - Hardware-bound: Responses signed by hardware-protected keys
 //! - Mandatory disclosure: Cannot be suppressed or modified
 
@@ -246,7 +246,7 @@ impl LicenseEngine {
             // Continue with verification but will be capped at COMMUNITY
         }
 
-        // 2. Multi-source validation
+        // 2. Trust-root validation
         info!("Starting trust-root validation (CC 5.3.4)...");
         let validation = self.trust_root_validator.validate_trust_root().await;
 
@@ -261,12 +261,12 @@ impl LicenseEngine {
         // Handle validation status
         match validation.status {
             ValidationStatus::SourcesDisagree => {
-                error!("SECURITY ALERT: trust-root hosts equivocate");
+                error!("SECURITY ALERT: a fork of the genesis was found");
                 return Ok(self
                     .build_error_response(
                         LicenseStatus::ErrorSourcesDisagree,
-                        "SECURITY ALERT: Trust-root hosts serve two different verified \
-                     bundles at the same version (equivocation). Trusting neither.",
+                        "SECURITY ALERT: A second genesis signed by the same accord \
+                     holders was found (a fork). No trust root is selected.",
                         &request,
                     )
                     .await);
@@ -717,10 +717,11 @@ impl LicenseEngine {
 
     /// Verify agent integrity against the registry.
     ///
-    /// Checks that the agent_hash is registered and active, and that the
-    /// template_hash matches what the registry has on file.
+    /// Checks the request's template_hash against the licence's, and looks
+    /// the agent_hash up in the registry.
     ///
-    /// Fail-secure: unverified → UnlicensedCommunity
+    /// The registry lookup is advisory: a hash the registry does not hold,
+    /// or an unreachable registry, still returns `Ok(())`.
     async fn verify_agent_integrity(
         &self,
         request: &LicenseStatusRequest,
@@ -903,9 +904,9 @@ impl LicenseEngine {
 
     /// The licence gate.
     ///
-    /// **Community until the licensure path lands.** A licence is no longer a
-    /// JWT checked against a steward key: the steward key is retired (it has no
-    /// standing) and nothing issues those JWTs. Under the CC ruling of
+    /// **Community until the licensure path lands.** A licence is not a JWT
+    /// checked against a steward key: there is no steward key and nothing
+    /// issues those JWTs. Under the CC ruling of
     /// 2026-10-28 a licence is a cosigned `licensure:{authority}:v1` row about
     /// the deployment's key, honoured when its authority is in the reader's
     /// trust set. Until verify evaluates those rows, no deployment is licensed,
@@ -1361,8 +1362,9 @@ impl LicenseEngine {
 /// We are 100% open source - nothing should be fully stopped, just degraded
 /// to the lowest tier (COMMUNITY).
 ///
-/// Binary self-hash verification is skipped until the hash embedding
-/// pipeline is implemented (requires two-pass build).
+/// This check hashes nothing; the binary's hash is compared with the
+/// registry's manifest in `verify_binary_integrity_from_registry`. A debug
+/// build returns `true` without running either check.
 fn verify_binary_integrity() -> bool {
     // In debug builds, skip all checks to allow development
     #[cfg(debug_assertions)]
@@ -1467,9 +1469,9 @@ mod tests {
     }
 
     /// A fresh, professional, never-expiring licence sitting in the cache,
-    /// under a verified trust root, still yields no licence: the steward key
-    /// it would have been checked against is retired, and the licensure-row
-    /// gate is not implemented yet. Fail-secure: community.
+    /// under a verified trust root, still yields no licence: there is no
+    /// steward key to check it against, and the licensure-row gate is not
+    /// implemented yet. Fail-secure: community.
     #[tokio::test]
     async fn a_cached_licence_is_never_honoured_until_the_licensure_gate_exists() {
         use crate::https::TrustRootAnswer;

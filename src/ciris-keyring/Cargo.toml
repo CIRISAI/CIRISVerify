@@ -154,9 +154,6 @@ security-framework-sys = "2.9"
 core-foundation = "0.9"
 core-foundation-sys = "0.8"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "3.0", features = ["rt-tokio-crypto-rust"] }
-
 [target.'cfg(target_os = "windows")'.dependencies]
 # `winbase`: MoveFileExW with MOVEFILE_WRITE_THROUGH for the durable store
 # (FSD-009 §5.2).

@@ -2,13 +2,15 @@
 
 **Status:** Normative. Tracks CIRIS Constitution **1.0-rc19, CC 4.2.6** (`live-quorum`, entrenched),
 with CC 4.2.1 (invocation, halt fuse, resumption), CC 2.7.4 (a count is over the members at the head
-its row names) and CC 3.2 T3 (the recovery-key commitment). On edition 2 (verify 23.3.3) the rules
-are read by `ciris_verify_core::edition2::genesis` (roster changes and holder recovery as later
-genesis bundles; `edition2::recovery::recovery_commitment`), `edition2::accord_halt` (invocation and
-lifecycle rows) and `accord_halt_latch` (the halt latch, `HaltLatch::apply_forward`). The
-earlier-form modules this FSD first specified (`accord_live_quorum`, `humanity_accord`, the
-`accord_genesis` roster-change producers) were removed in 23.3.3, and the rest of `accord_genesis`
-with `threshold` and `jcs` in 24.0.0; §4.6 and §7 describe their shapes as history. Server-side authoritative recompute is CIRISServer's.
+its row names) and CC 3.2 T3 (the recovery-key commitment). Verify reads the rules on edition 2,
+following CC through rc24: `ciris_verify_core::edition2::genesis` reads roster changes and holder
+recovery as later genesis bundles (`edition2::recovery::recovery_commitment` for the commitment),
+`edition2::root_fold` and `genesis::in_force` decide which bundles a reader acts on where a lineage
+has more than one tip, `edition2::accord_halt` reads invocation and lifecycle rows, and
+`accord_halt_latch` is the halt latch (`HaltLatch::apply_forward`). The earlier-form modules this
+FSD first specified (`accord_live_quorum`, `humanity_accord`, the `accord_genesis` roster-change
+producers) were removed in 23.3.3, and the rest of `accord_genesis` with `threshold` and `jcs` in
+24.0.0. Server-side authoritative recompute is CIRISServer's.
 
 **Builds on:** FSD-001 (protocol), FSD-005 (the accord), and the edition-2 genesis lineage
 (`ciris_verify_core::edition2::genesis`; the baked genesis is `ciris_verify_core::trust_root`).
@@ -18,10 +20,10 @@ with `threshold` and `jcs` in 24.0.0; §4.6 and §7 describe their shapes as his
 | Action | Who | Mechanism |
 |---|---|---|
 | **Halt** (`constitutional`) | **one** holder | a self-contained, pre-signable invocation row; pauses agents on receipt. No proposal, window, vote, decision object or server-issued nonce |
-| **Confirm a halt** (`lifecycle:confirmed`) | strict majority of the standing roster | names the halt (`confirms_halt_id`); a lone halt not confirmed lapses `halt_fuse_secs` after this node's receipt (default 86 400) |
-| **Resume** (`lifecycle:active`) | strict majority of the standing roster | names the halt it ends (`resumes_halt_id`); ends any halt, confirmed or not |
-| **Roster change** (add / remove / swap) | strict majority of the **standing roster** in yes-votes, `2·yes > N_standing` | `accord_proposal` → `accord_participation` (proof-of-life + vote) within `W` → `accord_decision`, with a proposer-minted nonce. Absence neither blocks nor helps |
-| **Holder recovery** | the holder alone, under their pre-committed recovery key | a new roster version changing only that holder's seat (its signing key), carried by a recovery statement naming the next recovery commitment; no quorum |
+| **Confirm a halt** (`lifecycle:confirmed`) | strict majority of the standing roster | names the halt's row in `refs.target`; a lone halt not confirmed lapses `halt_fuse_secs` after this node's receipt (default 86 400) |
+| **Resume** (`lifecycle:active`) | strict majority of the standing roster | names the halt it ends in `refs.target`; ends any halt, confirmed or not |
+| **Roster change** (add / remove / swap) | strict majority of the **standing roster** in yes-votes, `2·yes > N_standing` | a later `ceg-genesis-bundle/2` naming its predecessor in `refs.prev`; each holder's statement over it is that holder's vote, and at least two voices are needed where two or more holders are seated. Absence neither blocks nor helps |
+| **Holder recovery** | the holder alone, under their pre-committed recovery key | a later genesis bundle with one statement, under the recovery key, changing only that holder's seat (its signing key and its next recovery commitment); no quorum |
 
 The fuse counts from receipt, never from the signed `asserted_at`, so a pre-signed halt is not dead
 on arrival and a future-dated one cannot pause agents indefinitely. On edition 2 an invocation is
@@ -48,7 +50,7 @@ CIRISVerify#302) replaces all of that:
   `ciris.accord_restore.v1` are retired and MUST NOT be reused. `verify_recovery_supersede` was the
   H7 steward restore and is removed.
 - **Pre-committed recovery keys** (new). A holder who lost signing-key material rotates their own
-  seat under a recovery key committed in the charter (§4.6, `verify_holder_recovery`).
+  seat under a recovery key committed in the charter (§4.6).
 - **No minimum roster size.** CC 4.2.6 states none: a roster change may leave one member, and a
   shrunken roster freezes but can still fire. The verify-side `N_min = 2` (H5) and
   `LiveQuorumError::RosterTooSmall` are removed.
@@ -138,6 +140,13 @@ Every roster change is a **proposal** that opens a bounded **participation windo
 Absence is not a veto and not a yes: a holder who does not respond casts no vote and
 **stays in the denominator**. The change carries or stalls on the yes-votes alone.
 
+**What Verify reads.** On edition 2 the change is a later genesis bundle, and the holders'
+statements over it are the yes-votes. `edition2::genesis` counts them at a strict majority of the
+predecessor's live holders, each under the key the predecessor seats for it, with at least two
+voices where the predecessor seats two or more (`edition2::meets_root_count`), plus each holder the
+bundle adds or re-commits. Verify reads no proposal, participation or decision object and applies
+no window: what arrives within `W` is the collecting node's to decide.
+
 ### 4.2 Proof-of-life records a vote — it is not a veto
 
 A holder participates by signing a fresh **proof-of-life** over the proposal's
@@ -155,7 +164,7 @@ from manufacturing a phantom participant.
 |---|---|---|
 | **Halt** (`constitutional`) | **1** holder, no window | missed fire is terminal, false fire recoverable |
 | **Confirm / resume** (`lifecycle:confirmed` / `lifecycle:active`) | strict majority of the standing roster | the quorum sits on the recoverable act |
-| **Roster change** (the `supersedes`) | **`2·yes > N_standing`** within `W` | seizure needs ⌊N/2⌋ + 1 coerced holders; censorship buys nothing |
+| **Roster change** (a later bundle) | **`2·yes > N_standing`** within `W` | seizure needs ⌊N/2⌋ + 1 coerced holders; censorship buys nothing |
 | **Holder recovery** | the holder's recovery key alone | a roster change by that holder about themselves (§4.6) |
 
 Under a majority of the *live* set, one coerced holder plus censorship of every honest
@@ -167,9 +176,10 @@ majority as a removal (CC 4.2.6, "No second roster").
 
 A holder named for removal keeps full fire authority until the removal's `W` has
 closed and the decision is recorded; until then a valid `accord:invoke` row from them
-fires. Verify enforces this by construction: a halt verifies against the roster the
-consumer has pinned, and `verify_membership_change_by_live_quorum` only reports a
-verdict — the caller pins the new roster once the decision is recorded. Nothing
+fires. On edition 2 an invocation is read against the roster of the bundle in force the
+caller supplies (`edition2::accord_halt::HaltRoster`, from that bundle's placement), and a
+statement under a key that roster does not hold waits rather than being refused. A
+reader's roster moves only when it holds the later bundle and acts on it. Nothing
 requires the removed member to vote or to be in `L`.
 
 ### 4.5 Return and reinstatement (Enoch Arden)
@@ -180,95 +190,42 @@ stand; the returnee simply rejoins.
 
 ### 4.6 Pre-committed recovery keys
 
-Every holder carries a **recovery key**, committed in the accord's charter at seating
-as `recovery_commitments` (`{holder_key_id: commitment}`), held offline and apart from
-the signing key. The commitment is the CC 3.2 T3 form over a one-element array:
-`lowercase_hex(SHA-256(JCS([{key_id, pubkey_ed25519_base64, pubkey_ml_dsa_65_base64}])))`,
-binding key material, never a name. It states no end, and neither the recovery key's
-record nor a holder's key record carries `valid_until`.
+Every holder carries a **recovery key**, committed in the accord's charter as
+`recovery_commitments` (one entry per holder, by identity reference), held offline and apart from
+the signing key. The commitment is the CC 3.2 T3 form over a set of one composite key:
+`[-16, SHA-256(CDE(["CEG-recovery/2", keys]))]` (`edition2::recovery::recovery_commitment`),
+binding key material, never a name. It states no end.
 
-A **recovery** is a new version of the accord's roster record, **signed under the
-recovery key alone**, changing **only** the rotating holder's own seat: the signing key
-it names. The holder's **next** recovery commitment rides in the recovery statement that
-carries the version (pre-rotation). The charter is not re-scrubbed. The commitment **in force** for
-a holder is the one named by the latest recovery version that seated their current key,
-else their charter entry. A recovery version that changes anything else — another seat,
-the threshold, the charter — concludes nothing, and so does one whose recovery key does
-not hash to the commitment in force.
+A **recovery** is a later genesis bundle with **one statement, under the recovery key alone**,
+changing **only** the rotating holder's own seat: its signing key and its next recovery commitment
+(pre-rotation). Its `iss` is the holder and its `kid` the recovery key, resolved through the
+recovery key's `key:record` named in `refs.also.cites` beside the holder's new record. The bundle
+names its predecessor in `refs.prev`; a recovery carries no `further_prev`.
 
-**The link is `persist_row_hash`** (CC 3.2 T6, annex 8.11 in rc20). A roster version is
-CIRISPersist's `Family` record (`accord_live_quorum::FamilyRecord`), and every version
-names its predecessor by `prev_head_digest` = the predecessor's **`persist_row_hash`**,
-empty (absent) at genesis. `persist_row_hash` is persist's row identity, enforced at every
-persist door (`accord_roster_change_unbound`, `accord_recovery_statement_unbound`):
-lowercase-hex SHA-256 over the stored record's serde value without `persist_row_hash` and
-`consent_role`, every instant truncated to microseconds, written in persist's Python
-`json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True)` form. It is **not** the
-SHA-256 of the record's JCS bytes: the two differ on any non-ASCII character, on key order above U+FFFF and on
-sub-microsecond instants. `roster_version_digest` returns it, and an `accord_proposal`'s
-`prior_family_digest` is the standing head's.
+The rules `edition2::genesis` applies:
 
-The change that carries a version is persist's shape, and its signers sign its JCS bytes (the
-earlier form; verify holds no builder, verifier or hash of these shapes):
-
-- a **roster change** (`accord_genesis::build_membership_change` /
-  `verify_membership_change`) is `{kind: "ciris.accord_roster_change.v1", family_key_id,
-  prior_persist_row_hash, next_persist_row_hash, changes: [{remove, add: [{key_id,
-  role}], decision}]}`, each change naming the digest of the authorized decision whose
-  `payload_sha256` is the change's `seat_change_digest`; the offered version keeps every
-  member but the seats, the `charter_digest` it names and the head link; a strict majority
-  of the standing roster cosigns;
-- a **recovery** (`accord_live_quorum::build_holder_recovery` / `verify_holder_recovery`)
-  is the statement `{kind: "ciris.accord_recovery.v1", family_key_id,
-  prior_persist_row_hash, next_persist_row_hash, old_holder_key_id, new_holder_key_id,
-  recovery_key_id, next_recovery_commitment}`, signed by the recovery key alone over
-  persist's `ceg_produce_canonicalize(statement)`, which is verify's `jcs::canonicalize`;
-  the offered version swaps the old seat for `{new key, joined_at, the seat's role}`.
-
-`prior_persist_row_hash` and the offered `prev_head_digest` are the standing version's
-`persist_row_hash`, `next_persist_row_hash` the offered version's. CIRISPersist's vector
-`tests/vectors/accord_lineage/accord_lineage_v1.json` (persist commit `e943482e`) pins the hash,
-both envelopes and their bytes. Four rulings on CC 4.2.6 apply:
-
-- **(a) The commitment in force is found by walking the lineage.** A later roster version
-  need not repeat a seat's `recovery_commitment`. Where the holder's current key was seated
-  by a recovery, the charter entry is the commitment that recovery *spent*, so falling back
-  to it would be wrong. `recovery_commitment_in_force(charter, lineage, holder_key_id)`
-  takes the stored roster versions oldest first (genesis to standing head), each with the
-  change envelope that admitted it, and checks every link: each version's
-  `prev_head_digest` is its predecessor's `persist_row_hash`, its envelope's
-  `prior_persist_row_hash` / `next_persist_row_hash` bind the same pair, and each stored
-  `persist_row_hash` recomputes. Per CC 4.2.6 (rc20) the commitment in force is the one
-  named by the **latest** row, in link order (never by instants), that names a commitment
-  for the holder: a recovery version (its statement's `next_recovery_commitment` for the
-  key it seats) or a charter version (the genesis version, or one naming a
-  `charter_digest` other than its predecessor's; its `recovery_commitments` entry). A
-  commitment a recovery has spent never comes back into force: a charter entry equal to
-  one spent earlier concludes nothing and the latest unspent commitment stands. The
-  single-charter form reads `charter` as the genesis charter;
-  `recovery_commitment_in_force_with_charters(charters, lineage, holder_key_id)` (and
-  `verify_holder_recovery_with_charters`) takes the stored charter rows, identifies each by
-  its recomputed `persist_row_hash`, reads each charter version's row in link order (its
-  entries are the row's `attestation_envelope.recovery_commitments`, as persist stores
-  them; `accord_lineage_v2.json` pins the shape), and fails closed with `CharterMissing`
-  when a named row is absent. An incomplete lineage
-  (empty, not starting at genesis, a missing or wrong link, a version without its
-  envelope) fails closed with `LineageIncomplete`; it never falls back to an earlier row
-  across the gap. `verify_holder_recovery` resolves the commitment itself, so a caller
-  cannot pass the spent one, and refuses a recovery key whose id or commitment a recovery
-  in the lineage already spent, and a next commitment already spent.
-- **(b) No minimum roster size**, on recoveries and on ordinary roster changes (above).
-- **(c) A recovery whose next commitment equals the commitment it spends concludes
-  nothing** (`RecoveryReusesCommitment`).
-- **(d) A recovery naming the signing key already seated concludes nothing**
-  (`RecoveryReusesSigningKey`), whether built (`build_holder_recovery`) or presented.
-
-As at persist's door, a recovery key that already rotated a seat in the lineage is spent
-(`RecoveryKeySpent`). Persist also bounds a recovery's commitment to the charter in force
-when it was made (a version naming a new charter commits every seat afresh); verify's walk
-does not, and reads the recovery's commitment until the key is reseated.
-
-A recovery version that changes anything else concludes nothing, as above.
+- **The commitment in force** is the predecessor's `recovery_commitments` entry for the holder,
+  compared with the commitment over the recovery key in constant time. A mismatch concludes nothing
+  (`recovery_commitment_mismatch`).
+- **Spent commitments and retired keys never return.** The lineage accumulates every commitment a
+  counted recovery used (`GenesisPlacement.spent_commitments`) and every key a holder left or a
+  recovery spent (`retired_holder_keys`). A bundle naming a spent commitment concludes nothing
+  (`recovery_commitment_spent`); a bundle seating a retired key for its holder is malformed
+  (`holder_key_retired`).
+- **A recovery changes one seat.** A recovery that changes more than its holder's key-record
+  citation and recovery commitment, or carries `further_prev`, is malformed
+  (`recovery_changes_other_seat`), as is one that seats a key
+  any commitment of the lineage commits to (`recovery_key_is_signing_key`) or the signing key
+  already seated (`recovery_reuses_signing_key`).
+- **A recovery behind the head concludes nothing.** A recovery whose `prev` is behind a held valid
+  bundle its holder signed is `recovery_behind_head`; two recoveries of one seat, neither in the
+  other's past, are contested and the seat stays as it was (`edition2::root_fold`).
+- **A recovery key signs no row.** A key a bundle on the reader's line commits to, with its record
+  filed under the committing holder, is refused as a signer of any row
+  (`recovery_key_is_not_a_signer`); its own `key:record` is admitted as its proof of possession.
+- **Every bundle** refuses a commitment shared by two holders (`recovery_commitment_shared`) and one
+  that commits to a seated signing key (`recovery_commitment_is_holder_key`).
+- **No minimum roster size**, on recoveries and on ordinary roster changes (above).
 
 When more than half the holders are lost the roster freezes: each survivor can still
 fire, but no majority remains to confirm, so every halt is a lone one that lapses at its
@@ -363,50 +320,45 @@ it is a pre-signable row carried in by the same channel.
 
 ## 6. Protocol — CEG objects
 
-All hybrid-signed (Ed25519 + ML-DSA-65, bound). None exists on the fire path.
+The objects Verify reads, each a composite (ML-DSA-65-Ed25519, CC 2.6.1.7) statement:
 
-- **`accord_proposal`** — `{ family_key_id, action: roster_change, nonce,
-  window_until, prior_family_digest, payload_sha256 }`, line-format preimage under
-  `ciris.accord_proposal.v1`. `payload_sha256` is the `seat_change_digest` of the
-  proposed seat change; `prior_family_digest` the standing head's `persist_row_hash`.
-  The nonce is proposer-minted.
-- **`accord_participation`** — `{ family_key_id, proposal_digest, member_id,
-  proof_of_life: true, vote: <yes|no|abstain>, window_until, signed_at, signature }`
-  under `ciris.accord_participation.v1`. Entering `L` and voting are the same act.
-- **`accord_decision`** — the proposal, the participations collected in `W`, the tally
-  and whether it carried. No steward attestation.
-- **Roster change envelope** — `ciris.accord_roster_change.v1` (§4.6), cosigned over its
-  JCS bytes by a strict majority of the standing roster; it carries the new roster version.
-- **Recovery statement** — `ciris.accord_recovery.v1` (§4.6), signed over its JCS bytes by
-  the holder's recovery key alone; it carries a roster version with one seat rotated. Both
-  carry roster versions; neither is a fourth object.
+- **Genesis bundle** — `ceg-genesis-bundle/2` (CC 2.6.1.11): the roster, the charter with each
+  holder's recovery commitment, and the rows it names. A later bundle is a roster change, counted
+  over its predecessor's holders, or a recovery, one statement under the recovery key (§4.6).
+- **Invocation row** — `accord:invoke:{constitutional,notify,drill}:…`, one holder's statement.
+  No roster rule gates it.
+- **Lifecycle row** — `accord:lifecycle:{kind}` (`confirmed`, `active`), counted at a strict
+  majority of the roster of the bundle its `refs.head` names, naming the halt in `refs.target`.
+
+The rc19 design also names a proposal, a participation (proof-of-life + vote) and a decision
+object around a roster change. Verify reads none of them; on edition 2 a holder's vote is its
+statement over the later bundle.
 
 ## 7. Verification logic
 
-All **fail-closed**. As of verify 23.3.3:
+All **fail-closed**:
 
 1. `edition2::genesis::read_genesis_bundles` — a roster change or a holder recovery is a later
-   genesis bundle: counted at a strict majority of the standing roster plus each added or
-   re-committed holder, or, for a recovery, one statement under the recovery key whose
-   `edition2::recovery::recovery_commitment` equals the predecessor's commitment in force
-   (constant time); spent commitments and retired keys never return. No minimum roster size.
-2. `edition2::accord_halt::verify_invocation_row` — a `constitutional` / `notify` / `drill` row is
+   genesis bundle: counted at a strict majority of each named predecessor's live holders (at least
+   two voices where two or more are seated) plus each added or re-committed holder, or, for a
+   recovery, one statement under the recovery key whose `edition2::recovery::recovery_commitment`
+   equals the predecessor's commitment in force (constant time); spent commitments and retired keys
+   never return. No minimum roster size. A later bundle may join tips (`refs.further_prev`), counted
+   over each predecessor it names.
+2. `edition2::genesis::in_force` over `edition2::root_fold` — which bundles a reader acts on: its
+   anchor's first bundle, then the newest it acknowledged; tips of one regime fold, tips whose
+   regimes differ give what they share, and contested joins or recoveries stand for neither side.
+3. `edition2::accord_halt::verify_invocation_row` — a `constitutional` / `notify` / `drill` row is
    one holder's composite statement; `verify_lifecycle_row` counts a `confirmed` / `active` row at a
    strict majority of the roster its `refs.head` names. A key or bundle the reader does not yet
    hold makes the row wait, never refused.
-3. `accord_halt_latch::HaltLatch::apply_forward` — the halt state machine (pause, idempotent second
-   halt that does not reset the fuse, confirm-before-lapse, resume-by-row-id, lapse), fed only rows
-   the edition-2 readers produced. The FFI / wheel expose the act gate's read,
+4. `accord_halt_latch::HaltLatch::apply_forward` — the halt state machine (each halt its own
+   latch and fuse, a node paused while any stands, a row held twice changes nothing,
+   confirm-before-lapse, a confirmation or a resumption held before its halt, resume-by-row-id,
+   lapse), fed only rows the edition-2 readers produced. The FFI / wheel expose the act gate's read,
    `ciris_verify_accord_latch_status` / `accord_latch_status`.
 
-The earlier-form verifiers (`accord_live_quorum::tally_live_quorum`,
-`verify_membership_change_by_live_quorum`, `verify_holder_recovery[_with_charters]`,
-`recovery_commitment_in_force[_with_charters]`, `decisions_equivocate`,
-`accord_genesis::verify_membership_change`, `humanity_accord::verify_invocation`,
-`accord_halt_latch::verify_for_latch` / `HaltLatch::apply`, FFI
-`ciris_verify_accord_invocation_verify` / `ciris_verify_accord_latch_apply`) were removed in
-23.3.3. The **authoritative** tally is CIRISServer recomputing over pinned `federation_keys`; the
-local objects are advisory. The window gate (arrival within `W`) is the caller's.
+The server-side recompute is CIRISServer's. Arrival within `W` is not read here (§4.1).
 
 ## 8. Security analysis
 
@@ -437,8 +389,8 @@ cannot replace anyone, and a new accord is formed by instantiation.
 | fire window | challenge window for a halt | **none** |
 | `halt_fuse_secs` | time after receipt that an unconfirmed lone halt lapses | **86 400** (charter may override) |
 | confirm / resume threshold | `lifecycle:confirmed` / `lifecycle:active` | strict majority of the standing roster |
-| roster window `W` | participation window for a roster change | **72 h** (CC 2.6.7); under a declared severe-degradation state `window_until` MAY reach 7 d |
-| roster threshold | yes-votes for a roster change | `2·yes > N_standing` |
+| roster window `W` | participation window for a roster change | **72 h** (CC 2.6.7); under a declared severe-degradation state `window_until` MAY reach 7 d. Verify's reader applies no window (§4.1) |
+| roster threshold | yes-votes for a roster change | `2·yes > N_standing`, and at least two voices where two or more holders are seated |
 | recovery | authority for a holder's own seat rotation | the committed recovery key alone |
 | `N_min` | smallest roster a change may produce | **none** (CC 4.2.6 states no minimum) |
 
@@ -450,22 +402,14 @@ spec. Each holder's recovery key is held offline and apart from the signing key.
 
 ## 11. Relationship to existing modules
 
-- **Removed in 23.3.3:** `accord_live_quorum` entirely (`FamilyRecord`, the proposal /
-  participation / decision objects, the tally, the roster-change and recovery verifiers,
-  `decisions_equivocate`), its v2 lineage and recovery-refusal vectors, `humanity_accord`, and the
-  `accord_genesis` producers (`build_membership_change`, `verify_membership_change`,
-  `co_sign_invocation`, `concur_accord_invocation`). The edition-2 readers above replace them.
-- **Records are CIRISPersist's.** The roster version is persist's `Family`
-  (earlier `accord_live_quorum::FamilyRecord`), its identity `persist_row_hash`,
-  and the roster-change envelope and recovery statement are
-  persist's shapes (§4.6). `accord_genesis::validate_membership_change_structure`, the
-  `supersedes`-envelope builders `build_accord_membership_change` /
-  `verify_accord_membership_change` and the seat `recovery_commitment` /
-  `supersedes.recovery_of` members are removed in 23.0.0.
+- **The readers** (`ciris_verify_core`): `edition2::genesis` (bundles, roster changes,
+  recoveries, joins, `in_force`), `edition2::recovery` (the commitment), `edition2::root_fold` (what
+  a reader acts on across tips), `edition2::keys` (a recovery key signs no row),
+  `edition2::accord_halt` (invocation and lifecycle rows, `HaltRoster`) and `accord_halt_latch` (the
+  latch). The baked first bundle is `trust_root::BAKED_GENESIS`.
+- **Vectors:** `tests/vectors/edition2/genesis/` (bundles, recoveries, joins, the Kernel root
+  reader), `tests/vectors/recovery_commitment/`, `tests/vectors/accord_halt/accord_halt_v2.json`.
+- **Records are the store's.** Persist holds the rows; Verify reads them.
 - **Does not** add an invocation verb: decimation is a quorum-computation rule over
-  the existing `CONSTITUTIONAL` kind (CC 4.2.6).
-- **Removed in 23.0.0:** `verify_fire_by_live_quorum`, `FireVerdict`,
-  `verify_resume_by_live_quorum`, `ResumeVerdict`, `L_FLOOR`, the steward parameters
-  and `used_steward_backstop`, the removal-continuity check (`RemovedAbsentMember`),
-  `verify_recovery_supersede` (H7 restore) and its `RecoveryNotKnownGood`,
-  `AccordAction::{Fire, Resume}`, `WrongAction`, `HaltMismatch`.
+  the existing `constitutional` kind (CC 4.2.6).
+- The earlier-form modules are listed in the header and in "What changed".

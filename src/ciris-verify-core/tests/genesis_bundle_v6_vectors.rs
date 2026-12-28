@@ -999,11 +999,36 @@ fn cc_samples() {
     // CC's identity:occurrence payload samples (`family_payload_samples`, rc21): the valid one passes
     // the family's payload rule, each broken one is refused as malformed. A binding off this rule is
     // `row_invalid` alone (`check_seat_binding`) and inside a bundle.
+    //
+    // One answer moves under rc25 (5d946ed1; CC 3.3.7, CC 2.6.1.4): a device's class is read at
+    // `self` alone, so `device_class` is required only on a row that states `cohort_scope` `self`
+    // and carries no `for_key_id`. The rc21 sample states no `cohort_scope`, so the payload rule now
+    // admits it; the same payload placed at `self` is refused as before. The file stays as vendored.
+    const NO_CLASS: &str = "an occurrence with no device_class";
     let occ = cc["occurrence_samples"].as_array().unwrap();
     assert_eq!(occ.len(), 9, "CC's identity:occurrence samples");
+    let mut moved = 0;
     for s in occ {
         let p = cde::decode(&hex::decode(s["payload_hex"].as_str().unwrap()).unwrap()).unwrap();
         let got = check_identity_occurrence(&p);
+        if s["name"] == NO_CLASS {
+            assert_eq!(s["expect"], "refused");
+            assert!(p.get_text("cohort_scope").is_none() && p.get_text("device_class").is_none());
+            assert!(got.is_ok(), "{NO_CLASS}: {got:?}");
+            let Value::Map(mut at_self) = p else { panic!() };
+            at_self.push((
+                Value::Text("cohort_scope".into()),
+                Value::Text("self".into()),
+            ));
+            assert_eq!(
+                check_identity_occurrence(&Value::Map(at_self)),
+                Err(Invalid::Malformed {
+                    member: "device_class"
+                })
+            );
+            moved += 1;
+            continue;
+        }
         match s["expect"].as_str().unwrap() {
             "ok" => assert!(got.is_ok(), "{}: {got:?}", s["name"]),
             _ => assert!(
@@ -1013,6 +1038,7 @@ fn cc_samples() {
             ),
         }
     }
+    assert_eq!(moved, 1);
     // The key-record samples (CC 4.2.2.1). CC's key is 1984 zero bytes; where verify cannot decode it,
     // a real key stands in so the evidence member is what is judged.
     for s in cc["key_record_samples"].as_array().unwrap() {

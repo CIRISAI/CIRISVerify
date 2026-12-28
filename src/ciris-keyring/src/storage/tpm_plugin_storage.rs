@@ -42,10 +42,8 @@ pub struct PluginTpmSecureBlobStorage {
     alias: String,
     storage_dir: PathBuf,
     master: [u8; MASTER_SECRET_SIZE],
-    /// Prior-install key material superseded at genesis, if any
-    /// (CIRISVerify#292 ask 4). Surfaced rather than discarded: the keyring
-    /// cannot know whether an archived artifact is a registered federation key,
-    /// but the host can.
+    /// Prior-install key material superseded at genesis (CIRISVerify#292
+    /// ask 4). Always empty: this storage archives nothing.
     superseded: Vec<super::SupersededLegacyKey>,
 }
 
@@ -95,7 +93,8 @@ impl PluginTpmSecureBlobStorage {
 
         let seal_path = storage_dir.join(format!("{alias}.tpmplugin_seal"));
         let superseded: Vec<super::SupersededLegacyKey> = Vec::new();
-        let master = if seal_path.exists() {
+        // The master the seal file holds.
+        let open_sealed = || -> Result<[u8; MASTER_SECRET_SIZE], KeyringError> {
             let sealed = std::fs::read(&seal_path).map_err(|e| KeyringError::StorageFailed {
                 reason: format!("read seal file: {e}"),
             })?;
@@ -111,13 +110,25 @@ impl PluginTpmSecureBlobStorage {
             }
             let mut m = [0u8; MASTER_SECRET_SIZE];
             m.copy_from_slice(&unsealed);
-            m
+            Ok(m)
+        };
+        let master = if seal_path.exists() {
+            open_sealed()?
         } else {
-            // Genesis: mint a FRESH TPM master.
+            // Genesis: mint a FRESH TPM master. Of several callers that find
+            // no seal file, one stores its master and the others unseal that
+            // one: a blob sealed under a master no file holds would be lost.
             let mut m = [0u8; MASTER_SECRET_SIZE];
             crate::mint_key_material(&mut m, "a TPM blob master secret")?;
             let sealed = plugin.seal(&m)?;
-            write_atomic(&seal_path, &sealed)?;
+            let created = super::durable::create_private(&seal_path, &sealed).map_err(|e| {
+                KeyringError::StorageFailed {
+                    reason: format!("write {}: {e}", seal_path.display()),
+                }
+            })?;
+            if created == super::durable::Created::Existing {
+                m = open_sealed()?;
+            }
 
             // No supersession here (CIRISVerify#311). This path runs only for
             // an alias with nothing on disk — `create_platform_storage` reopens
@@ -136,11 +147,11 @@ impl PluginTpmSecureBlobStorage {
     }
 
     /// Prior-install key material this storage superseded at genesis
-    /// (CIRISVerify#292 ask 4). Empty in the normal case.
+    /// (CIRISVerify#292 ask 4). Always empty: this storage archives nothing.
     ///
-    /// A host that maintains a key registry SHOULD check these paths against it:
-    /// an archived artifact may be a **registered** federation key, and the
-    /// keyring has no way to know. The pre-17.0.0 log line asserted the opposite.
+    /// A host that maintains a key registry SHOULD check any paths listed here
+    /// against it: an archived artifact may be a **registered** federation key,
+    /// and the keyring has no way to know.
     #[must_use]
     pub fn superseded_legacy_keys(&self) -> &[super::SupersededLegacyKey] {
         &self.superseded
@@ -212,15 +223,12 @@ impl PluginTpmSecureBlobStorage {
     }
 }
 
+/// Write `data` to `path` through a temporary file named after it, readable
+/// by its owner alone on Unix from the first byte.
 fn write_atomic(path: &std::path::Path, data: &[u8]) -> Result<(), KeyringError> {
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, data).map_err(|e| KeyringError::StorageFailed {
-        reason: format!("write temp: {e}"),
-    })?;
-    std::fs::rename(&temp, path).map_err(|e| KeyringError::StorageFailed {
-        reason: format!("rename into place: {e}"),
-    })?;
-    Ok(())
+    super::durable::write_private(path, data).map_err(|e| KeyringError::StorageFailed {
+        reason: format!("write {}: {e}", path.display()),
+    })
 }
 
 impl SecureBlobStorage for PluginTpmSecureBlobStorage {
@@ -342,6 +350,23 @@ mod tests {
             "missing plugin must be NotSupported, got {plugin_err:?}"
         );
         let _ = dir;
+    }
+
+    /// The seal, blob and signer files are created readable by their owner
+    /// alone, and a write leaves no temporary file behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_written_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.tpmplugin_seal");
+        write_atomic(&path, b"sealed").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        write_atomic(&path, b"sealed again").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"sealed again");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     /// The storage over a fixed master, bypassing the plugin. Genesis (sealing

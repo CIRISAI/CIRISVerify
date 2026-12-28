@@ -32,7 +32,7 @@
 //!     );
 //!
 //!     if (result == 0) {
-//!         // Parse response (protobuf)
+//!         // Parse response (JSON)
 //!         // ...
 //!         ciris_verify_free(response_data);
 //!     }
@@ -71,7 +71,7 @@ mod ios_sync;
 /// When `ciris-server` folds this crate as an `rlib` into `ciris_server._native.so`
 /// (#187), nothing in the server's Rust code calls the FFI's `#[no_mangle] extern
 /// "C"` fns — the agent reaches them at runtime via `ctypes`/`dlopen`. So the
-/// linker's `--gc-sections` would **dead-strip all ~84 `ciris_verify_*` symbols**
+/// linker's `--gc-sections` would **dead-strip every `ciris_verify_*` symbol**
 /// out of the final `.so`, per-platform-silently. Referencing this ONE fn from the
 /// downstream crate (`#[used] static … = ciris_verify_ffi_link_anchor;`) transitively
 /// forces every object file below to be retained, so the whole surface survives.
@@ -83,8 +83,8 @@ mod ios_sync;
 /// **same `#[cfg]`** it's defined with, so this compiles under every feature combo.
 ///
 /// **Invariant:** this must list EVERY `#[no_mangle] pub extern "C" fn` in the
-/// crate. A CI symbol-presence check (`nm`/`dumpbin` across all 3 platforms) guards
-/// against a new export being added without an anchor entry.
+/// crate. `scripts/check-ffi-link-anchor.sh` (a source-level check CI runs) fails
+/// when an export has no anchor entry.
 // The `fn as usize` casts are deliberate: taking each symbol's address is what
 // forces the linker to retain it. `too_many_lines` — the exhaustive list is the
 // point (one line per export).
@@ -123,6 +123,7 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_import_key as usize;
     acc ^= ciris_verify_init as usize;
     acc ^= ciris_verify_accord_latch_status as usize;
+    acc ^= ciris_verify_keychain_wait as usize;
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
@@ -250,7 +251,6 @@ macro_rules! ffi_guard {
 }
 
 /// Wraps an FFI function that returns a raw pointer (returns null on panic).
-#[allow(unused_macros)]
 macro_rules! ffi_guard_ptr {
     ($fn_name:expr, $body:expr) => {{
         let result = catch_unwind(AssertUnwindSafe(|| $body));
@@ -569,7 +569,7 @@ where
             tracing::Level::TRACE => 5,
         };
 
-        // Convert to C strings (replacing interior nulls with \0 escape)
+        // Convert to C strings (a string with an interior null becomes empty)
         let target = std::ffi::CString::new(event.metadata().target()).unwrap_or_default();
         let message = std::ffi::CString::new(visitor.message).unwrap_or_default();
 
@@ -977,6 +977,11 @@ pub enum CirisVerifyError {
 /// The returned handle must be freed with `ciris_verify_destroy`.
 #[no_mangle]
 pub extern "C" fn ciris_verify_init() -> *mut CirisVerifyHandle {
+    ffi_guard_ptr!("ciris_verify_init", ciris_verify_init_inner())
+}
+
+/// The body of [`ciris_verify_init`], run inside the panic guard.
+fn ciris_verify_init_inner() -> *mut CirisVerifyHandle {
     // Loading this library starts no thread, opens no socket and does no I/O:
     // a loader callback that waits on a thread deadlocks on the loader lock
     // (CIRISVerify#51, #197). Whatever has to run at start runs here.
@@ -1440,7 +1445,7 @@ fn build_timeout_response(_request: &LicenseStatusRequest) -> LicenseStatusRespo
 /// # Arguments
 ///
 /// * `handle` - Handle from `ciris_verify_init`
-/// * `request_data` - Serialized `LicenseStatusRequest` protobuf
+/// * `request_data` - `LicenseStatusRequest` as JSON
 /// * `request_len` - Length of request data
 /// * `response_data` - Output pointer for response data (caller must free with `ciris_verify_free`)
 /// * `response_len` - Output pointer for response length
@@ -1545,8 +1550,7 @@ unsafe fn get_status_inner(
     #[cfg(target_os = "ios")]
     let response = {
         // On iOS, bypass tokio entirely and use blocking I/O.
-        // getaddrinfo() hangs for 30s on iOS (IPv6 AAAA query timeout),
-        // and hickory-resolver's DoH bootstrap triggers this hang.
+        // getaddrinfo() can hang for 30s on iOS (IPv6 AAAA query timeout).
         tracing::info!("FFI (iOS): Using blocking I/O (ureq) - bypassing tokio");
         let result =
             ios_sync::get_license_status_blocking(&request, std::time::Duration::from_secs(10));
@@ -2528,6 +2532,17 @@ pub unsafe extern "C" fn ciris_verify_await_key_registration(
     handle: *mut CirisVerifyHandle,
     result_out: *mut *mut c_char,
 ) -> i32 {
+    ffi_guard!(
+        "ciris_verify_await_key_registration",
+        ciris_verify_await_key_registration_inner(handle, result_out)
+    )
+}
+
+/// The body of [`ciris_verify_await_key_registration`], run inside the panic guard.
+unsafe fn ciris_verify_await_key_registration_inner(
+    handle: *mut CirisVerifyHandle,
+    result_out: *mut *mut c_char,
+) -> i32 {
     // Check if attestation is running - if so, return busy status
     if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
         tracing::warn!("await_key_registration: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)");
@@ -2601,7 +2616,9 @@ pub unsafe extern "C" fn ciris_verify_await_key_registration(
                 "Checking registry for key"
             );
 
-            match client.verify_key_by_fingerprint(&fingerprint).await {
+            // Fresh: this wait exists to see a key appear, so it reads past
+            // what an attestation remembered as not found.
+            match client.verify_key_by_fingerprint_fresh(&fingerprint).await {
                 Ok(response) => {
                     tracing::info!(
                         attempt = attempt,
@@ -2612,8 +2629,9 @@ pub unsafe extern "C" fn ciris_verify_await_key_registration(
                         "Registry key check result"
                     );
 
-                    // Check if key is active (KEY_ACTIVE or status contains "active")
-                    if response.found && (response.status == "KEY_ACTIVE" || response.status.to_lowercase().contains("active")) {
+                    // Active is exactly KEY_ACTIVE (or its status code): a status that
+                    // merely contains the word, "KEY_INACTIVE" for one, is not active.
+                    if response.is_valid_for_signing() {
                         return format!(
                             r#"{{"status": "active", "fingerprint": "{}", "elapsed_ms": {}, "attempts": {}}}"#,
                             fingerprint,
@@ -3082,13 +3100,27 @@ fn latch_status(
     fuse: u64,
 ) -> serde_json::Value {
     let signal = latch.advance(reading);
+    // A halt read from a latch an earlier release stored takes the fuse in
+    // force now, and the returned latch keeps it.
+    latch.adopt_fuse(fuse);
     let active = latch.active_halt(fuse).cloned();
+    let halts: Vec<serde_json::Value> = latch
+        .active_halts(fuse)
+        .map(|h| {
+            serde_json::json!({
+                "halt_id": h.halt_id,
+                "confirmed": h.confirmed,
+                "elapsed_ms": h.elapsed_ms,
+            })
+        })
+        .collect();
     serde_json::json!({
         "paused": active.is_some(),
         "halt_id": active.as_ref().map(|h| h.halt_id.clone()),
         "confirmed": active.as_ref().map(|h| h.confirmed),
         "elapsed_ms": active.as_ref().map(|h| h.elapsed_ms),
         "remaining_ms": latch.remaining_ms(fuse),
+        "halts": halts,
         "signal": signal.map(|s| s.token()),
         "latch": latch,
     })
@@ -3107,7 +3139,12 @@ fn latch_status(
 ///
 /// Input JSON: `{"latch": <state or null>, "halt_fuse_secs": <u64, optional,
 /// default 86400>}`. Output JSON: `{"paused", "halt_id", "confirmed",
-/// "elapsed_ms", "remaining_ms", "signal", "latch"}`; `signal` is
+/// "elapsed_ms", "remaining_ms", "halts", "signal", "latch"}`. The node is
+/// paused while any halt stands. `halts` lists every halt that stands
+/// (`halt_id`, `confirmed`, `elapsed_ms`), in the order the latch was handed
+/// them; `halt_id`, `confirmed` and `elapsed_ms` are the first of them;
+/// `remaining_ms` is the time until the node is no longer paused if no
+/// further row arrives, null where a confirmed halt stands. `signal` is
 /// `"monotonic_regressed"` when the clock read lower than at the checkpoint
 /// within one boot (nothing was counted), else null.
 ///
@@ -3146,6 +3183,47 @@ pub unsafe extern "C" fn ciris_verify_accord_latch_status(
     })
 }
 
+/// Whether a call of this process is waiting for the macOS keychain
+/// (CIRISVerify#411).
+///
+/// macOS may ask the person at the computer for permission to use a key, and
+/// the call that needs the key returns only after the answer. Ask this from
+/// another thread while such a call runs, `ciris_verify_init` included: it
+/// takes no handle, asks the keychain nothing and never waits. An ordinary
+/// keychain call is over in milliseconds, so show the person a word once
+/// `waiting_ms` passes a second or two.
+///
+/// Output JSON: `{"waiting": <bool>, "key": <name of the key or null>,
+/// "waiting_ms": <u64>}`. Always `false`, `null` and `0` on platforms without
+/// a keychain.
+///
+/// # Safety
+///
+/// `result_out` and `result_len_out` must be valid pointers. The buffer is
+/// freed with `ciris_verify_free`.
+#[no_mangle]
+pub unsafe extern "C" fn ciris_verify_keychain_wait(
+    result_out: *mut *mut u8,
+    result_len_out: *mut usize,
+) -> i32 {
+    ffi_guard!("ciris_verify_keychain_wait", {
+        if result_out.is_null() || result_len_out.is_null() {
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        let out = keychain_wait_json(ciris_keyring::keychain_wait());
+        write_json_out(&out.to_string(), result_out, result_len_out)
+    })
+}
+
+fn keychain_wait_json(wait: Option<ciris_keyring::KeychainWait>) -> serde_json::Value {
+    let waiting = wait.is_some();
+    let (key, waiting_ms) = wait.map_or((None, 0), |w| {
+        let ms = u64::try_from(w.waiting.as_millis()).unwrap_or(u64::MAX);
+        (Some(w.key), ms)
+    });
+    serde_json::json!({ "waiting": waiting, "key": key, "waiting_ms": waiting_ms })
+}
+
 /// Get diagnostic information about the Ed25519 signer state.
 ///
 /// Returns detailed diagnostic info including:
@@ -3170,6 +3248,18 @@ pub unsafe extern "C" fn ciris_verify_accord_latch_status(
 /// - `diag_data` and `diag_len` must be valid pointers
 #[no_mangle]
 pub unsafe extern "C" fn ciris_verify_get_diagnostics(
+    handle: *mut CirisVerifyHandle,
+    diag_data: *mut *mut u8,
+    diag_len: *mut usize,
+) -> i32 {
+    ffi_guard!(
+        "ciris_verify_get_diagnostics",
+        ciris_verify_get_diagnostics_inner(handle, diag_data, diag_len)
+    )
+}
+
+/// The body of [`ciris_verify_get_diagnostics`], run inside the panic guard.
+unsafe fn ciris_verify_get_diagnostics_inner(
     handle: *mut CirisVerifyHandle,
     diag_data: *mut *mut u8,
     diag_len: *mut usize,
@@ -3203,7 +3293,7 @@ pub unsafe extern "C" fn ciris_verify_get_diagnostics(
 /// Run unified attestation combining all verification checks.
 ///
 /// This is the main entry point for comprehensive agent verification:
-/// - Source validation (DNS US, DNS EU, HTTPS)
+/// - Trust-root validation (GenesisBundle from the trust-root hosts, CC 5.3.4)
 /// - File integrity (full + spot check against registry manifest)
 /// - Audit trail integrity (hash chain + signatures)
 ///
@@ -3225,12 +3315,26 @@ pub unsafe extern "C" fn ciris_verify_get_diagnostics(
 ///   "spot_check_count": 10,          // optional, default 0
 ///   "audit_entries": [...],          // optional
 ///   "portal_key_id": "key-id",       // optional
-///   "skip_registry": false,          // optional
+///   "skip_registry": false,          // optional, not read
 ///   "skip_file_integrity": false,    // optional
 ///   "skip_audit": false,             // optional
-///   "partial_file_check": false      // optional, for mobile: only check files that exist
+///   "key_fingerprint": "64 hex",     // optional, default: the handle's Ed25519 key
+///   "partial_file_check": false,     // optional, for mobile: only check files that exist
+///   "python_hashes": { ... },        // optional
+///   "expected_python_hash": "hex",   // optional
+///   "agent_project": "ciris-agent",  // optional
+///   "host_build": { ... },           // optional, the host's own build manifest
+///   "network_timeout_ms": 3000       // optional, at most 8000 (the default)
 /// }
 /// ```
+///
+/// `network_timeout_ms` is the most the call waits on the network, the
+/// reachability probe and every fetch together. A fetch with no answer by
+/// then is read as one that failed and a trust-root host as one that did not
+/// answer; the local checks then run on what is held, so the result is
+/// partial and keeps them. A value above 8000 is read as 8000. The whole call
+/// is cut off after 10 seconds, and that result carries no check at all
+/// (`registry_key_status` is `"timeout"`).
 ///
 /// # Result JSON Format
 ///
@@ -3269,6 +3373,18 @@ pub unsafe extern "C" fn ciris_verify_run_attestation(
     ffi_guard!("ciris_verify_run_attestation", {
         run_attestation_inner(handle, request_json, request_len, result_json, result_len)
     })
+}
+
+/// The longest the engine waits on the network in one
+/// `ciris_verify_run_attestation` call, in milliseconds. It ends before the
+/// call's 10-second cap, so a host that stalls costs the fetches it held up
+/// and not the local checks: the engine returns what it holds.
+const NETWORK_BUDGET_MS: u64 = 8_000;
+
+/// The network limit a call runs under: the request's `network_timeout_ms`,
+/// never above [`NETWORK_BUDGET_MS`], and that where the request names none.
+fn network_budget_ms(requested: Option<u64>) -> u64 {
+    requested.map_or(NETWORK_BUDGET_MS, |ms| ms.min(NETWORK_BUDGET_MS))
 }
 
 /// Inner implementation of run_attestation (can panic safely).
@@ -3359,9 +3475,12 @@ unsafe fn run_attestation_inner(
         },
     };
 
-    // Run attestation with 10-second HARD CAP
-    // This prevents network hangs from blocking indefinitely
+    // The hard cap on the whole call, the last backstop: a result past it
+    // carries no check at all.
     const ATTESTATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    // The engine's wait on the network ends before that cap.
+    const _: () = assert!((NETWORK_BUDGET_MS as u128) < ATTESTATION_TIMEOUT.as_millis());
+    request.network_timeout_ms = Some(network_budget_ms(request.network_timeout_ms));
 
     let mut result: FullAttestationResult = match handle.runtime.handle().block_on(async {
         tokio::time::timeout(ATTESTATION_TIMEOUT, engine.run_attestation(request)).await
@@ -3373,10 +3492,11 @@ unsafe fn run_attestation_inner(
         },
         Err(_timeout) => {
             tracing::error!(
-                "ciris_verify_run_attestation: TIMEOUT after {}s - network unreachable",
+                "ciris_verify_run_attestation: TIMEOUT after {}s - the checks did not finish",
                 ATTESTATION_TIMEOUT.as_secs()
             );
-            // Return a timeout result with partial data rather than blocking
+            // The engine was cut off, so nothing it held is known here: the
+            // result carries no check.
             FullAttestationResult {
                 valid: false,
                 level: 0,
@@ -3394,11 +3514,13 @@ unsafe fn run_attestation_inner(
                 checks_total: 0,
                 diagnostics: format!(
                     "TIMEOUT: Attestation did not complete within {}s.\n\
-                     This usually indicates the registry server is unreachable.\n\
+                     The wait on the network ends after {}ms at most, so the checks \
+                     that follow it did not finish in the time left.\n\
                      Community mode enforced.",
-                    ATTESTATION_TIMEOUT.as_secs()
+                    ATTESTATION_TIMEOUT.as_secs(),
+                    NETWORK_BUDGET_MS
                 ),
-                errors: vec!["Attestation timeout: network unreachable".to_string()],
+                errors: vec!["Attestation timeout: the checks did not finish".to_string()],
                 timestamp: ciris_verify_core::utc::UtcDateTime::now().timestamp(),
             }
         },
@@ -4206,6 +4328,14 @@ unsafe fn load_manifest_cache_inner(
 pub unsafe extern "C" fn ciris_verify_manifest_cache_exists(
     _handle: *mut CirisVerifyHandle,
 ) -> i32 {
+    ffi_guard!(
+        "ciris_verify_manifest_cache_exists",
+        ciris_verify_manifest_cache_exists_inner(_handle)
+    )
+}
+
+/// The body of [`ciris_verify_manifest_cache_exists`], run inside the panic guard.
+unsafe fn ciris_verify_manifest_cache_exists_inner(_handle: *mut CirisVerifyHandle) -> i32 {
     use ciris_verify_core::manifest_cache::SignedManifestCache;
 
     let cache_dir = ciris_verify_core::VerifyConfig::default()
@@ -4778,6 +4908,18 @@ pub unsafe extern "C" fn ciris_verify_get_integrity_nonce(
     nonce_json: *mut *mut u8,
     nonce_len: *mut usize,
 ) -> i32 {
+    ffi_guard!(
+        "ciris_verify_get_integrity_nonce",
+        ciris_verify_get_integrity_nonce_inner(handle, nonce_json, nonce_len)
+    )
+}
+
+/// The body of [`ciris_verify_get_integrity_nonce`], run inside the panic guard.
+unsafe fn ciris_verify_get_integrity_nonce_inner(
+    handle: *mut CirisVerifyHandle,
+    nonce_json: *mut *mut u8,
+    nonce_len: *mut usize,
+) -> i32 {
     tracing::debug!("ciris_verify_get_integrity_nonce called");
 
     if handle.is_null() || nonce_json.is_null() || nonce_len.is_null() {
@@ -4929,11 +5071,9 @@ unsafe fn verify_integrity_token_inner(
     tracing::debug!("verify_integrity_token: handle validated");
 
     // Defensive pointer validation - check for null AND suspiciously small values
-    // This catches argument shift bugs where a length/count is passed instead of a pointer
-    tracing::debug!(
-        "verify_integrity_token: ptr addresses - token={:#x}, nonce={:#x}, result_json={:#x}, result_len={:#x}",
-        token as usize, nonce as usize, result_json as usize, result_len as usize
-    );
+    // This catches argument shift bugs where a length/count is passed instead of a pointer.
+    // No address is logged: Android's logger is at debug in release builds, and a
+    // process's addresses are not for its log.
 
     if let Some(err) = validate_ptr(token, "token") {
         tracing::error!("verify_integrity_token: {}", err);
@@ -4960,7 +5100,6 @@ unsafe fn verify_integrity_token_inner(
     const MAX_NONCE_LEN: usize = 256;
 
     tracing::debug!("verify_integrity_token: about to parse token string");
-    tracing::debug!("verify_integrity_token: token ptr = {:p}", token);
 
     let token_str = match safe_cstr_to_str(token, MAX_TOKEN_LEN) {
         Ok(s) => {
@@ -4974,7 +5113,6 @@ unsafe fn verify_integrity_token_inner(
     };
 
     tracing::debug!("verify_integrity_token: about to parse nonce string");
-    tracing::debug!("verify_integrity_token: nonce ptr = {:p}", nonce);
 
     let nonce_str = match safe_cstr_to_str(nonce, MAX_NONCE_LEN) {
         Ok(s) => {
@@ -5002,7 +5140,7 @@ unsafe fn verify_integrity_token_inner(
     tracing::info!(
         "Verifying Play Integrity token (len={}, nonce={}...)",
         token_str.len(),
-        &nonce_str[..nonce_str.len().min(16)]
+        nonce_str.chars().take(16).collect::<String>()
     );
     tracing::debug!("verify_integrity_token: info logged, proceeding to HTTP");
 
@@ -5066,11 +5204,6 @@ unsafe fn verify_integrity_token_inner(
 
     // Cache result for run_attestation L2 (with mutex error handling)
     tracing::debug!("verify_integrity_token: about to access device_attestation_cache");
-    tracing::debug!("verify_integrity_token: handle_ref ptr = {:p}", handle_ref);
-    tracing::debug!(
-        "verify_integrity_token: cache field addr = {:p}",
-        &handle_ref.device_attestation_cache
-    );
 
     match handle_ref.device_attestation_cache.lock() {
         Ok(mut cache) => {
@@ -5253,6 +5386,18 @@ pub unsafe extern "C" fn ciris_verify_get_app_attest_nonce(
     nonce_json: *mut *mut u8,
     nonce_len: *mut usize,
 ) -> i32 {
+    ffi_guard!(
+        "ciris_verify_get_app_attest_nonce",
+        ciris_verify_get_app_attest_nonce_inner(handle, nonce_json, nonce_len)
+    )
+}
+
+/// The body of [`ciris_verify_get_app_attest_nonce`], run inside the panic guard.
+unsafe fn ciris_verify_get_app_attest_nonce_inner(
+    handle: *mut CirisVerifyHandle,
+    nonce_json: *mut *mut u8,
+    nonce_len: *mut usize,
+) -> i32 {
     tracing::debug!("ciris_verify_get_app_attest_nonce called");
 
     if handle.is_null() || nonce_json.is_null() || nonce_len.is_null() {
@@ -5364,6 +5509,20 @@ pub unsafe extern "C" fn ciris_verify_app_attest(
     result_json: *mut *mut u8,
     result_len: *mut usize,
 ) -> i32 {
+    ffi_guard!(
+        "ciris_verify_app_attest",
+        ciris_verify_app_attest_inner(handle, request_json, request_len, result_json, result_len)
+    )
+}
+
+/// The body of [`ciris_verify_app_attest`], run inside the panic guard.
+unsafe fn ciris_verify_app_attest_inner(
+    handle: *mut CirisVerifyHandle,
+    request_json: *const u8,
+    request_len: usize,
+    result_json: *mut *mut u8,
+    result_len: *mut usize,
+) -> i32 {
     tracing::debug!("ciris_verify_app_attest called");
 
     if handle.is_null() || request_json.is_null() || result_json.is_null() || result_len.is_null() {
@@ -5425,7 +5584,7 @@ pub unsafe extern "C" fn ciris_verify_app_attest(
 
     tracing::info!(
         "Verifying App Attest attestation: key_id={}",
-        &request.key_id[..std::cmp::min(16, request.key_id.len())]
+        request.key_id.chars().take(16).collect::<String>()
     );
 
     // Call registry to verify attestation
@@ -5524,6 +5683,19 @@ pub unsafe extern "C" fn ciris_verify_app_attest(
 /// - `error_message` can be null, otherwise must be null-terminated
 #[no_mangle]
 pub unsafe extern "C" fn ciris_verify_device_attestation_failed(
+    handle: *mut CirisVerifyHandle,
+    platform: *const c_char,
+    error_code: i32,
+    error_message: *const c_char,
+) -> i32 {
+    ffi_guard!(
+        "ciris_verify_device_attestation_failed",
+        ciris_verify_device_attestation_failed_inner(handle, platform, error_code, error_message)
+    )
+}
+
+/// The body of [`ciris_verify_device_attestation_failed`], run inside the panic guard.
+unsafe fn ciris_verify_device_attestation_failed_inner(
     handle: *mut CirisVerifyHandle,
     platform: *const c_char,
     error_code: i32,
@@ -7147,6 +7319,9 @@ pub unsafe extern "C" fn ciris_verify_sign_evm_transaction_fields(
         let Some(chain_id) = cfg.get("chain_id").and_then(serde_json::Value::as_u64) else {
             return emit(err("chain_id must be an integer".into()));
         };
+        if chain_id > ciris_crypto::secp256k1::MAX_CHAIN_ID {
+            return emit(err("chain_id is above the EIP-2294 bound".into()));
+        }
         let to = match cfg.get("to_hex") {
             None | Some(serde_json::Value::Null) => None,
             Some(serde_json::Value::String(h)) => {
@@ -8531,9 +8706,52 @@ unsafe fn ciris_verify_tree_inner(
 mod tests {
     use super::*;
 
+    /// A caller may ask for a shorter wait on the network, never a longer
+    /// one, and a request that names none gets the whole of it.
+    #[test]
+    fn the_network_limit_is_the_callers_up_to_the_budget() {
+        assert_eq!(network_budget_ms(None), NETWORK_BUDGET_MS);
+        assert_eq!(network_budget_ms(Some(3_000)), 3_000);
+        assert_eq!(network_budget_ms(Some(0)), 0);
+        assert_eq!(
+            network_budget_ms(Some(NETWORK_BUDGET_MS)),
+            NETWORK_BUDGET_MS
+        );
+        assert_eq!(network_budget_ms(Some(60_000)), NETWORK_BUDGET_MS);
+        assert_eq!(network_budget_ms(Some(u64::MAX)), NETWORK_BUDGET_MS);
+    }
+
     /// The act gate through the FFI: a persisted latch holding a lone halt is
     /// paused until receipt + fuse, a confirmed one past it, and a clear latch
     /// is not paused.
+    #[test]
+    fn keychain_wait_is_reported_as_json() {
+        let mut out = std::ptr::null_mut();
+        let mut len = 0usize;
+        // SAFETY: valid out-pointers; the buffer is freed once below.
+        let json: serde_json::Value = unsafe {
+            assert_eq!(ciris_verify_keychain_wait(&mut out, &mut len), 0);
+            let read = serde_json::from_slice(std::slice::from_raw_parts(out, len)).unwrap();
+            libc::free(out.cast());
+            assert_ne!(
+                ciris_verify_keychain_wait(std::ptr::null_mut(), &mut len),
+                0
+            );
+            read
+        };
+        let idle = serde_json::json!({ "waiting": false, "key": null, "waiting_ms": 0 });
+        assert_eq!(json, idle);
+        assert_eq!(
+            keychain_wait_json(Some(ciris_keyring::KeychainWait {
+                key: "named_keys_blob_ecies_wrapper".into(),
+                waiting: std::time::Duration::from_millis(2500),
+            })),
+            serde_json::json!({
+                "waiting": true, "key": "named_keys_blob_ecies_wrapper", "waiting_ms": 2500
+            })
+        );
+    }
+
     #[test]
     fn accord_latch_status_reads_a_persisted_latch() {
         use ciris_verify_core::accord_halt_latch::{HaltLatch, MonotonicReading};
@@ -8569,6 +8787,11 @@ mod tests {
         assert_eq!(s["halt_id"], "h1");
         assert_eq!(s["remaining_ms"], FUSE_MS - 3_600_000);
         assert!(s["latch"]["checkpoint"].is_object(), "{s}");
+        // Every halt that stands is listed, and a halt read from a latch an
+        // earlier release stored takes the fuse in force at this reading.
+        assert_eq!(s["halts"].as_array().unwrap().len(), 1, "{s}");
+        assert_eq!(s["halts"][0]["halt_id"], "h1");
+        assert_eq!(s["latch"]["halts"][0]["fuse_secs"], FUSE_MS / 1000, "{s}");
         // The returned latch, passed back, keeps counting from its checkpoint.
         let s2 = call(serde_json::json!({ "latch": s["latch"] }));
         assert!(s2["remaining_ms"].as_u64().unwrap() <= FUSE_MS - 3_600_000);

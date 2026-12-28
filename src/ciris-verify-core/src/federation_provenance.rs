@@ -56,8 +56,9 @@ pub mod dim {
     /// CEG-0.1 `attestation:hardware`).
     pub const HARDWARE: &str = "attestation:hardware_rooted";
 
-    /// Registry consensus — 2-of-3 multi-source registry consensus.
-    /// May legitimately emit Indeterminate when sources disagree.
+    /// Registry consensus: what the trust-root sources serve, read against
+    /// the baked genesis (CC 5.3.4). May legitimately be Indeterminate where
+    /// a source shows a fork.
     pub const REGISTRY_CONSENSUS: &str = "attestation:registry_consensus";
 
     /// License validity — registry-signed, verify-verified license.

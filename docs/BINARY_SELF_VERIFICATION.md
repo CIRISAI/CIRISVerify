@@ -1,6 +1,6 @@
-# Binary Self-Verification: Technical Deep Dive
+# Binary Self-Verification (Level 1)
 
-**Last Updated**: 2026-02-28 (v1.0.8)
+**Last Updated**: 2026-12-23 (the 27.2 line)
 
 *For the plain-English overview, see [HOW_IT_WORKS.md](./HOW_IT_WORKS.md).*
 
@@ -10,269 +10,129 @@
 
 ---
 
-## The Vehicle Inspection Problem
+## What Level 1 asks
 
-Before any car can drive on public roads, it needs to pass inspection. The inspector verifies the brakes work, the lights function, and nothing's been tampered with since the manufacturer built it.
+Before CIRISVerify reports on anything else, it checks the module its own code runs in. This is Level 1 attestation: **"Who watches the watchmen?"** If Level 1 does not pass, the attestation level is 0 and every other level is reported as unverified.
 
-But who inspects the inspection station?
+Level 1 has two halves, reported separately:
 
-CIRISVerify faces the same challenge. Before it can verify agent software, license status, or cryptographic signatures, it must first prove **it hasn't been tampered with itself**. This is Level 2 attestation: **"Who watches the watchmen?"**
+- **`binary_valid`**: the file the code runs from has the expected hash.
+- **`functions_valid`**: the code in memory has the expected bytes, function by function.
 
----
+Level 1 passes when both are true. On iOS the function half cannot pass (signing for distribution moves code); there the FFI lets Level 1 pass on `binary_valid` alone when App Attest has verified.
 
-## How It Works (Simple Version)
-
-1. **Hash Yourself**: CIRISVerify computes a SHA-256 fingerprint of its own binary
-2. **Check the Manifest**: Fetches the official fingerprint from the registry
-3. **Compare**: If they match, the binary is authentic
-
-The challenge? Finding "yourself" when you're a shared library loaded into another process.
-
-**Known limitation (until edition 2).** The binary manifest is plain JSON fetched over TLS with the bundled web-PKI roots. It is not signed and no certificate is pinned, so whoever controls the registry host, or can present a web-PKI certificate for it, can serve a manifest that names a replaced binary. The edition-2 signed build record (CBOR/COSE, CC 2.6.1.9), published after the re-genesis, closes this; Level 1 will verify that record instead.
+A module that has been altered can alter its own answer. The reading is evidence for the party that holds the module, never proof to another.
 
 ---
 
-## Platform-Specific Detection
+## Which module
 
-CIRISVerify is typically loaded as a shared library (`.so`, `.dylib`, `.dll`) by a host application. On each platform, we use different techniques to find our own binary on disk.
+The module is found by the address of a function in this crate, not by file name (`registry::self_module_path`):
 
-### Linux: Reading the Process Memory Map
+| Platform | Lookup |
+|----------|--------|
+| Linux, Android | The `/proc/self/maps` entry whose address range holds that function, then `dladdr` if `/proc` cannot be read |
+| macOS, iOS | `dladdr` |
+| Windows | `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)`, then `GetModuleFileNameW` |
 
-**The Problem**: When Python imports `ciris_verify`, calling `std::env::current_exe()` returns `/usr/bin/python3.12`—the host process, not our library.
+So the standalone library, the `ciris-verify` executable, an Apple framework and a host library that folds verify in all name the file verify really runs from. The lookup gives nothing when no absolute path to a regular file is found; on Android a library mapped straight out of the APK gives nothing, because the APK is not the library's file.
 
-**The Solution**: Parse `/proc/self/maps` to find our `.so` file.
+`registry::is_embedded_in_host` then tells whether that file is one of verify's own artifacts (`libciris_verify_ffi.so` / `.dylib`, `ciris_verify_ffi.dll`, `libciris_verify_ffi.dll`, `ciris-verify`, `ciris-verify.exe`, or `CIRISVerify` inside `CIRISVerify.framework`) or a host binary. It looks at the file name only.
 
-```
-# /proc/self/maps format:
-# address          perms offset  dev   inode   pathname
-7f1234567000-... r-xp  00000000 fd:01 1234567 /path/to/libciris_verify_ffi.so
-```
+The file hash is `binary_format::canonical_binary_hash`: the page-aligned `__TEXT` region of a Mach-O file (stable under Apple code signing), the whole file elsewhere. `ciris-manifest-tool` uses the same function when it builds a manifest.
 
-**Code**: [`registry.rs:1298-1346`](../src/ciris-verify-core/src/registry.rs#L1298)
-
-```rust
-fn find_library_path_linux(lib_name: &str) -> Option<PathBuf> {
-    let maps_file = File::open("/proc/self/maps")?;
-    let reader = BufReader::new(maps_file);
-
-    for line in reader.lines() {
-        if line.contains(lib_name) {
-            // Extract path from last column
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 6 {
-                return Some(PathBuf::from(parts[5..].join(" ")));
-            }
-        }
-    }
-    None
-}
-```
+The target is `registry::current_target()`: the Rust target triple, or the Android ABI name (`android-arm64-v8a`, `android-armeabi-v7a`, `android-x86_64`).
 
 ---
 
-### Android: Same Technique, Different Context
+## Where the expected values come from
 
-**The Problem**: On Android, `current_exe()` returns `/system/bin/app_process64`—the Android runtime, not our native library.
+There are two sources. The host's build manifest, when the host gives one, decides Level 1 and the registry records are not read for it.
 
-**The Solution**: Same `/proc/self/maps` parsing as Linux. Android is Linux under the hood.
+### 1. The host's build manifest (`HostBuild`, 26.3.0)
 
-**Code**: [`registry.rs:1248-1289`](../src/ciris-verify-core/src/registry.rs#L1248)
+A host gives verify a `running_build::HostBuild`: a `ciris-binary-manifest/1` blob (`edition2::build_manifest`, hex), whether the blob's row stands, and optionally the standing in its store's words and the row id. It is passed in an attestation request (`host_build`; Python `run_attestation(host_build=HostBuild(...))`) or for the whole process with `running_build::set_host_build`. It is read with or without a network.
 
-**Additional Complexity**: Android uses ABI names (`android-arm64-v8a`) while Rust uses target triples (`aarch64-linux-android`). The `current_target()` function translates:
+Verify does not read the row. Whether a build manifest stands is the Kernel's verdict, handed on by the host's store, so this half of the reading rests on the host.
 
-```rust
-#[cfg(all(target_arch = "aarch64", target_os = "android"))]
-return "android-arm64-v8a";
+`running_build::check_running_build` compares the running module with the blob:
 
-#[cfg(all(target_arch = "arm", target_os = "android"))]
-return "android-armeabi-v7a";
+- **The file**: `canonical_binary_hash` of the module's file against the blob's `binary_hash`.
+- **The code in memory**: each function of the blob's table by the SHA-256 of its mapped bytes, read only inside the module's own mapped image.
 
-#[cfg(all(target_arch = "x86_64", target_os = "android"))]
-return "android-x86_64";
-```
+Its verdict is `equal`, `not_equal` or `not_checked:{reason}`. `not_checked` is never a pass: the module file was not found, was replaced since it was loaded, or could not be read; the blob carries only the table's root; the code or its bounds were not found or not readable; or the platform moved the code. On iOS neither half can refute: the store re-signs and encrypts the file and moves the code, so a difference there is `not_checked`, never a mismatch.
 
----
+Then `binary_valid` is true when the row stands and the file matched, and `functions_valid` when the row stands and every function matched. The result's `host_build` field carries the whole reading (`stands`, `standing`, `row_id`, `running`, or `refused` when the blob did not decode).
 
-### macOS & iOS: Iterating dyld Images
+### 2. The registry manifests (no host build given)
 
-**The Problem**: Apple doesn't have `/proc`. When loaded by an iOS app or Python, `current_exe()` returns the host app binary.
+Verify fetches two records for its own version and project (`ciris-verify` by default), racing the primary registry and its fallbacks and taking the first answer:
 
-**The Solution**: Use Apple's `dyld` (dynamic linker) API to enumerate all loaded images.
+- `GET /v1/verify/binary-manifest/{version}?project={project}`: a hash per target. See [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md).
+- `GET /v1/verify/function-manifest/{version}/{target}?project={project}`: the function table for this target. See [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md).
 
-**Code**: [`registry.rs:1353-1394`](../src/ciris-verify-core/src/registry.rs#L1353)
+`binary_valid` is true when the module's hash equals the binary manifest's entry for the current target (a plain string comparison; the hashes are public). `functions_valid` comes from `function_integrity::verify_functions`, which hashes each listed function in memory.
 
-```rust
-fn find_library_path_dyld() -> Option<PathBuf> {
-    extern "C" {
-        fn _dyld_image_count() -> u32;
-        fn _dyld_get_image_name(image_index: u32) -> *const c_char;
-    }
+**Neither record is signed, or neither signature is checked.** The binary manifest is plain JSON. The function manifest carries a signature field, and nothing on the Level 1 path verifies it. Both arrive over TLS with the bundled web-PKI roots and no pinned certificate. Whoever controls a registry host, or can present a web-PKI certificate for one, can serve records that name a replaced binary (THREAT_MODEL AV-5). The host build manifest above, whose row the Kernel reads, is the path that does not rest on the registry.
 
-    unsafe {
-        let count = _dyld_image_count();
-        for i in 0..count {
-            let name_ptr = _dyld_get_image_name(i);
-            let name = CStr::from_ptr(name_ptr).to_string_lossy();
+If a fetch fails, the last manifests this process fetched are used. If the network is unreachable, the module is still hashed and reported (`binary_hash`), but with no manifest `binary_valid` is false.
 
-            if name.contains("libciris_verify_ffi") || name.contains("CIRISVerify") {
-                return Some(PathBuf::from(name.into_owned()));
-            }
-        }
-    }
-    None
-}
-```
+### Embedded in a host the registry has no manifest for
 
-**iOS Code Signing Complication**: Apple's code signing modifies Mach-O load commands (specifically `LC_CODE_SIGNATURE` offset). To get consistent hashes:
-
-1. Parse the Mach-O binary with `goblin`
-2. Find the `__TEXT` segment
-3. Hash only the code portion, skipping the mutable header area
-
-**Code**: [`registry.rs:1187-1240`](../src/ciris-verify-core/src/registry.rs#L1187)
-
-```rust
-fn extract_text_code_region(data: &[u8]) -> Option<(usize, usize)> {
-    let macho = Mach::parse(data)?;
-
-    // Header + load commands = mutable area
-    let header_size = if macho.is_64 { 32 } else { 28 };
-    let cmds_end = header_size + macho.header.sizeofcmds;
-    let page_aligned = (cmds_end + 0xFFF) & !0xFFF; // Round to 4096
-
-    for seg in &macho.segments {
-        if seg.name() == "__TEXT" {
-            let hash_start = page_aligned.max(seg.fileoff);
-            let hash_size = seg.filesize - (hash_start - seg.fileoff);
-            return Some((hash_start, hash_size));
-        }
-    }
-    None
-}
-```
+When verify is folded into a host binary (`embedded_in_host` is true) and the registry answered but has no hash for this file, Level 1 does not pass and the function check is skipped: the registry's records describe verify's own artifact, not the host's file. The result's `error` is exactly `embedded_in_host: no manifest for host binary` (`EMBEDDED_NO_MANIFEST`), logged once at info. This is not a pass and not a report that verify's artifact failed. A host that gives its own build manifest (source 1) can pass Level 1.
 
 ---
 
-### Windows: Standard Executable Path
+## The result (`SelfVerificationResult`)
 
-**The Situation**: On Windows, CIRISVerify is typically used as a standalone CLI binary, not an FFI library. `std::env::current_exe()` works correctly.
-
-**Code**: [`registry.rs:1127-1136`](../src/ciris-verify-core/src/registry.rs#L1127)
-
-```rust
-#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos", target_os = "linux")))]
-let exe_path = std::env::current_exe()?;
-```
-
----
-
-## The Hash Comparison
-
-Once we have the binary path, verification is straightforward:
-
-```rust
-pub fn verify_self_against_manifest(manifest: &BinaryManifest) -> Result<bool, VerifyError> {
-    let target = current_target();
-    let actual_hash = compute_self_hash()?;
-
-    let expected_hash = manifest.binaries.get(target)?;
-    let expected = expected_hash.strip_prefix("sha256:").unwrap_or(expected_hash);
-
-    // Constant-time comparison (prevents timing attacks)
-    use subtle::ConstantTimeEq;
-    Ok(actual_bytes.ct_eq(&expected_bytes).into())
-}
-```
-
-**Security Note**: We use constant-time comparison to prevent timing side-channel attacks that could leak information about the expected hash.
+| Field | Meaning |
+|-------|---------|
+| `binary_valid` | The module's file has the expected hash (and, with a host build, the row stands) |
+| `functions_valid` | Every listed function in memory has the expected hash (and, with a host build, the row stands) |
+| `valid` | `binary_valid && functions_valid` |
+| `binary_version`, `target` | Verify's own version and the current target |
+| `binary_hash` | The hash measured from the module's file |
+| `expected_hash` | The hash the manifest gives, where it gives one |
+| `functions_checked`, `functions_passed` | Counts only. Which function differs is not told |
+| `registry_reachable` | A registry manifest was read (false on the host-build path) |
+| `error` | Why it is not a pass; `None` when it is |
+| `module_path` | The file found by address, or `None` |
+| `embedded_in_host` | `module_path` is not one of verify's own artifacts. A measurement, not a pass |
+| `host_build` | The host-build reading, present only when a host build was given |
 
 ---
 
-## Registry Manifest Format
+## Limits
 
-The registry stores binary hashes at:
-```
-GET /v1/verify/binary-manifest/{version}
-```
+Binary self-verification is one layer. It does not cover:
 
-Response:
-```json
-{
-  "version": "1.0.8",
-  "binaries": {
-    "x86_64-unknown-linux-gnu": "sha256:63d2d68b3dedde90...",
-    "aarch64-apple-darwin": "sha256:9b457096927e5a8f...",
-    "android-arm64-v8a": "sha256:b0b104a8ece24e73...",
-    "aarch64-apple-ios": "sha256:bcf0bfc0ccac8b99..."
-  },
-  "generated_at": "2026-02-28T15:59:42Z"
-}
-```
+1. **A registry host that serves wrong records** (registry path only; see above).
+2. **A compromised first install**: a bad app store listing or PyPI package.
+3. **Runtime attacks** below the module: memory manipulation, a hypervisor, hardware implants.
+4. **A host that lies** about a build manifest's standing (host-build path).
+5. **Bugs** in this code, its dependencies or the operating system.
+
+The trust root (Level 3, the baked genesis) does not vouch for build manifests. The first install has to come from a trusted channel.
 
 ---
 
-## Trust Boundaries and Limitations
-
-Binary self-verification is **one layer** in a defense-in-depth approach. It is not foolproof.
-
-**Known limitations** (this list is not exhaustive):
-
-1. **Compromised Registry**: An attacker controlling the registry could update both binary and manifest
-2. **Compromised Initial Install**: Malicious app store listing or PyPI package
-3. **Sophisticated Runtime Attacks**: Memory manipulation, hypervisor-level attacks, or hardware implants
-4. **Side-Channel Attacks**: Timing attacks, power analysis, or other covert channels
-5. **Social Engineering**: Convincing users to disable verification or accept warnings
-6. **Zero-Day Vulnerabilities**: Unknown bugs in this code, dependencies, or the OS
-
-**Partial mitigations we attempt** (not guarantees):
-
-| Attack Vector | Our Attempt | Caveat |
-|---------------|-------------|--------|
-| Registry MITM | Trust root verified against the baked accord holders (CC 5.3.4) | A host can withhold, not substitute; manifest bytes still come from the registry |
-| Malicious initial install | Encourage trusted channels (Play Store, App Store, PyPI) | We can't control distribution |
-| Manifest forgery | Hybrid signature by the embedded manifest-signing key | Key compromise defeats this |
-| Timing attacks | Constant-time comparison | Implementation may have flaws |
-
-**We make no guarantees.** This is research software exploring approaches to agent verification.
-
----
-
-## Recursive Trust Dependency
-
-Binary self-verification has an inherent recursion:
-
-1. To verify the binary, we fetch the manifest from the registry
-2. To trust the manifest, we need Level 3 multi-source validation
-3. But Level 3 validation is performed BY this binary
-
-**Resolution**: The initial provisioning moment breaks the cycle. The FIRST installation must come from a trusted source. After that, the binary can verify future updates.
-
----
-
-## CLI Commands
+## CLI
 
 ```bash
-# Verify this binary's integrity
+# Hash this binary and compare it with the registry's binary manifest (file only)
 ciris-verify self-check
 
-# With custom registry
-ciris-verify self-check --registry https://custom.registry.example.com
+# Another registry or project
+ciris-verify self-check --registry https://custom.registry.example.com --project ciris-verify
 
-# JSON output for automation
-ciris-verify self-check --format json
+# JSON output (--format is an option of the top-level command)
+ciris-verify --format json self-check
+
+# The function half against the registry's function manifest
+ciris-verify function-check
 ```
 
----
-
-## Platform Detection Summary
-
-| Platform | Detection Method | Key Function | Code Location |
-|----------|-----------------|--------------|---------------|
-| **Linux** | `/proc/self/maps` parsing | `find_library_path_linux()` | `registry.rs:1298` |
-| **Android** | `/proc/self/maps` parsing | `find_library_path()` | `registry.rs:1248` |
-| **macOS** | `_dyld_get_image_name()` | `find_library_path_dyld()` | `registry.rs:1353` |
-| **iOS** | `_dyld_get_image_name()` + `__TEXT` hashing | `find_library_path_dyld()` + `extract_text_code_region()` | `registry.rs:1353`, `1187` |
-| **Windows** | `std::env::current_exe()` | (fallback) | `registry.rs:1127` |
+`self-check` reads the registry only; it does not take a host build.
 
 ---
 
@@ -280,7 +140,9 @@ ciris-verify self-check --format json
 
 - [HOW_IT_WORKS.md](./HOW_IT_WORKS.md) - Overview of CIRISVerify
 - [THREAT_MODEL.md](./THREAT_MODEL.md) - Security threat analysis
-- [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md) - Manifest API specification
+- [FSD-008](../FSD/FSD-008_HOST_BUILD_ATTESTATION.md) - Host build attestation
+- [BUILD_MANIFEST.md](./BUILD_MANIFEST.md) - Build manifests
+- [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md) - Registry binary manifest API
 
 ---
 
@@ -288,6 +150,10 @@ ciris-verify self-check --format json
 
 | Version | Changes |
 |---------|---------|
+| 27.0.0 | The start-up function check against a baked build key is removed with the key; Level 1 never read it |
+| 26.3.0 | `HostBuild`: the host's build manifest and its standing decide Level 1 |
+| 26.2.0 | `running_build::check_running_build` compares the running module with a `ciris-binary-manifest/1` blob |
+| 23.4.2 | Module found by address; `module_path`, `embedded_in_host`, `EMBEDDED_NO_MANIFEST` |
 | 1.0.8 | Fixed Android ABI name mapping (`android-arm64-v8a` vs `aarch64-linux-android`) |
 | 1.0.4 | Added Linux FFI library self-detection via `/proc/self/maps` |
 | 1.0.0 | Production release with full platform support |

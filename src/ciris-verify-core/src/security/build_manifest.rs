@@ -10,10 +10,10 @@
 //!
 //! ## What this module is NOT
 //!
-//! - A new cryptographic primitive. Hybrid Ed25519 + ML-DSA-65 stays
-//!   the only signing mode (PoB §1.4 precedent).
-//! - A trust-root distributor. Each primitive ships its own steward
-//!   key; the validator takes `trusted_pubkey` as a parameter.
+//! - A new cryptographic primitive. It reads the bound Ed25519 +
+//!   ML-DSA-65 pair (PQC over `canonical || classical_sig`) only.
+//! - A trust-root distributor. The validator takes `trusted_pubkey`
+//!   as a parameter.
 //! - A replacement for `BinaryManifest` (the catalog of binaries per
 //!   target). That stays as-is for v1.8.
 
@@ -618,7 +618,7 @@ fn walk_dir_recursive(
 /// # When to call
 ///
 /// On the running CIRISVerify process's self-check path, after
-/// `verify_build_manifest(bytes, BuildPrimitive::Verify, &steward_key)`
+/// `verify_build_manifest(bytes, BuildPrimitive::Verify, &trusted_pubkey)`
 /// has confirmed the manifest's signature.
 pub fn verify_function_level(manifest: &BuildManifest) -> Result<(), VerifyError> {
     // Primitive must be Verify — other primitives shouldn't carry
@@ -790,9 +790,7 @@ pub fn verify_wheel_blob(
 //
 // The conversion impls below let primitives migrate by re-publishing
 // their manifest in the new shape (signing the v1.8 canonical bytes).
-// Existing v1.7-signed manifests keep working through the old path
-// (`verify_manifest_signature` in `function_integrity.rs`); both paths
-// coexist for one release cycle.
+// No function here checks the signature of a v1.7 `FunctionManifest`.
 
 impl From<&super::function_integrity::FunctionManifest> for BuildManifest {
     /// Convert a v1.7 `FunctionManifest` into a v1.8 `BuildManifest`
@@ -840,10 +838,9 @@ impl From<&super::function_integrity::FunctionManifest> for BuildManifest {
 ///
 /// # Trust roots
 ///
-/// CIRISVerify embeds its own steward key for `BuildPrimitive::Verify`
-/// (used by the self-check). For all other primitives, the caller
-/// provides the trusted public key. This module does NOT bundle trust
-/// anchors for primitives we don't author.
+/// The caller provides the trusted public key for every primitive,
+/// `BuildPrimitive::Verify` included. This module bundles no trust
+/// anchors.
 pub fn verify_build_manifest(
     bytes: &[u8],
     expected_primitive: BuildPrimitive,

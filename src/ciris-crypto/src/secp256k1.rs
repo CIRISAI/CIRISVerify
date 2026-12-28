@@ -400,12 +400,22 @@ pub struct LegacySignature {
     pub v: u64,
 }
 
+/// The greatest chain id an EIP-155 `v` can carry in a `u64`
+/// (EIP-2294: `floor(MAX_UINT64 / 2) - 36`).
+pub const MAX_CHAIN_ID: u64 = u64::MAX / 2 - 36;
+
 /// Sign a legacy transaction **from its fields** — RLP and keccak inside the
 /// boundary, and a genuinely EIP-155-adjusted `v` (CIRISVerify#207 item 2).
 ///
 /// Contrast [`sign_evm_transaction`], which takes a pre-computed hash and,
 /// despite its name and its `chain_id` parameter, returns a *legacy*
 /// `v = 27 + recovery_id`. Use this one for anything replay-protected.
+///
+/// # Panics
+///
+/// If `chain_id` is greater than [`MAX_CHAIN_ID`]: `v` would not fit a `u64`,
+/// and a wrapped `v` is a signature for no chain. Check the bound first where
+/// the chain id comes from outside.
 #[cfg(feature = "secp256k1")]
 #[must_use]
 pub fn sign_legacy_transaction(
@@ -413,6 +423,10 @@ pub fn sign_legacy_transaction(
     tx: &LegacyTxFields<'_>,
     chain_id: u64,
 ) -> LegacySignature {
+    assert!(
+        chain_id <= MAX_CHAIN_ID,
+        "chain_id {chain_id} is above the EIP-2294 bound"
+    );
     let hash = legacy_tx_signing_hash(tx, chain_id);
     let raw = sign_message(signing_key, &hash);
     let mut r = [0u8; 32];

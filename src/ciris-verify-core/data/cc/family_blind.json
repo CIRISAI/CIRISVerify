@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "blind",
   "source": "manifests/family_model.json",
-  "source_sha256": "345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c"
+  "source_sha256": "2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e"
  },
  "families": {
   "accord:*": [
@@ -80,6 +80,9 @@
    "body.note"
   ],
   "ballot:moderator_acceptance": [
+   "body.note"
+  ],
+  "ballot:moderator_decline": [
    "body.note"
   ],
   "ballot:tally:{poll_id}": [
@@ -273,6 +276,9 @@
   "duty:{kind}": [
    "body.note"
   ],
+  "duty_seat:end": [
+   "body.note"
+  ],
   "encyclopedia:*": [
    "body.note",
    "body.sealed"
@@ -431,6 +437,9 @@
    "body.note"
   ],
   "observation:reachability": [
+   "body.note"
+  ],
+  "observation:result:{kind}": [
    "body.note"
   ],
   "ownership:{relation}:{target_kind}:{version}": [

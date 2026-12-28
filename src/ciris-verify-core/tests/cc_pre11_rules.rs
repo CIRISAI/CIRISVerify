@@ -126,7 +126,7 @@ fn without(p: &Value, k: &str) -> Value {
 
 const REFUSAL_TOKENS: &str = include_str!("vectors/cc/refusal_tokens.tsv");
 const REFUSAL_TOKENS_SHA256: &str =
-    "e014aca2250aa826db71cb970b0e2b97674149cb437ec529b423f2ce81f5c1a5";
+    "90b0d5bed2b9bc3f77e90ab76a7c3f32f7c6e7b49793cf9552c283da73971044";
 
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
@@ -137,27 +137,27 @@ fn the_vendored_manifests_are_pre11() {
     use ciris_verify_core::edition2::{blind, family};
     use ciris_verify_core::namespace_match;
     assert_eq!(sha(REFUSAL_TOKENS.as_bytes()), REFUSAL_TOKENS_SHA256);
-    // 408 rows under the header (rc24 5134916).
-    assert_eq!(REFUSAL_TOKENS.lines().count(), 409);
+    // 410 rows under the header (rc25, 5d946ed).
+    assert_eq!(REFUSAL_TOKENS.lines().count(), 411);
     assert_eq!(
         namespace_match::NAMESPACE_REGISTRY_CC_COMMIT,
-        "5134916dc45f3a67ef26729ee7b65e3e6061a5a2"
+        "5d946ed1bb0d6eb784c1f349c2893e1dcf1d432e"
     );
     assert_eq!(
         sha(namespace_match::NAMESPACE_REGISTRY_JSON.as_bytes()),
-        "e3d7db2ccf7a3100807689b6a13726aff33981517cc3966f3dda23b9c4aef5a0"
+        "ef242d022f7b84a0bc9302752d102a5e7afc73f96145256fee4c3e5efe92a03d"
     );
     assert_eq!(
         sha(family::FAMILY_AUTHORSHIP_JSON.as_bytes()),
-        "f5423e428790cfae64dd6009f6cd2874fe5e1c22154eec24b727bf41647a551b"
+        "ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6"
     );
     assert_eq!(
         family::FAMILY_MODEL_SHA256,
-        "345a96f99a3e710c9412224f826d0850aa8db09c17faaaa27ccdad76c2e2447c"
+        "2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e"
     );
     assert_eq!(
         sha(blind::FAMILY_BLIND_JSON.as_bytes()),
-        "422b5e23d05629e9021db2a96eef4cdfe057bad2a9ea6ab721ea875147c4455a"
+        "eaefc1bf9fc338b521c6099b758d0b8f2926d4306cd6fad7afc1816bb250d063"
     );
 }
 
@@ -776,7 +776,16 @@ fn roster(kind: &str, founders: &[&CompositeSigningKey], duty: Option<Value>) ->
             "mls",
             m(vec![("gen", Value::Uint(0)), ("suite", Value::Uint(77))]),
         ),
-        ("cohort_scope", t("self")),
+        // A roster is placed in the group it names (CC 2.1).
+        ("cohort_scope", t(kind)),
+        (
+            if kind == "family" {
+                "family_id"
+            } else {
+                "community_id"
+            },
+            t(&id),
+        ),
         ("asserted_at", Value::Uint(T0)),
     ];
     if let Some(d) = duty {
@@ -851,7 +860,19 @@ fn a_nodes_announcement_is_its_owner_binding_at_federation() {
             fam,
             &with(&binding, "cohort_scope", t("everyone"))
         ),
-        "malformed:cohort_scope"
+        "edition2_payload_invalid:cohort_scope"
+    );
+    // A binding that states no scope is refused under the same token, as a
+    // row of any table is (CC 2.1).
+    assert_eq!(
+        read(
+            &owner,
+            &node,
+            "delegates_to",
+            fam,
+            &without(&binding, "cohort_scope")
+        ),
+        "edition2_payload_invalid:cohort_scope"
     );
 }
 

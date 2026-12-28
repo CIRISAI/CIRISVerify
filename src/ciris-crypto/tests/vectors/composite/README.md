@@ -44,23 +44,40 @@ and checks it verifies under its own context only.
 
 ## StreamKeyBinding v2
 
-`stream_key_binding_v2_composite_v2.json` (SHA-256
-`4668ef04c3a2c718334c4a6f2ffc5d7f581608a20cf42cf23971f4b7140263eb`) comes from
-`gen_stream_key_binding_v2_composite_v2.py` and follows CC 1.0-rc21 5.3.3.5
-(815050d, 544755a). The binding layout and its signing label `av-stream-key:v2`
-are unchanged. Two things change from the first set:
+`stream_key_binding_v2_composite_v3.json` (SHA-256
+`4f2c4dd780fc19b428a693ed01022893cc721bc1f5f82bc17878ad0c4984740f`) comes from
+`gen_stream_key_binding_v2_composite_v3.py` and follows CC rc22 5.3.3.5 and 5.3.3.8.
+The binding layout is version 0x02 with the signing label `av-stream-key:v2`:
 
 - `stream_id` is `SHA-256("ciris-edge:call-stream:v3" ‖ u16be len ‖ room ‖ u16be len ‖ publisher ‖ join_nonce[32])`.
 - The publisher is a member key (`member-kat-a`), never a node key.
+- A profile-1 (accountable) binding carries `head_interval_s`, a u32 big-endian of at
+  least 30, right after the profile byte. A profile-0 binding carries none.
 
-`stream_ids` adds known answers for the derivation alone. Among them,
-`split_ab_c` and `split_a_bc` show the case that motivated the change: under
-v2's bare concatenation those two inputs gave the same id. The file is replayed
-by `stream_key_binding_v2_composite` against `stream_seal::call_stream_id`.
+`stream_ids` holds known answers for the derivation alone. Among them, `split_ab_c`
+and `split_a_bc` give different ids for inputs a bare concatenation would merge.
+`refusals` holds an interval under 30 and a profile-1 binding with no interval. The
+file is replayed by `stream_key_binding_v2_composite` (`tests/composite_vectors.rs`)
+against `stream_seal::call_stream_id`, and by
+`ciris-verify-core/tests/stream_head_binding.rs` against
+`edition2::stream_head::check_against_stream_binding`.
 
-`stream_key_binding_v2_composite_v1.json` and `gen_stream_key_binding_v2.py`
-are the first set (v2 stream id, node publisher). They are kept byte-identical
-and are no longer replayed. Regenerate either file with dilithium-py and
-pyca/cryptography:
+The earlier sets are kept byte-identical and are not replayed:
+`stream_key_binding_v2_composite_v1.json` (`gen_stream_key_binding_v2.py`) and
+`stream_key_binding_v2_composite_v2.json` (`gen_stream_key_binding_v2_composite_v2.py`).
+Regenerate with dilithium-py and pyca/cryptography:
 
-    python3 -I gen_stream_key_binding_v2_composite_v2.py > stream_key_binding_v2_composite_v2.json
+    python3 -I gen_stream_key_binding_v2_composite_v3.py > stream_key_binding_v2_composite_v3.json
+
+## StreamKeyBinding reader and file stream id
+
+`stream_binding_reader_v1.json` comes from `gen_stream_binding_reader_v1.py` (CC
+5.3.3.5, and CC 5.3.3.8 for the file stream id). It reads the valid encodings and the
+publisher key from `stream_key_binding_v2_composite_v3.json` and derives each refusal
+by one change to a valid encoding; it shares no code with verify. It holds valid
+bindings, 13 refusals with their error tokens, signature cases, and file stream ids
+with their refusals. `tests/stream_binding_reader_vectors.rs` replays it against
+`stream_binding::parse_stream_key_binding`, `verify_stream_key_binding` and
+`stream_seal::file_stream_id`, and pins the file's SHA-256.
+
+    python3 -I gen_stream_binding_reader_v1.py > stream_binding_reader_v1.json

@@ -45,15 +45,14 @@ use crate::rng_health;
 ///
 /// # Fail-secure gate (CIRISVerify#55 Gap H)
 ///
-/// Before drawing, this reads the latched startup RNG health verdict
-/// via [`rng_health::is_rng_failed`]. If the SP 800-90B startup
-/// health-check has run AND failed (the OS entropy source is producing
-/// detectably non-random output), `fill` returns
-/// `CryptoError::RngHealthCheckFailed` WITHOUT drawing — degrading
-/// closed rather than emitting potentially-predictable bytes. The gate
-/// only READS the latch; it never runs the check itself (the check
-/// draws, which would risk recursion). Callers invoke
-/// [`rng_health::run_startup_health_check`] once at process init.
+/// Before drawing, this reads the latched RNG health verdict via
+/// [`rng_health::is_rng_failed`]. If the SP 800-90B health check failed
+/// (the OS entropy source is producing detectably non-random output),
+/// `fill` returns `CryptoError::RngHealthCheckFailed` WITHOUT drawing,
+/// degrading closed rather than emitting potentially-predictable bytes.
+/// A process may run [`rng_health::run_startup_health_check`] at start;
+/// one that did not has it run by the first draw (the check draws from
+/// `OsRng` directly, so it does not come back through `fill`).
 ///
 /// # Errors
 ///

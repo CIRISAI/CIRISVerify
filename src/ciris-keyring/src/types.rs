@@ -422,6 +422,11 @@ pub enum StorageDescriptor {
     },
     /// OS-managed keyring (secret-service, Keychain, DPAPI).
     ///
+    /// No signer of this crate reports it: none stores a key in such a
+    /// keyring (`KeyringStorageSigner` holds its key in memory and reports
+    /// [`StorageDescriptor::InMemory`]). The variant stays for consumers
+    /// that describe a store of their own.
+    ///
     /// Has its own ephemerality model. A user-scope keyring entry
     /// disappears when the user session ends and is unsuitable for
     /// longitudinal-score primitives. System-scope entries survive logout

@@ -12,6 +12,16 @@
 //! `sign_row_statement` over its own payload. The latch sequences drive
 //! `HaltLatch::apply_forward` with the roster's fuse.
 //!
+//! The latch keeps every halt, each with its own fuse (CC 4.2.1.1, CC
+//! 4.2.1.3 at CIRISConstitution rc25): a second halt is a halt of its own,
+//! and a resumption held before the halt it names keeps that halt from
+//! latching whatever its `valid_until`. Three of v2's thirteen latch
+//! sequences were written to the earlier rule; the file stays byte-identical
+//! and [`latch_sequences`] records the steps whose answers move
+//! ([`MOVED`]). `accord_halt_latch_v3.json` (`gen_accord_halt_latch_v3.py`,
+//! which signs nothing: its steps name v2's rows) holds the sequences of the
+//! rule as it stands, replayed by [`latch_sequences_v3`].
+//!
 //! v1 (`accord_halt_v1.json`, published at v23.2.0) stays byte-identical and
 //! is no longer replayed: its `outsider_halt` (`not_a_holder`),
 //! `lifecycle_outsider_voice` (`count_unmet`) and `lifecycle_other_bundle`
@@ -31,6 +41,31 @@ use ciris_verify_core::edition2::{sign_row_statement, thumbprint};
 use serde_json::Value as J;
 
 const FILE: &str = include_str!("vectors/accord_halt/accord_halt_v2.json");
+const LATCH_V3: &str = include_str!("vectors/accord_halt/accord_halt_latch_v3.json");
+
+/// The steps of v2's latch sequences whose answers move under the rule that
+/// each halt latches by itself (CC 4.2.1.1) and that a held resumption keeps
+/// its halt from latching whatever `valid_until` says (CC 4.2.1.3):
+/// `(sequence, step index, the answer now)`.
+const MOVED: [(&str, usize, &str); 7] = [
+    // A second halt is a halt of its own, and stands after the first lapsed.
+    ("second_halt_does_not_reset_fuse", 1, "paused"),
+    ("second_halt_does_not_reset_fuse", 2, "true"),
+    // The halt's `valid_until` is not read: the held resumption stops it.
+    ("resumption_held_then_halt_at_valid_until", 1, "unchanged"),
+    ("resumption_held_then_halt_at_valid_until", 2, "false"),
+    (
+        "resumption_held_then_halt_within_valid_until",
+        1,
+        "unchanged",
+    ),
+    ("resumption_held_then_halt_within_valid_until", 2, "false"),
+    (
+        "resumption_held_then_halt_within_valid_until",
+        3,
+        "unchanged",
+    ),
+];
 
 fn key(n: u8) -> CompositeSigningKey {
     CompositeSigningKey::from_seeds(&[n; 32], &[n.wrapping_add(100); 32])
@@ -383,6 +418,16 @@ fn at(ms: u64) -> MonotonicReading {
     }
 }
 
+fn outcome(o: &LatchOutcome) -> &'static str {
+    match o {
+        LatchOutcome::Paused => "paused",
+        LatchOutcome::Confirmed => "confirmed",
+        LatchOutcome::Resumed => "resumed",
+        LatchOutcome::Unchanged { .. } => "unchanged",
+        _ => "other",
+    }
+}
+
 #[test]
 fn latch_sequences() {
     let f: J = serde_json::from_str(FILE).unwrap();
@@ -391,9 +436,81 @@ fn latch_sequences() {
     let (lifes, _) = read_lifecycles(&f, &rs, &halts);
     let fuse = u64::from(rs["genesis"].halt_fuse_secs());
     assert_eq!(fuse, u64::from(rs["rotated"].halt_fuse_secs()));
+    let mut moved = 0;
     for seq in f["latch"].as_array().unwrap() {
         let sid = seq["id"].as_str().unwrap();
         let mut latch = HaltLatch::new();
+        for (n, step) in seq["steps"].as_array().unwrap().iter().enumerate() {
+            let now = MOVED
+                .iter()
+                .find(|(id, i, _)| *id == sid && *i == n)
+                .map(|(_, _, a)| *a);
+            moved += usize::from(now.is_some());
+            if let Some(case) = step["apply"].as_str() {
+                let row = halts
+                    .get(case)
+                    .map(ForwardRow::Invocation)
+                    .unwrap_or_else(|| {
+                        ForwardRow::Lifecycle(lifes.get(case).unwrap_or_else(|| panic!("{case}")))
+                    });
+                let ms = step["at_ms"].as_u64().unwrap();
+                let got = outcome(&latch.apply_forward(row, at(ms), Some(ms), fuse));
+                let want = now.unwrap_or_else(|| step["outcome"].as_str().unwrap());
+                assert_eq!(got, want, "{sid}: {case}");
+                if now.is_some() {
+                    assert_ne!(
+                        want,
+                        step["outcome"].as_str().unwrap(),
+                        "{sid}: {case} moved"
+                    );
+                }
+            } else {
+                let ms = step["check"].as_u64().unwrap();
+                assert_eq!(
+                    latch.advance(at(ms)),
+                    None,
+                    "{sid}: the replayed clock runs forward"
+                );
+                let filed = step["paused"].as_bool().unwrap();
+                let want = now.map_or(filed, |a| a == "true");
+                assert_eq!(latch.is_paused(fuse), want, "{sid} at {ms}");
+                if now.is_some() {
+                    assert_ne!(want, filed, "{sid} at {ms} moved");
+                }
+            }
+        }
+    }
+    assert_eq!(moved, MOVED.len());
+}
+
+/// The latch sequences of the rule as it stands: each halt its own latch and
+/// fuse, a node paused while any stands, rows in any order and any number of
+/// times, and a latch stored by a release that kept one halt.
+#[test]
+fn latch_sequences_v3() {
+    let f: J = serde_json::from_str(FILE).unwrap();
+    let v3: J = serde_json::from_str(LATCH_V3).unwrap();
+    assert_eq!(v3["rows"], "accord_halt_v2.json");
+    let rs = rosters(&f);
+    let (halts, _) = read_invocations(&f, &rs);
+    let (lifes, _) = read_lifecycles(&f, &rs, &halts);
+    let fuse = u64::from(rs["genesis"].halt_fuse_secs());
+    assert_eq!(v3["halt_fuse_secs"].as_u64(), Some(fuse));
+    assert_eq!(v3["boot"], hex::encode(at(0).boot));
+    let case_of = |row: &[u8; 32]| -> &str {
+        halts
+            .iter()
+            .find(|(_, inv)| inv.row_id() == row)
+            .map_or("?", |(id, _)| id.as_str())
+    };
+    let seqs = v3["latch"].as_array().unwrap();
+    assert_eq!(seqs.len(), 17);
+    for seq in seqs {
+        let sid = seq["id"].as_str().unwrap();
+        let mut latch: HaltLatch = match seq.get("start_latch") {
+            Some(stored) => serde_json::from_value(stored.clone()).expect(sid),
+            None => HaltLatch::new(),
+        };
         for step in seq["steps"].as_array().unwrap() {
             if let Some(case) = step["apply"].as_str() {
                 let row = halts
@@ -403,27 +520,36 @@ fn latch_sequences() {
                         ForwardRow::Lifecycle(lifes.get(case).unwrap_or_else(|| panic!("{case}")))
                     });
                 let ms = step["at_ms"].as_u64().unwrap();
-                let got = match latch.apply_forward(row, at(ms), Some(ms), fuse) {
-                    LatchOutcome::Paused => "paused",
-                    LatchOutcome::Confirmed => "confirmed",
-                    LatchOutcome::Resumed => "resumed",
-                    LatchOutcome::Unchanged { .. } => "unchanged",
-                    _ => "other",
-                };
-                assert_eq!(got, step["outcome"].as_str().unwrap(), "{sid}: {case}");
+                let got = outcome(&latch.apply_forward(row, at(ms), Some(ms), fuse));
+                assert_eq!(
+                    got,
+                    step["outcome"].as_str().unwrap(),
+                    "{sid}: {case} at {ms}"
+                );
             } else {
                 let ms = step["check"].as_u64().unwrap();
-                assert_eq!(
-                    latch.advance(at(ms)),
-                    None,
-                    "{sid}: the replayed clock runs forward"
-                );
+                assert_eq!(latch.advance(at(ms)), None, "{sid}: the clock runs forward");
                 assert_eq!(
                     latch.is_paused(fuse),
                     step["paused"].as_bool().unwrap(),
                     "{sid} at {ms}"
                 );
+                let standing: Vec<&str> = latch
+                    .active_halts(fuse)
+                    .map(|h| case_of(&h.halt_row))
+                    .collect();
+                let want: Vec<&str> = step["standing"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.as_str().unwrap())
+                    .collect();
+                assert_eq!(standing, want, "{sid} at {ms}");
             }
+            // The latch a host stores and reads back is the same latch.
+            let back: HaltLatch =
+                serde_json::from_value(serde_json::to_value(&latch).unwrap()).unwrap();
+            assert_eq!(back, latch, "{sid}");
         }
     }
 }

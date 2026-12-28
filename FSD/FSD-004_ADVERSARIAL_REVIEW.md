@@ -1,5 +1,7 @@
 # FSD-004 Adversarial Review — Accord Live-Quorum (pre-implementation gate)
 
+> **Historical review.** This red-teams the earlier-form live-quorum design and its module `ciris_verify_core::accord_live_quorum` (CIRISVerify#98, the verify 8.2.0 era); that module and the primitives it reused (`accord_genesis`, `humanity_accord`, `threshold`) are not in the tree. The accord is read today as FSD-004 §7 states.
+
 **Status:** COMPLETE. This review is the threat-model sign-off that FSD-004 §12
 Phase 0 requires before any live-quorum code lands. It red-teams the **design**
 (FSD-004 + the ratified CC §4.2.6 / §4.2.1.3) and the **existing reused

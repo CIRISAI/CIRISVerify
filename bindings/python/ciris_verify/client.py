@@ -64,20 +64,20 @@ _NO_ED25519_MSG = "Ed25519 key functions not available in this library version."
 _NO_NAMED_KEY_MSG = "Named key functions not available (library version < 1.5.0)"
 
 
-# Default paths for the CIRISVerify binary by platform
+# System install paths for the CIRISVerify binary by platform, searched after
+# the package's own directory. Every entry is absolute: a path relative to the
+# working directory would load whatever library sits in the directory the
+# process happens to run in. A build tree's library is named with `binary_path`.
 DEFAULT_BINARY_PATHS = {
     "Linux": [
         "/usr/lib/ciris/libciris_verify.so",
         "/usr/local/lib/ciris/libciris_verify.so",
-        "./target/release/libciris_verify_ffi.so",
     ],
     "Darwin": [
         "/usr/local/lib/ciris/libciris_verify.dylib",
-        "./target/release/libciris_verify_ffi.dylib",
     ],
     "Windows": [
         "C:\\Program Files\\CIRIS\\ciris_verify.dll",
-        ".\\target\\release\\ciris_verify_ffi.dll",
     ],
     "iOS": [
         # iOS framework bundle paths (relative to app bundle)
@@ -129,6 +129,14 @@ _RUST_VALIDATION_MAP = {
     "NoSourcesReachable": ValidationStatus.NO_SOURCES_REACHABLE,
     "ValidationError": ValidationStatus.VALIDATION_ERROR,
 }
+
+
+def _check_network_timeout_ms(value: Optional[int]) -> None:
+    """Refuse a ``network_timeout_ms`` the library could not read."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("network_timeout_ms must be a non-negative integer")
 
 
 class CIRISVerify:
@@ -331,21 +339,15 @@ class CIRISVerify:
                 "Ensure the native library is included in jniLibs."
             )
 
-        # Search default paths
         system = platform.system()
-        paths = DEFAULT_BINARY_PATHS.get(system, [])
-
-        for path_str in paths:
-            path = Path(path_str)
-            if path.exists():
-                return path
 
         # Platform-preferred suffix order (CIRISVerify#13). On Darwin this
         # returns [".dylib", ".so"], so a stray Linux .so in the same dir
         # doesn't get loaded ahead of the macOS .dylib.
         suffixes = self._get_platform_binary_suffixes(system)
 
-        # Also check relative to this module
+        # The package's own library first: it is the one this package's
+        # version was built with, and no other install shadows it.
         module_dir = Path(__file__).parent
         for suffix in suffixes:
             candidate = module_dir / f"libciris_verify_ffi{suffix}"
@@ -371,8 +373,15 @@ class CIRISVerify:
                         if candidate.exists():
                             return candidate
         except ImportError:
-            # ciris_verify not on sys.path — fall through to the raise.
+            # ciris_verify not on sys.path — fall through to the system paths.
             pass
+
+        # System install paths, all absolute.
+        paths = DEFAULT_BINARY_PATHS.get(system, [])
+        for path_str in paths:
+            path = Path(path_str)
+            if path.exists():
+                return path
 
         raise BinaryNotFoundError(f"Searched: {paths}")
 
@@ -518,6 +527,16 @@ class CIRISVerify:
             # ciris_verify_has_key(handle) -> i32
             self._lib.ciris_verify_has_key.argtypes = [ctypes.c_void_p]
             self._lib.ciris_verify_has_key.restype = ctypes.c_int
+
+            # ciris_verify_await_key_registration(handle, result_out) -> i32
+            # Without argtypes ctypes passes the handle as a C int and drops
+            # the upper half of the pointer.
+            if hasattr(self._lib, "ciris_verify_await_key_registration"):
+                self._lib.ciris_verify_await_key_registration.argtypes = [
+                    ctypes.c_void_p,  # handle
+                    ctypes.POINTER(ctypes.c_char_p),  # result_out
+                ]
+                self._lib.ciris_verify_await_key_registration.restype = ctypes.c_int
 
             # ciris_verify_delete_key(handle) -> i32
             self._lib.ciris_verify_delete_key.argtypes = [ctypes.c_void_p]
@@ -1697,15 +1716,21 @@ class CIRISVerify:
         partial_file_check: bool = False,
         timeout: Optional[float] = None,
         host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Run full unified attestation with all 5 verification levels.
 
         This is the comprehensive attestation function that runs:
-        - Level 1: Library loaded verification
-        - Level 2: Binary self-verification (hash against registry)
-        - Level 3: Registry cross-validation (multi-source consensus)
-        - Level 4: Agent file integrity (Tripwire-style)
-        - Level 5: Portal key + audit trail verification
+        - Level 1: Self-verification (the running module against its build
+          manifest: the host's where given, else the registry's, unsigned)
+        - Level 2: Hardware (a hardware-backed key and device attestation;
+          a virtual machine does not pass)
+        - Level 3: Trust root (the baked genesis reads Valid and no source
+          showed a fork)
+        - Level 4: Agent file integrity (against the registry's build record)
+        - Level 5: Audit trail verification and the registry key's status
+
+        The levels cascade: a failure caps ``level`` at the one below.
 
         Args:
             challenge: Verifier-provided challenge nonce (>= 32 bytes).
@@ -1714,7 +1739,9 @@ class CIRISVerify:
             spot_check_count: Number of files for spot check (0 = skip spot check).
             audit_entries: Audit entries for verification (list of dicts).
             portal_key_id: Portal key ID for audit signature verification.
-            skip_registry: Skip registry manifest fetch (offline operation).
+            skip_registry: Not read by the library: it fetches as if this
+                were False. To bound the network part of a call, give
+                ``network_timeout_ms``.
             skip_file_integrity: Skip file integrity checks.
             skip_audit: Skip audit trail verification.
             key_fingerprint: Agent key fingerprint for registry verification (v0.8.1+).
@@ -1727,6 +1754,14 @@ class CIRISVerify:
                 is then read from it. A host that gave it to the process
                 already (Rust ``running_build::set_host_build``) needs no
                 argument here.
+            network_timeout_ms: The most the call waits on the network, in
+                milliseconds: the reachability probe and every fetch
+                together (v27.3.0+). A fetch with no answer by then is read
+                as one that failed and a trust-root host as one that did not
+                answer; the local checks then run on what is held, so the
+                result is partial and keeps them. None, or a value above
+                8000, is read as 8000. An older library ignores it. It is
+                not ``timeout``, which only ends this wrapper's own wait.
 
         Returns:
             Dictionary containing FullAttestationResult with:
@@ -1754,6 +1789,7 @@ class CIRISVerify:
 
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         timeout = timeout or self._timeout
 
@@ -1791,6 +1827,8 @@ class CIRISVerify:
             request_obj["partial_file_check"] = partial_file_check
             if host_build is not None:
                 request_obj["host_build"] = host_build.model_dump(exclude_none=True)
+            if network_timeout_ms is not None:
+                request_obj["network_timeout_ms"] = network_timeout_ms
 
             request_bytes = json.dumps(request_obj).encode("utf-8")
 
@@ -1840,6 +1878,7 @@ class CIRISVerify:
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
         host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Synchronous version of run_attestation.
 
@@ -1850,7 +1889,7 @@ class CIRISVerify:
             spot_check_count: Number of files for spot check (0 = skip).
             audit_entries: Audit entries for verification.
             portal_key_id: Portal key ID for audit signature verification.
-            skip_registry: Skip registry manifest fetch.
+            skip_registry: Not read by the library (see :meth:`run_attestation`).
             skip_file_integrity: Skip file integrity checks.
             skip_audit: Skip audit trail verification.
             key_fingerprint: Agent key fingerprint for registry verification (v0.8.1+).
@@ -1858,6 +1897,7 @@ class CIRISVerify:
             expected_python_hash: Expected total hash for Python modules (v0.8.1+).
             partial_file_check: Use partial file check mode (v0.8.1+).
             host_build: As in :meth:`run_attestation` (v26.3.0+).
+            network_timeout_ms: As in :meth:`run_attestation` (v27.3.0+).
 
         Returns:
             Dictionary containing FullAttestationResult.
@@ -1872,6 +1912,7 @@ class CIRISVerify:
 
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         # Build request JSON
         request_obj = {
@@ -1906,6 +1947,8 @@ class CIRISVerify:
         request_obj["partial_file_check"] = partial_file_check
         if host_build is not None:
             request_obj["host_build"] = host_build.model_dump(exclude_none=True)
+        if network_timeout_ms is not None:
+            request_obj["network_timeout_ms"] = network_timeout_ms
 
         request_bytes = json.dumps(request_obj).encode("utf-8")
 
@@ -3646,10 +3689,13 @@ class MockCIRISVerify(CIRISVerify):
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
         timeout: Optional[float] = None,
+        host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Mock run_attestation — returns successful attestation."""
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         return {
             "valid": True,
@@ -3696,10 +3742,13 @@ class MockCIRISVerify(CIRISVerify):
         python_hashes: Optional[PythonModuleHashes] = None,
         expected_python_hash: Optional[str] = None,
         partial_file_check: bool = False,
+        host_build: Optional[HostBuild] = None,
+        network_timeout_ms: Optional[int] = None,
     ) -> dict:
         """Synchronous mock run_attestation."""
         if len(challenge) < 32:
             raise ValueError("challenge must be at least 32 bytes")
+        _check_network_timeout_ms(network_timeout_ms)
 
         return {
             "valid": True,
