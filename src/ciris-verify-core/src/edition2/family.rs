@@ -103,7 +103,7 @@ impl FamilyModel for BTreeMap<String, FamilyRule> {
 /// `data/cc/family_authorship.json`.
 pub const FAMILY_AUTHORSHIP_JSON: &str = include_str!("../../data/cc/family_authorship.json");
 /// The CC commit the extract comes from.
-pub const FAMILY_MODEL_CC_COMMIT: &str = "7d57ee4";
+pub const FAMILY_MODEL_CC_COMMIT: &str = "5d946ed";
 /// SHA-256 (lowercase hex) of the vendored extract, LF line endings.
 pub const FAMILY_AUTHORSHIP_SHA256: &str =
     "ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6";

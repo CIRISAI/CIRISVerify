@@ -126,7 +126,7 @@ fn without(p: &Value, k: &str) -> Value {
 
 const REFUSAL_TOKENS: &str = include_str!("vectors/cc/refusal_tokens.tsv");
 const REFUSAL_TOKENS_SHA256: &str =
-    "1376c65d0a5cd8e021ccab531ce82727410fd8c61662dffbb421a1eedec39da5";
+    "90b0d5bed2b9bc3f77e90ab76a7c3f32f7c6e7b49793cf9552c283da73971044";
 
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
@@ -137,11 +137,11 @@ fn the_vendored_manifests_are_pre11() {
     use ciris_verify_core::edition2::{blind, family};
     use ciris_verify_core::namespace_match;
     assert_eq!(sha(REFUSAL_TOKENS.as_bytes()), REFUSAL_TOKENS_SHA256);
-    // 410 rows under the header (rc25, 7d57ee4).
+    // 410 rows under the header (rc25, 5d946ed).
     assert_eq!(REFUSAL_TOKENS.lines().count(), 411);
     assert_eq!(
         namespace_match::NAMESPACE_REGISTRY_CC_COMMIT,
-        "7d57ee4c427dae89667425f2c011b2f436895cd1"
+        "5d946ed1bb0d6eb784c1f349c2893e1dcf1d432e"
     );
     assert_eq!(
         sha(namespace_match::NAMESPACE_REGISTRY_JSON.as_bytes()),

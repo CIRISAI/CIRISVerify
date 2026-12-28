@@ -1,5 +1,5 @@
 //! Known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution
-//! rc25 (7d57ee4c) states it for an agent in several places (CC 3.3.6, CC
+//! rc25 (5d946ed1) states it for an agent in several places (CC 3.3.6, CC
 //! 2.6.1.7, CC 3.2, CC 3.3.7, CC 2.6.1.4):
 //!
 //! - an owner's add of a key to an agent binds where the identity is an

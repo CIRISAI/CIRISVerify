@@ -97,8 +97,16 @@
 //!
 //! The monotonic readings ([`crate::accord_halt_latch::MonotonicReading`]; the host tier's
 //! `FuseMeter` reads the platform's), persisting the latch across restarts
-//! (it is `Serialize`), the roster, and dedup of `invocation_id` / `nonce`
-//! (the store's). This module reads no clock.
+//! (it is `Serialize`) and the roster. This module reads no clock.
+//!
+//! Handing the latch every `constitutional` row held, whatever it shares with
+//! another. A halt is known by its row id (CC 4.2.1.1, rc25 5d946ed1): a
+//! `constitutional` row that shares an `invocation_id` or a `nonce` with
+//! another row is a halt of its own, and the latch reads neither member. A
+//! store never drops, ranks or joins halts by an id or nonce they share. Only
+//! a second `notify` or `drill` with an id or nonce already held is kept and
+//! changes nothing (`accord_invocation_replayed`), and that is the store's to
+//! note: neither kind reaches the latch.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -872,6 +880,51 @@ mod tests {
         assert!(l.is_paused(FUSE));
         assert_eq!(l.active_halt(FUSE).unwrap().halt_id, "real");
         assert_eq!(l.remaining_ms(FUSE), Some(23 * H));
+        assert!(paused_at(&mut l, 30 * H - 1, BOOT_A));
+        assert!(!paused_at(&mut l, 30 * H, BOOT_A));
+    }
+
+    /// A halt is known by its row id (CC 4.2.1.1, rc25 5d946ed1): two
+    /// `constitutional` rows that share an `invocation_id` are two halts. Each
+    /// latches at its own receipt, a lifecycle row names one of them by its
+    /// row id, and the shared id neither joins them nor lets a resumption or
+    /// a confirmation of one reach the other.
+    #[test]
+    fn two_halts_that_share_an_id_are_two_halts() {
+        let mut l = HaltLatch::new();
+        assert_eq!(apply(&mut l, halt("same", 1), 0), LatchOutcome::Paused);
+        assert_eq!(
+            apply(&mut l, halt("same", 2), 6 * H),
+            LatchOutcome::Paused,
+            "a second row with the id of the first latches by itself"
+        );
+        assert_eq!(l.active_halts(FUSE).count(), 2);
+        // Confirming the first confirms the first alone.
+        assert_eq!(
+            apply(&mut l, Step::Confirm([1; 32]), 7 * H),
+            LatchOutcome::Confirmed
+        );
+        let confirmed: Vec<(u8, bool)> = l
+            .active_halts(FUSE)
+            .map(|h| (h.halt_row[0], h.confirmed))
+            .collect();
+        assert_eq!(confirmed, [(1, true), (2, false)]);
+        // Resuming the first ends the first alone: the second stands, lone,
+        // with its own time counted from its own receipt.
+        assert_eq!(
+            apply(&mut l, Step::Resume([1; 32]), 8 * H),
+            LatchOutcome::Resumed
+        );
+        assert!(l.is_paused(FUSE));
+        assert_eq!(l.active_halt(FUSE).unwrap().halt_row, [2; 32]);
+        assert_eq!(l.remaining_ms(FUSE), Some(22 * H));
+        // The resumed row applied again does not latch, and does not disturb
+        // the halt that shares its id.
+        assert!(matches!(
+            apply(&mut l, halt("same", 1), 9 * H),
+            LatchOutcome::Unchanged { .. }
+        ));
+        assert_eq!(l.active_halts(FUSE).count(), 1);
         assert!(paused_at(&mut l, 30 * H - 1, BOOT_A));
         assert!(!paused_at(&mut l, 30 * H, BOOT_A));
     }

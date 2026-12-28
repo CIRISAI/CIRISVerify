@@ -27,7 +27,7 @@
 //! # Vendored registry
 //!
 //! `data/cc/namespace_registry.json` is CIRISConstitution rc25 (commit
-//! `7d57ee4` on its branch `rc25`, not a tag), SHA-256
+//! `5d946ed` on its branch `rc25`, not a tag), SHA-256
 //! `ef242d022f7b84a0bc9302752d102a5e7afc73f96145256fee4c3e5efe92a03d`
 //! (`data/cc/README.md`).
 
@@ -41,7 +41,7 @@ use serde::Deserialize;
 pub const NAMESPACE_REGISTRY_JSON: &str = include_str!("../data/cc/namespace_registry.json");
 
 /// The CIRISConstitution commit the vendored registry was taken from.
-pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "7d57ee4c427dae89667425f2c011b2f436895cd1";
+pub const NAMESPACE_REGISTRY_CC_COMMIT: &str = "5d946ed1bb0d6eb784c1f349c2893e1dcf1d432e";
 
 /// SHA-256 (lowercase hex) of the vendored registry file, LF line endings.
 pub const NAMESPACE_REGISTRY_SHA256: &str =

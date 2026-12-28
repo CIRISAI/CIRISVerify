@@ -254,7 +254,7 @@ one answer that moves (`occurrence_evicted`).
 
     python3 -I gen_key_of_iss_v5.py
 
-`key_of_iss_v6.json` holds the cases CIRISConstitution rc25 (7d57ee4c) adds for
+`key_of_iss_v6.json` holds the cases CIRISConstitution rc25 (5d946ed1) adds for
 an agent in several places (CC 3.3.6, CC 2.6.1.7, CC 3.2, CC 3.3.7, CC
 2.6.1.4), written by `gen_key_of_iss_v6.py` and replayed by
 `tests/edition2_key_of_iss_v6_vectors.rs`:

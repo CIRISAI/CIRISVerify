@@ -449,7 +449,7 @@ impl KeyRecordDirectory {
     /// rc24 f4b36c48).
     ///
     /// Which way a row is read turns on the row itself (CC 3.3.6, CC 2.6.1.7,
-    /// rc25 7d57ee4c):
+    /// rc25 5d946ed1):
     ///
     /// - `device_class` `agent`, `author` the `identity_key_id`: a key of the
     ///   agent authors it, and it adds no key. It is kept, links nothing and
@@ -852,7 +852,7 @@ impl KeyRecordDirectory {
     }
 
     /// The machine kinds `kid`'s own word gives it beside its records (CC
-    /// 2.4.1.1, CC 3.2, CC 3.3.6 at rc25 7d57ee4c), each from a statement
+    /// 2.4.1.1, CC 3.2, CC 3.3.6 at rc25 5d946ed1), each from a statement
     /// `kid` signed as itself that verifies:
     ///
     /// - its cosign of an owner-binding whose `sub` it is, of either machine
@@ -1069,7 +1069,7 @@ impl KeyRecordDirectory {
         let by_identity = text("author") == text("identity_key_id");
         // A key of the agent authors an add of class `agent`: it adds no
         // key, since a stolen key would then add a second (CC 3.3.6, rc25
-        // 7d57ee4c). The row is kept, links nothing and refutes nothing.
+        // 5d946ed1). The row is kept, links nothing and refutes nothing.
         if adds_to_agent && by_identity {
             return Link::Nothing;
         }
@@ -1272,7 +1272,7 @@ impl KeyRecordDirectory {
     }
 
     /// The owner-binding an owner's add of a key to an agent cites under
-    /// `refs.also.cites` (CC 2.6.1.7, CC 3.2, rc25 7d57ee4c): held, its `sub`
+    /// `refs.also.cites` (CC 2.6.1.7, CC 3.2, rc25 5d946ed1): held, its `sub`
     /// the agent `agent`, its `author` the occurrence's (`owner`), its
     /// dimension either leaf of a machine's binding
     /// ([`MACHINE_BINDING_LEAVES`]: the canonical `node` leaf binds an agent's
@@ -1450,7 +1450,7 @@ impl KeyRecordDirectory {
         }
         // A record of a machine's key that states `user` or `accord_holder`
         // concludes nothing, for the key's kind and for its term (CC 2.4.1.1,
-        // rc25 7d57ee4c): a person's record has no end, and would keep a
+        // rc25 5d946ed1): a person's record has no end, and would keep a
         // machine's key live past the end its own record states.
         let machine =
             records.iter().any(machine_typed) || !self.stated_kinds(kid, depth).is_empty();

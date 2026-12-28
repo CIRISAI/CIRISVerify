@@ -1,4 +1,4 @@
-# gen_key_of_iss_v6.py: known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution rc25 (7d57ee4c)
+# gen_key_of_iss_v6.py: known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution rc25 (5d946ed1)
 # states it for an agent in several places (CC 3.3.6, CC 2.6.1.7, CC 3.2, CC 3.3.7, CC 2.6.1.4):
 #   - an owner's add of a key to an agent: an identity:occurrence of class `agent` whose author is the agent's
 #     owner; it binds where the reader holds the owner-binding it cites under refs.also.cites, that binding carrying
@@ -522,7 +522,7 @@ payload_case("class_phone_at_self", "The class stated at self.", o_self_phone, "
 
 assert len({c["id"] for c in cases}) == len(cases)
 assert len({c["id"] for c in payloads}) == len(payloads)
-DESC = ("Known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution rc25 (7d57ee4c) states it for an "
+DESC = ("Known answers for the key check of CC 2.6.1.8 step 8 as CIRISConstitution rc25 (5d946ed1) states it for an "
         "agent in several places: an owner's add of a key to an agent and the owner-binding it cites, an occurrence "
         "of class agent that a key of the agent authors, where an occurrence states its class, a key's kind and a "
         "person's record of a machine's key, and the rule that a row refutes only what the key itself signed. "

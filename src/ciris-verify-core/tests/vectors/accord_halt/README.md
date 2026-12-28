@@ -232,9 +232,13 @@ CC ruled on the points rc20 64c5918 left open:
   `HaltRoster::from_placements_by_head`); an invocation naming another accord
   is `other_accord`, and a lifecycle row read under another bundle's roster
   waits on the bundle it names.
-- **Dedup** of `invocation_id` (per kind) and the single use of `nonce` within
-  `valid_until` are the store's duty, and nothing here checks them: a replayed
-  row verifies again.
+- **A shared `invocation_id` or `nonce`** is read by nothing here: a row held
+  twice verifies again. A `constitutional` row that shares one with another
+  row is a halt of its own, known by its row id; a store hands it to the latch
+  and never drops, ranks or joins halts by an id or nonce they share (CC
+  4.2.1.1, rc25 5d946ed1). A second `notify` or `drill` with an id or nonce
+  already held within `valid_until` is kept and changes nothing, which is the
+  store's to note.
 
 Still as the text stands:
 
