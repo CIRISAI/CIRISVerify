@@ -247,6 +247,53 @@ CTKC'  = "CTKC" ‖ MAC(k_conf', "initiator" ‖ h3')
     - a v0x01 frame (refused by name), version 0x03, a truncated and an empty frame: closes;
     - a repeated counter, a counter 128 behind, and a phase-1 frame reusing a phase-0 counter: opened, then dropped by the replay window, the link stays open (v1's rule in edge's `link_seal.rs`).
 
+## The link-stream seal
+
+A link's frames are sealed one at a time and opened through a window of 128 frames on each lane. A **stream** is a reliable, ordered run of bytes that travels on the link beside the lanes: a file, a long message, one picture of a call. Many run at once and they overtake one another, so one counter and one window for all of them do not fit: a stream that waited behind 128 others would be refused. Without a seal of its own a stream would have only the carrier's classical encryption, which E1 rule 3 does not accept. So each stream has a key of its own, derived from the same direction keys, and counts its own records.
+
+```
+k_s    = HKDF-SHA256(ikm = k_dir(phase), salt = link_id[16],
+                     info = "CIRIS-E1-LINK-STREAM-V1" ‖ number u64_be)
+meta   = 0x01 ‖ phase u8 ‖ number u64_be ‖ AES-256-GCM(k_s, nonce(0, 0), aad, m) ‖ tag[16]
+record = head u32_be ‖ AES-256-GCM(k_s, nonce(last, n), aad, unit) ‖ tag[16]        n = 1, 2, …
+head   = last << 31 | len              len = the unit's length + 16
+nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be               (12 bytes)
+aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
+```
+
+- **`k_dir(phase)`** is the frame seal's: `k_i2r` or `k_r2i` for the stream's direction, of the key phase the stream is opened in. A stream keeps that key to its end, whatever the link's phase becomes.
+- **`number`** names the stream. A sender counts the streams it opens on a link from 0, one count for each direction, and never uses a number twice on that link. The count goes on across the phase change.
+- **`meta`** is what a stream carries ahead of its bytes (the carrier's opening message for it). `m` is the stream's own meta and may be empty. Sealing adds 26 bytes; `m` is at most 65,509 bytes, so the sealed meta fits a 16-bit length.
+- **The bytes of a stream** are one or more records, one after another. A unit is at most 16,384 bytes and may be empty. The last record, and only it, has `last` set, in `head` and in the nonce, so a stream that was cut short does not read as a whole one. A stream of no bytes is one empty last record. A stream has at most 2^32 records.
+- **`n` is not on the wire.** Records are opened in the order they arrive, the first as 1. The carrier delivers a stream's bytes in order or not at all.
+- **`0x06`** is the stream lane. It stands in the nonce and the AAD where a frame's lane does, and is no lane of the per-frame seal: a stream has no frame counter and no frame window.
+- **A (key, nonce) pair never repeats:** `number` changes the key, and within a stream `n` makes each nonce unique. The label keeps `k_s` apart from the per-frame key of the same direction key.
+- **Cost:** 26 bytes for each stream and 20 for each record.
+
+**When a stream may be opened.** A node opens a stream, and accepts one, only on a link that is attributed (see [Confirmation and authentication](#confirmation-and-authentication)), and not while a promotion is under way on it: at the responder from sending `msg3` until `CTKC'` verifies, at the initiator from reading `msg3` until it has sent `CTKC'`. A stream that arrives outside those times is refused unread, and the link is treated as it is for a frame of a plane it may not carry yet. A sender opens its streams in phase 1 once it has sent or received `CTKC'`; a stream opened before that stays in phase 0 to its end.
+
+**The receiver** reads a stream's sealed meta first.
+
+- A sealed meta shorter than 26 bytes, a version other than 0x01, a phase of 2 or more, a phase-1 stream on a link not promoted, or a meta of a held phase that does not open is a protocol violation and **closes the link**.
+- **A phase-0 stream after phase 0 is retired** is dropped unopened and counted (`stream_stale_phase`); the link stays open. Phase 0 is retired for streams once a phase-1 stream's meta opens, or after one handshake budget from the promotion, whichever is first. The sender opens the stream again in phase 1 under a new number.
+- **A meta that opens under a number the receiver has had, or one 16,384 or more behind the highest it has had,** is dropped and counted (`stream_dropped_replay`); the link stays open. The receiver keeps the highest number and which of the 16,384 numbers up to it were had (2 KiB for each direction, held from the first stream on). The window moves only for a meta that opened, so a forged number cannot push real streams out of it. A sender whose stream was dropped this way opens it again under a new number.
+- The window is there because streams do not arrive in the order they were opened: a stream of low priority waits while later ones pass, and a stream its sender gave up before any of it left never arrives. A stream whose meta arrives after 16,384 later numbers is dropped as above, and its sender opens it again.
+- **A record** that does not open, a `len` under 16 or over 16,400, or any byte after the last record **closes the link**.
+- **A stream that ends with no last record** (the carrier reports its end, or its sender or the link gave it up) is dropped: nothing of it counts as received, whatever units were opened, and the link stays open.
+
+**What the seal does not cover:** the ten clear bytes of the header, each record's `head`, and what the carrier itself says about a stream outside its bytes: its own ids, offsets, order of sending, acknowledgements and flow control. Those are under the carrier's encryption only. An observer of the carrier's traffic learns sizes and times as it does for frames. A node therefore puts nothing in a carrier field that a relay must not learn; what a stream is and how it ranks goes in `m`.
+
+**Known answers** are in `src/ciris-crypto/tests/vectors/transit/transit_link_stream_v1.json`, generated by `gen_link_stream.py` from this section: pyca AES-GCM, its own HKDF, and a receiver that keeps every number it has had in a plain set. The keys are those of the seal-frame vectors. `tests/transit_link_stream_vectors.rs` seals the file's six whole streams byte for byte through `ciris_crypto::transit::link_stream` and replays its 38 receiver sequences, outcomes, refusal names and counters. They cover:
+
+- whole streams in each direction and each phase: empty, one record, a full unit, an empty last record, a meta of 4,096 bytes, the numbers 0, 2^40 and 2^64 − 1;
+- streams that arrive out of the order they were opened, with their records interleaved;
+- the window: a number accepted once; 16,383 behind accepted; 16,384 behind dropped; a jump of several windows; a forged far number that moves nothing;
+- promotion: phase 0 read until phase 1 is seen, then dropped as stale; retired by the budget; a stream accepted in phase 0 read to its end afterwards; a number had in phase 0 refused in phase 1; a dropped stale stream spending no number;
+- phase 1 before promotion, phases 2 and 255, the phase byte flipped either way, and a meta that names one phase and was sealed under the other: each closes;
+- versions 0 and 2, an empty meta, a header alone, a meta one byte short of its overhead, a changed number, ciphertext or tag, a cut meta, and a stream of the other direction: each closes;
+- a record with its ciphertext or tag changed, its last mark set or removed on the way, out of order, repeated, or of another stream; a record after the last; lengths of 0, 15, 16,401 and 2^31 − 1; sealed bytes shorter than `head` says: each closes;
+- a stream cut short after two records, and after its meta alone: dropped, the link stays open.
+
 ## Downgrade
 
 `CTKX` 0x01 is refused by name, because v1 is deleted under the hard cut. There is no fallback to the responder-only exchange.

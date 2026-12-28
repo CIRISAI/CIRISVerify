@@ -3,6 +3,11 @@
 //! unchanged from 23.9).
 #![cfg(feature = "transit")]
 
+use ciris_crypto::transit::link_stream::{
+    LinkStreamAccept, LinkStreamAcceptor, LinkStreamError, LinkStreamOpener, LinkStreamSealer,
+    LINK_STREAM_HEAD_LEN, LINK_STREAM_META_MAX, LINK_STREAM_META_OVERHEAD,
+    LINK_STREAM_RECORD_OVERHEAD, LINK_STREAM_UNIT_MAX, LINK_STREAM_WINDOW,
+};
 use ciris_crypto::transit::{
     seal_frame, FrameOpener, Lane, Role, SessionKeys, LINK_ID_LEN, SEAL_OVERHEAD, SESSION_KEY_LEN,
 };
@@ -20,4 +25,48 @@ fn transit_surface_signatures() {
     let _: fn(Role, &SessionKeys, &[u8; LINK_ID_LEN]) -> FrameOpener =
         FrameOpener::from_session_keys;
     let _: usize = SEAL_OVERHEAD;
+}
+
+/// Edge's link-stream surface (CC 5.3.3.10 E1, the seal of a stream on a link).
+#[test]
+#[allow(clippy::type_complexity)]
+fn link_stream_surface_signatures() {
+    type Sealed = Result<(LinkStreamSealer, Vec<u8>), LinkStreamError>;
+    let _: fn(&[u8; SESSION_KEY_LEN], &[u8; LINK_ID_LEN], u8, u64, &[u8]) -> Sealed =
+        LinkStreamSealer::open;
+    let _: fn(&mut LinkStreamSealer, &[u8], bool) -> Result<Vec<u8>, LinkStreamError> =
+        LinkStreamSealer::seal;
+    let _: fn(
+        Role,
+        &[u8; SESSION_KEY_LEN],
+        &[u8; SESSION_KEY_LEN],
+        &[u8; LINK_ID_LEN],
+    ) -> LinkStreamAcceptor = LinkStreamAcceptor::new;
+    let _: fn(Role, &SessionKeys, &[u8; LINK_ID_LEN]) -> LinkStreamAcceptor =
+        LinkStreamAcceptor::from_session_keys;
+    let _: fn(
+        &mut LinkStreamAcceptor,
+        &[u8; SESSION_KEY_LEN],
+        &[u8; SESSION_KEY_LEN],
+    ) -> Result<(), LinkStreamError> = LinkStreamAcceptor::promote;
+    let _: fn(&mut LinkStreamAcceptor) = LinkStreamAcceptor::retire_phase0;
+    let _: fn(&mut LinkStreamAcceptor, &[u8]) -> Result<LinkStreamAccept, LinkStreamError> =
+        LinkStreamAcceptor::accept;
+    let _: fn([u8; LINK_STREAM_HEAD_LEN]) -> Result<(usize, bool), LinkStreamError> =
+        LinkStreamOpener::record_len;
+    let _: fn(
+        &mut LinkStreamOpener,
+        [u8; LINK_STREAM_HEAD_LEN],
+        &[u8],
+    ) -> Result<(Vec<u8>, bool), LinkStreamError> = LinkStreamOpener::open;
+    let _: fn(&LinkStreamOpener) -> Result<(), LinkStreamError> = LinkStreamOpener::end;
+    let _: fn(LinkStreamError) -> bool = LinkStreamError::closes_link;
+    let _: fn(LinkStreamError) -> &'static str = LinkStreamError::code;
+    let _: [usize; 4] = [
+        LINK_STREAM_META_OVERHEAD,
+        LINK_STREAM_META_MAX,
+        LINK_STREAM_RECORD_OVERHEAD,
+        LINK_STREAM_UNIT_MAX,
+    ];
+    let _: u64 = LINK_STREAM_WINDOW;
 }

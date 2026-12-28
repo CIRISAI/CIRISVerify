@@ -135,6 +135,78 @@ a frame on the wrong lane; a v1 frame, version 0x03, a truncated and an empty
 frame; a repeated counter, a too-old counter, a counter reused across the
 phase change; a second promotion.
 
+## The link-stream seal
+
+`transit_link_stream_v1.json` is the known-answer set for the CC 5.3.3.10 E1
+link-stream seal, version 0x01 (the doc's "The link-stream seal"): the seal of
+a byte stream that travels on a link beside the lanes.
+
+```
+k_s    = HKDF-SHA256(ikm = k_dir(phase), salt = link_id[16],
+                     info = "CIRIS-E1-LINK-STREAM-V1" ‖ number u64_be)
+meta   = 0x01 ‖ phase u8 ‖ number u64_be ‖ AES-256-GCM(k_s, nonce(0, 0), aad, m) ‖ tag[16]
+record = head u32_be ‖ AES-256-GCM(k_s, nonce(last, n), aad, unit) ‖ tag[16]     n = 1, 2, …
+head   = last << 31 | len              len = the unit's length + 16
+nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be
+aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
+```
+
+`gen_link_stream.py` writes it. It was written from the doc, not from the
+Rust: pyca/cryptography's AES-GCM, its own HKDF (checked against RFC 5869 A.1
+before anything is generated), and a receiver that keeps every number it has
+had in a plain set, where the Rust keeps a ring of 16,384 bits. It needs only
+`cryptography`:
+
+```
+python3 -I src/ciris-crypto/tests/vectors/transit/gen_link_stream.py
+```
+
+**Inputs chain to `transit_seal_frame_v2_v1.json`:** the `link_id` and the
+`k_i2r` / `k_r2i` of both phases are that file's, and so the handshake's and
+its promotion's. The Rust test checks the two files agree.
+
+**The file holds:**
+
+- `stream_keys` (16): `k_s` for each phase and direction at the numbers 0, 1,
+  2^32 and 2^64 − 1.
+- `streams` (6): whole streams with their own meta, units and every sealed
+  byte. `tests/transit_link_stream_vectors.rs` seals each through
+  `LinkStreamSealer` and compares byte for byte.
+- `sequences` (38): one receiver each (`responder` reads `k_i2r` streams,
+  `initiator` reads `k_r2i` streams), starting at phase 0. Operations, in
+  order: `accept` (a sealed meta; an accepted stream gets an `id`), `record`
+  (a stream's `id`, a `head` and the sealed bytes after it), `end` (the
+  carrier says the stream ended), `promote` and `retire_phase0`. Outcomes are
+  `stream` (with its number, phase and own meta), `dropped_stale`,
+  `dropped_replay`, `unit` (with the bytes and the last mark), `whole`, or
+  `error` with the `LinkStreamError::code`. A refusal that closes the link
+  ends its sequence; `link_stream_cut_short` does not. Each sequence records
+  its final `stream_stale_phase` and `stream_dropped_replay` counts.
+
+**Receiver rules the vectors fix:**
+
+- a sealed meta is classified by its clear header, in order: shorter than
+  26 bytes is `link_stream_meta_truncated` (so an empty one is too); a version
+  other than 0x01 is `link_stream_version_unsupported`; phase 0 after phase 0
+  is retired is `dropped_stale`, unopened; phase 1 before promotion is
+  `link_stream_phase_before_promotion`; phase 2 or more is
+  `link_stream_unknown_phase`;
+- a held phase that fails AEAD is `link_stream_open_failed`;
+- phase 0 is retired once a phase-1 meta opens (even one the window then
+  drops), and by `retire_phase0`, which does nothing before a promotion;
+- the AEAD opens first; then a number had, or one 16,384 or more behind the
+  highest had, is `dropped_replay`. The window moves only for a meta that
+  opened and is shared by both phases. A stream dropped as stale spends no
+  number;
+- a record after the last is `link_stream_after_last`, whatever it holds.
+  Otherwise its `head` is read first: a length under 16 or over 16,400, or
+  sealed bytes not as long as it says, is `link_stream_record_length`, and
+  no key is used. A record that fails AEAD (changed, out of order, repeated,
+  of another stream, or with its last mark changed) is
+  `link_stream_open_failed`;
+- a stream that ends before its last record opened is
+  `link_stream_cut_short`: the stream is dropped and the link stays open.
+
 ## The hardened link (FSD-009 §4)
 
 `transit_ctkx_v2_link_v1.json` is the known-answer set for `CTKX` v2 bound to
