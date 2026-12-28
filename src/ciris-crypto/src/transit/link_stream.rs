@@ -40,21 +40,31 @@
 //! A (key, nonce) pair never repeats: `number` changes the key, and within a
 //! stream `n` makes each nonce unique.
 //!
+//! # The sender
+//!
+//! [`LinkStreamSender`] holds one end's sending key of the newest phase and
+//! the count of the streams it has opened, so a node cannot use a number
+//! twice or seal in the far end's direction. A stream opened again, for
+//! whatever reason, is a new stream with a new number.
+//!
 //! # The receiver
 //!
 //! [`LinkStreamAcceptor::accept`] reads a stream's sealed meta:
 //!
-//! - a sealed meta shorter than its overhead, a version other than 0x01, a
-//!   phase of 2 or more, a phase-1 stream on a link not promoted, or a meta
-//!   that does not open: a [`LinkStreamError`] that closes the link;
+//! - a version other than 0x01, a sealed meta shorter than its overhead or
+//!   over [`LINK_STREAM_SEALED_META_MAX`], a phase of 2 or more, a phase-1
+//!   stream on a link not promoted, or a meta that does not open: a
+//!   [`LinkStreamError`] that closes the link;
 //! - a phase-0 stream after phase 0 is retired:
-//!   [`LinkStreamAccept::DroppedStale`], the link stays open;
+//!   [`LinkStreamAccept::DroppedStale`], the link stays open. Phase 0 is
+//!   retired by [`LinkStreamAcceptor::retire_phase0`] alone (the handshake
+//!   budget after a promotion). A phase-1 stream retires nothing, unlike a
+//!   phase-1 frame on a lane: streams overtake one another;
 //! - a meta that opens under a number this receiver has had, or one
 //!   [`LINK_STREAM_WINDOW`] or more behind the highest it has had:
 //!   [`LinkStreamAccept::DroppedReplay`], the link stays open. The window
 //!   moves only for a meta that opened, so a forged number cannot push real
-//!   streams out of it. A sender whose stream was dropped opens it again
-//!   under a new number.
+//!   streams out of it.
 //!
 //! A window exists at all because streams do not arrive in the order they
 //! were opened: a stream of low priority waits while later ones pass, and a
@@ -62,15 +72,27 @@
 //!
 //! [`LinkStreamOpener::open`] reads the records. One that does not open, a
 //! length outside the bounds, or a record after the last closes the link. A
-//! stream that ends with no last record ([`LinkStreamOpener::end`]) is
-//! dropped: nothing of it counts as received, and the link stays open.
+//! stream that ends before its last record opened
+//! ([`LinkStreamOpener::end`]) is dropped, wherever it ends: nothing of it
+//! counts as received, and the link stays open. A part of a record is never
+//! opened.
+//!
+//! Neither receiving half remembers a refusal. The caller closes the link
+//! where [`LinkStreamError::closes_link`] says so and uses them no more.
 //!
 //! # What the seal does not cover
 //!
 //! The ten clear bytes of the header, each record's `head`, and whatever the
-//! carrier sends about a stream outside its bytes (its own ids, offsets,
-//! acknowledgements and flow control). Those are under the carrier's own
-//! encryption only.
+//! carrier says about a stream outside its bytes: its own id for it,
+//! offsets, acknowledgements, flow control, and its word that a stream was
+//! refused, given up or late. Those are under the carrier's own encryption
+//! only. So a receiver reads what a stream is from its own meta alone, and
+//! what a stream carries is safe to receive twice or says in its own meta
+//! which it is: a sender that believes the carrier's word and opens a stream
+//! again may have delivered it already.
+//!
+//! This module does not know whether a link is attributed. A caller accepts
+//! no stream on a link it does not hold attributed, and opens none there.
 
 use super::{
     aead, Role, SessionKeys, AEAD_TAG_LEN, LINK_ID_LEN, PHASE_HANDSHAKE, PHASE_PROMOTED,
@@ -94,8 +116,10 @@ pub const LABEL_LINK_STREAM: &[u8] = b"CIRIS-E1-LINK-STREAM-V1";
 pub const LINK_STREAM_HEADER_LEN: usize = 1 + 1 + 8;
 /// What sealing adds to a stream's own meta: the header and a tag.
 pub const LINK_STREAM_META_OVERHEAD: usize = LINK_STREAM_HEADER_LEN + AEAD_TAG_LEN;
-/// The longest own meta: its sealed form fits a 16-bit length.
-pub const LINK_STREAM_META_MAX: usize = 65_535 - LINK_STREAM_META_OVERHEAD;
+/// The longest sealed meta: it fits a 16-bit length.
+pub const LINK_STREAM_SEALED_META_MAX: usize = 65_535;
+/// The longest own meta.
+pub const LINK_STREAM_META_MAX: usize = LINK_STREAM_SEALED_META_MAX - LINK_STREAM_META_OVERHEAD;
 /// A record's `head`: `u32_be`, the last mark and the sealed length.
 pub const LINK_STREAM_HEAD_LEN: usize = 4;
 /// What sealing adds to a unit: the head and a tag.
@@ -146,15 +170,20 @@ pub enum LinkStreamError {
     /// The stream ended with no last record.
     #[error("link stream: cut short")]
     CutShort,
-    /// The sender's own meta is over [`LINK_STREAM_META_MAX`].
+    /// A sealed meta over [`LINK_STREAM_SEALED_META_MAX`]; at a sender, an
+    /// own meta over [`LINK_STREAM_META_MAX`].
     #[error("link stream: meta too long")]
     MetaTooLong,
     /// The sender's unit is over [`LINK_STREAM_UNIT_MAX`].
     #[error("link stream: unit too long")]
     UnitTooLong,
-    /// [`LinkStreamAcceptor::promote`] on a link already promoted.
+    /// [`LinkStreamAcceptor::promote`] or [`LinkStreamSender::promote`] on
+    /// a link already promoted.
     #[error("link stream: link already promoted")]
     AlreadyPromoted,
+    /// A sender has opened 2^64 streams on one link.
+    #[error("link stream: numbers exhausted")]
+    NumbersExhausted,
 }
 
 impl LinkStreamError {
@@ -174,16 +203,21 @@ impl LinkStreamError {
             Self::MetaTooLong => "link_stream_meta_too_long",
             Self::UnitTooLong => "link_stream_unit_too_long",
             Self::AlreadyPromoted => "link_stream_already_promoted",
+            Self::NumbersExhausted => "link_stream_numbers_exhausted",
         }
     }
 
-    /// Whether the receiver closes the link. `false` for a stream that was
-    /// cut short (drop the stream) and for the sender's own mistakes.
+    /// Whether a receiver that got this closes the link. `false` for a stream
+    /// that was cut short (drop the stream) and for what only a sender gets.
+    ///
+    /// Neither [`LinkStreamAcceptor`] nor [`LinkStreamOpener`] remembers a
+    /// refusal: the caller closes the link and uses neither again.
     #[must_use]
     pub const fn closes_link(self) -> bool {
         matches!(
             self,
             Self::MetaTruncated
+                | Self::MetaTooLong
                 | Self::VersionUnsupported
                 | Self::UnknownPhase
                 | Self::PhaseBeforePromotion
@@ -247,13 +281,20 @@ pub struct LinkStreamHeader {
 /// the meta opens.
 ///
 /// # Errors
-/// [`LinkStreamError::MetaTruncated`], [`LinkStreamError::VersionUnsupported`].
+/// [`LinkStreamError::VersionUnsupported`], [`LinkStreamError::MetaTruncated`],
+/// [`LinkStreamError::MetaTooLong`], in that order. Nothing is allocated or
+/// opened for a sealed meta over [`LINK_STREAM_SEALED_META_MAX`].
 pub fn link_stream_header(sealed_meta: &[u8]) -> Result<LinkStreamHeader, LinkStreamError> {
+    match sealed_meta.first() {
+        Some(&LINK_STREAM_VERSION) => {},
+        Some(_) => return Err(LinkStreamError::VersionUnsupported),
+        None => return Err(LinkStreamError::MetaTruncated),
+    }
     if sealed_meta.len() < LINK_STREAM_META_OVERHEAD {
         return Err(LinkStreamError::MetaTruncated);
     }
-    if sealed_meta[0] != LINK_STREAM_VERSION {
-        return Err(LinkStreamError::VersionUnsupported);
+    if sealed_meta.len() > LINK_STREAM_SEALED_META_MAX {
+        return Err(LinkStreamError::MetaTooLong);
     }
     let mut be = [0u8; 8];
     be.copy_from_slice(&sealed_meta[2..LINK_STREAM_HEADER_LEN]);
@@ -267,6 +308,7 @@ pub fn link_stream_header(sealed_meta: &[u8]) -> Result<LinkStreamHeader, LinkSt
 pub struct LinkStreamSealer {
     key: Zeroizing<[u8; 32]>,
     aad: [u8; AAD_LEN],
+    number: u64,
     next: u64,
     finished: bool,
 }
@@ -284,10 +326,12 @@ impl LinkStreamSealer {
     /// Open stream `number` under `k_dir`, this end's sending key of `phase`,
     /// and seal its own meta. Returns the sealer and the sealed meta.
     ///
-    /// The caller owns the number: one count per link and direction, from 0,
-    /// never repeated on the link, going on across the phase change. `phase`
-    /// is written as given and not checked, so the known answers can build
-    /// what a receiver refuses.
+    /// A node calls [`LinkStreamSender::open`] instead, which owns the count.
+    /// Here the caller owns the number: one count per link and direction,
+    /// from 0, never repeated on the link, going on across the phase change.
+    /// A number used twice under one key repeats every nonce of the stream.
+    /// `phase` is written as given and not checked, so the known answers can
+    /// build what a receiver refuses.
     ///
     /// # Errors
     /// [`LinkStreamError::MetaTooLong`].
@@ -321,6 +365,7 @@ impl LinkStreamSealer {
             Self {
                 key,
                 aad,
+                number,
                 next: 1,
                 finished: false,
             },
@@ -369,6 +414,12 @@ impl LinkStreamSealer {
     pub fn is_finished(&self) -> bool {
         self.finished
     }
+
+    /// The stream's number.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        self.number
+    }
 }
 
 /// The receiving half of one stream, from [`LinkStreamAcceptor::accept`].
@@ -409,6 +460,9 @@ impl LinkStreamOpener {
     /// Open the next record: its `head` and the sealed bytes after it.
     /// Returns the unit and whether it was the stream's last.
     ///
+    /// `sealed` is exactly the bytes `head` names. A caller that has fewer
+    /// when the stream ends gives them to [`end`](Self::end) as trailing.
+    ///
     /// # Errors
     /// Each closes the link: [`LinkStreamError::AfterLast`],
     /// [`LinkStreamError::RecordLength`] (also when `sealed` is not as long as
@@ -443,16 +497,22 @@ impl LinkStreamOpener {
         Ok((unit, last))
     }
 
-    /// The carrier says the stream ended. A stream is whole only if its last
-    /// record opened.
+    /// The carrier says the stream ended, with `trailing` bytes that came
+    /// after the last whole record this opener was given: a part of a `head`,
+    /// or of the sealed bytes a `head` named. A part of a record is never
+    /// passed to [`open`](Self::open).
+    ///
+    /// A stream is whole only if its last record opened and nothing follows.
     ///
     /// # Errors
-    /// [`LinkStreamError::CutShort`]: drop the stream; the link stays open.
-    pub fn end(&self) -> Result<(), LinkStreamError> {
-        if self.finished {
-            Ok(())
-        } else {
-            Err(LinkStreamError::CutShort)
+    /// [`LinkStreamError::CutShort`] before the last record: drop the stream,
+    /// the link stays open. [`LinkStreamError::AfterLast`] for bytes after
+    /// it: close the link.
+    pub fn end(&self, trailing: usize) -> Result<(), LinkStreamError> {
+        match (self.finished, trailing) {
+            (true, 0) => Ok(()),
+            (true, _) => Err(LinkStreamError::AfterLast),
+            (false, _) => Err(LinkStreamError::CutShort),
         }
     }
 
@@ -520,11 +580,9 @@ impl LinkStreamWindow {
                     seen.fill(0);
                 } else {
                     // The slots of h+1 ..= n held numbers now out of the window.
-                    let mut k = h + 1;
-                    while k <= n {
+                    for k in h + 1..=n {
                         let (w, bit) = Self::slot(k);
                         seen[w] &= !bit;
-                        k += 1;
                     }
                 }
                 self.highest = Some(n);
@@ -540,7 +598,6 @@ impl LinkStreamWindow {
 
 /// What [`LinkStreamAcceptor::accept`] did with a sealed meta the link
 /// survives.
-#[derive(Debug)]
 pub enum LinkStreamAccept {
     /// The meta opened and the number is new: read the stream.
     Stream {
@@ -560,6 +617,142 @@ pub enum LinkStreamAccept {
     /// far behind. Dropped and counted
     /// ([`LinkStreamAcceptor::stream_dropped_replay`]).
     DroppedReplay,
+}
+
+impl core::fmt::Debug for LinkStreamAccept {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Stream {
+                number,
+                phase,
+                meta,
+                ..
+            } => f
+                .debug_struct("Stream")
+                .field("number", number)
+                .field("phase", phase)
+                .field("meta_len", &meta.len())
+                .finish_non_exhaustive(),
+            Self::DroppedStale => f.write_str("DroppedStale"),
+            Self::DroppedReplay => f.write_str("DroppedReplay"),
+        }
+    }
+}
+
+/// The sending half of one link's stream seal: this end's direction key of
+/// the newest phase, and the count of the streams it has opened.
+///
+/// A node opens every stream through this, so that no number is used twice
+/// on a link and every stream is sealed in this end's own direction.
+/// [`LinkStreamSealer::open`] takes any key, phase and number, for the known
+/// answers.
+pub struct LinkStreamSender {
+    role: Role,
+    link_id: [u8; LINK_ID_LEN],
+    k_dir: Zeroizing<[u8; SESSION_KEY_LEN]>,
+    phase: u8,
+    next: Option<u64>,
+}
+
+impl core::fmt::Debug for LinkStreamSender {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LinkStreamSender")
+            .field("role", &self.role)
+            .field("phase", &self.phase)
+            .field("next", &self.next)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LinkStreamSender {
+    /// The sender of `role` on `link_id`, in phase 0 with the `msg2` keys. It
+    /// seals in its own direction: `k_i2r` at the initiator, `k_r2i` at the
+    /// responder.
+    #[must_use]
+    pub fn new(
+        role: Role,
+        k_i2r: &[u8; SESSION_KEY_LEN],
+        k_r2i: &[u8; SESSION_KEY_LEN],
+        link_id: &[u8; LINK_ID_LEN],
+    ) -> Self {
+        Self {
+            role,
+            link_id: *link_id,
+            k_dir: Zeroizing::new(*Self::pick(role, k_i2r, k_r2i)),
+            phase: PHASE_HANDSHAKE,
+            next: Some(0),
+        }
+    }
+
+    /// [`new`](Self::new) from the handshake's [`SessionKeys`].
+    #[must_use]
+    pub fn from_session_keys(role: Role, keys: &SessionKeys, link_id: &[u8; LINK_ID_LEN]) -> Self {
+        Self::new(role, keys.k_i2r(), keys.k_r2i(), link_id)
+    }
+
+    fn pick<'k>(
+        role: Role,
+        k_i2r: &'k [u8; SESSION_KEY_LEN],
+        k_r2i: &'k [u8; SESSION_KEY_LEN],
+    ) -> &'k [u8; SESSION_KEY_LEN] {
+        match role {
+            Role::Initiator => k_i2r,
+            Role::Responder => k_r2i,
+        }
+    }
+
+    /// Open every later stream in phase 1, under the promotion keys
+    /// `k_i2r'` / `k_r2i'`. The count goes on. Phase 0's key is dropped: a
+    /// stream already open keeps its own.
+    ///
+    /// # Errors
+    /// [`LinkStreamError::AlreadyPromoted`]: a link is promoted at most once.
+    pub fn promote(
+        &mut self,
+        k_i2r_prime: &[u8; SESSION_KEY_LEN],
+        k_r2i_prime: &[u8; SESSION_KEY_LEN],
+    ) -> Result<(), LinkStreamError> {
+        if self.phase != PHASE_HANDSHAKE {
+            return Err(LinkStreamError::AlreadyPromoted);
+        }
+        self.k_dir = Zeroizing::new(*Self::pick(self.role, k_i2r_prime, k_r2i_prime));
+        self.phase = PHASE_PROMOTED;
+        Ok(())
+    }
+
+    /// [`promote`](Self::promote) from the promotion's [`SessionKeys`].
+    ///
+    /// # Errors
+    /// As [`promote`](Self::promote).
+    pub fn promote_session_keys(&mut self, keys: &SessionKeys) -> Result<(), LinkStreamError> {
+        self.promote(keys.k_i2r(), keys.k_r2i())
+    }
+
+    /// The phase the next stream is opened in.
+    #[must_use]
+    pub fn phase(&self) -> u8 {
+        self.phase
+    }
+
+    /// The number the next stream gets, `None` once every number is spent.
+    #[must_use]
+    pub fn next_number(&self) -> Option<u64> {
+        self.next
+    }
+
+    /// Open the next stream and seal its own meta. Returns the stream's
+    /// sealer and the sealed meta. A stream opened again, for whatever
+    /// reason, is a new stream with a new number.
+    ///
+    /// # Errors
+    /// [`LinkStreamError::MetaTooLong`], which spends no number, and
+    /// [`LinkStreamError::NumbersExhausted`].
+    pub fn open(&mut self, meta: &[u8]) -> Result<(LinkStreamSealer, Vec<u8>), LinkStreamError> {
+        let number = self.next.ok_or(LinkStreamError::NumbersExhausted)?;
+        let opened = LinkStreamSealer::open(&self.k_dir, &self.link_id, self.phase, number, meta)?;
+        self.next = number.checked_add(1);
+        Ok(opened)
+    }
 }
 
 /// The receiving half of one link's stream seal: the peer's direction key of
@@ -629,8 +822,9 @@ impl LinkStreamAcceptor {
     }
 
     /// Install phase 1 from the promotion keys `k_i2r'` / `k_r2i'`. Phase 0
-    /// stays held until a phase-1 stream is accepted, or until
-    /// [`retire_phase0`](Self::retire_phase0).
+    /// stays held until [`retire_phase0`](Self::retire_phase0): streams
+    /// overtake one another, so a phase-1 stream says nothing about the
+    /// phase-0 streams still on their way.
     ///
     /// # Errors
     /// [`LinkStreamError::AlreadyPromoted`]: a link is promoted at most once.
@@ -726,9 +920,6 @@ impl LinkStreamAcceptor {
                 },
             )
             .map_err(|_| LinkStreamError::OpenFailed)?;
-        if phase == PHASE_PROMOTED {
-            self.phase0 = None;
-        }
         if !self.window.accept(number) {
             self.replays += 1;
             return Ok(LinkStreamAccept::DroppedReplay);
@@ -797,7 +988,8 @@ mod tests {
             assert_eq!(was_last, last);
         }
         assert!(tx.is_finished() && rx.is_finished());
-        assert_eq!(rx.end(), Ok(()));
+        assert_eq!(rx.end(0), Ok(()));
+        assert_eq!(rx.end(1), Err(LinkStreamError::AfterLast));
         assert_eq!(tx.seal(b"more", false), Err(LinkStreamError::AfterLast));
     }
 
@@ -885,11 +1077,13 @@ mod tests {
         let (_, mut rx) = stream(&mut acc, &sealed_meta);
         let (head, sealed) = split(&body);
         rx.open(head, sealed).unwrap();
-        assert_eq!(rx.end(), Err(LinkStreamError::CutShort));
+        assert_eq!(rx.end(0), Err(LinkStreamError::CutShort));
+        // A part of the next record at the end is cut short too.
+        assert_eq!(rx.end(3), Err(LinkStreamError::CutShort));
         assert!(!LinkStreamError::CutShort.closes_link());
         let (head, sealed) = split(&end);
         assert_eq!(rx.open(head, sealed).unwrap(), (Vec::new(), true));
-        assert_eq!(rx.end(), Ok(()));
+        assert_eq!(rx.end(0), Ok(()));
         assert_eq!(rx.open(head, sealed), Err(LinkStreamError::AfterLast));
     }
 
@@ -981,41 +1175,125 @@ mod tests {
         assert!(is_stream(acc.accept(&meta(14)).unwrap()));
     }
 
-    #[test]
-    fn the_window_agrees_with_a_plain_set() {
-        // A deterministic walk of jumps forward and back, checked against a
-        // model that keeps every number.
-        let mut w = LinkStreamWindow::new();
-        let mut had = alloc::collections::BTreeSet::new();
-        let mut highest: Option<u64> = None;
-        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
-        let mut at: u64 = 1 << 20;
-        for _ in 0..200_000 {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            let n = match x % 16 {
-                0 => at + LINK_STREAM_WINDOW + x % 5,
-                1..=5 => at + x % 40,
-                6 => at.saturating_sub(LINK_STREAM_WINDOW - 1 + x % 3),
-                _ => at.saturating_sub(x % 20_000),
-            };
-            let expect = match highest {
-                None => true,
-                Some(h) if n > h => true,
-                Some(h) => h - n < LINK_STREAM_WINDOW && !had.contains(&n),
-            };
-            assert_eq!(w.is_new(n), expect, "is_new {n} at {highest:?}");
-            assert_eq!(w.accept(n), expect, "accept {n} at {highest:?}");
-            if expect {
-                had.insert(n);
-                if highest.is_none_or(|h| n > h) {
-                    highest = Some(n);
-                    at = n;
-                }
+    /// The plain rule the ring of bits must equal.
+    struct PlainSet {
+        had: alloc::collections::BTreeSet<u64>,
+        highest: Option<u64>,
+    }
+
+    impl PlainSet {
+        fn new() -> Self {
+            Self {
+                had: alloc::collections::BTreeSet::new(),
+                highest: None,
             }
         }
-        assert!(had.len() > 1000);
+
+        fn accept(&mut self, n: u64) -> bool {
+            let fresh = match self.highest {
+                None => true,
+                Some(h) if n > h => true,
+                Some(h) => h - n < LINK_STREAM_WINDOW && !self.had.contains(&n),
+            };
+            if fresh {
+                self.had.insert(n);
+                if self.highest.is_none_or(|h| n > h) {
+                    self.highest = Some(n);
+                }
+            }
+            fresh
+        }
+    }
+
+    /// Walks of small steps forward and back with a rare jump, from several
+    /// bases, against a model that keeps every number. A ring that clears
+    /// too little or too much on a small advance disagrees within a few
+    /// thousand steps: slots are reused long before a jump wipes them.
+    #[test]
+    fn the_window_agrees_with_a_plain_set() {
+        const W: u64 = LINK_STREAM_WINDOW;
+        for (seed, base) in [
+            (0x9e37_79b9_7f4a_7c15_u64, 0u64),
+            (0x2545_f491_4f6c_dd1d, 1 << 33),
+            (0xd6e8_feb8_6659_fd93, u64::MAX - 3 * W),
+        ] {
+            let mut w = LinkStreamWindow::new();
+            let mut model = PlainSet::new();
+            let mut x = seed;
+            let mut at = base;
+            let mut accepted = 0u32;
+            for _ in 0..120_000 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                let n = match x % 4096 {
+                    0 => at.saturating_add(W + x % 5),
+                    1..=1500 => at.saturating_add(1 + x % 300),
+                    1501..=1700 => at.saturating_sub(W - 2 + x % 5),
+                    _ => at.saturating_sub((x >> 12) % W),
+                };
+                let expect = model.accept(n);
+                assert_eq!(w.is_new(n), expect, "is_new {n} at {at}");
+                assert_eq!(w.accept(n), expect, "accept {n} at {at}");
+                assert!(!w.is_new(n), "{n} is had now, or too far behind");
+                accepted += u32::from(expect);
+                at = model.highest.unwrap_or(at);
+            }
+            assert!(accepted > 10_000, "{accepted}");
+        }
+    }
+
+    /// The four ways to clear the ring wrongly, each caught by a number that
+    /// must still be accepted.
+    #[test]
+    fn an_advance_clears_exactly_the_numbers_that_left_the_window() {
+        const W: u64 = LINK_STREAM_WINDOW;
+        // 10 leaves the window; 10 + W lands in 10's slot and was never had.
+        let mut w = LinkStreamWindow::new();
+        for n in [10, 10 + W + 5] {
+            assert!(w.accept(n));
+        }
+        assert!(w.accept(10 + W), "a slot not cleared on a small advance");
+        // The same slot, reached by an advance of one: h + 1 must be cleared.
+        let mut w = LinkStreamWindow::new();
+        for n in [10, 10 + W - 1, 10 + W + 1] {
+            assert!(w.accept(n));
+        }
+        assert!(w.accept(10 + W), "the first slot past the old highest");
+        // An advance of exactly the window wipes everything but the new top.
+        let mut w = LinkStreamWindow::new();
+        for n in [10, 11, 11 + W] {
+            assert!(w.accept(n));
+        }
+        assert!(w.accept(12), "one less than the window behind");
+        assert!(!w.accept(12) && !w.accept(11 + W) && !w.accept(11) && !w.accept(10));
+        // What stays in the window is not forgotten by an advance.
+        let mut w = LinkStreamWindow::new();
+        for n in [W, W + 7, 2 * W - 1] {
+            assert!(w.accept(n));
+        }
+        assert!(!w.accept(W) && !w.accept(W + 7) && w.accept(W + 6));
+    }
+
+    /// The top of the numbers: an advance to 2^64 − 1 from just below ends.
+    #[test]
+    fn the_window_reaches_the_last_number() {
+        let mut w = LinkStreamWindow::new();
+        assert!(w.accept(u64::MAX - 2));
+        assert!(w.accept(u64::MAX));
+        assert!(w.accept(u64::MAX - 1));
+        assert!(!w.accept(u64::MAX) && !w.accept(u64::MAX - 1) && !w.accept(u64::MAX - 2));
+        assert!(w.accept(u64::MAX - LINK_STREAM_WINDOW + 1));
+        assert!(!w.accept(u64::MAX - LINK_STREAM_WINDOW));
+
+        let mut acc = responder();
+        for n in [u64::MAX - 1, u64::MAX] {
+            let (_, m) = LinkStreamSealer::open(&K_I2R, &LINK, PHASE_HANDSHAKE, n, b"").unwrap();
+            assert!(matches!(
+                acc.accept(&m).unwrap(),
+                LinkStreamAccept::Stream { .. }
+            ));
+        }
     }
 
     #[test]
@@ -1045,21 +1323,30 @@ mod tests {
             acc.promote(&K_I2R_1, &K_R2I_1),
             Err(LinkStreamError::AlreadyPromoted)
         );
-        // Phase 0 is held until phase 1 is seen.
-        assert!(matches!(
-            acc.accept(&p0(1)).unwrap(),
-            LinkStreamAccept::Stream { phase: 0, .. }
-        ));
         assert!(matches!(
             acc.accept(&p1(2)).unwrap(),
             LinkStreamAccept::Stream { phase: 1, .. }
         ));
+        // Streams overtake one another: a phase-1 stream retires nothing.
+        assert!(acc.holds_phase0());
+        assert!(matches!(
+            acc.accept(&p0(1)).unwrap(),
+            LinkStreamAccept::Stream { phase: 0, .. }
+        ));
+        acc.retire_phase0();
         assert!(!acc.holds_phase0());
         assert!(matches!(
             acc.accept(&p0(3)).unwrap(),
             LinkStreamAccept::DroppedStale
         ));
-        assert_eq!(acc.stream_stale_phase(), 1);
+        // Stale is read from the clear header alone: any bytes after it.
+        let mut junk = p0(9);
+        junk[20] ^= 0xff;
+        assert!(matches!(
+            acc.accept(&junk).unwrap(),
+            LinkStreamAccept::DroppedStale
+        ));
+        assert_eq!(acc.stream_stale_phase(), 2);
         // The number is not spent by a stream that was dropped unopened.
         assert!(matches!(
             acc.accept(&p1(3)).unwrap(),
@@ -1084,10 +1371,110 @@ mod tests {
             acc.accept(&bad).unwrap_err(),
             LinkStreamError::VersionUnsupported
         );
+        // The version is read first, so another version is named whatever
+        // its length.
+        assert_eq!(
+            acc.accept(&[2]).unwrap_err(),
+            LinkStreamError::VersionUnsupported
+        );
+        assert_eq!(acc.accept(&[]).unwrap_err(), LinkStreamError::MetaTruncated);
         assert_eq!(
             acc.accept(&p1(4)[..25]).unwrap_err(),
             LinkStreamError::MetaTruncated
         );
+        // Over the bound nothing is opened: these bytes are no sealed meta.
+        let mut long = vec![0u8; LINK_STREAM_SEALED_META_MAX + 1];
+        long[0] = LINK_STREAM_VERSION;
+        assert_eq!(acc.accept(&long).unwrap_err(), LinkStreamError::MetaTooLong);
+        assert!(LinkStreamError::MetaTooLong.closes_link());
+    }
+
+    #[test]
+    fn a_sender_counts_its_streams_and_seals_in_its_own_direction() {
+        let mut tx = LinkStreamSender::new(Role::Initiator, &K_I2R, &K_R2I, &LINK);
+        let mut acc = responder();
+        for expect in 0..3u64 {
+            assert_eq!(tx.next_number(), Some(expect));
+            let (sealer, m) = tx.open(b"m").unwrap();
+            assert_eq!(sealer.number(), expect);
+            assert!(matches!(
+                acc.accept(&m).unwrap(),
+                LinkStreamAccept::Stream { number, phase: 0, .. } if number == expect
+            ));
+        }
+        // A meta too long spends no number.
+        assert_eq!(
+            tx.open(&vec![0; LINK_STREAM_META_MAX + 1]).unwrap_err(),
+            LinkStreamError::MetaTooLong
+        );
+        assert_eq!(tx.next_number(), Some(3));
+
+        tx.promote(&K_I2R_1, &K_R2I_1).unwrap();
+        assert_eq!(
+            tx.promote(&K_I2R_1, &K_R2I_1),
+            Err(LinkStreamError::AlreadyPromoted)
+        );
+        acc.promote(&K_I2R_1, &K_R2I_1).unwrap();
+        let (sealer, m) = tx.open(b"").unwrap();
+        assert_eq!((tx.phase(), sealer.number()), (1, 3), "the count goes on");
+        assert!(matches!(
+            acc.accept(&m).unwrap(),
+            LinkStreamAccept::Stream {
+                number: 3,
+                phase: 1,
+                ..
+            }
+        ));
+
+        // The responder seals in the other direction: the initiator reads
+        // it, the responder's own receiver does not.
+        let mut back = LinkStreamSender::new(Role::Responder, &K_I2R, &K_R2I, &LINK);
+        let (_, m) = back.open(b"").unwrap();
+        let mut at_initiator = LinkStreamAcceptor::new(Role::Initiator, &K_I2R, &K_R2I, &LINK);
+        assert!(matches!(
+            at_initiator.accept(&m).unwrap(),
+            LinkStreamAccept::Stream { number: 0, .. }
+        ));
+        assert_eq!(
+            responder().accept(&m).unwrap_err(),
+            LinkStreamError::OpenFailed
+        );
+
+        // The last number is used once, and none after it.
+        tx.next = Some(u64::MAX);
+        assert_eq!(tx.open(b"").unwrap().0.number(), u64::MAX);
+        assert_eq!(tx.open(b"").unwrap_err(), LinkStreamError::NumbersExhausted);
+    }
+
+    #[test]
+    fn a_stream_carries_two_to_the_thirty_two_records_and_no_more() {
+        let (mut tx, m) = LinkStreamSealer::open(&K_I2R, &LINK, PHASE_HANDSHAKE, 0, b"").unwrap();
+        let mut acc = responder();
+        let (_, mut rx) = stream(&mut acc, &m);
+        tx.next = LINK_STREAM_RECORDS_MAX;
+        rx.next = LINK_STREAM_RECORDS_MAX;
+        let record = tx.seal(b"the last a stream may carry", false).unwrap();
+        let (head, sealed) = split(&record);
+        rx.open(head, sealed).unwrap();
+        assert_eq!(tx.seal(b"", true), Err(LinkStreamError::RecordsExhausted));
+        assert_eq!(
+            rx.open(head, sealed),
+            Err(LinkStreamError::RecordsExhausted)
+        );
+        assert!(LinkStreamError::RecordsExhausted.closes_link());
+    }
+
+    #[test]
+    fn debug_shows_no_key_and_no_opened_byte() {
+        let (tx, m) = LinkStreamSealer::open(&K_I2R, &LINK, PHASE_HANDSHAKE, 0, b"zzzz").unwrap();
+        let mut acc = responder();
+        let got = acc.accept(&m).unwrap();
+        let sender = LinkStreamSender::new(Role::Initiator, &K_I2R, &K_R2I, &LINK);
+        let text = alloc::format!("{got:?} {tx:?} {acc:?} {sender:?}");
+        assert!(text.contains("meta_len: 4"), "{text}");
+        for secret in ["zzzz", "122, 122", "[1, 1", "[2, 2", "7a7a"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
     }
 
     #[test]

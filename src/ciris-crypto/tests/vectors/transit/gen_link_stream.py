@@ -46,7 +46,8 @@ LANE = 0x06
 TAG = 16
 HEADER = 10
 UNIT_MAX = 16384
-META_MAX = 65535 - HEADER - TAG
+SEALED_META_MAX = 65535
+META_MAX = SEALED_META_MAX - HEADER - TAG
 WINDOW = 16384
 LAST = 1 << 31
 RECORDS_MAX = 1 << 32
@@ -119,6 +120,32 @@ class Sealer:
         return head.to_bytes(4, "big") + ct
 
 
+class Sender:
+    """One link's sending half: this end's direction key of the newest phase,
+    and the count of the streams it has opened."""
+
+    def __init__(self, link_id, k_dir0):
+        self.link_id = link_id
+        self.k_dir = k_dir0
+        self.phase = 0
+        self.next = 0
+
+    def promote(self, k_dir1):
+        if self.phase != 0:
+            raise Refusal("link_stream_already_promoted")
+        self.k_dir = k_dir1
+        self.phase = 1
+
+    def open(self, meta):
+        if len(meta) > META_MAX:
+            raise Refusal("link_stream_meta_too_long")
+        if self.next > 0xFFFFFFFFFFFFFFFF:
+            raise Refusal("link_stream_numbers_exhausted")
+        s = Sealer(self.k_dir, self.link_id, self.phase, self.next, meta)
+        self.next += 1
+        return s
+
+
 class Refusal(Exception):
     def __init__(self, code):
         super().__init__(code)
@@ -154,9 +181,13 @@ class Opener:
         self.finished = last
         return unit, last
 
-    def end(self):
+    def end(self, trailing=0):
+        """The carrier says the stream ended, `trailing` bytes after the last
+        whole record."""
         if not self.finished:
             raise Refusal("link_stream_cut_short")
+        if trailing:
+            raise Refusal("link_stream_after_last")
 
 
 class Receiver:
@@ -181,10 +212,14 @@ class Receiver:
             self.k[0] = None
 
     def accept(self, sealed_meta: bytes):
-        if len(sealed_meta) < HEADER + TAG:
+        if len(sealed_meta) == 0:
             raise Refusal("link_stream_meta_truncated")
         if sealed_meta[0] != VERSION:
             raise Refusal("link_stream_version_unsupported")
+        if len(sealed_meta) < HEADER + TAG:
+            raise Refusal("link_stream_meta_truncated")
+        if len(sealed_meta) > SEALED_META_MAX:
+            raise Refusal("link_stream_meta_too_long")
         phase = sealed_meta[1]
         number = int.from_bytes(sealed_meta[2:HEADER], "big")
         if phase == 0:
@@ -202,8 +237,6 @@ class Receiver:
             meta = AESGCM(key).decrypt(nonce(False, 0), sealed_meta[HEADER:], a)
         except InvalidTag:
             raise Refusal("link_stream_open_failed")
-        if phase == 1:
-            self.k[0] = None
         fresh = (
             self.highest is None
             or number > self.highest
@@ -275,15 +308,25 @@ class Seq:
         return Sealer(self.keys.k[(kp, d)], self.keys.link_id, phase, number, meta)
 
     def promote(self):
-        self.rx.promote(self.keys.k[(1, self.direction)])
-        self.steps.append({"op": "promote"})
+        step = {"op": "promote"}
+        try:
+            self.rx.promote(self.keys.k[(1, self.direction)])
+        except Refusal as r:
+            step["expect"] = "error"
+            step["code"] = r.code
+        self.steps.append(step)
 
     def retire(self):
         self.rx.retire_phase0()
         self.steps.append({"op": "retire_phase0"})
 
-    def accept(self, sealed_meta, sid=None, note=None):
+    def accept(self, sealed_meta, sid=None, note=None, then_zeros=0):
+        """`then_zeros` zero bytes follow `sealed_meta`: written as a count,
+        to keep a long run of them out of the file."""
         step = {"op": "accept", "sealed_meta": hx(sealed_meta)}
+        if then_zeros:
+            step["then_zeros"] = then_zeros
+            sealed_meta = sealed_meta + bytes(then_zeros)
         if note:
             step["note"] = note
         try:
@@ -319,10 +362,10 @@ class Seq:
         self.steps.append(step)
         return unit
 
-    def end(self, sid):
-        step = {"op": "end", "id": sid}
+    def end(self, sid, trailing=0):
+        step = {"op": "end", "id": sid, "trailing": trailing}
         try:
-            self.openers[sid].end()
+            self.openers[sid].end(trailing)
             step["expect"] = "whole"
         except Refusal as r:
             step["expect"] = "error"
@@ -372,6 +415,48 @@ def whole_streams(keys):
                 "records": records,
             }
         )
+    return out
+
+
+def senders(keys):
+    """Each end's sending half: the count it keeps, and the direction and
+    phase it seals in."""
+    out = []
+    for role, direction in (("initiator", "i2r"), ("responder", "r2i")):
+        tx = Sender(keys.link_id, keys.k[(0, direction)])
+        steps = []
+
+        def opened(meta, tx=tx, steps=steps, role=role):
+            st = tx.open(meta)
+            steps.append(
+                {
+                    "op": "open",
+                    "meta": hx(meta),
+                    "number": tx.next - 1,
+                    "phase": tx.phase,
+                    "sealed_meta": hx(st.sealed_meta),
+                    "record": hx(st.seal(fill(role + "/rec/%d" % tx.next, 12), True)),
+                }
+            )
+
+        opened(b"")
+        opened(fill(role + "/m1", 20))
+        try:
+            tx.open(bytes(META_MAX + 1))
+            raise AssertionError("over-long meta accepted")
+        except Refusal as r:
+            steps.append({"op": "open", "meta_len": META_MAX + 1, "expect": "error", "code": r.code})
+        opened(fill(role + "/m2", 3))
+        tx.promote(keys.k[(1, direction)])
+        steps.append({"op": "promote"})
+        try:
+            tx.promote(keys.k[(1, direction)])
+            raise AssertionError("promoted twice")
+        except Refusal as r:
+            steps.append({"op": "promote", "expect": "error", "code": r.code})
+        opened(fill(role + "/m3", 7))
+        opened(b"")
+        out.append({"role": role, "steps": steps})
     return out
 
 
@@ -456,22 +541,71 @@ def sequences(keys):
     s.accept(s.sealer(0, far).sealed_meta, note="far behind")
 
     s = seq(
+        "window_small_advance",
+        "responder",
+        "The highest moves on by less than the window: the numbers that left it "
+        "are forgotten, and the numbers that took their place were never had. "
+        "10 + 16,384 is accepted after 10 left the window.",
+    )
+    for n in (10, 10 + WINDOW + 5):
+        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
+    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, "edge", note="never had")
+    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, note="had now")
+    s.accept(s.sealer(0, 10).sealed_meta, note="left the window")
+
+    s = seq(
+        "window_advance_by_one_past_the_edge",
+        "responder",
+        "The first number past the old highest is forgotten too.",
+    )
+    for n in (10, 10 + WINDOW - 1, 10 + WINDOW + 1):
+        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
+    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, "edge", note="never had")
+    s.accept(s.sealer(0, 10 + WINDOW - 1).sealed_meta, note="had, still in the window")
+
+    s = seq(
+        "window_advance_by_the_whole_window",
+        "responder",
+        "The highest moves on by exactly 16,384: only the new highest is had.",
+    )
+    for n in (10, 11, 11 + WINDOW):
+        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
+    s.accept(s.sealer(0, 12).sealed_meta, "n12", note="16,383 behind, never had")
+    s.accept(s.sealer(0, 11).sealed_meta, note="16,384 behind")
+
+    s = seq(
+        "window_at_the_last_number",
+        "responder",
+        "The numbers end at 2^64 - 1. It is reached from just below.",
+    )
+    top = 0xFFFFFFFFFFFFFFFF
+    for n in (top - 2, top, top - 1):
+        s.accept(s.sealer(0, n).sealed_meta, "n%d" % (top - n))
+    s.accept(s.sealer(0, top).sealed_meta, note="had")
+    s.accept(s.sealer(0, top - WINDOW + 1).sealed_meta, "edge", note="16,383 behind")
+    s.accept(s.sealer(0, top - WINDOW).sealed_meta, note="16,384 behind")
+
+    s = seq(
         "a_forged_number_moves_nothing",
         "responder",
-        "A meta under a far higher number that does not open closes the link and "
-        "has not moved the window. (The receiver is not used after it; the file "
-        "ends the sequence there.)",
+        "A meta under a far higher number that does not open closes the link. "
+        "The sequence goes on to show it moved nothing: 16,384 below the forged "
+        "number, and so far behind had the window moved, 101 is accepted.",
     )
     s.accept(s.sealer(0, 100).sealed_meta, "n100")
     s.accept(flip(s.sealer(0, 100 + 10 * WINDOW).sealed_meta, HEADER + 3))
+    s.accept(s.sealer(0, 101).sealed_meta, "n101")
+    s.accept(s.sealer(0, 99).sealed_meta, "n99")
 
     # --- phases ----------------------------------------------------------------
     s = seq(
         "promotion",
         "responder",
-        "Phase 0 is read until a phase-1 stream is accepted; after that a phase-0 "
-        "stream is dropped as stale and the link stays open. A stream accepted in "
-        "phase 0 reads on under its own key. Numbers go on across the change.",
+        "Phase 0 is read until the budget retires it, whatever phase-1 streams "
+        "came first: link streams overtake one another. After that a phase-0 "
+        "stream is dropped as stale, read or not, and the link stays open. A "
+        "stream accepted in phase 0 reads on under its own key. Numbers go on "
+        "across the change.",
     )
     early = s.sealer(0, 0, fill("pr/early", 10))
     s.accept(early.sealed_meta, "early")
@@ -479,10 +613,12 @@ def sequences(keys):
     s.retire()
     s.accept(s.sealer(0, 1).sealed_meta, "p0_1", note="retiring before a promotion does nothing")
     s.promote()
-    s.accept(s.sealer(0, 2).sealed_meta, "p0_2", note="phase 1 not seen yet")
     one = s.sealer(1, 3, fill("pr/one", 10))
     s.accept(one.sealed_meta, "one")
+    s.accept(s.sealer(0, 2).sealed_meta, "p0_2", note="a phase-0 stream that a phase-1 stream passed")
+    s.retire()
     s.accept(s.sealer(0, 4).sealed_meta, note="phase 0 is retired")
+    s.accept(flip(s.sealer(0, 5, fill("pr/junk", 9)).sealed_meta, HEADER + 4), note="stale by its clear header; it is not opened")
     s.accept(s.sealer(1, 4).sealed_meta, "p1_4", note="a dropped stream spent no number")
     s.accept(s.sealer(1, 2).sealed_meta, note="number 2 was had in phase 0")
     s.record("early", early.seal(fill("pr/early/2", 50), True))
@@ -500,6 +636,15 @@ def sequences(keys):
     s.retire()
     s.accept(s.sealer(0, 1).sealed_meta)
     s.accept(s.sealer(1, 1).sealed_meta, "p1")
+
+    s = seq(
+        "promoted_twice",
+        "responder",
+        "A link is promoted at most once. The second try changes nothing.",
+    )
+    s.promote()
+    s.promote()
+    s.accept(s.sealer(1, 0).sealed_meta, "p1")
 
     s = seq(
         "phase_one_before_promotion",
@@ -556,6 +701,36 @@ def sequences(keys):
     for name, cut in (("meta_empty", 0), ("meta_header_only", HEADER), ("meta_one_short", HEADER + TAG - 1)):
         s = seq(name, "responder", "A sealed meta shorter than a header and a tag closes the link.")
         s.accept(s.sealer(0, 0).sealed_meta[:cut])
+
+    s = seq(
+        "version_read_before_length",
+        "responder",
+        "The version byte is read first: one byte of another version is refused by its version.",
+    )
+    s.accept(bytes([2]))
+
+    s = seq(
+        "meta_over_the_bound",
+        "responder",
+        "A sealed meta of 65,536 bytes closes the link, and nothing of it is opened: "
+        "these bytes are zeros after the header.",
+    )
+    s.accept(bytes([VERSION, 0]) + (0).to_bytes(8, "big"), then_zeros=SEALED_META_MAX + 1 - HEADER)
+
+    s = seq(
+        "meta_at_the_bound_is_read",
+        "responder",
+        "At exactly 65,535 bytes the meta is read: these zeros do not open.",
+    )
+    s.accept(bytes([VERSION, 0]) + (0).to_bytes(8, "big"), then_zeros=SEALED_META_MAX - HEADER)
+
+    s = seq(
+        "meta_of_another_link",
+        "responder",
+        "A stream sealed under the same keys for another link id does not open.",
+    )
+    other_link = bytes(b ^ 0x01 for b in keys.link_id)
+    s.accept(Sealer(keys.k[(0, "i2r")], other_link, 0, 0, b"").sealed_meta)
 
     whole = Seq(keys, "", "responder", "").sealer(0, 9, fill("tamper/meta", 24)).sealed_meta
     for name, i, what in (
@@ -649,6 +824,21 @@ def sequences(keys):
     s, tx = with_stream("cut_short_before_any_record", "A stream that ends after its meta is cut short.")
     s.end("s")
 
+    s, tx = with_stream(
+        "cut_short_inside_a_record",
+        "A stream that ends inside a record is cut short: the part of the record is "
+        "counted as trailing bytes and is never opened. The link stays open.",
+    )
+    s.record("s", tx.seal(fill("ci/1", 30), False))
+    s.end("s", trailing=17)
+
+    s, tx = with_stream(
+        "bytes_after_the_last_record",
+        "Bytes after the last record, too few to be a record's head, close the link.",
+    )
+    s.record("s", tx.seal(fill("al/1", 30), True))
+    s.end("s", trailing=3)
+
     return [s.out() for s in out]
 
 
@@ -685,6 +875,7 @@ def main():
         "limits": {
             "unit_max": UNIT_MAX,
             "meta_max": META_MAX,
+            "sealed_meta_max": SEALED_META_MAX,
             "window": WINDOW,
             "records_max": RECORDS_MAX,
         },
@@ -692,19 +883,25 @@ def main():
         "replay_rule": (
             "Each sequence is one receiver, starting with the phase-0 key of the "
             "direction it reads. Run the steps in order. An accept that expects "
-            "'stream' gives the stream its id; record and end steps name it. "
-            "After a step that expects an error whose refusal closes the link, "
-            "the sequence ends. The two counters are the receiver's at the end."
+            "'stream' gives the stream its id; record and end steps name it. An "
+            "end step gives the bytes that came after the last whole record. "
+            "A node closes the link at a refusal that closes it; where a "
+            "sequence goes on after one, it shows that the refusal changed "
+            "nothing. The two counters are the receiver's at the end."
         ),
         "stream_keys": stream_keys,
         "streams": whole_streams(keys),
+        "senders": senders(keys),
         "sequences": sequences(keys),
     }
     with open(OUT, "w") as f:
         json.dump(doc, f, indent=1, sort_keys=True)
         f.write("\n")
     steps = sum(len(s["steps"]) for s in doc["sequences"])
-    print("wrote %s: %d streams, %d sequences, %d steps" % (os.path.basename(OUT), len(doc["streams"]), len(doc["sequences"]), steps))
+    print(
+        "wrote %s: %d streams, %d senders, %d sequences, %d steps"
+        % (os.path.basename(OUT), len(doc["streams"]), len(doc["senders"]), len(doc["sequences"]), steps)
+    )
 
 
 if __name__ == "__main__":

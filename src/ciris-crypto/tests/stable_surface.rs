@@ -5,7 +5,7 @@
 
 use ciris_crypto::transit::link_stream::{
     LinkStreamAccept, LinkStreamAcceptor, LinkStreamError, LinkStreamOpener, LinkStreamSealer,
-    LINK_STREAM_HEAD_LEN, LINK_STREAM_META_MAX, LINK_STREAM_META_OVERHEAD,
+    LinkStreamSender, LINK_STREAM_HEAD_LEN, LINK_STREAM_META_MAX, LINK_STREAM_META_OVERHEAD,
     LINK_STREAM_RECORD_OVERHEAD, LINK_STREAM_UNIT_MAX, LINK_STREAM_WINDOW,
 };
 use ciris_crypto::transit::{
@@ -59,7 +59,21 @@ fn link_stream_surface_signatures() {
         [u8; LINK_STREAM_HEAD_LEN],
         &[u8],
     ) -> Result<(Vec<u8>, bool), LinkStreamError> = LinkStreamOpener::open;
-    let _: fn(&LinkStreamOpener) -> Result<(), LinkStreamError> = LinkStreamOpener::end;
+    let _: fn(&LinkStreamOpener, usize) -> Result<(), LinkStreamError> = LinkStreamOpener::end;
+    let _: fn(
+        Role,
+        &[u8; SESSION_KEY_LEN],
+        &[u8; SESSION_KEY_LEN],
+        &[u8; LINK_ID_LEN],
+    ) -> LinkStreamSender = LinkStreamSender::new;
+    let _: fn(Role, &SessionKeys, &[u8; LINK_ID_LEN]) -> LinkStreamSender =
+        LinkStreamSender::from_session_keys;
+    let _: fn(
+        &mut LinkStreamSender,
+        &[u8; SESSION_KEY_LEN],
+        &[u8; SESSION_KEY_LEN],
+    ) -> Result<(), LinkStreamError> = LinkStreamSender::promote;
+    let _: fn(&mut LinkStreamSender, &[u8]) -> Sealed = LinkStreamSender::open;
     let _: fn(LinkStreamError) -> bool = LinkStreamError::closes_link;
     let _: fn(LinkStreamError) -> &'static str = LinkStreamError::code;
     let _: [usize; 4] = [

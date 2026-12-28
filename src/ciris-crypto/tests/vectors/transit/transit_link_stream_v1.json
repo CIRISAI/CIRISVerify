@@ -25,10 +25,131 @@
  "limits": {
   "meta_max": 65509,
   "records_max": 4294967296,
+  "sealed_meta_max": 65535,
   "unit_max": 16384,
   "window": 16384
  },
- "replay_rule": "Each sequence is one receiver, starting with the phase-0 key of the direction it reads. Run the steps in order. An accept that expects 'stream' gives the stream its id; record and end steps name it. After a step that expects an error whose refusal closes the link, the sequence ends. The two counters are the receiver's at the end.",
+ "replay_rule": "Each sequence is one receiver, starting with the phase-0 key of the direction it reads. Run the steps in order. An accept that expects 'stream' gives the stream its id; record and end steps name it. An end step gives the bytes that came after the last whole record. A node closes the link at a refusal that closes it; where a sequence goes on after one, it shows that the refusal changed nothing. The two counters are the receiver's at the end.",
+ "senders": [
+  {
+   "role": "initiator",
+   "steps": [
+    {
+     "meta": "",
+     "number": 0,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c71f68a92e158388ce98559958952b6b95ede31db5532fe46aad34162",
+     "sealed_meta": "01000000000000000000343cdfe7160270f7ac05b224f68ecd95"
+    },
+    {
+     "meta": "e8e8819eaec036f990e9012eb2322b9c0d765c90",
+     "number": 1,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cce468ac42cf71dcd22e950f433d9d35da7353980d968f46fe8a009ed",
+     "sealed_meta": "01000000000000000001291f28fe2d3cd701ba1016734ef5551e80acace2f713a12ac52b538e20ec0ff267c2762d"
+    },
+    {
+     "code": "link_stream_meta_too_long",
+     "expect": "error",
+     "meta_len": 65510,
+     "op": "open"
+    },
+    {
+     "meta": "ce36a7",
+     "number": 2,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c7cf1ace2055bf402cdd2ca8e57e975ae1b4286bc6b0da18112eb920d",
+     "sealed_meta": "0100000000000000000227a73f4ab7b28c6235a764fcd940fd423b54fe"
+    },
+    {
+     "op": "promote"
+    },
+    {
+     "code": "link_stream_already_promoted",
+     "expect": "error",
+     "op": "promote"
+    },
+    {
+     "meta": "ae53e2401945d4",
+     "number": 3,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001ce131b5e457100513be18374699e07f3268ecebfb09159e8b4a988605",
+     "sealed_meta": "010100000000000000034585443f7cfe096741750952926746da8772ac6c6982fa"
+    },
+    {
+     "meta": "",
+     "number": 4,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001cc9d975c8d5de705403ac5686834509c6ed07fcd389048b8cec39bc19",
+     "sealed_meta": "01010000000000000004a62d600e45cac6111f7bd21d27a5af4f"
+    }
+   ]
+  },
+  {
+   "role": "responder",
+   "steps": [
+    {
+     "meta": "",
+     "number": 0,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c3501b5dcb9066b00d5cb495a46793b2633d2696e1e102b87e773dde2",
+     "sealed_meta": "010000000000000000003fc84388886cb990f7a2527bddc1308d"
+    },
+    {
+     "meta": "083f61ff6aaa907c830a828c1d045d988ba0b401",
+     "number": 1,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c6aa2d2356744cd8b72207acf4d632be05d2a6088ea34b031b72dbbd9",
+     "sealed_meta": "010000000000000000019d3d1e0f8bd992fd2534fe51df6f33f5af9441890d408a0b0da8e0ceae7ad05271c971c2"
+    },
+    {
+     "code": "link_stream_meta_too_long",
+     "expect": "error",
+     "meta_len": 65510,
+     "op": "open"
+    },
+    {
+     "meta": "d5088e",
+     "number": 2,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cebcf87029ee591d0a76904f34a8aeee2021ed7b50c48d70aebde810e",
+     "sealed_meta": "010000000000000000028b89980122ba628d9d9e80019548e4203751b8"
+    },
+    {
+     "op": "promote"
+    },
+    {
+     "code": "link_stream_already_promoted",
+     "expect": "error",
+     "op": "promote"
+    },
+    {
+     "meta": "8875e51e2c08d3",
+     "number": 3,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001cd744cfe0c99397958774880fc77faba842be0189470de290f738027d",
+     "sealed_meta": "01010000000000000003c3906247b5c9ed258a7c238670a3c6e28a9e451ad7bfd1"
+    },
+    {
+     "meta": "",
+     "number": 4,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001cec5a190f4d1688753ff8efcdec0ac08c26c3f4d56ed2a49ba30ecce6",
+     "sealed_meta": "01010000000000000004894871b511655a1a7b6f9ed96ff5406d"
+    }
+   ]
+  }
+ ],
  "sequences": [
   {
    "description": "Three phase-0 streams read whole: an empty one, one of two records, and one with a long unit (a full one to the responder) and an empty last record.",
@@ -56,7 +177,8 @@
     {
      "expect": "whole",
      "id": "a",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "stream",
@@ -88,7 +210,8 @@
     {
      "expect": "whole",
      "id": "b",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "stream",
@@ -129,7 +252,8 @@
     {
      "expect": "whole",
      "id": "c",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     }
    ],
    "stream_dropped_replay": 0,
@@ -161,7 +285,8 @@
     {
      "expect": "whole",
      "id": "a",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "stream",
@@ -193,7 +318,8 @@
     {
      "expect": "whole",
      "id": "b",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "stream",
@@ -234,7 +360,8 @@
     {
      "expect": "whole",
      "id": "c",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     }
    ],
    "stream_dropped_replay": 0,
@@ -344,22 +471,26 @@
     {
      "expect": "whole",
      "id": "s0",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "whole",
      "id": "s3",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "whole",
      "id": "s4",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "whole",
      "id": "s5",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     }
    ],
    "stream_dropped_replay": 1,
@@ -498,7 +629,218 @@
    "stream_stale_phase": 0
   },
   {
-   "description": "A meta under a far higher number that does not open closes the link and has not moved the window. (The receiver is not used after it; the file ends the sequence there.)",
+   "description": "The highest moves on by less than the window: the numbers that left it are forgotten, and the numbers that took their place were never had. 10 + 16,384 is accepted after 10 left the window.",
+   "name": "window_small_advance",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "n10",
+     "meta": "",
+     "number": 10,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+    },
+    {
+     "expect": "stream",
+     "id": "n16399",
+     "meta": "",
+     "number": 16399,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000400fab55cc42882896c1148c903358ff1667"
+    },
+    {
+     "expect": "stream",
+     "id": "edge",
+     "meta": "",
+     "note": "never had",
+     "number": 16394,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "had now",
+     "op": "accept",
+     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "left the window",
+     "op": "accept",
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+    }
+   ],
+   "stream_dropped_replay": 2,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The first number past the old highest is forgotten too.",
+   "name": "window_advance_by_one_past_the_edge",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "n10",
+     "meta": "",
+     "number": 10,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+    },
+    {
+     "expect": "stream",
+     "id": "n16393",
+     "meta": "",
+     "number": 16393,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "010000000000000040092bf2ebed1b2b2235cf65bce1ca2354dc"
+    },
+    {
+     "expect": "stream",
+     "id": "n16395",
+     "meta": "",
+     "number": 16395,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000400b2b067c322cfba57a3e4586bc97eee284"
+    },
+    {
+     "expect": "stream",
+     "id": "edge",
+     "meta": "",
+     "note": "never had",
+     "number": 16394,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "had, still in the window",
+     "op": "accept",
+     "sealed_meta": "010000000000000040092bf2ebed1b2b2235cf65bce1ca2354dc"
+    }
+   ],
+   "stream_dropped_replay": 1,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The highest moves on by exactly 16,384: only the new highest is had.",
+   "name": "window_advance_by_the_whole_window",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "n10",
+     "meta": "",
+     "number": 10,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+    },
+    {
+     "expect": "stream",
+     "id": "n11",
+     "meta": "",
+     "number": 11,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000b73613d07968494d9204e2faf78363a2e"
+    },
+    {
+     "expect": "stream",
+     "id": "n16395",
+     "meta": "",
+     "number": 16395,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000400b2b067c322cfba57a3e4586bc97eee284"
+    },
+    {
+     "expect": "stream",
+     "id": "n12",
+     "meta": "",
+     "note": "16,383 behind, never had",
+     "number": 12,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000cde3ceca459d3ad5847fa71efd7c90182"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "16,384 behind",
+     "op": "accept",
+     "sealed_meta": "0100000000000000000b73613d07968494d9204e2faf78363a2e"
+    }
+   ],
+   "stream_dropped_replay": 1,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The numbers end at 2^64 - 1. It is reached from just below.",
+   "name": "window_at_the_last_number",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "n2",
+     "meta": "",
+     "number": 18446744073709551613,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100fffffffffffffffd9b4cae80b9a0731ab4c67871a9a9de12"
+    },
+    {
+     "expect": "stream",
+     "id": "n0",
+     "meta": "",
+     "number": 18446744073709551615,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
+    },
+    {
+     "expect": "stream",
+     "id": "n1",
+     "meta": "",
+     "number": 18446744073709551614,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100fffffffffffffffe5e54012c11cb2599275b91ceb7fd0d79"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "had",
+     "op": "accept",
+     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
+    },
+    {
+     "expect": "stream",
+     "id": "edge",
+     "meta": "",
+     "note": "16,383 behind",
+     "number": 18446744073709535232,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100ffffffffffffc000acc3743368a2c43ea6966cec7d861220"
+    },
+    {
+     "expect": "dropped_replay",
+     "note": "16,384 behind",
+     "op": "accept",
+     "sealed_meta": "0100ffffffffffffbfffaea8cd66ad693daff3ecd9cd0c34bdb1"
+    }
+   ],
+   "stream_dropped_replay": 2,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "A meta under a far higher number that does not open closes the link. The sequence goes on to show it moved nothing: 16,384 below the forged number, and so far behind had the window moved, 101 is accepted.",
    "name": "a_forged_number_moves_nothing",
    "receiver": "responder",
    "steps": [
@@ -516,13 +858,31 @@
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01000000000000028064ff7844896590500901c1037dddd3dee7"
+    },
+    {
+     "expect": "stream",
+     "id": "n101",
+     "meta": "",
+     "number": 101,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "01000000000000000065eae0225a6f3a4a2cb452829377c5ea20"
+    },
+    {
+     "expect": "stream",
+     "id": "n99",
+     "meta": "",
+     "number": 99,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "01000000000000000063495b7c8ad40309cc77a156842f25c34b"
     }
    ],
    "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
-   "description": "Phase 0 is read until a phase-1 stream is accepted; after that a phase-0 stream is dropped as stale and the link stays open. A stream accepted in phase 0 reads on under its own key. Numbers go on across the change.",
+   "description": "Phase 0 is read until the budget retires it, whatever phase-1 streams came first: link streams overtake one another. After that a phase-0 stream is dropped as stale, read or not, and the link stays open. A stream accepted in phase 0 reads on under its own key. Numbers go on across the change.",
    "name": "promotion",
    "receiver": "responder",
    "steps": [
@@ -562,16 +922,6 @@
     },
     {
      "expect": "stream",
-     "id": "p0_2",
-     "meta": "",
-     "note": "phase 1 not seen yet",
-     "number": 2,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "010000000000000000023d1d1d0f97634faa3cc1ade61f72b8f8"
-    },
-    {
-     "expect": "stream",
      "id": "one",
      "meta": "49e952f29e37ca2dfc71",
      "number": 3,
@@ -580,10 +930,29 @@
      "sealed_meta": "01010000000000000003a23ff48dfb8c1727cec3c0967598c11a3ff87509db0982e7043d"
     },
     {
+     "expect": "stream",
+     "id": "p0_2",
+     "meta": "",
+     "note": "a phase-0 stream that a phase-1 stream passed",
+     "number": 2,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "010000000000000000023d1d1d0f97634faa3cc1ade61f72b8f8"
+    },
+    {
+     "op": "retire_phase0"
+    },
+    {
      "expect": "dropped_stale",
      "note": "phase 0 is retired",
      "op": "accept",
      "sealed_meta": "01000000000000000004320e49bd1b8bfd0705902cfe0bf9b828"
+    },
+    {
+     "expect": "dropped_stale",
+     "note": "stale by its clear header; it is not opened",
+     "op": "accept",
+     "sealed_meta": "01000000000000000005f2a4cbd4904314994d688a0b0b6de6e336ed8a065b32093bfb"
     },
     {
      "expect": "stream",
@@ -613,7 +982,8 @@
     {
      "expect": "whole",
      "id": "early",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "expect": "unit",
@@ -627,11 +997,12 @@
     {
      "expect": "whole",
      "id": "one",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     }
    ],
    "stream_dropped_replay": 1,
-   "stream_stale_phase": 1
+   "stream_stale_phase": 2
   },
   {
    "description": "The handshake budget retires phase 0 before any phase-1 stream came.",
@@ -670,6 +1041,32 @@
    ],
    "stream_dropped_replay": 0,
    "stream_stale_phase": 1
+  },
+  {
+   "description": "A link is promoted at most once. The second try changes nothing.",
+   "name": "promoted_twice",
+   "receiver": "responder",
+   "steps": [
+    {
+     "op": "promote"
+    },
+    {
+     "code": "link_stream_already_promoted",
+     "expect": "error",
+     "op": "promote"
+    },
+    {
+     "expect": "stream",
+     "id": "p1",
+     "meta": "",
+     "number": 0,
+     "op": "accept",
+     "phase": 1,
+     "sealed_meta": "010100000000000000006607d12cb74cd0a4055ed6cf28b5c17a"
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
   },
   {
    "description": "A phase-1 stream on a link not promoted closes the link.",
@@ -840,6 +1237,68 @@
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01000000000000000000343cdfe7160270f7ac05b224f68ecd"
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The version byte is read first: one byte of another version is refused by its version.",
+   "name": "version_read_before_length",
+   "receiver": "responder",
+   "steps": [
+    {
+     "code": "link_stream_version_unsupported",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "02"
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "A sealed meta of 65,536 bytes closes the link, and nothing of it is opened: these bytes are zeros after the header.",
+   "name": "meta_over_the_bound",
+   "receiver": "responder",
+   "steps": [
+    {
+     "code": "link_stream_meta_too_long",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000000",
+     "then_zeros": 65526
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "At exactly 65,535 bytes the meta is read: these zeros do not open.",
+   "name": "meta_at_the_bound_is_read",
+   "receiver": "responder",
+   "steps": [
+    {
+     "code": "link_stream_open_failed",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000000",
+     "then_zeros": 65525
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "A stream sealed under the same keys for another link id does not open.",
+   "name": "meta_of_another_link",
+   "receiver": "responder",
+   "steps": [
+    {
+     "code": "link_stream_open_failed",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000000b825743eee33eb49ce249fc078bc4f90"
     }
    ],
    "stream_dropped_replay": 0,
@@ -1155,7 +1614,8 @@
     {
      "expect": "whole",
      "id": "s",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     },
     {
      "code": "link_stream_after_last",
@@ -1335,7 +1795,8 @@
      "code": "link_stream_cut_short",
      "expect": "error",
      "id": "s",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
     }
    ],
    "stream_dropped_replay": 0,
@@ -1359,7 +1820,76 @@
      "code": "link_stream_cut_short",
      "expect": "error",
      "id": "s",
-     "op": "end"
+     "op": "end",
+     "trailing": 0
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "A stream that ends inside a record is cut short: the part of the record is counted as trailing bytes and is never opened. The link stays open.",
+   "name": "cut_short_inside_a_record",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "s",
+     "meta": "5cd7ee50debe",
+     "number": 0,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "0100000000000000000045c3cb027fbc5786355d0d6f2954b862f96db6f44a79"
+    },
+    {
+     "expect": "unit",
+     "head": "0000002e",
+     "id": "s",
+     "last": false,
+     "op": "record",
+     "sealed": "7d73756a159a48e8e980e117e30eab15dcd16d6109c49cbca166ff365d65ae389a36347a94057040ae7184b25b79",
+     "unit": "41b384e4389a3fbe8f284a266d81c35044eb979b592a8e336c33e51bca21"
+    },
+    {
+     "code": "link_stream_cut_short",
+     "expect": "error",
+     "id": "s",
+     "op": "end",
+     "trailing": 17
+    }
+   ],
+   "stream_dropped_replay": 0,
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "Bytes after the last record, too few to be a record's head, close the link.",
+   "name": "bytes_after_the_last_record",
+   "receiver": "responder",
+   "steps": [
+    {
+     "expect": "stream",
+     "id": "s",
+     "meta": "aaca7c59ddf8",
+     "number": 0,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "01000000000000000000b3de590b7cfa253ae36574783386ce90d5ae8721b80d"
+    },
+    {
+     "expect": "unit",
+     "head": "8000002e",
+     "id": "s",
+     "last": true,
+     "op": "record",
+     "sealed": "489b99b80045f308cc32ccdc9c1c555c5014178ed6620d711b4b9f691f9c53e45a0a736b211e63fe9816a9c464a1",
+     "unit": "22517b81f47f918be300e2ebf5a5dbf00494756e73791074ab2152844115"
+    },
+    {
+     "code": "link_stream_after_last",
+     "expect": "error",
+     "id": "s",
+     "op": "end",
+     "trailing": 3
     }
    ],
    "stream_dropped_replay": 0,

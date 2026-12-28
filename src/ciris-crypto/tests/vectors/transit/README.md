@@ -172,28 +172,41 @@ its promotion's. The Rust test checks the two files agree.
 - `streams` (6): whole streams with their own meta, units and every sealed
   byte. `tests/transit_link_stream_vectors.rs` seals each through
   `LinkStreamSealer` and compares byte for byte.
-- `sequences` (38): one receiver each (`responder` reads `k_i2r` streams,
-  `initiator` reads `k_r2i` streams), starting at phase 0. Operations, in
-  order: `accept` (a sealed meta; an accepted stream gets an `id`), `record`
-  (a stream's `id`, a `head` and the sealed bytes after it), `end` (the
-  carrier says the stream ended), `promote` and `retire_phase0`. Outcomes are
+- `senders` (2): the initiator's and the responder's sending half. Operations,
+  in order: `open` (an own meta; the step records the number and phase the
+  sender gave it, the sealed meta, and one last record), an `open` that
+  expects an error (an own meta of `meta_len` zero bytes, which spends no
+  number), and `promote`, the second of which is refused. The test drives
+  `LinkStreamSender`, compares every byte, and reads each stream through a
+  `LinkStreamAcceptor` of the other role.
+- `sequences` (49, 170 steps): one receiver each (`responder` reads `k_i2r`
+  streams, `initiator` reads `k_r2i` streams), starting at phase 0.
+  Operations, in order: `accept` (a sealed meta: the hex of `sealed_meta`,
+  then `then_zeros` zero bytes where that member is present; an accepted
+  stream gets an `id`), `record` (a stream's `id`, a `head` and the sealed
+  bytes after it), `end` (the carrier says the stream ended, `trailing` bytes
+  after the last whole record), `promote` and `retire_phase0`. Outcomes are
   `stream` (with its number, phase and own meta), `dropped_stale`,
   `dropped_replay`, `unit` (with the bytes and the last mark), `whole`, or
-  `error` with the `LinkStreamError::code`. A refusal that closes the link
-  ends its sequence; `link_stream_cut_short` does not. Each sequence records
-  its final `stream_stale_phase` and `stream_dropped_replay` counts.
+  `error` with the `LinkStreamError::code`. A node closes the link at a
+  refusal that closes it (35 of the sequences hold one); where a sequence
+  goes on after one, it shows that the refusal changed nothing. Each sequence
+  records its final `stream_stale_phase` and `stream_dropped_replay` counts.
 
 **Receiver rules the vectors fix:**
 
-- a sealed meta is classified by its clear header, in order: shorter than
-  26 bytes is `link_stream_meta_truncated` (so an empty one is too); a version
-  other than 0x01 is `link_stream_version_unsupported`; phase 0 after phase 0
-  is retired is `dropped_stale`, unopened; phase 1 before promotion is
-  `link_stream_phase_before_promotion`; phase 2 or more is
+- a sealed meta is classified by its clear header, in order: an empty one is
+  `link_stream_meta_truncated`; a version other than 0x01 is
+  `link_stream_version_unsupported`, whatever the length; shorter than
+  26 bytes is `link_stream_meta_truncated`; longer than 65,535 is
+  `link_stream_meta_too_long`, and nothing of it is opened; phase 0 after
+  phase 0 is retired is `dropped_stale`, unopened; phase 1 before promotion
+  is `link_stream_phase_before_promotion`; phase 2 or more is
   `link_stream_unknown_phase`;
 - a held phase that fails AEAD is `link_stream_open_failed`;
-- phase 0 is retired once a phase-1 meta opens (even one the window then
-  drops), and by `retire_phase0`, which does nothing before a promotion;
+- phase 0 is retired by `retire_phase0` alone, which does nothing before a
+  promotion. A phase-1 stream retires nothing: streams overtake one another.
+  A second promotion is `link_stream_already_promoted` and changes nothing;
 - the AEAD opens first; then a number had, or one 16,384 or more behind the
   highest had, is `dropped_replay`. The window moves only for a meta that
   opened and is shared by both phases. A stream dropped as stale spends no
@@ -204,8 +217,14 @@ its promotion's. The Rust test checks the two files agree.
   no key is used. A record that fails AEAD (changed, out of order, repeated,
   of another stream, or with its last mark changed) is
   `link_stream_open_failed`;
-- a stream that ends before its last record opened is
-  `link_stream_cut_short`: the stream is dropped and the link stays open.
+- at a stream's end: before the last record opened it is
+  `link_stream_cut_short`, with or without trailing bytes (a part of a record
+  is never opened), the stream is dropped and the link stays open; after the
+  last record, any trailing byte is `link_stream_after_last`.
+
+`link_stream_records_exhausted` (record 2^32 + 1) has no known answer: it
+takes 2^32 records to reach. The module's own tests reach it by setting the
+count.
 
 ## The hardened link (FSD-009 §4)
 

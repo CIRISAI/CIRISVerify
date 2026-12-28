@@ -16,8 +16,8 @@ use std::collections::HashMap;
 
 use ciris_crypto::transit::link_stream::{
     link_stream_key, LinkStreamAccept, LinkStreamAcceptor, LinkStreamError, LinkStreamOpener,
-    LinkStreamSealer, LINK_STREAM_META_MAX, LINK_STREAM_RECORDS_MAX, LINK_STREAM_UNIT_MAX,
-    LINK_STREAM_WINDOW,
+    LinkStreamSealer, LinkStreamSender, LINK_STREAM_META_MAX, LINK_STREAM_RECORDS_MAX,
+    LINK_STREAM_SEALED_META_MAX, LINK_STREAM_UNIT_MAX, LINK_STREAM_WINDOW,
 };
 use ciris_crypto::transit::Role;
 use serde_json::Value;
@@ -84,6 +84,7 @@ fn limits_are_the_modules() {
     let l = &json(STREAM)["limits"];
     assert_eq!(u(&l["unit_max"]), LINK_STREAM_UNIT_MAX as u64);
     assert_eq!(u(&l["meta_max"]), LINK_STREAM_META_MAX as u64);
+    assert_eq!(u(&l["sealed_meta_max"]), LINK_STREAM_SEALED_META_MAX as u64);
     assert_eq!(u(&l["window"]), LINK_STREAM_WINDOW);
     assert_eq!(u(&l["records_max"]), LINK_STREAM_RECORDS_MAX);
 }
@@ -128,7 +129,17 @@ fn streams_seal_byte_for_byte() {
     }
 }
 
-fn run(k: &Keys, seq: &Value) {
+/// A step's sealed meta: its hex, then as many zero bytes as it counts.
+fn sealed_meta_of(step: &Value) -> Vec<u8> {
+    let mut bytes = h(&step["sealed_meta"]);
+    if let Some(zeros) = step.get("then_zeros") {
+        bytes.resize(bytes.len() + usize::try_from(u(zeros)).unwrap(), 0);
+    }
+    bytes
+}
+
+/// Runs one sequence. Returns whether a refusal in it closes the link.
+fn run(k: &Keys, seq: &Value) -> bool {
     let name = seq["name"].as_str().unwrap();
     let (role, direction) = match seq["receiver"].as_str().unwrap() {
         "responder" => (Role::Responder, "i2r"),
@@ -136,23 +147,25 @@ fn run(k: &Keys, seq: &Value) {
         other => panic!("unknown receiver {other}"),
     };
     let _ = direction;
+    let mut closed = false;
     let mut acc = LinkStreamAcceptor::new(role, &k.k[0][0], &k.k[0][1], &k.link_id);
     let mut open: HashMap<String, LinkStreamOpener> = HashMap::new();
     let steps = seq["steps"].as_array().unwrap();
     for (i, step) in steps.iter().enumerate() {
         let at = format!("{name} step {i}");
         let expect = step["expect"].as_str().unwrap_or("");
-        let refusal = |e: LinkStreamError| {
+        let mut refusal = |e: LinkStreamError| {
             assert_eq!(expect, "error", "{at}: refused with {}", e.code());
             assert_eq!(e.code(), step["code"].as_str().unwrap(), "{at}");
-            if e.closes_link() {
-                assert_eq!(i, steps.len() - 1, "{at}: the link closed mid-sequence");
-            }
+            closed |= e.closes_link();
         };
         match step["op"].as_str().unwrap() {
-            "promote" => acc.promote(&k.k[1][0], &k.k[1][1]).expect("promotes once"),
+            "promote" => match acc.promote(&k.k[1][0], &k.k[1][1]) {
+                Ok(()) => assert_eq!(expect, "", "{at}"),
+                Err(e) => refusal(e),
+            },
             "retire_phase0" => acc.retire_phase0(),
-            "accept" => match acc.accept(&h(&step["sealed_meta"])) {
+            "accept" => match acc.accept(&sealed_meta_of(step)) {
                 Ok(LinkStreamAccept::Stream {
                     number,
                     phase,
@@ -187,7 +200,7 @@ fn run(k: &Keys, seq: &Value) {
             },
             "end" => {
                 let rx = open.get(step["id"].as_str().unwrap()).expect("stream id");
-                match rx.end() {
+                match rx.end(usize::try_from(u(&step["trailing"])).unwrap()) {
                     Ok(()) => assert_eq!(expect, "whole", "{at}"),
                     Err(e) => refusal(e),
                 }
@@ -205,6 +218,7 @@ fn run(k: &Keys, seq: &Value) {
         u(&seq["stream_dropped_replay"]),
         "{name}: replays"
     );
+    closed
 }
 
 #[test]
@@ -212,17 +226,86 @@ fn sequences_replay() {
     let d = json(STREAM);
     let k = keys(&d);
     let seqs = d["sequences"].as_array().unwrap();
-    assert_eq!(seqs.len(), 38);
-    let mut steps = 0;
+    assert_eq!(seqs.len(), 49);
+    let (mut steps, mut closing) = (0, 0);
     for seq in seqs {
-        run(&k, seq);
+        closing += usize::from(run(&k, seq));
         steps += seq["steps"].as_array().unwrap().len();
     }
-    assert_eq!(steps, 132);
+    assert_eq!(steps, 170);
+    assert_eq!(closing, 35, "sequences in which the link is closed");
+}
+
+/// Each end's sender seals in its own direction and newest phase and counts
+/// its streams itself: every sealed meta and record byte for byte, and a
+/// receiver of the other role reads each.
+#[test]
+fn senders_replay() {
+    let d = json(STREAM);
+    let k = keys(&d);
+    let senders = d["senders"].as_array().unwrap();
+    assert_eq!(senders.len(), 2);
+    for sender in senders {
+        let (role, far) = match sender["role"].as_str().unwrap() {
+            "initiator" => (Role::Initiator, Role::Responder),
+            "responder" => (Role::Responder, Role::Initiator),
+            other => panic!("unknown role {other}"),
+        };
+        let mut tx = LinkStreamSender::new(role, &k.k[0][0], &k.k[0][1], &k.link_id);
+        let mut rx = LinkStreamAcceptor::new(far, &k.k[0][0], &k.k[0][1], &k.link_id);
+        for step in sender["steps"].as_array().unwrap() {
+            let fails = step.get("expect").is_some_and(|e| e == "error");
+            match step["op"].as_str().unwrap() {
+                "promote" if fails => {
+                    let e = tx.promote(&k.k[1][0], &k.k[1][1]).unwrap_err();
+                    assert_eq!(e.code(), step["code"].as_str().unwrap());
+                },
+                "promote" => {
+                    tx.promote(&k.k[1][0], &k.k[1][1]).expect("promotes");
+                    rx.promote(&k.k[1][0], &k.k[1][1]).expect("promotes");
+                },
+                "open" if fails => {
+                    let meta = vec![0; usize::try_from(u(&step["meta_len"])).unwrap()];
+                    let before = tx.next_number();
+                    assert_eq!(
+                        tx.open(&meta).unwrap_err().code(),
+                        step["code"].as_str().unwrap()
+                    );
+                    assert_eq!(tx.next_number(), before, "a refused open spends no number");
+                },
+                "open" => {
+                    let (mut sealer, sealed_meta) = tx.open(&h(&step["meta"])).expect("opens");
+                    assert_eq!(sealer.number(), u(&step["number"]));
+                    assert_eq!(u64::from(tx.phase()), u(&step["phase"]));
+                    assert_eq!(sealed_meta, h(&step["sealed_meta"]));
+                    let record = h(&step["record"]);
+                    let LinkStreamAccept::Stream {
+                        number,
+                        meta,
+                        mut opener,
+                        ..
+                    } = rx.accept(&sealed_meta).expect("the far end reads it")
+                    else {
+                        panic!("not a stream");
+                    };
+                    assert_eq!(number, u(&step["number"]));
+                    assert_eq!(meta, h(&step["meta"]));
+                    let (unit, last) = opener
+                        .open(record[..4].try_into().unwrap(), &record[4..])
+                        .expect("its record opens");
+                    assert!(last);
+                    assert_eq!(sealer.seal(&unit, true).expect("seals"), record);
+                },
+                other => panic!("unknown op {other}"),
+            }
+        }
+    }
 }
 
 /// Every refusal name the module can give a receiver appears in the file, so
-/// a new one cannot be added without a known answer.
+/// a new one cannot be added without a known answer. The one left out is
+/// `link_stream_records_exhausted`: it takes 2^32 records to reach, and the
+/// module's own tests reach it by setting the count.
 #[test]
 fn every_receiver_refusal_has_a_known_answer() {
     let d = json(STREAM);
@@ -236,6 +319,8 @@ fn every_receiver_refusal_has_a_known_answer() {
     }
     for e in [
         LinkStreamError::MetaTruncated,
+        LinkStreamError::MetaTooLong,
+        LinkStreamError::AlreadyPromoted,
         LinkStreamError::VersionUnsupported,
         LinkStreamError::UnknownPhase,
         LinkStreamError::PhaseBeforePromotion,
