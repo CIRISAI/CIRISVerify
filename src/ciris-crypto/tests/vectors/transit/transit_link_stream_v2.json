@@ -1,5 +1,37 @@
 {
- "description": "CC 5.3.3.10 E1 link-stream seal, version 0x01: known answers from gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md.",
+ "bulk_keys": [
+  {
+   "k_i2r": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
+   "k_r2i": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
+   "key": "7be8167e383212de53c20c4a8e78d97053747cdc1a15ca156fd297b7d26d7bba",
+   "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
+   "phase": 0
+  },
+  {
+   "k_i2r": "6fe70821493c33016f9eb2a0e73a8c8af37e4673c87cd3814de175a077fdff9d",
+   "k_r2i": "1ec4dbe4b02d89d7c48aef7ec3b119bacc16f331bb41127db48e75475c655976",
+   "key": "fd8fa336618218e77530e57e08e77b5a3e3ad2def567502208c2fb65d1d36f45",
+   "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
+   "phase": 1
+  }
+ ],
+ "bulk_keys_other": [
+  {
+   "k_i2r": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
+   "k_r2i": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
+   "key": "ac8b70c138e7b858aefb515d4f4b04ffe882e0def280bd40e075273e0e8275ae",
+   "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
+   "what": "phase 0 with the direction keys in the other order"
+  },
+  {
+   "k_i2r": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
+   "k_r2i": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
+   "key": "c3028f7a9b2699790b98e443deca511f0171af71d1c7ccf9d6050b28b029734d",
+   "link_id": "f0d2fb64a26f9efa733eff90eeb42579",
+   "what": "phase 0 on another link id"
+  }
+ ],
+ "description": "CC 5.3.3.10 E1 link-stream seal, version 0x01, with the carrier's stream number and the bulk key: known answers from gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md.",
  "inputs": {
   "handshake": "first_contact_unbound_static",
   "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
@@ -17,6 +49,7 @@
  "layout": {
   "aad": "0x01 || 0x06 || phase u8 || link_id || number u64_be",
   "head": "last << 31 | len, len = the unit's length + 16",
+  "k_bulk": "HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = \"CIRIS-E1-LINK-BULK-V1\")",
   "k_s": "HKDF-SHA256(ikm = k_dir(phase), salt = link_id, info = \"CIRIS-E1-LINK-STREAM-V1\" || number u64_be)",
   "meta": "0x01 || phase u8 || number u64_be || AES-256-GCM(k_s, nonce(0, 0), aad, m) || tag[16]",
   "nonce": "0x06 || 0x0000 || last u8 || n u64_be",
@@ -29,40 +62,80 @@
   "unit_max": 16384,
   "window": 16384
  },
- "replay_rule": "Each sequence is one receiver, starting with the phase-0 key of the direction it reads. Run the steps in order. An accept that expects 'stream' gives the stream its id; record and end steps name it. An end step gives the bytes that came after the last whole record. A node closes the link at a refusal that closes it; where a sequence goes on after one, it shows that the refusal changed nothing. The two counters are the receiver's at the end.",
+ "replay_rule": "Each sequence is one receiver, starting with the phase-0 key of the direction it reads. Run the steps in order. An accept gives the receiver carrier_number, the carrier's number of the stream, and the sealed meta. One that expects 'stream' gives the stream its id; record and end steps name it. An end step gives the bytes that came after the last whole record. A node closes the link at a refusal that closes it; where a sequence goes on after one, it shows that the refusal changed nothing. The counter is the receiver's at the end.",
+ "sender_rule": "Each entry of senders is one sender, starting in phase 0 with the key of its own direction. An open gives it the carrier's number and the stream's meta (meta_len zero bytes where the meta is written as a count). One that expects 'sealed' gives the sealed meta, and the record of the unit sealed as the stream's one and last. A refused open seals nothing and spends no number.",
  "senders": [
   {
+   "description": "The initiator seals in its own direction and newest phase, under the numbers the carrier gives it. Two opens reach the seal out of order. An over-long meta spends no number. After the promotion the numbers go on, a number sealed under in phase 0 stays refused, and a second promotion is refused.",
+   "name": "sender_initiator",
    "role": "initiator",
    "steps": [
     {
+     "expect": "sealed",
      "meta": "",
      "number": 0,
      "op": "open",
      "phase": 0,
-     "record": "8000001c71f68a92e158388ce98559958952b6b95ede31db5532fe46aad34162",
-     "sealed_meta": "01000000000000000000343cdfe7160270f7ac05b224f68ecd95"
+     "record": "8000001cc83a190b88285c16bd41aba9fae8ad78817bcdceb94b7fa8d2e17f1b",
+     "sealed_meta": "01000000000000000000343cdfe7160270f7ac05b224f68ecd95",
+     "unit": "a2f0fb327c123e959273859e"
     },
     {
+     "expect": "sealed",
      "meta": "e8e8819eaec036f990e9012eb2322b9c0d765c90",
-     "number": 1,
+     "number": 2,
      "op": "open",
      "phase": 0,
-     "record": "8000001cce468ac42cf71dcd22e950f433d9d35da7353980d968f46fe8a009ed",
-     "sealed_meta": "01000000000000000001291f28fe2d3cd701ba1016734ef5551e80acace2f713a12ac52b538e20ec0ff267c2762d"
+     "record": "8000001c7971cebd4a407f9f91c6bac7f76f8d13f7a319654afc7af2263f49e8",
+     "sealed_meta": "010000000000000000020179193a742c0edc0c770e0fe57b6f724668a8012a370c8fc33f487157e579e0fbcbf3ed",
+     "unit": "116c4aea964e93c46ce1be72"
     },
     {
      "code": "link_stream_meta_too_long",
      "expect": "error",
      "meta_len": 65510,
+     "number": 4,
      "op": "open"
     },
     {
+     "expect": "sealed",
      "meta": "ce36a7",
-     "number": 2,
+     "note": "the refused open spent no number",
+     "number": 4,
      "op": "open",
      "phase": 0,
-     "record": "8000001c7cf1ace2055bf402cdd2ca8e57e975ae1b4286bc6b0da18112eb920d",
-     "sealed_meta": "0100000000000000000227a73f4ab7b28c6235a764fcd940fd423b54fe"
+     "record": "8000001cd05a620984a0437daa692b4ab41e9885ca06056cbd077a802c02500f",
+     "sealed_meta": "010000000000000000041afbfb3532f0f839e2a8baf18e1c1def88f0b3",
+     "unit": "51e1198aef51eb46a1af0604"
+    },
+    {
+     "expect": "sealed",
+     "meta": "ae53e24019",
+     "number": 8,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c84e2f20795dc923997c2b9d78b6f29938cf125d4e99e85a6f23ed728",
+     "sealed_meta": "01000000000000000008ba8482528fb477c24aca3ef344cce681c59e17337b",
+     "unit": "6578681b60011fb67690febf"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "opened before 8, sealed after it",
+     "number": 6,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cfb1d7881873ea1ec7fedf8ce3c24f9c1ccd3a720d2de98d032610586",
+     "sealed_meta": "0100000000000000000659e2671451cbd31fb723645bfbec40cc",
+     "unit": "6504283c31e607b6fdccba3b"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before",
+     "number": 2,
+     "op": "open"
     },
     {
      "op": "promote"
@@ -73,55 +146,114 @@
      "op": "promote"
     },
     {
-     "meta": "ae53e2401945d4",
-     "number": 3,
+     "expect": "sealed",
+     "meta": "dfd984e290c90d",
+     "number": 10,
      "op": "open",
      "phase": 1,
-     "record": "8000001ce131b5e457100513be18374699e07f3268ecebfb09159e8b4a988605",
-     "sealed_meta": "010100000000000000034585443f7cfe096741750952926746da8772ac6c6982fa"
+     "record": "8000001c1b2e8142a4a54525827bbc5b2aefffe33b3aa756610390459aa44bb0",
+     "sealed_meta": "0101000000000000000af353e62c8bfc0a5c5fb4f9eaf8c495888410aa4274d21a",
+     "unit": "766e5da4224c43c333bda310"
     },
     {
+     "expect": "sealed",
      "meta": "",
-     "number": 4,
+     "number": 12,
      "op": "open",
      "phase": 1,
-     "record": "8000001cc9d975c8d5de705403ac5686834509c6ed07fcd389048b8cec39bc19",
-     "sealed_meta": "01010000000000000004a62d600e45cac6111f7bd21d27a5af4f"
+     "record": "8000001c179bd72e50858c1ae929e6c9c9c41ea097321e4ebb878a6c27267b9b",
+     "sealed_meta": "0101000000000000000cec746a56e605cd0a69e70a56014083ab",
+     "unit": "e81c33e12bf2517ca7735b37"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under in phase 0",
+     "number": 6,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "1f1566c928dbf6",
+     "note": "sealed under in phase 1, another meta",
+     "number": 10,
+     "op": "open"
     }
    ]
   },
   {
+   "description": "The responder seals in its own direction and newest phase, under the numbers the carrier gives it. Two opens reach the seal out of order. An over-long meta spends no number. After the promotion the numbers go on, a number sealed under in phase 0 stays refused, and a second promotion is refused.",
+   "name": "sender_responder",
    "role": "responder",
    "steps": [
     {
+     "expect": "sealed",
      "meta": "",
-     "number": 0,
-     "op": "open",
-     "phase": 0,
-     "record": "8000001c3501b5dcb9066b00d5cb495a46793b2633d2696e1e102b87e773dde2",
-     "sealed_meta": "010000000000000000003fc84388886cb990f7a2527bddc1308d"
-    },
-    {
-     "meta": "083f61ff6aaa907c830a828c1d045d988ba0b401",
      "number": 1,
      "op": "open",
      "phase": 0,
-     "record": "8000001c6aa2d2356744cd8b72207acf4d632be05d2a6088ea34b031b72dbbd9",
-     "sealed_meta": "010000000000000000019d3d1e0f8bd992fd2534fe51df6f33f5af9441890d408a0b0da8e0ceae7ad05271c971c2"
+     "record": "8000001c650299f68055665eb9ea5f3cc76005eaeb669e3aaf2ad60adac435a9",
+     "sealed_meta": "010000000000000000019739d9a8899f78ed74562635a7c29ae4",
+     "unit": "c6aeeffba8de1c5540968541"
+    },
+    {
+     "expect": "sealed",
+     "meta": "083f61ff6aaa907c830a828c1d045d988ba0b401",
+     "number": 3,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001ce1def413fe3acd3e7b7caefbbc12ebff45d5c258e2c79f2756f9e4c3",
+     "sealed_meta": "01000000000000000003e54f7cba254142e555b5b41e95e6ff2e22c01aa9bf6156e43a6e95c7e02acef86daa59df",
+     "unit": "aab455fa5619a0524dc82350"
     },
     {
      "code": "link_stream_meta_too_long",
      "expect": "error",
      "meta_len": 65510,
+     "number": 5,
      "op": "open"
     },
     {
+     "expect": "sealed",
      "meta": "d5088e",
-     "number": 2,
+     "note": "the refused open spent no number",
+     "number": 5,
      "op": "open",
      "phase": 0,
-     "record": "8000001cebcf87029ee591d0a76904f34a8aeee2021ed7b50c48d70aebde810e",
-     "sealed_meta": "010000000000000000028b89980122ba628d9d9e80019548e4203751b8"
+     "record": "8000001c7e957cb33a9c0d6641c23868c2a81c80a0c228ffc48c7031417e7099",
+     "sealed_meta": "010000000000000000057867924548e86bb41574bd4d619baeaa04752a",
+     "unit": "38330b98781286d50a666bcc"
+    },
+    {
+     "expect": "sealed",
+     "meta": "8875e51e2c",
+     "number": 9,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c5b9e92a4d4d0f05b14a1a167921eae72d20af95926aa49078cfb56b5",
+     "sealed_meta": "0100000000000000000961969cc4208b332ea05c06037c0c66849c716082ce",
+     "unit": "f4900b92d0d43726780128f9"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "opened before 8, sealed after it",
+     "number": 7,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cfc02fafaa96d79d72ed87e73bce12896c5c1eafcc1d459c6f97b2df9",
+     "sealed_meta": "01000000000000000007dd2ad3c6d095bf88d7b58457237faa8a",
+     "unit": "76907b65895d401ee914aa25"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before",
+     "number": 3,
+     "op": "open"
     },
     {
      "op": "promote"
@@ -132,20 +264,501 @@
      "op": "promote"
     },
     {
-     "meta": "8875e51e2c08d3",
-     "number": 3,
+     "expect": "sealed",
+     "meta": "4c293db87d70dc",
+     "number": 11,
      "op": "open",
      "phase": 1,
-     "record": "8000001cd744cfe0c99397958774880fc77faba842be0189470de290f738027d",
-     "sealed_meta": "01010000000000000003c3906247b5c9ed258a7c238670a3c6e28a9e451ad7bfd1"
+     "record": "8000001c4653134e56ac3813bbf849efdf7cf1be3f62d2fffcdee026db2c94e0",
+     "sealed_meta": "0101000000000000000b47214a3f4bfbdba4f7514fd31469b03184ea2bd0d10874",
+     "unit": "0fecf3cc33cd614bc5111850"
     },
     {
+     "expect": "sealed",
+     "meta": "",
+     "number": 13,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001c81565805a5d650b7cfc31c9952237a3319ac95fdc8df9066ad93ea9c",
+     "sealed_meta": "0101000000000000000d619930ef159088d1c778f714236f4139",
+     "unit": "80ff75e643316f8ee9e09d1d"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under in phase 0",
+     "number": 7,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "05638a61880ff0",
+     "note": "sealed under in phase 1, another meta",
+     "number": 11,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "A number is sealed under once, and while it is less than 16,384 behind the highest sealed under. Exactly 16,384 behind is refused, sealed under before or not.",
+   "name": "sender_window_edge",
+   "role": "initiator",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 5,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c70d7a7927a5f58b53ea9b641579c7af2135a4940de7dd781951a9311",
+     "sealed_meta": "0100000000000000000582150f754e349af01d34cd3472dfe323",
+     "unit": "d55a9d85d7cd063a82021c57"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16388,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c8020850ab9d9ceabb499e0a55a183b6592eddda1e40fd91545fc7420",
+     "sealed_meta": "01000000000000004004c403a871f26794788908ac00c527e628",
+     "unit": "fa5b0f667ae3bffb329cedbb"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,382 behind: sealed",
+     "number": 6,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c6987ba7172d143424937f91a2f28dd87dde7f0a00149913427e213f9",
+     "sealed_meta": "0100000000000000000659e2671451cbd31fb723645bfbec40cc",
+     "unit": "f79eeaccc409e518cb16bbef"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,383 behind, but sealed under before",
+     "number": 5,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,384 behind",
+     "number": 4,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16389,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cb110c056626e9e0ef79df415f6e44f7ca73a4de2147dd29321bf1bd5",
+     "sealed_meta": "0100000000000000400542573a90bf324f10bce22acd935516e7",
+     "unit": "762ab04893928b1e01f4455d"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,383 behind: sealed",
+     "number": 7,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cf7d56034263fd26b674f2f324ed29cf5cc4227bbd2011fe296e7ceab",
+     "sealed_meta": "01000000000000000007aca631167e7db40b57ba6f5f0eb08988",
+     "unit": "25f945d5fa7ccc43916d0600"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,384 behind now, and sealed under before",
+     "number": 6,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before",
+     "number": 16388,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 65551,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cc815a4110a581fe95bfb46137291e0ea5332ff45050b231dc0c5923f",
+     "sealed_meta": "0100000000000001000f8edbf97194254c79c71d2cca78a31a2d",
+     "unit": "ea97cbe45cd82f86e4adc49b"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "far behind",
+     "number": 16389,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,383 behind: sealed",
+     "number": 49168,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cbccb5d107b5ad7feb99374245e2c1d87fc13c30858c48e9bdac59386",
+     "sealed_meta": "0100000000000000c0106ecc0bddceccac2fbfc66ccb79a0d1dc",
+     "unit": "329b1fb36586a1d49c7be583"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,384 behind",
+     "number": 49167,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 18446744073709551615,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c2f001e3c175bd3e21c32a7d06399fc8698c515b31915efb08b642f7e",
+     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1",
+     "unit": "9bc6c21cfbeb0788ec5f328c"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before",
+     "number": 18446744073709551615,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "far behind",
+     "number": 65551,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "The highest moves on by less than the window: the numbers that left it are refused from then on, and the numbers that took their place were never sealed under. 10 + 16,384 is sealed after 10 left the window.",
+   "name": "sender_window_small_advance",
+   "role": "initiator",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 10,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cfdc7026d44acb7e982d23a9977b6de3d27065782707829442c144e55",
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c",
+     "unit": "aff3992bfccd65cca3dc34bb"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16399,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c286093793309953cd8f46f45797a6162d274a4b3007b8cf7e13d010f",
+     "sealed_meta": "0100000000000000400fab55cc42882896c1148c903358ff1667",
+     "unit": "848d724f2c2dc7e9da23e579"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "never sealed under",
+     "number": 16394,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cfa9b05eb9c09dc04bc8a18ce2d143a8f72a21a3f9c25bf7387c75c1a",
+     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74",
+     "unit": "8d0797f82e4e16d8e71e0a9a"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under now",
+     "number": 16394,
+     "op": "open"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "left the window",
+     "number": 10,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "The first number past the old highest was never sealed under either.",
+   "name": "sender_window_advance_by_one_past_the_edge",
+   "role": "responder",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 10,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c45657902a3960a70db37adf6826a8115e35a1920b2ebcbc1755550a5",
+     "sealed_meta": "0100000000000000000a5ff95048a33fc3f5dc229ace684eb8b2",
+     "unit": "6799237632e5dea7d1ceaae6"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16393,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c5f287e6884c02d715d2fe5283eed47edaa61f2402ebefeb65710de87",
+     "sealed_meta": "010000000000000040096d5191d036ff748e15392e822b965c94",
+     "unit": "c5894bc02193681dd336c7d6"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16395,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c027d84c5225d65502bb92e2e220ed5b9aa6caac37e2e336aeb849761",
+     "sealed_meta": "0100000000000000400b0b057cd22ae7584b9c46607f88b106c4",
+     "unit": "5d9e774f8675aef109dce3f1"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "never sealed under",
+     "number": 16394,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c7a5b34d7fa9675a18b0d99f0004220974554f6778eafe6b4bd772b3e",
+     "sealed_meta": "0100000000000000400ae38e8c81ae3565c8af58690b02daa510",
+     "unit": "f66dc8bac5e1db58a352e4cd"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before, still in the window",
+     "number": 16393,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "The highest moves on by exactly 16,384: of the numbers still in the window only the new highest was sealed under.",
+   "name": "sender_window_advance_by_the_whole_window",
+   "role": "initiator",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 10,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c425be4a53b575d719f3a9071da9608549052584f04956e7092d81dfc",
+     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c",
+     "unit": "106f7fe383368f54be349e53"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 11,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cd4d41890e317afe68fb7c8f89e23649c3fe21937c2fd5a7d1706a80c",
+     "sealed_meta": "0100000000000000000b73613d07968494d9204e2faf78363a2e",
+     "unit": "1b7dfdc37c6c0f1934a3fe3a"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16395,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c49b4a14f14ba1224e1b58051ba2517752d296961cb674cc7a4a48e9c",
+     "sealed_meta": "0100000000000000400b2b067c322cfba57a3e4586bc97eee284",
+     "unit": "7d60d8e7881d674863510faa"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,383 behind, never sealed under",
+     "number": 12,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c416a9493fc5ecf01f22aa09b69e2c84a53cf0342265351f982a947f4",
+     "sealed_meta": "0100000000000000000cde3ceca459d3ad5847fa71efd7c90182",
+     "unit": "785a2da8540bf003018ef080"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,384 behind",
+     "number": 11,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "The numbers end at 2^64 - 1. It is reached from just below.",
+   "name": "sender_window_at_the_last_number",
+   "role": "responder",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 18446744073709551613,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cf8427145ad83b36bb9160b8a5c52abb0ab6b6d2a0109c9f1cd2b1895",
+     "sealed_meta": "0100fffffffffffffffd8ef2e4f57adf2f48a8dcd7d54b6998a9",
+     "unit": "c582a4fd743d9398041a3ee9"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 18446744073709551615,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001cffa1916f0c3670424afeb963763d80a7dd466719178d281aa81766c9",
+     "sealed_meta": "0100ffffffffffffffff444050bf2acbf635ff01c07d38b20ed3",
+     "unit": "ec847663ebaafa19962d904c"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 18446744073709551614,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001ce87b8cd468cc2f042503b03b8f7e98531d471582041c3e796996ce18",
+     "sealed_meta": "0100fffffffffffffffe422ba97a10db07274d99e87060439799",
+     "unit": "3f3b9f56c57dd865c9462b4d"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under before",
+     "number": 18446744073709551615,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,383 behind",
+     "number": 18446744073709535232,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001c5cda1061e000c2dde8a8172dfa1a77a4b48341b2c1871262a19c852c",
+     "sealed_meta": "0100ffffffffffffc000ce6d06836edc3a9f4fc621e4ffc63b5b",
+     "unit": "eba03b9fc705b28f7793c1fe"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "16,384 behind",
+     "number": 18446744073709535231,
+     "op": "open"
+    }
+   ]
+  },
+  {
+   "description": "The numbers sealed under are kept across the promotion, where the key is another: the carrier's numbers go on, and one of phase 0 is refused in phase 1, as is one the window left behind.",
+   "name": "sender_window_across_the_promotion",
+   "role": "initiator",
+   "steps": [
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 3,
+     "op": "open",
+     "phase": 0,
+     "record": "8000001ceb8986f98449eb77210853a28ca1e8664e12986df86b6e6748ba0409",
+     "sealed_meta": "0100000000000000000347ed4ed2cb1640626395026ec73947c0",
+     "unit": "96cc2a384c2fb039e2ade9f2"
+    },
+    {
+     "expect": "sealed",
      "meta": "",
      "number": 4,
      "op": "open",
+     "phase": 0,
+     "record": "8000001c9dbe5b02ed43d829a93ad12295442a7df0b6f129b9b039532b98d133",
+     "sealed_meta": "01000000000000000004320e49bd1b8bfd0705902cfe0bf9b828",
+     "unit": "1c05208186b27012a2fcfc6c"
+    },
+    {
+     "op": "promote"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "sealed under in phase 0",
+     "number": 3,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 5,
+     "op": "open",
      "phase": 1,
-     "record": "8000001cec5a190f4d1688753ff8efcdec0ac08c26c3f4d56ed2a49ba30ecce6",
-     "sealed_meta": "01010000000000000004894871b511655a1a7b6f9ed96ff5406d"
+     "record": "8000001c5e5c03d72d21b71f3976a10125d4030b6e75e52343f83dd7fe7f7359",
+     "sealed_meta": "010100000000000000054253d415817f65950ee41da82a4c446d",
+     "unit": "1ceb40c1cf03789892b0981b"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "number": 16389,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001c02de41b9e3af485692ec1968e8fb234bcb9d030ddc3ca96a0763197d",
+     "sealed_meta": "01010000000000004005fa2616439777a2e4c5b3676e2f5d2bba",
+     "unit": "19eb6f184e0dbe068c8fa1c3"
+    },
+    {
+     "code": "link_stream_number_reused",
+     "expect": "error",
+     "meta": "",
+     "note": "left the window in phase 1",
+     "number": 4,
+     "op": "open"
+    },
+    {
+     "expect": "sealed",
+     "meta": "",
+     "note": "16,383 behind, never sealed under",
+     "number": 6,
+     "op": "open",
+     "phase": 1,
+     "record": "8000001c467c4e52579258140e4072ce97534de8114bc190689fa7e249fe35f9",
+     "sealed_meta": "0101000000000000000615ab3a5950e2f076e687b95d44c55d65",
+     "unit": "4489c72e98ca528257cda979"
     }
    ]
   }
@@ -157,6 +770,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "a",
      "meta": "",
@@ -181,6 +795,7 @@
      "trailing": 0
     },
     {
+     "carrier_number": 1,
      "expect": "stream",
      "id": "b",
      "meta": "bd223ff50a908e2d1f75219167cbec73893c50193eabb487be86b4f8d19c0bd626",
@@ -214,6 +829,7 @@
      "trailing": 0
     },
     {
+     "carrier_number": 2,
      "expect": "stream",
      "id": "c",
      "meta": "7589",
@@ -256,7 +872,6 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -265,6 +880,7 @@
    "receiver": "initiator",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "a",
      "meta": "",
@@ -289,6 +905,7 @@
      "trailing": 0
     },
     {
+     "carrier_number": 1,
      "expect": "stream",
      "id": "b",
      "meta": "721e561cdb2cb69eafc40db55f385fbf7dc7b86f566f6e7f9f327d0f1a4710ff23",
@@ -322,6 +939,7 @@
      "trailing": 0
     },
     {
+     "carrier_number": 2,
      "expect": "stream",
      "id": "c",
      "meta": "f372",
@@ -364,15 +982,15 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
-   "description": "Streams arrive out of the order they were opened and their records are interleaved; each reads under its own key. A number had is dropped.",
+   "description": "Streams arrive out of the order they were opened and their records are interleaved; each reads under its own key.",
    "name": "streams_overtake",
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 5,
      "expect": "stream",
      "id": "s5",
      "meta": "569f1f6a",
@@ -382,6 +1000,7 @@
      "sealed_meta": "0100000000000000000536022cc058493d3271e5c677937c4b3e14a8b65d"
     },
     {
+     "carrier_number": 3,
      "expect": "stream",
      "id": "s3",
      "meta": "01872042",
@@ -400,6 +1019,7 @@
      "unit": "90d137832589afe479f705699543cd54321749c0"
     },
     {
+     "carrier_number": 4,
      "expect": "stream",
      "id": "s4",
      "meta": "7f691364",
@@ -427,6 +1047,7 @@
      "unit": "a7513b56946b7e29011386c2eab4536d55d616ef"
     },
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s0",
      "meta": "76bc954f",
@@ -443,12 +1064,6 @@
      "op": "record",
      "sealed": "14502bb9439a3318e2627f2a6b8b34521fe506d6d87690fd87e10cbcec1eee8a303a7742",
      "unit": "49c5780e77be1928e08b7a69bb1112d7496c8429"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "number 3 was had",
-     "op": "accept",
-     "sealed_meta": "010000000000000000035d10fcc2a5a64cb445ba0a1e35d7dfe60eec1717"
     },
     {
      "expect": "unit",
@@ -493,15 +1108,15 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 1,
    "stream_stale_phase": 0
   },
   {
-   "description": "A number is accepted once, and while it is less than 16,384 behind the highest had. Exactly 16,384 behind is dropped.",
-   "name": "window_edge",
+   "description": "The receiver keeps no numbers. A stream that any count of others has passed is read: 16,384 behind the highest, several windows behind, and number 0 after 2^64 - 1.",
+   "name": "no_window_at_the_receiver",
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 5,
      "expect": "stream",
      "id": "n5",
      "meta": "",
@@ -511,6 +1126,7 @@
      "sealed_meta": "0100000000000000000582150f754e349af01d34cd3472dfe323"
     },
     {
+     "carrier_number": 16388,
      "expect": "stream",
      "id": "top",
      "meta": "",
@@ -520,59 +1136,18 @@
      "sealed_meta": "01000000000000004004c403a871f26794788908ac00c527e628"
     },
     {
+     "carrier_number": 4,
      "expect": "stream",
-     "id": "n6",
+     "id": "n4",
      "meta": "",
-     "note": "16,382 behind: accepted",
-     "number": 6,
+     "note": "16,384 behind the highest",
+     "number": 4,
      "op": "accept",
      "phase": 0,
-     "sealed_meta": "0100000000000000000659e2671451cbd31fb723645bfbec40cc"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,383 behind, but had",
-     "op": "accept",
-     "sealed_meta": "0100000000000000000582150f754e349af01d34cd3472dfe323"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,384 behind",
-     "op": "accept",
      "sealed_meta": "01000000000000000004320e49bd1b8bfd0705902cfe0bf9b828"
     },
     {
-     "expect": "stream",
-     "id": "top1",
-     "meta": "",
-     "number": 16389,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000400542573a90bf324f10bce22acd935516e7"
-    },
-    {
-     "expect": "stream",
-     "id": "n7",
-     "meta": "",
-     "note": "16,383 behind: accepted",
-     "number": 7,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "01000000000000000007aca631167e7db40b57ba6f5f0eb08988"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,384 behind now, and had",
-     "op": "accept",
-     "sealed_meta": "0100000000000000000659e2671451cbd31fb723645bfbec40cc"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "had",
-     "op": "accept",
-     "sealed_meta": "01000000000000004004c403a871f26794788908ac00c527e628"
-    },
-    {
+     "carrier_number": 65551,
      "expect": "stream",
      "id": "far",
      "meta": "",
@@ -582,28 +1157,18 @@
      "sealed_meta": "0100000000000001000f8edbf97194254c79c71d2cca78a31a2d"
     },
     {
-     "expect": "dropped_replay",
-     "note": "far behind",
+     "carrier_number": 16389,
+     "expect": "stream",
+     "id": "top1",
+     "meta": "",
+     "note": "three windows behind",
+     "number": 16389,
      "op": "accept",
+     "phase": 0,
      "sealed_meta": "0100000000000000400542573a90bf324f10bce22acd935516e7"
     },
     {
-     "expect": "stream",
-     "id": "edge",
-     "meta": "",
-     "note": "16,383 behind: accepted",
-     "number": 49168,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000c0106ecc0bddceccac2fbfc66ccb79a0d1dc"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,384 behind",
-     "op": "accept",
-     "sealed_meta": "0100000000000000c00f1458153096f3a4809ceb3bff1082d4e3"
-    },
-    {
+     "carrier_number": 18446744073709551615,
      "expect": "stream",
      "id": "max",
      "meta": "",
@@ -613,280 +1178,329 @@
      "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
     },
     {
-     "expect": "dropped_replay",
-     "note": "had",
+     "carrier_number": 0,
+     "expect": "stream",
+     "id": "late",
+     "meta": "44fe11e2ccc6c9f9",
+     "note": "number 0, after every other",
+     "number": 0,
      "op": "accept",
-     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
+     "phase": 0,
+     "sealed_meta": "010000000000000000005dea34b06dc4e77ede9178d3b305427aa28821da20c75b14"
     },
     {
-     "expect": "dropped_replay",
-     "note": "far behind",
-     "op": "accept",
-     "sealed_meta": "0100000000000001000f8edbf97194254c79c71d2cca78a31a2d"
+     "expect": "unit",
+     "head": "80000038",
+     "id": "late",
+     "last": true,
+     "op": "record",
+     "sealed": "dea78860114e1d6ee2a5f130007396a95a45d3a66c7a1583cf0c37ea34d9d1fab94e21ccc910594c9b8cd57f8b4cb44b6eede17f6a409db7",
+     "unit": "b46d6a59e5747fedcd97df0769ca18050ec5b146c96108867f66fa076a5012ae2754ed7f6f97c079"
+    },
+    {
+     "expect": "whole",
+     "id": "late",
+     "op": "end",
+     "trailing": 0
     }
    ],
-   "stream_dropped_replay": 8,
    "stream_stale_phase": 0
   },
   {
-   "description": "The highest moves on by less than the window: the numbers that left it are forgotten, and the numbers that took their place were never had. 10 + 16,384 is accepted after 10 left the window.",
-   "name": "window_small_advance",
+   "description": "Given the same number and the same sealed meta twice, the receiver opens both, each from its first record. That a number comes once on a link is the carrier's to keep, under its own packet seal.",
+   "name": "the_same_number_twice",
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 3,
      "expect": "stream",
-     "id": "n10",
-     "meta": "",
-     "number": 10,
+     "id": "first",
+     "meta": "9a1d60adb8647223b2cc7549",
+     "number": 3,
      "op": "accept",
      "phase": 0,
-     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+     "sealed_meta": "01000000000000000003c68abc2d1d7e0cfe0abb808b0d29b0a23bfb06da447322381dbf8405"
     },
     {
+     "expect": "unit",
+     "head": "0000002e",
+     "id": "first",
+     "last": false,
+     "op": "record",
+     "sealed": "db25d067078e6007c60ac24fcff03dc291021679584588ec5d44eab524475dc7e79e2ea5b5e8150f305b390224d2",
+     "unit": "bb8eaa31243ac1c09d62447ded7addedc243e2d2f2763046ed271266266e"
+    },
+    {
+     "carrier_number": 3,
      "expect": "stream",
-     "id": "n16399",
-     "meta": "",
-     "number": 16399,
+     "id": "second",
+     "meta": "9a1d60adb8647223b2cc7549",
+     "note": "number 3 again",
+     "number": 3,
      "op": "accept",
      "phase": 0,
-     "sealed_meta": "0100000000000000400fab55cc42882896c1148c903358ff1667"
+     "sealed_meta": "01000000000000000003c68abc2d1d7e0cfe0abb808b0d29b0a23bfb06da447322381dbf8405"
     },
     {
-     "expect": "stream",
-     "id": "edge",
-     "meta": "",
-     "note": "never had",
-     "number": 16394,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
+     "expect": "unit",
+     "head": "0000002e",
+     "id": "second",
+     "last": false,
+     "op": "record",
+     "sealed": "db25d067078e6007c60ac24fcff03dc291021679584588ec5d44eab524475dc7e79e2ea5b5e8150f305b390224d2",
+     "unit": "bb8eaa31243ac1c09d62447ded7addedc243e2d2f2763046ed271266266e"
     },
     {
-     "expect": "dropped_replay",
-     "note": "had now",
-     "op": "accept",
-     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
+     "expect": "unit",
+     "head": "8000002e",
+     "id": "first",
+     "last": true,
+     "op": "record",
+     "sealed": "72126579d4af82f36f057c378b14c5f0a150cae9207bfd4ba7bb85d3f1050bb7fca54e9ec3a3a339042b81b7192b",
+     "unit": "47f20e4d07645673753c947fd6f2ef6c9345eb2f70617df0e25c1e801f53"
     },
     {
-     "expect": "dropped_replay",
-     "note": "left the window",
-     "op": "accept",
-     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
+     "expect": "unit",
+     "head": "8000002e",
+     "id": "second",
+     "last": true,
+     "op": "record",
+     "sealed": "72126579d4af82f36f057c378b14c5f0a150cae9207bfd4ba7bb85d3f1050bb7fca54e9ec3a3a339042b81b7192b",
+     "unit": "47f20e4d07645673753c947fd6f2ef6c9345eb2f70617df0e25c1e801f53"
+    },
+    {
+     "expect": "whole",
+     "id": "first",
+     "op": "end",
+     "trailing": 0
+    },
+    {
+     "expect": "whole",
+     "id": "second",
+     "op": "end",
+     "trailing": 0
     }
    ],
-   "stream_dropped_replay": 2,
    "stream_stale_phase": 0
   },
   {
-   "description": "The first number past the old highest is forgotten too.",
-   "name": "window_advance_by_one_past_the_edge",
+   "description": "A sealed meta whose header names 7, come as the carrier's stream one more, closes the link: a sealed stream opens only as the carrier's stream it was sealed for.",
+   "name": "number_mismatch_one_more",
    "receiver": "responder",
    "steps": [
     {
-     "expect": "stream",
-     "id": "n10",
-     "meta": "",
-     "number": 10,
+     "carrier_number": 8,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
      "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
-    },
-    {
-     "expect": "stream",
-     "id": "n16393",
-     "meta": "",
-     "number": 16393,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "010000000000000040092bf2ebed1b2b2235cf65bce1ca2354dc"
-    },
-    {
-     "expect": "stream",
-     "id": "n16395",
-     "meta": "",
-     "number": 16395,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000400b2b067c322cfba57a3e4586bc97eee284"
-    },
-    {
-     "expect": "stream",
-     "id": "edge",
-     "meta": "",
-     "note": "never had",
-     "number": 16394,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000400af2b29b5ae3f88e3efc47586cf4613d74"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "had, still in the window",
-     "op": "accept",
-     "sealed_meta": "010000000000000040092bf2ebed1b2b2235cf65bce1ca2354dc"
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
     }
    ],
-   "stream_dropped_replay": 1,
    "stream_stale_phase": 0
   },
   {
-   "description": "The highest moves on by exactly 16,384: only the new highest is had.",
-   "name": "window_advance_by_the_whole_window",
+   "description": "A sealed meta whose header names 7, come as the carrier's stream one less, closes the link: a sealed stream opens only as the carrier's stream it was sealed for.",
+   "name": "number_mismatch_one_less",
    "receiver": "responder",
    "steps": [
     {
-     "expect": "stream",
-     "id": "n10",
-     "meta": "",
-     "number": 10,
+     "carrier_number": 6,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
      "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000000a9397a5e5b4ca91a089dd49bdb987fc0c"
-    },
-    {
-     "expect": "stream",
-     "id": "n11",
-     "meta": "",
-     "number": 11,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000000b73613d07968494d9204e2faf78363a2e"
-    },
-    {
-     "expect": "stream",
-     "id": "n16395",
-     "meta": "",
-     "number": 16395,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000400b2b067c322cfba57a3e4586bc97eee284"
-    },
-    {
-     "expect": "stream",
-     "id": "n12",
-     "meta": "",
-     "note": "16,383 behind, never had",
-     "number": 12,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100000000000000000cde3ceca459d3ad5847fa71efd7c90182"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,384 behind",
-     "op": "accept",
-     "sealed_meta": "0100000000000000000b73613d07968494d9204e2faf78363a2e"
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
     }
    ],
-   "stream_dropped_replay": 1,
    "stream_stale_phase": 0
   },
   {
-   "description": "The numbers end at 2^64 - 1. It is reached from just below.",
-   "name": "window_at_the_last_number",
+   "description": "A sealed meta whose header names 7, come as the carrier's stream 0, closes the link: a sealed stream opens only as the carrier's stream it was sealed for.",
+   "name": "number_mismatch_zero",
    "receiver": "responder",
    "steps": [
     {
-     "expect": "stream",
-     "id": "n2",
-     "meta": "",
-     "number": 18446744073709551613,
+     "carrier_number": 0,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
      "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100fffffffffffffffd9b4cae80b9a0731ab4c67871a9a9de12"
-    },
-    {
-     "expect": "stream",
-     "id": "n0",
-     "meta": "",
-     "number": 18446744073709551615,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
-    },
-    {
-     "expect": "stream",
-     "id": "n1",
-     "meta": "",
-     "number": 18446744073709551614,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100fffffffffffffffe5e54012c11cb2599275b91ceb7fd0d79"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "had",
-     "op": "accept",
-     "sealed_meta": "0100ffffffffffffffff6be624dd0488a6cd3589f406dca8a8c1"
-    },
-    {
-     "expect": "stream",
-     "id": "edge",
-     "meta": "",
-     "note": "16,383 behind",
-     "number": 18446744073709535232,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "0100ffffffffffffc000acc3743368a2c43ea6966cec7d861220"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "16,384 behind",
-     "op": "accept",
-     "sealed_meta": "0100ffffffffffffbfffaea8cd66ad693daff3ecd9cd0c34bdb1"
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
     }
    ],
-   "stream_dropped_replay": 2,
    "stream_stale_phase": 0
   },
   {
-   "description": "A meta under a far higher number that does not open closes the link. The sequence goes on to show it moved nothing: 16,384 below the forged number, and so far behind had the window moved, 101 is accepted.",
-   "name": "a_forged_number_moves_nothing",
+   "description": "A sealed meta whose header names 7, come as the carrier's stream the same with the top bit set, closes the link: a sealed stream opens only as the carrier's stream it was sealed for.",
+   "name": "number_mismatch_top_bit",
    "receiver": "responder",
    "steps": [
     {
-     "expect": "stream",
-     "id": "n100",
-     "meta": "",
-     "number": 100,
+     "carrier_number": 9223372036854775815,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
      "op": "accept",
-     "phase": 0,
-     "sealed_meta": "01000000000000000064d2d8faa69d1dfb12c4ab9f14d2ab83a7"
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
+    }
+   ],
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The refusal changed nothing: the same sealed meta as the carrier's stream 7 is read.",
+   "name": "number_mismatch_then_the_right_number",
+   "receiver": "responder",
+   "steps": [
+    {
+     "carrier_number": 8,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
     },
     {
+     "carrier_number": 7,
+     "expect": "stream",
+     "id": "n7",
+     "meta": "f2b0e2658d1a913214",
+     "number": 7,
+     "op": "accept",
+     "phase": 0,
+     "sealed_meta": "010000000000000000071d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
+    }
+   ],
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "A header rewritten to name the carrier's number is the right number under the wrong key: the meta does not open.",
+   "name": "number_rewritten_to_the_carriers",
+   "receiver": "responder",
+   "steps": [
+    {
+     "carrier_number": 8,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
-     "sealed_meta": "01000000000000028064ff7844896590500901c1037dddd3dee7"
-    },
-    {
-     "expect": "stream",
-     "id": "n101",
-     "meta": "",
-     "number": 101,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "01000000000000000065eae0225a6f3a4a2cb452829377c5ea20"
-    },
-    {
-     "expect": "stream",
-     "id": "n99",
-     "meta": "",
-     "number": 99,
-     "op": "accept",
-     "phase": 0,
-     "sealed_meta": "01000000000000000063495b7c8ad40309cc77a156842f25c34b"
+     "sealed_meta": "010000000000000000081d4c253c29bd013c30957afe65d9d6f1294d9ee8594294634b"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
-   "description": "Phase 0 is read until the budget retires it, whatever phase-1 streams came first: link streams overtake one another. After that a phase-0 stream is dropped as stale, read or not, and the link stays open. A stream accepted in phase 0 reads on under its own key. Numbers go on across the change.",
+   "description": "The number is read from the clear header before the meta is opened: bytes that would not open are refused by their number.",
+   "name": "number_mismatch_is_read_before_any_key",
+   "receiver": "responder",
+   "steps": [
+    {
+     "carrier_number": 6,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000007279532536ca7b5ef8692b75dcebae26e25d23d752daa8b9c67"
+    }
+   ],
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "The number is read before the phase: an unknown phase, and a phase-1 stream on a link not promoted, are refused by their number where it is not the carrier's.",
+   "name": "number_mismatch_is_read_before_the_phase",
+   "receiver": "responder",
+   "steps": [
+    {
+     "carrier_number": 6,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01020000000000000007aca631167e7db40b57ba6f5f0eb08988"
+    },
+    {
+     "carrier_number": 7,
+     "code": "link_stream_unknown_phase",
+     "expect": "error",
+     "note": "the carrier's number: refused by its phase",
+     "op": "accept",
+     "sealed_meta": "01020000000000000007aca631167e7db40b57ba6f5f0eb08988"
+    },
+    {
+     "carrier_number": 6,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01010000000000000007926b14938468b80fdc93e7fd2724af23"
+    },
+    {
+     "carrier_number": 7,
+     "code": "link_stream_phase_before_promotion",
+     "expect": "error",
+     "note": "the carrier's number: refused by its phase",
+     "op": "accept",
+     "sealed_meta": "01010000000000000007926b14938468b80fdc93e7fd2724af23"
+    }
+   ],
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "After phase 0 is retired, a phase-0 stream whose header names another number than the carrier's still closes the link. Under the carrier's number it is dropped as stale.",
+   "name": "number_mismatch_on_a_retired_phase",
+   "receiver": "responder",
+   "steps": [
+    {
+     "op": "promote"
+    },
+    {
+     "op": "retire_phase0"
+    },
+    {
+     "carrier_number": 6,
+     "code": "link_stream_number_mismatch",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000007aca631167e7db40b57ba6f5f0eb08988"
+    },
+    {
+     "carrier_number": 7,
+     "expect": "dropped_stale",
+     "note": "stale",
+     "op": "accept",
+     "sealed_meta": "01000000000000000007aca631167e7db40b57ba6f5f0eb08988"
+    }
+   ],
+   "stream_stale_phase": 1
+  },
+  {
+   "description": "Another version, a meta shorter than its overhead and one over the bound are named as such, whatever number the carrier gives.",
+   "name": "header_refusals_come_before_the_number",
+   "receiver": "responder",
+   "steps": [
+    {
+     "carrier_number": 6,
+     "code": "link_stream_version_unsupported",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "02000000000000000007aca631167e7db40b57ba6f5f0eb08988"
+    },
+    {
+     "carrier_number": 6,
+     "code": "link_stream_meta_truncated",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000007aca631167e7db40b57ba6f5f0eb089"
+    },
+    {
+     "carrier_number": 6,
+     "code": "link_stream_meta_too_long",
+     "expect": "error",
+     "op": "accept",
+     "sealed_meta": "01000000000000000007",
+     "then_zeros": 65526
+    }
+   ],
+   "stream_stale_phase": 0
+  },
+  {
+   "description": "Phase 0 is read until the budget retires it, whatever phase-1 streams came first: link streams overtake one another. After that a phase-0 stream is dropped as stale, read or not, and the link stays open. A stream accepted in phase 0 reads on under its own key. The carrier's numbers go on across the change.",
    "name": "promotion",
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "early",
      "meta": "1d5c98b6ae6c6427b364",
@@ -908,6 +1522,7 @@
      "op": "retire_phase0"
     },
     {
+     "carrier_number": 1,
      "expect": "stream",
      "id": "p0_1",
      "meta": "",
@@ -921,6 +1536,7 @@
      "op": "promote"
     },
     {
+     "carrier_number": 3,
      "expect": "stream",
      "id": "one",
      "meta": "49e952f29e37ca2dfc71",
@@ -930,6 +1546,7 @@
      "sealed_meta": "01010000000000000003a23ff48dfb8c1727cec3c0967598c11a3ff87509db0982e7043d"
     },
     {
+     "carrier_number": 2,
      "expect": "stream",
      "id": "p0_2",
      "meta": "",
@@ -943,32 +1560,28 @@
      "op": "retire_phase0"
     },
     {
+     "carrier_number": 4,
      "expect": "dropped_stale",
      "note": "phase 0 is retired",
      "op": "accept",
      "sealed_meta": "01000000000000000004320e49bd1b8bfd0705902cfe0bf9b828"
     },
     {
+     "carrier_number": 5,
      "expect": "dropped_stale",
      "note": "stale by its clear header; it is not opened",
      "op": "accept",
      "sealed_meta": "01000000000000000005f2a4cbd4904314994d688a0b0b6de6e336ed8a065b32093bfb"
     },
     {
+     "carrier_number": 6,
      "expect": "stream",
-     "id": "p1_4",
+     "id": "p1_6",
      "meta": "",
-     "note": "a dropped stream spent no number",
-     "number": 4,
+     "number": 6,
      "op": "accept",
      "phase": 1,
-     "sealed_meta": "01010000000000000004a62d600e45cac6111f7bd21d27a5af4f"
-    },
-    {
-     "expect": "dropped_replay",
-     "note": "number 2 was had in phase 0",
-     "op": "accept",
-     "sealed_meta": "0101000000000000000289a3a02c17311fd8d7be66556297628a"
+     "sealed_meta": "0101000000000000000615ab3a5950e2f076e687b95d44c55d65"
     },
     {
      "expect": "unit",
@@ -1001,7 +1614,6 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 1,
    "stream_stale_phase": 2
   },
   {
@@ -1010,6 +1622,7 @@
    "receiver": "initiator",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "p0",
      "meta": "",
@@ -1025,11 +1638,13 @@
      "op": "retire_phase0"
     },
     {
+     "carrier_number": 1,
      "expect": "dropped_stale",
      "op": "accept",
      "sealed_meta": "010000000000000000019739d9a8899f78ed74562635a7c29ae4"
     },
     {
+     "carrier_number": 1,
      "expect": "stream",
      "id": "p1",
      "meta": "",
@@ -1039,7 +1654,6 @@
      "sealed_meta": "0101000000000000000126b407de94d0f28fd98aa3f8ea2bab6a"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 1
   },
   {
@@ -1056,6 +1670,7 @@
      "op": "promote"
     },
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "p1",
      "meta": "",
@@ -1065,7 +1680,6 @@
      "sealed_meta": "010100000000000000006607d12cb74cd0a4055ed6cf28b5c17a"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1074,13 +1688,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_phase_before_promotion",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "010100000000000000006607d12cb74cd0a4055ed6cf28b5c17a"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1089,13 +1703,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_unknown_phase",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01020000000000000000343cdfe7160270f7ac05b224f68ecd95"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1104,13 +1718,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_unknown_phase",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01ff0000000000000000343cdfe7160270f7ac05b224f68ecd95"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1122,13 +1736,13 @@
      "op": "promote"
     },
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01010000000000000000343cdfe7160270f7ac05b224f68ecd95"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1140,13 +1754,13 @@
      "op": "promote"
     },
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "010000000000000000006607d12cb74cd0a4055ed6cf28b5c17a"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1158,13 +1772,13 @@
      "op": "promote"
     },
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01010000000000000000ab4372201096af93cf8e82470fbea7d4"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1173,13 +1787,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_version_unsupported",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "00000000000000000000343cdfe7160270f7ac05b224f68ecd95"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1188,13 +1802,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_version_unsupported",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "02000000000000000000343cdfe7160270f7ac05b224f68ecd95"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1203,13 +1817,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_meta_truncated",
      "expect": "error",
      "op": "accept",
      "sealed_meta": ""
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1218,13 +1832,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_meta_truncated",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01000000000000000000"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1233,13 +1847,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_meta_truncated",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01000000000000000000343cdfe7160270f7ac05b224f68ecd"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1248,13 +1862,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_version_unsupported",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "02"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1263,6 +1877,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_meta_too_long",
      "expect": "error",
      "op": "accept",
@@ -1270,7 +1885,6 @@
      "then_zeros": 65526
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1279,6 +1893,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
@@ -1286,7 +1901,6 @@
      "then_zeros": 65525
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1295,28 +1909,28 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "01000000000000000000b825743eee33eb49ce249fc078bc4f90"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
-   "description": "A meta with a bit of its number changed does not open.",
+   "description": "A meta with a bit of its number changed on the way no longer names the carrier's number: the link is closed.",
    "name": "meta_number_changed",
    "receiver": "responder",
    "steps": [
     {
-     "code": "link_stream_open_failed",
+     "carrier_number": 9,
+     "code": "link_stream_number_mismatch",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "0100000000000000000865651990bd95cab2a867824cbb48759b549e26d25c819d80c2045e54b9b102bc37602505349010a2"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1325,13 +1939,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 9,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "0100000000000000000964651990bd95cab2a867824cbb48759b549e26d25c819d80c2045e54b9b102bc37602505349010a2"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1340,13 +1954,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 9,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "0100000000000000000965651990bd95cab2a867824cbb48759b549e26d25c819d80c2045e54b9b102bc37602505349010a3"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1355,13 +1969,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 9,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "0100000000000000000965651990bd95cab2a867824cbb48759b549e26d25c819d80c2045e54b9b102bc37602505349010"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1370,13 +1984,13 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "code": "link_stream_open_failed",
      "expect": "error",
      "op": "accept",
      "sealed_meta": "010000000000000000003fc84388886cb990f7a2527bddc1308d"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1385,6 +1999,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "2e92e231651e",
@@ -1411,7 +2026,6 @@
      "sealed": "2e0b6cd207537621b814c7c0850e9fc33bccf4c17ffa885a2a917b21d5de51e2a3ba7ef0b32222c648cf3a92f9b4"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1420,6 +2034,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "1f6fefc4bcfa",
@@ -1437,7 +2052,6 @@
      "sealed": "ac229aaf3d50bfbe719e99ecd3c569be8fb8dd27f6e37a9364876c95abd8067e825e1a754d6c98b58cf6cd4cc140"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1446,6 +2060,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "fb6d7a1d454b",
@@ -1463,7 +2078,6 @@
      "sealed": "627c06dadb0ca24d5b5dbf75ad5248f30ba5d75559763ce729f5a85bc16e299e72c16e2b7c98439e5d07f1285cb4"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1472,6 +2086,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "c07cd90a1030",
@@ -1489,7 +2104,6 @@
      "sealed": "d2b91c4de9aaf23c643f84a27cb5ac0ea818d0615fd5eac4490ea9d192ca56ceefd2e10f9fa8afa1b178ec35a890"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1498,6 +2112,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "dd92b09579db",
@@ -1515,7 +2130,6 @@
      "sealed": "e6a0f7cc548d9dba5682d76f4bb6104e73f19ecdbf690eb2ef454f52adede809e593c59e386ad125d75f0b8b6dd5"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1524,6 +2138,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "731e40938332",
@@ -1550,7 +2165,6 @@
      "sealed": "6013b91b50bae9fd20f357d4b54d52c7017a608cf924ff0995d76b7577718c40ac694ef19bc6b2bf3c4bb2ea1119"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1559,6 +2173,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 1,
      "expect": "stream",
      "id": "s",
      "meta": "4795863415dc",
@@ -1568,6 +2183,7 @@
      "sealed_meta": "0100000000000000000186622f54962005c6ec20fe4eeb6d09aecfd5585faa69"
     },
     {
+     "carrier_number": 2,
      "expect": "stream",
      "id": "o",
      "meta": "abdc31e833fa",
@@ -1585,7 +2201,6 @@
      "sealed": "4efd049714cef3d3ff8bd7e316482e91f8f57d7d7586aafac43e6dbc14548bfa84e9e55508dd45995486de39eccf"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1594,6 +2209,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "9a379792b945",
@@ -1626,7 +2242,6 @@
      "sealed": "270152c598efbd4092e3f23165c9b7c7782af79a3f72217ea6250d8cf606fc997385602d7c24d045161a8e2fc906"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1635,6 +2250,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "c649a795cd8b",
@@ -1652,7 +2268,6 @@
      "sealed": ""
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1661,6 +2276,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "b4590b0d4d1a",
@@ -1678,7 +2294,6 @@
      "sealed": ""
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1687,6 +2302,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "497cc59c251c",
@@ -1704,7 +2320,6 @@
      "sealed": ""
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1713,6 +2328,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "5747a382cf1f",
@@ -1730,7 +2346,6 @@
      "sealed": ""
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1739,6 +2354,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "d2ea9983f27b",
@@ -1756,7 +2372,6 @@
      "sealed": "58a71b12ac8a1d694460db9aca38f643c5211003eda78f5115e1685babc2bae66608a23d2d2cccb4d275631ce6"
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1765,6 +2380,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "bb3c99760998",
@@ -1799,7 +2415,6 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1808,6 +2423,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "dd93e3ea89f3",
@@ -1824,7 +2440,6 @@
      "trailing": 0
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1833,6 +2448,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "5cd7ee50debe",
@@ -1858,7 +2474,6 @@
      "trailing": 17
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   },
   {
@@ -1867,6 +2482,7 @@
    "receiver": "responder",
    "steps": [
     {
+     "carrier_number": 0,
      "expect": "stream",
      "id": "s",
      "meta": "aaca7c59ddf8",
@@ -1892,7 +2508,6 @@
      "trailing": 3
     }
    ],
-   "stream_dropped_replay": 0,
    "stream_stale_phase": 0
   }
  ],

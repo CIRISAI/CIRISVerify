@@ -12,10 +12,15 @@ seal"), not from the Rust in src/ciris-crypto/src/transit/link_stream.rs:
     nonce  = 0x06 || 0x0000 || last u8 || n u64_be
     aad    = 0x01 || 0x06 || phase u8 || link_id || number u64_be
 
-HKDF-SHA256 (RFC 5869) is written out over the standard library's `hmac` and
-checked against RFC 5869 A.1 before anything is generated. AES-256-GCM is
-pyca/cryptography. The receiver here is this script's own model: it keeps
-every number it has had in a plain set, where the Rust keeps a ring of bits.
+    k_bulk = HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id,
+                         info = "CIRIS-E1-LINK-BULK-V1")
+
+`number` is the carrier's number for the stream. HKDF-SHA256 (RFC 5869) is
+written out over the standard library's `hmac` and checked against RFC 5869
+A.1 before anything is generated. AES-256-GCM is pyca/cryptography. The
+sender here is this script's own model: it keeps every number it has sealed
+under in a plain set, where the Rust keeps a ring of bits. The receiver keeps
+no numbers: it is given the carrier's number with each sealed meta.
 
 The keys are those of transit_seal_frame_v2_v1.json (the first-contact
 handshake's k_i2r / k_r2i at phase 0 and the promotion's at phase 1), so the
@@ -25,7 +30,9 @@ Run (from the repository root, with `cryptography` installed):
 
     python3 -I src/ciris-crypto/tests/vectors/transit/gen_link_stream.py
 
-It writes transit_link_stream_v1.json beside itself.
+It writes transit_link_stream_v2.json beside itself. (v1 was a draft's, in
+which the seal counted streams itself and the receiver kept a window of
+numbers. It was never released.)
 """
 
 import hashlib
@@ -38,9 +45,10 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEAL_FRAME = os.path.join(HERE, "transit_seal_frame_v2_v1.json")
-OUT = os.path.join(HERE, "transit_link_stream_v1.json")
+OUT = os.path.join(HERE, "transit_link_stream_v2.json")
 
 LABEL = b"CIRIS-E1-LINK-STREAM-V1"
+LABEL_BULK = b"CIRIS-E1-LINK-BULK-V1"
 VERSION = 0x01
 LANE = 0x06
 TAG = 16
@@ -91,6 +99,13 @@ def stream_key(k_dir: bytes, link_id: bytes, number: int) -> bytes:
     return hkdf(link_id, k_dir, LABEL + number.to_bytes(8, "big"), 32)
 
 
+def bulk_key(k_i2r: bytes, k_r2i: bytes, link_id: bytes) -> bytes:
+    """The key a host gives the carrier for its stream packets, for one key
+    phase: one for both directions."""
+    assert len(k_i2r) == 32 and len(k_r2i) == 32
+    return hkdf(link_id, k_i2r + k_r2i, LABEL_BULK, 32)
+
+
 def nonce(last: bool, n: int) -> bytes:
     return bytes([LANE, 0, 0, 1 if last else 0]) + n.to_bytes(8, "big")
 
@@ -122,13 +137,14 @@ class Sealer:
 
 class Sender:
     """One link's sending half: this end's direction key of the newest phase,
-    and the count of the streams it has opened."""
+    and every number it has sealed under."""
 
     def __init__(self, link_id, k_dir0):
         self.link_id = link_id
         self.k_dir = k_dir0
         self.phase = 0
-        self.next = 0
+        self.sealed = set()
+        self.highest = None
 
     def promote(self, k_dir1):
         if self.phase != 0:
@@ -136,14 +152,21 @@ class Sender:
         self.k_dir = k_dir1
         self.phase = 1
 
-    def open(self, meta):
+    def open(self, number, meta):
+        """Seal the meta of the stream the carrier numbered `number`."""
         if len(meta) > META_MAX:
             raise Refusal("link_stream_meta_too_long")
-        if self.next > 0xFFFFFFFFFFFFFFFF:
-            raise Refusal("link_stream_numbers_exhausted")
-        s = Sealer(self.k_dir, self.link_id, self.phase, self.next, meta)
-        self.next += 1
-        return s
+        fresh = (
+            self.highest is None
+            or number > self.highest
+            or (self.highest - number < WINDOW and number not in self.sealed)
+        )
+        if not fresh:
+            raise Refusal("link_stream_number_reused")
+        self.sealed.add(number)
+        if self.highest is None or number > self.highest:
+            self.highest = number
+        return Sealer(self.k_dir, self.link_id, self.phase, number, meta)
 
 
 class Refusal(Exception):
@@ -191,16 +214,13 @@ class Opener:
 
 
 class Receiver:
-    """One link's receiving half: the peer's direction key of each phase held,
-    and every number had."""
+    """One link's receiving half: the peer's direction key of each phase held.
+    It keeps no numbers: that each comes once is the carrier's to keep."""
 
     def __init__(self, link_id, k_dir0):
         self.link_id = link_id
         self.k = {0: k_dir0, 1: None}
-        self.had = set()
-        self.highest = None
         self.stale = 0
-        self.replays = 0
 
     def promote(self, k_dir1):
         if self.k[1] is not None:
@@ -211,7 +231,9 @@ class Receiver:
         if self.k[1] is not None:
             self.k[0] = None
 
-    def accept(self, sealed_meta: bytes):
+    def accept(self, carrier_number: int, sealed_meta: bytes):
+        """`carrier_number` is the carrier's number of the stream the sealed
+        meta came as."""
         if len(sealed_meta) == 0:
             raise Refusal("link_stream_meta_truncated")
         if sealed_meta[0] != VERSION:
@@ -222,6 +244,8 @@ class Receiver:
             raise Refusal("link_stream_meta_too_long")
         phase = sealed_meta[1]
         number = int.from_bytes(sealed_meta[2:HEADER], "big")
+        if number != carrier_number:
+            raise Refusal("link_stream_number_mismatch")
         if phase == 0:
             if self.k[0] is None:
                 self.stale += 1
@@ -237,17 +261,6 @@ class Receiver:
             meta = AESGCM(key).decrypt(nonce(False, 0), sealed_meta[HEADER:], a)
         except InvalidTag:
             raise Refusal("link_stream_open_failed")
-        fresh = (
-            self.highest is None
-            or number > self.highest
-            or (self.highest - number < WINDOW and number not in self.had)
-        )
-        if not fresh:
-            self.replays += 1
-            return ("dropped_replay",)
-        self.had.add(number)
-        if self.highest is None or number > self.highest:
-            self.highest = number
         return ("stream", number, phase, meta, Opener(key, a))
 
 
@@ -320,17 +333,21 @@ class Seq:
         self.rx.retire_phase0()
         self.steps.append({"op": "retire_phase0"})
 
-    def accept(self, sealed_meta, sid=None, note=None, then_zeros=0):
-        """`then_zeros` zero bytes follow `sealed_meta`: written as a count,
-        to keep a long run of them out of the file."""
-        step = {"op": "accept", "sealed_meta": hx(sealed_meta)}
+    def accept(self, sealed_meta, sid=None, note=None, then_zeros=0, carrier=None):
+        """`carrier` is the carrier's number of the stream; left out, it is
+        the number the header names (0 where there is no whole header).
+        `then_zeros` zero bytes follow `sealed_meta`: written as a count, to
+        keep a long run of them out of the file."""
+        if carrier is None:
+            carrier = int.from_bytes(sealed_meta[2:HEADER], "big") if len(sealed_meta) >= HEADER else 0
+        step = {"op": "accept", "carrier_number": carrier, "sealed_meta": hx(sealed_meta)}
         if then_zeros:
             step["then_zeros"] = then_zeros
             sealed_meta = sealed_meta + bytes(then_zeros)
         if note:
             step["note"] = note
         try:
-            got = self.rx.accept(sealed_meta)
+            got = self.rx.accept(carrier, sealed_meta)
         except Refusal as r:
             step["expect"] = "error"
             step["code"] = r.code
@@ -379,7 +396,6 @@ class Seq:
             "receiver": self.receiver,
             "steps": self.steps,
             "stream_stale_phase": self.rx.stale,
-            "stream_dropped_replay": self.rx.replays,
         }
 
 
@@ -418,46 +434,190 @@ def whole_streams(keys):
     return out
 
 
+class SenderSeq:
+    """One scripted sender sequence, run through the model as it is built."""
+
+    def __init__(self, keys, name, role, description):
+        self.keys = keys
+        self.name = name
+        self.role = role
+        self.direction = {"initiator": "i2r", "responder": "r2i"}[role]
+        self.description = description
+        self.tx = Sender(keys.link_id, keys.k[(0, self.direction)])
+        self.steps = []
+
+    def open(self, number, meta=b"", note=None, meta_len=None):
+        """`meta_len` zero bytes as the meta, written as a count."""
+        step = {"op": "open", "number": number}
+        if meta_len is not None:
+            meta = bytes(meta_len)
+            step["meta_len"] = meta_len
+        else:
+            step["meta"] = hx(meta)
+        if note:
+            step["note"] = note
+        try:
+            st = self.tx.open(number, meta)
+        except Refusal as r:
+            step["expect"] = "error"
+            step["code"] = r.code
+            self.steps.append(step)
+            return None
+        unit = fill("%s/unit/%d/%d" % (self.name, self.tx.phase, number), 12)
+        step.update(
+            {
+                "expect": "sealed",
+                "phase": self.tx.phase,
+                "sealed_meta": hx(st.sealed_meta),
+                "unit": hx(unit),
+                "record": hx(st.seal(unit, True)),
+            }
+        )
+        self.steps.append(step)
+        return st
+
+    def promote(self):
+        step = {"op": "promote"}
+        try:
+            self.tx.promote(self.keys.k[(1, self.direction)])
+        except Refusal as r:
+            step["expect"] = "error"
+            step["code"] = r.code
+        self.steps.append(step)
+
+    def out(self):
+        return {
+            "name": self.name,
+            "description": self.description,
+            "role": self.role,
+            "steps": self.steps,
+        }
+
+
 def senders(keys):
-    """Each end's sending half: the count it keeps, and the direction and
-    phase it seals in."""
+    """Each end's sending half: the direction and phase it seals in, and the
+    numbers it refuses."""
     out = []
-    for role, direction in (("initiator", "i2r"), ("responder", "r2i")):
-        tx = Sender(keys.link_id, keys.k[(0, direction)])
-        steps = []
 
-        def opened(meta, tx=tx, steps=steps, role=role):
-            st = tx.open(meta)
-            steps.append(
-                {
-                    "op": "open",
-                    "meta": hx(meta),
-                    "number": tx.next - 1,
-                    "phase": tx.phase,
-                    "sealed_meta": hx(st.sealed_meta),
-                    "record": hx(st.seal(fill(role + "/rec/%d" % tx.next, 12), True)),
-                }
-            )
+    def seq(name, role, description):
+        s = SenderSeq(keys, name, role, description)
+        out.append(s)
+        return s
 
-        opened(b"")
-        opened(fill(role + "/m1", 20))
-        try:
-            tx.open(bytes(META_MAX + 1))
-            raise AssertionError("over-long meta accepted")
-        except Refusal as r:
-            steps.append({"op": "open", "meta_len": META_MAX + 1, "expect": "error", "code": r.code})
-        opened(fill(role + "/m2", 3))
-        tx.promote(keys.k[(1, direction)])
-        steps.append({"op": "promote"})
-        try:
-            tx.promote(keys.k[(1, direction)])
-            raise AssertionError("promoted twice")
-        except Refusal as r:
-            steps.append({"op": "promote", "expect": "error", "code": r.code})
-        opened(fill(role + "/m3", 7))
-        opened(b"")
-        out.append({"role": role, "steps": steps})
-    return out
+    # Numbers as a carrier gives them to one end: rising, and not every one.
+    for role, base in (("initiator", 0), ("responder", 1)):
+        s = seq(
+            "sender_" + role,
+            role,
+            "The %s seals in its own direction and newest phase, under the "
+            "numbers the carrier gives it. Two opens reach the seal out of "
+            "order. An over-long meta spends no number. After the promotion "
+            "the numbers go on, a number sealed under in phase 0 stays "
+            "refused, and a second promotion is refused." % role,
+        )
+        s.open(base)
+        s.open(base + 2, fill(role + "/m1", 20))
+        s.open(base + 4, meta_len=META_MAX + 1)
+        s.open(base + 4, fill(role + "/m2", 3), note="the refused open spent no number")
+        s.open(base + 8, fill(role + "/m3", 5))
+        s.open(base + 6, note="opened before 8, sealed after it")
+        s.open(base + 2, note="sealed under before")
+        s.promote()
+        s.promote()
+        s.open(base + 10, fill(role + "/m4", 7))
+        s.open(base + 12)
+        s.open(base + 6, note="sealed under in phase 0")
+        s.open(base + 10, fill(role + "/m5", 7), note="sealed under in phase 1, another meta")
+
+    s = seq(
+        "sender_window_edge",
+        "initiator",
+        "A number is sealed under once, and while it is less than 16,384 "
+        "behind the highest sealed under. Exactly 16,384 behind is refused, "
+        "sealed under before or not.",
+    )
+    top = 5 + WINDOW - 1
+    s.open(5)
+    s.open(top)
+    s.open(6, note="16,382 behind: sealed")
+    s.open(5, note="16,383 behind, but sealed under before")
+    s.open(4, note="16,384 behind")
+    s.open(top + 1)
+    s.open(7, note="16,383 behind: sealed")
+    s.open(6, note="16,384 behind now, and sealed under before")
+    s.open(top, note="sealed under before")
+    far = top + 3 * WINDOW + 11
+    s.open(far)
+    s.open(top + 1, note="far behind")
+    s.open(far - WINDOW + 1, note="16,383 behind: sealed")
+    s.open(far - WINDOW, note="16,384 behind")
+    s.open(0xFFFFFFFFFFFFFFFF)
+    s.open(0xFFFFFFFFFFFFFFFF, note="sealed under before")
+    s.open(far, note="far behind")
+
+    s = seq(
+        "sender_window_small_advance",
+        "initiator",
+        "The highest moves on by less than the window: the numbers that left "
+        "it are refused from then on, and the numbers that took their place "
+        "were never sealed under. 10 + 16,384 is sealed after 10 left the window.",
+    )
+    for n in (10, 10 + WINDOW + 5):
+        s.open(n)
+    s.open(10 + WINDOW, note="never sealed under")
+    s.open(10 + WINDOW, note="sealed under now")
+    s.open(10, note="left the window")
+
+    s = seq(
+        "sender_window_advance_by_one_past_the_edge",
+        "responder",
+        "The first number past the old highest was never sealed under either.",
+    )
+    for n in (10, 10 + WINDOW - 1, 10 + WINDOW + 1):
+        s.open(n)
+    s.open(10 + WINDOW, note="never sealed under")
+    s.open(10 + WINDOW - 1, note="sealed under before, still in the window")
+
+    s = seq(
+        "sender_window_advance_by_the_whole_window",
+        "initiator",
+        "The highest moves on by exactly 16,384: of the numbers still in the "
+        "window only the new highest was sealed under.",
+    )
+    for n in (10, 11, 11 + WINDOW):
+        s.open(n)
+    s.open(12, note="16,383 behind, never sealed under")
+    s.open(11, note="16,384 behind")
+
+    s = seq(
+        "sender_window_at_the_last_number",
+        "responder",
+        "The numbers end at 2^64 - 1. It is reached from just below.",
+    )
+    top = 0xFFFFFFFFFFFFFFFF
+    for n in (top - 2, top, top - 1):
+        s.open(n)
+    s.open(top, note="sealed under before")
+    s.open(top - WINDOW + 1, note="16,383 behind")
+    s.open(top - WINDOW, note="16,384 behind")
+
+    s = seq(
+        "sender_window_across_the_promotion",
+        "initiator",
+        "The numbers sealed under are kept across the promotion, where the "
+        "key is another: the carrier's numbers go on, and one of phase 0 is "
+        "refused in phase 1, as is one the window left behind.",
+    )
+    s.open(3)
+    s.open(4)
+    s.promote()
+    s.open(3, note="sealed under in phase 0")
+    s.open(5)
+    s.open(5 + WINDOW)
+    s.open(4, note="left the window in phase 1")
+    s.open(6, note="16,383 behind, never sealed under")
+
+    return [s.out() for s in out]
 
 
 def sequences(keys):
@@ -497,7 +657,7 @@ def sequences(keys):
         "streams_overtake",
         "responder",
         "Streams arrive out of the order they were opened and their records are "
-        "interleaved; each reads under its own key. A number had is dropped.",
+        "interleaved; each reads under its own key.",
     )
     st = {n: s.sealer(0, n, fill("ot/meta/%d" % n, 4)) for n in (0, 3, 4, 5)}
     for n in (5, 3):
@@ -508,94 +668,132 @@ def sequences(keys):
     s.record("s4", st[4].seal(fill("ot/4/1", 20), True))
     s.accept(st[0].sealed_meta, "s0")
     s.record("s5", st[5].seal(fill("ot/5/2", 20), True))
-    s.accept(st[3].sealed_meta, note="number 3 was had")
     s.record("s0", st[0].seal(b"", True))
     s.record("s3", st[3].seal(fill("ot/3/2", 20), True))
     for n in (0, 3, 4, 5):
         s.end("s%d" % n)
 
-    # --- the window ----------------------------------------------------------
+    # --- the receiver keeps no numbers ----------------------------------------
     s = seq(
-        "window_edge",
+        "no_window_at_the_receiver",
         "responder",
-        "A number is accepted once, and while it is less than 16,384 behind the "
-        "highest had. Exactly 16,384 behind is dropped.",
+        "The receiver keeps no numbers. A stream that any count of others has "
+        "passed is read: 16,384 behind the highest, several windows behind, "
+        "and number 0 after 2^64 - 1.",
     )
     top = 5 + WINDOW - 1
     s.accept(s.sealer(0, 5).sealed_meta, "n5")
     s.accept(s.sealer(0, top).sealed_meta, "top")
-    s.accept(s.sealer(0, 6).sealed_meta, "n6", note="16,382 behind: accepted")
-    s.accept(s.sealer(0, 5).sealed_meta, note="16,383 behind, but had")
-    s.accept(s.sealer(0, 4).sealed_meta, note="16,384 behind")
-    s.accept(s.sealer(0, top + 1).sealed_meta, "top1")
-    s.accept(s.sealer(0, 7).sealed_meta, "n7", note="16,383 behind: accepted")
-    s.accept(s.sealer(0, 6).sealed_meta, note="16,384 behind now, and had")
-    s.accept(s.sealer(0, top).sealed_meta, note="had")
+    s.accept(s.sealer(0, 4).sealed_meta, "n4", note="16,384 behind the highest")
     far = top + 3 * WINDOW + 11
     s.accept(s.sealer(0, far).sealed_meta, "far")
-    s.accept(s.sealer(0, top + 1).sealed_meta, note="far behind")
-    s.accept(s.sealer(0, far - WINDOW + 1).sealed_meta, "edge", note="16,383 behind: accepted")
-    s.accept(s.sealer(0, far - WINDOW).sealed_meta, note="16,384 behind")
+    s.accept(s.sealer(0, top + 1).sealed_meta, "top1", note="three windows behind")
     s.accept(s.sealer(0, 0xFFFFFFFFFFFFFFFF).sealed_meta, "max")
-    s.accept(s.sealer(0, 0xFFFFFFFFFFFFFFFF).sealed_meta, note="had")
-    s.accept(s.sealer(0, far).sealed_meta, note="far behind")
+    late = s.sealer(0, 0, fill("nw/late", 8))
+    s.accept(late.sealed_meta, "late", note="number 0, after every other")
+    s.record("late", late.seal(fill("nw/late/1", 40), True))
+    s.end("late")
 
     s = seq(
-        "window_small_advance",
+        "the_same_number_twice",
         "responder",
-        "The highest moves on by less than the window: the numbers that left it "
-        "are forgotten, and the numbers that took their place were never had. "
-        "10 + 16,384 is accepted after 10 left the window.",
+        "Given the same number and the same sealed meta twice, the receiver "
+        "opens both, each from its first record. That a number comes once on "
+        "a link is the carrier's to keep, under its own packet seal.",
     )
-    for n in (10, 10 + WINDOW + 5):
-        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
-    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, "edge", note="never had")
-    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, note="had now")
-    s.accept(s.sealer(0, 10).sealed_meta, note="left the window")
+    tw = s.sealer(0, 3, fill("tw/meta", 12))
+    r1 = tw.seal(fill("tw/1", 30), False)
+    r2 = tw.seal(fill("tw/2", 30), True)
+    s.accept(tw.sealed_meta, "first")
+    s.record("first", r1)
+    s.accept(tw.sealed_meta, "second", note="number 3 again")
+    s.record("second", r1)
+    s.record("first", r2)
+    s.record("second", r2)
+    s.end("first")
+    s.end("second")
+
+    # --- the header's number and the carrier's ----------------------------------
+    for name, carrier, what in (
+        ("number_mismatch_one_more", 8, "one more"),
+        ("number_mismatch_one_less", 6, "one less"),
+        ("number_mismatch_zero", 0, "0"),
+        ("number_mismatch_top_bit", 7 | 1 << 63, "the same with the top bit set"),
+    ):
+        s = seq(
+            name,
+            "responder",
+            "A sealed meta whose header names 7, come as the carrier's stream "
+            "%s, closes the link: a sealed stream opens only as the carrier's "
+            "stream it was sealed for." % what,
+        )
+        s.accept(s.sealer(0, 7, fill("mm/meta", 9)).sealed_meta, carrier=carrier)
 
     s = seq(
-        "window_advance_by_one_past_the_edge",
+        "number_mismatch_then_the_right_number",
         "responder",
-        "The first number past the old highest is forgotten too.",
+        "The refusal changed nothing: the same sealed meta as the carrier's "
+        "stream 7 is read.",
     )
-    for n in (10, 10 + WINDOW - 1, 10 + WINDOW + 1):
-        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
-    s.accept(s.sealer(0, 10 + WINDOW).sealed_meta, "edge", note="never had")
-    s.accept(s.sealer(0, 10 + WINDOW - 1).sealed_meta, note="had, still in the window")
+    mm = s.sealer(0, 7, fill("mm/meta", 9))
+    s.accept(mm.sealed_meta, carrier=8)
+    s.accept(mm.sealed_meta, "n7")
 
     s = seq(
-        "window_advance_by_the_whole_window",
+        "number_rewritten_to_the_carriers",
         "responder",
-        "The highest moves on by exactly 16,384: only the new highest is had.",
+        "A header rewritten to name the carrier's number is the right number "
+        "under the wrong key: the meta does not open.",
     )
-    for n in (10, 11, 11 + WINDOW):
-        s.accept(s.sealer(0, n).sealed_meta, "n%d" % n)
-    s.accept(s.sealer(0, 12).sealed_meta, "n12", note="16,383 behind, never had")
-    s.accept(s.sealer(0, 11).sealed_meta, note="16,384 behind")
+    m = bytearray(s.sealer(0, 7, fill("mm/meta", 9)).sealed_meta)
+    m[2:HEADER] = (8).to_bytes(8, "big")
+    s.accept(bytes(m), carrier=8)
 
     s = seq(
-        "window_at_the_last_number",
+        "number_mismatch_is_read_before_any_key",
         "responder",
-        "The numbers end at 2^64 - 1. It is reached from just below.",
+        "The number is read from the clear header before the meta is opened: "
+        "bytes that would not open are refused by their number.",
     )
-    top = 0xFFFFFFFFFFFFFFFF
-    for n in (top - 2, top, top - 1):
-        s.accept(s.sealer(0, n).sealed_meta, "n%d" % (top - n))
-    s.accept(s.sealer(0, top).sealed_meta, note="had")
-    s.accept(s.sealer(0, top - WINDOW + 1).sealed_meta, "edge", note="16,383 behind")
-    s.accept(s.sealer(0, top - WINDOW).sealed_meta, note="16,384 behind")
+    s.accept(flip(s.sealer(0, 7, fill("mm/junk", 9)).sealed_meta, HEADER + 4), carrier=6)
 
     s = seq(
-        "a_forged_number_moves_nothing",
+        "number_mismatch_is_read_before_the_phase",
         "responder",
-        "A meta under a far higher number that does not open closes the link. "
-        "The sequence goes on to show it moved nothing: 16,384 below the forged "
-        "number, and so far behind had the window moved, 101 is accepted.",
+        "The number is read before the phase: an unknown phase, and a phase-1 "
+        "stream on a link not promoted, are refused by their number where it "
+        "is not the carrier's.",
     )
-    s.accept(s.sealer(0, 100).sealed_meta, "n100")
-    s.accept(flip(s.sealer(0, 100 + 10 * WINDOW).sealed_meta, HEADER + 3))
-    s.accept(s.sealer(0, 101).sealed_meta, "n101")
-    s.accept(s.sealer(0, 99).sealed_meta, "n99")
+    m = bytearray(s.sealer(0, 7).sealed_meta)
+    m[1] = 2
+    s.accept(bytes(m), carrier=6)
+    s.accept(bytes(m), note="the carrier's number: refused by its phase")
+    s.accept(s.sealer(1, 7).sealed_meta, carrier=6)
+    s.accept(s.sealer(1, 7).sealed_meta, note="the carrier's number: refused by its phase")
+
+    s = seq(
+        "number_mismatch_on_a_retired_phase",
+        "responder",
+        "After phase 0 is retired, a phase-0 stream whose header names "
+        "another number than the carrier's still closes the link. Under the "
+        "carrier's number it is dropped as stale.",
+    )
+    s.promote()
+    s.retire()
+    old = s.sealer(0, 7).sealed_meta
+    s.accept(old, carrier=6)
+    s.accept(old, note="stale")
+
+    s = seq(
+        "header_refusals_come_before_the_number",
+        "responder",
+        "Another version, a meta shorter than its overhead and one over the "
+        "bound are named as such, whatever number the carrier gives.",
+    )
+    whole7 = s.sealer(0, 7).sealed_meta
+    s.accept(bytes([2]) + whole7[1:], carrier=6)
+    s.accept(whole7[: HEADER + TAG - 1], carrier=6)
+    s.accept(bytes([VERSION, 0]) + (7).to_bytes(8, "big"), then_zeros=SEALED_META_MAX + 1 - HEADER, carrier=6)
 
     # --- phases ----------------------------------------------------------------
     s = seq(
@@ -604,8 +802,8 @@ def sequences(keys):
         "Phase 0 is read until the budget retires it, whatever phase-1 streams "
         "came first: link streams overtake one another. After that a phase-0 "
         "stream is dropped as stale, read or not, and the link stays open. A "
-        "stream accepted in phase 0 reads on under its own key. Numbers go on "
-        "across the change.",
+        "stream accepted in phase 0 reads on under its own key. The carrier's "
+        "numbers go on across the change.",
     )
     early = s.sealer(0, 0, fill("pr/early", 10))
     s.accept(early.sealed_meta, "early")
@@ -619,8 +817,7 @@ def sequences(keys):
     s.retire()
     s.accept(s.sealer(0, 4).sealed_meta, note="phase 0 is retired")
     s.accept(flip(s.sealer(0, 5, fill("pr/junk", 9)).sealed_meta, HEADER + 4), note="stale by its clear header; it is not opened")
-    s.accept(s.sealer(1, 4).sealed_meta, "p1_4", note="a dropped stream spent no number")
-    s.accept(s.sealer(1, 2).sealed_meta, note="number 2 was had in phase 0")
+    s.accept(s.sealer(1, 6).sealed_meta, "p1_6")
     s.record("early", early.seal(fill("pr/early/2", 50), True))
     s.end("early")
     s.record("one", one.seal(fill("pr/one/1", 50), True))
@@ -733,8 +930,14 @@ def sequences(keys):
     s.accept(Sealer(keys.k[(0, "i2r")], other_link, 0, 0, b"").sealed_meta)
 
     whole = Seq(keys, "", "responder", "").sealer(0, 9, fill("tamper/meta", 24)).sealed_meta
+    s = seq(
+        "meta_number_changed",
+        "responder",
+        "A meta with a bit of its number changed on the way no longer names "
+        "the carrier's number: the link is closed.",
+    )
+    s.accept(flip(whole, HEADER - 1), carrier=9)
     for name, i, what in (
-        ("meta_number_changed", HEADER - 1, "its number"),
         ("meta_ciphertext_changed", HEADER, "its ciphertext"),
         ("meta_tag_changed", len(whole) - 1, "its tag"),
     ):
@@ -847,6 +1050,39 @@ def main():
     with open(SEAL_FRAME) as f:
         seal_frame = json.load(f)
     keys = Keys(seal_frame)
+    bulk_keys = []
+    for phase in (0, 1):
+        k_i2r, k_r2i = keys.k[(phase, "i2r")], keys.k[(phase, "r2i")]
+        bulk_keys.append(
+            {
+                "phase": phase,
+                "k_i2r": hx(k_i2r),
+                "k_r2i": hx(k_r2i),
+                "link_id": hx(keys.link_id),
+                "key": hx(bulk_key(k_i2r, k_r2i, keys.link_id)),
+            }
+        )
+    # What the bulk key must not be: the same keys in the other order, and
+    # the same keys on another link.
+    k_i2r, k_r2i = keys.k[(0, "i2r")], keys.k[(0, "r2i")]
+    other_link = bytes(b ^ 0x01 for b in keys.link_id)
+    bulk_keys_other = [
+        {
+            "what": "phase 0 with the direction keys in the other order",
+            "k_i2r": hx(k_r2i),
+            "k_r2i": hx(k_i2r),
+            "link_id": hx(keys.link_id),
+            "key": hx(bulk_key(k_r2i, k_i2r, keys.link_id)),
+        },
+        {
+            "what": "phase 0 on another link id",
+            "k_i2r": hx(k_i2r),
+            "k_r2i": hx(k_r2i),
+            "link_id": hx(other_link),
+            "key": hx(bulk_key(k_i2r, k_r2i, other_link)),
+        },
+    ]
+    assert len({b["key"] for b in bulk_keys + bulk_keys_other}) == 4
     stream_keys = []
     for phase in (0, 1):
         for direction in ("i2r", "r2i"):
@@ -861,7 +1097,8 @@ def main():
                 )
     doc = {
         "description": (
-            "CC 5.3.3.10 E1 link-stream seal, version 0x01: known answers from "
+            "CC 5.3.3.10 E1 link-stream seal, version 0x01, with the carrier's "
+            "stream number and the bulk key: known answers from "
             "gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md."
         ),
         "layout": {
@@ -871,6 +1108,7 @@ def main():
             "head": "last << 31 | len, len = the unit's length + 16",
             "nonce": "0x06 || 0x0000 || last u8 || n u64_be",
             "aad": "0x01 || 0x06 || phase u8 || link_id || number u64_be",
+            "k_bulk": 'HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = "CIRIS-E1-LINK-BULK-V1")',
         },
         "limits": {
             "unit_max": UNIT_MAX,
@@ -882,13 +1120,25 @@ def main():
         "inputs": dict(seal_frame["inputs"], source="transit_seal_frame_v2_v1.json"),
         "replay_rule": (
             "Each sequence is one receiver, starting with the phase-0 key of the "
-            "direction it reads. Run the steps in order. An accept that expects "
-            "'stream' gives the stream its id; record and end steps name it. An "
-            "end step gives the bytes that came after the last whole record. "
-            "A node closes the link at a refusal that closes it; where a "
-            "sequence goes on after one, it shows that the refusal changed "
-            "nothing. The two counters are the receiver's at the end."
+            "direction it reads. Run the steps in order. An accept gives the "
+            "receiver carrier_number, the carrier's number of the stream, and "
+            "the sealed meta. One that expects 'stream' gives the stream its "
+            "id; record and end steps name it. An end step gives the bytes "
+            "that came after the last whole record. A node closes the link at "
+            "a refusal that closes it; where a sequence goes on after one, it "
+            "shows that the refusal changed nothing. The counter is the "
+            "receiver's at the end."
         ),
+        "sender_rule": (
+            "Each entry of senders is one sender, starting in phase 0 with the "
+            "key of its own direction. An open gives it the carrier's number "
+            "and the stream's meta (meta_len zero bytes where the meta is "
+            "written as a count). One that expects 'sealed' gives the sealed "
+            "meta, and the record of the unit sealed as the stream's one and "
+            "last. A refused open seals nothing and spends no number."
+        ),
+        "bulk_keys": bulk_keys,
+        "bulk_keys_other": bulk_keys_other,
         "stream_keys": stream_keys,
         "streams": whole_streams(keys),
         "senders": senders(keys),
@@ -898,9 +1148,18 @@ def main():
         json.dump(doc, f, indent=1, sort_keys=True)
         f.write("\n")
     steps = sum(len(s["steps"]) for s in doc["sequences"])
+    sender_steps = sum(len(s["steps"]) for s in doc["senders"])
     print(
-        "wrote %s: %d streams, %d senders, %d sequences, %d steps"
-        % (os.path.basename(OUT), len(doc["streams"]), len(doc["senders"]), len(doc["sequences"]), steps)
+        "wrote %s: %d streams, %d senders (%d steps), %d sequences (%d steps), %d bulk keys"
+        % (
+            os.path.basename(OUT),
+            len(doc["streams"]),
+            len(doc["senders"]),
+            sender_steps,
+            len(doc["sequences"]),
+            steps,
+            len(doc["bulk_keys"]),
+        )
     )
 
 
