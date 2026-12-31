@@ -28,6 +28,8 @@
 //! ends authority, not authorship. v5's `evictions_hex` are carried and not
 //! read, and its one answer that moves (`occurrence_evicted`, now valid) is
 //! recorded in [`every_case_gives_its_outcome`]; the file stays byte-identical.
+//! `agent_record_under_person` moves to valid too: the key's own word that it
+//! is a machine's counts only where the row that binds it stands on it.
 //! So are the answers that move from `kid_not_of_iss` to a wait where nothing
 //! held links the key to its `iss`.
 #![cfg(feature = "pqc")]
@@ -302,6 +304,10 @@ fn every_case_gives_its_outcome() {
         let want = match id {
             "occurrence_evicted" => "valid",
             "a_iss_b_records" | "occurrence_of_other_identity" | "seat_ended" => "waiting:proof",
+            // A key's word that it is a machine's is read in the row that
+            // binds it and in that row's past (CC 2.6.1.7): this row, of
+            // class server, names no word of the key.
+            "agent_record_under_person" => "valid",
             _ => c["expect"].as_str().unwrap(),
         };
         if got != want {

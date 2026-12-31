@@ -254,13 +254,16 @@ pub enum Invalid {
     /// is reached only through a rotation whose predecessor key revoked itself
     /// at or before the rotation's `asserted_at` (CC 2.6.1.7, CC 2.4.1.1).
     RotationAfterRevocation,
-    /// `kid_not_of_iss`, detail `machine_key_under_person`: the signing key
-    /// is a machine's (`node` or `agent`) by its own word, and `iss` is a
-    /// person's (CC 2.6.1.7: "It is Invalid too where a held record types
-    /// the key `node` or `agent` and `iss` is a person's"; CC 2.4.1.1). Told
-    /// apart from [`Invalid::KidNotOfIss`] because a store may act on it: a
-    /// failed link is lifted by a row that links the key, held later, and
-    /// this is not. The detail is this reader's name for it.
+    /// `kid_not_of_iss`, detail `machine_key_under_person`: a held row binds
+    /// the signing key under `iss`, a person's, in a machine's place (CC
+    /// 2.6.1.7, CC 2.4.1.1): that row is the key's own word that it is a
+    /// `node`'s or an `agent`'s, or has that word in its past. A word held
+    /// beside the row refuses nothing.
+    ///
+    /// Not final, as [`Invalid::KidNotOfIss`] is not: a row held later that
+    /// binds the key with no such word in its past lifts it, so a store keeps
+    /// the statement. Through 27.4.0 this was documented as final. The detail
+    /// is this reader's name for it.
     MachineKeyUnderPerson,
     /// `body_number_unrepresentable`: a number in the payload outside
     /// `body-decimal` and CBOR's integer range, such as a bignum (CC 2.6.1.4).
@@ -535,10 +538,13 @@ pub enum KeyOf {
     /// or after its predecessor key's own `revoked_after`
     /// ([`Invalid::RotationAfterRevocation`]).
     RotationAfterRevocation,
-    /// The key is a machine's (`node` or `agent`) by its own word and the
-    /// issuer is a person: such a key is never bound under one (CC 2.4.1.1,
-    /// CC 2.6.1.7; [`Invalid::MachineKeyUnderPerson`]). Unlike [`KeyOf::No`],
-    /// no row held later proves the key the issuer's while both kinds stand.
+    /// A held row binds the key under the issuer, a person, in a machine's
+    /// place: the row is the key's own word that it is a `node`'s or an
+    /// `agent`'s, or has that word in its past, and such a key is never bound
+    /// under a person (CC 2.4.1.1, CC 2.6.1.7;
+    /// [`Invalid::MachineKeyUnderPerson`]). As for [`KeyOf::No`], a row that
+    /// links the key, held later, proves it: one with no such word in its
+    /// past.
     MachineKeyOfPerson,
 }
 
