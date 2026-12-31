@@ -1,0 +1,1017 @@
+{
+ "description": "Known answers for where a key's own word that it is a machine's is read (CC 2.6.1.8 step 8, CC 2.6.1.7, CC 2.4.1.1): in the row that gives the key its place and in that row's past, and nowhere else. directory: records (key records, occurrences, owner-bindings, and held_rows, the rows the caller holds elsewhere). A case names its statements by reference; the pool files give each statement's bytes once (`statements`: reference to hex, the reference being the first 16 hex digits of the statement's SHA-256). expect: valid, waiting:{covering,proof,row}, or invalid:<token>[:<detail>]. waiting_all: every thing waited on, in order. Keys are from seeds: ML-DSA-65 seed [n]*32, Ed25519 seed [n+100]*32.",
+ "generator": "gen_key_of_iss_v7.py",
+ "pools": [
+  "key_of_iss_v7_pool_0.json",
+  "key_of_iss_v7_pool_1.json"
+ ],
+ "cases": [
+  {
+   "id": "second_device_speaks_as_the_person",
+   "section": "place",
+   "description": "P's roster binds D, and D signs as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_record",
+   "section": "place",
+   "description": "P's first device also signed a record of itself that states agent. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "efe21119f03089e9"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_record_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "efe21119f03089e9"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_node_record",
+   "section": "place",
+   "description": "P's first device also signed a record of itself that states node. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "c47bcc5b0dbf3271"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_node_record_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "c47bcc5b0dbf3271"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_backdated_record",
+   "section": "place",
+   "description": "P's first device also signed a record that states agent and an instant before every other row. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "a82670454352763a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_backdated_record_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "a82670454352763a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_node_binding",
+   "section": "place",
+   "description": "P's first device also signed its cosign of an owner-binding of the node leaf. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "f890e5457cea8983",
+    "c48a52d52eb7d0ca"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_node_binding_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "f890e5457cea8983",
+    "c48a52d52eb7d0ca"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_binding",
+   "section": "place",
+   "description": "P's first device also signed its cosign of an owner-binding of the agent leaf. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "a3f68226768135a6",
+    "a48724b2e2b0d0a5"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_binding_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "a3f68226768135a6",
+    "a48724b2e2b0d0a5"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_occurrence",
+   "section": "place",
+   "description": "P's first device also signed its own statement over an occurrence of class agent that names it. P's user record and the row that binds D have no such row in their past, so D still speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00",
+    "b958424ecf866b1c",
+    "86eaa72efd55b167"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "first_device_word_agent_occurrence_as_itself",
+   "section": "place",
+   "description": "The same rows; the first device signs as itself, under its user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1e34e5a5473a25ef",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00",
+    "b958424ecf866b1c",
+    "86eaa72efd55b167"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_agent_record",
+   "section": "place",
+   "description": "D also signed a record of itself that states agent. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_agent_record",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites a record of itself that states agent: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "134d9849e93efa0e",
+    "90b46af63905c98c"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_node_record",
+   "section": "place",
+   "description": "D also signed a record of itself that states node. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "fdfa96e753d0fec1"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_node_record",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites a record of itself that states node: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "fdfa96e753d0fec1"
+   ],
+   "occurrences": [
+    "2361543b3e99bbf6",
+    "21c7f92414d6774d"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_backdated_record",
+   "section": "place",
+   "description": "D also signed a record that states agent and an instant before every other row. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "2c2167d496a30a44"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_backdated_record",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites a record that states agent and an instant before every other row: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "2c2167d496a30a44"
+   ],
+   "occurrences": [
+    "b9e25a67cf3212d0",
+    "ef1db34f324724ea"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_node_binding",
+   "section": "place",
+   "description": "D also signed its cosign of an owner-binding of the node leaf. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "69b0ae9571482d39",
+    "cc08d68b0d965523"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_node_binding",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites its cosign of an owner-binding of the node leaf: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "9519e64bb0c05617",
+    "cefb2c8a822419d9"
+   ],
+   "bindings": [
+    "69b0ae9571482d39",
+    "cc08d68b0d965523"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_agent_binding",
+   "section": "place",
+   "description": "D also signed its cosign of an owner-binding of the agent leaf. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00"
+   ],
+   "bindings": [
+    "e36e686e218c59c2",
+    "49f9e3e68f385b8e"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_agent_binding",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites its cosign of an owner-binding of the agent leaf: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "43e2508676bad6e0",
+    "832c9176bf9082f4"
+   ],
+   "bindings": [
+    "e36e686e218c59c2",
+    "49f9e3e68f385b8e"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "second_device_word_agent_occurrence",
+   "section": "place",
+   "description": "D also signed its own statement over an occurrence of class agent that names it. The row that binds D has it nowhere in its past, so what D signs as P is read as before.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "fb31136cfbda3c40",
+    "fcb2ba0f2cbd8f00",
+    "a3b1af13d0ebcb47",
+    "489c19d664d007f4"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "placed_on_its_word_agent_occurrence",
+   "section": "place",
+   "description": "The row that binds D under P names in refs.also.cites its own statement over an occurrence of class agent that names it: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a"
+   ],
+   "occurrences": [
+    "c19ff2d55b521d93",
+    "1b0c4c28320fb92d",
+    "a3b1af13d0ebcb47",
+    "489c19d664d007f4"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "persons_add_with_the_first_devices_word_in_its_past",
+   "section": "place",
+   "description": "The row that binds D names a word of P's first device that it is a machine's. The row is of the person's own list, P's user record has no such word in its past, and D signed no word: D speaks as P.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "efe21119f03089e9"
+   ],
+   "occurrences": [
+    "94bf711ee3de1c2a",
+    "6c0f787d2752c216"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "the_first_devices_word_makes_no_machines_list",
+   "section": "place",
+   "description": "The same row names D's word too. P's word in the row's past does not make the list an agent's: a machine's key is never bound under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "efe21119f03089e9",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "6c81b6f5117d1120",
+    "04a871a7760b369c"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "word_named_through_a_held_row",
+   "section": "place",
+   "description": "The row that binds D names an eviction, and the eviction names D's word: the word is in the binding row's past.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "d4c8d2e554fb21c2",
+    "f7ceb417be8b4864"
+   ],
+   "bindings": [],
+   "held_rows": [
+    "1d00ec97aeb615fd"
+   ]
+  },
+  {
+   "id": "word_behind_a_row_not_held",
+   "section": "place",
+   "description": "The same without the eviction: the past is read as far as it is held, and the word is not found in it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "d4c8d2e554fb21c2",
+    "f7ceb417be8b4864"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "word_behind_the_head_of_a_row_placed_wide",
+   "section": "place",
+   "description": "The row that binds D is placed at federation, where its head is named for the fold and is not in its past (CC 2.7.3): the eviction and the word behind it are not read.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "3310160c1dcb5cd7",
+    "5af0742d0e71879b"
+   ],
+   "bindings": [],
+   "held_rows": [
+    "1d00ec97aeb615fd"
+   ]
+  },
+  {
+   "id": "word_cited_by_a_held_window_row",
+   "section": "place",
+   "description": "The row that binds D cites a window:held row, which cites D's word: what a held window row cites is named for the fold and is not in its past (CC 2.7.3).",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "818d9235cbfb484b",
+    "c7a4b21cde8adad6"
+   ],
+   "bindings": [],
+   "held_rows": [
+    "37902f504ca24d8e"
+   ]
+  },
+  {
+   "id": "word_cited_by_a_landed_window_row",
+   "section": "place",
+   "description": "The row that binds D cites a window:landed row, which cites D's word: what a landing cites is in its past (CC 2.7.3).",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "a7f7b56a4fee6eeb",
+    "9e4eb89b6bd3b812"
+   ],
+   "bindings": [],
+   "held_rows": [
+    "a2a4c0192e7105ea"
+   ]
+  },
+  {
+   "id": "another_row_places_it_as_a_device",
+   "section": "place",
+   "description": "Two rows bind D under P: one names D's word and one does not. The second gives D a person's place.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "valid",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "134d9849e93efa0e",
+    "90b46af63905c98c",
+    "ad75a91aac497d37",
+    "14ca40a5b04eedb3"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "placing_row_the_key_did_not_sign",
+   "section": "place",
+   "description": "The row that names D's word is held with P's voice only. D did not sign it, so it refutes nothing.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "waiting:proof",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [
+    "134d9849e93efa0e"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "word_and_no_placing_row",
+   "section": "place",
+   "description": "D's word is held and no row binds D under P: that row may still arrive and give D a person's place, so the statement waits.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "d441858a3b4bba7b",
+   "expect": "waiting:proof",
+   "records": [
+    "bf592606084a67be",
+    "a0affc9807d4ddc3",
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "b9c10345b3cfd71b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "node_key_as_a_person_unplaced",
+   "section": "place",
+   "description": "A node's key signs as P and no row binds it there: waits.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "1f2b328f713fd6db",
+   "expect": "waiting:proof",
+   "records": [
+    "bf592606084a67be",
+    "0ff3a6b9028a7d15"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agents_first_key_signs_a_user_record",
+   "section": "place",
+   "description": "G is an agent and O added K to it. G's first key later signs a user record. The add cites the binding G cosigned: G is a machine's there, and K still speaks as G.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "f1829ff7d33ddde4",
+   "expect": "valid",
+   "records": [
+    "b9a07ecac0fd2596",
+    "666e61cea895b45a",
+    "2c06cccc8dea1894",
+    "1d928ee3c2ed5a69"
+   ],
+   "occurrences": [
+    "b36adb582872c1b6",
+    "2b384a82217e36b8"
+   ],
+   "bindings": [
+    "df2e3464e3378e7d",
+    "79608bf81e933cd1"
+   ],
+   "held_rows": []
+  },
+  {
+   "id": "agents_first_key_user_record_alone",
+   "section": "place",
+   "description": "The same with the binding not held and only G's user record. The row the add cites may be G's word: the statement waits on it, never refused.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "f1829ff7d33ddde4",
+   "expect": "waiting:row",
+   "records": [
+    "b9a07ecac0fd2596",
+    "2c06cccc8dea1894",
+    "1d928ee3c2ed5a69"
+   ],
+   "occurrences": [
+    "b36adb582872c1b6",
+    "2b384a82217e36b8"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_on_hex": "44867d07a78047fb6032d5c9767ab31752f0f9056003a6e7946058a05f4e3bfe",
+   "waiting_all": [
+    "row"
+   ]
+  },
+  {
+   "id": "agents_first_key_user_record_and_no_cosign",
+   "section": "place",
+   "description": "The same with the binding held by O's voice only. With G's own voice it would be G's word: the statement waits on that voice, never refused.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "f1829ff7d33ddde4",
+   "expect": "waiting:voice",
+   "records": [
+    "b9a07ecac0fd2596",
+    "2c06cccc8dea1894",
+    "1d928ee3c2ed5a69"
+   ],
+   "occurrences": [
+    "b36adb582872c1b6",
+    "2b384a82217e36b8"
+   ],
+   "bindings": [
+    "df2e3464e3378e7d"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "44867d07a78047fb6032d5c9767ab31752f0f9056003a6e7946058a05f4e3bfe",
+   "waiting_kid_hex": "3f6099b596471f1b49cd813b75023319c4f1cf59fcfc9691ccc0514214dd72d7",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "agent_key_added_under_a_person",
+   "section": "place",
+   "description": "O adds K, class agent, under P, a person, and cites no binding of P. The row is K's own word, and P is a person's there.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "41cba5a32db8fc51",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "b9a07ecac0fd2596",
+    "2c06cccc8dea1894"
+   ],
+   "occurrences": [
+    "9ba999e20cc2dca2",
+    "264c9623e5d83b20"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agent_key_added_under_a_person_who_may_cosign",
+   "section": "place",
+   "description": "The same citing O's binding of P, held with O's voice only. With P's own voice it would be P's word that it is a machine's: the statement waits on that voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "41cba5a32db8fc51",
+   "expect": "waiting:voice",
+   "records": [
+    "bf592606084a67be",
+    "b9a07ecac0fd2596",
+    "2c06cccc8dea1894"
+   ],
+   "occurrences": [
+    "e38f3a03457e49c5",
+    "19c4e3e4dd62e1d0"
+   ],
+   "bindings": [
+    "09884e921ef5621d"
+   ],
+   "held_rows": [],
+   "waiting_on_hex": "0b5ad5daa9a90c1f0c8eb79fbbeca7766a73e223f81914a1165342d43d6e5173",
+   "waiting_kid_hex": "851f1ccbc1e05e9d6a90343a061fa5622aea69e124f0455476e82882a2d737fb",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "person_adds_an_agent_key",
+   "section": "place",
+   "description": "P itself authors a row of class agent that names K, and K signed it: K's own word, under a person.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "41cba5a32db8fc51",
+   "expect": "invalid:kid_not_of_iss:machine_key_under_person",
+   "records": [
+    "bf592606084a67be",
+    "2c06cccc8dea1894"
+   ],
+   "occurrences": [
+    "aca1361a2a4de217",
+    "2ae110b26146c9f9"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "agents_own_row_links_nothing",
+   "section": "place",
+   "description": "G authors a row of class agent that names K: it adds no key and refutes nothing under an agent. G's agent record is held and G signed no user record.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "f1829ff7d33ddde4",
+   "expect": "waiting:proof",
+   "records": [
+    "666e61cea895b45a",
+    "2c06cccc8dea1894"
+   ],
+   "occurrences": [
+    "80338d682b531c2a",
+    "047da52498c8b4f8"
+   ],
+   "bindings": [],
+   "held_rows": []
+  },
+  {
+   "id": "user_record_on_the_agent_record_gives_no_term",
+   "section": "place",
+   "description": "M's agent record ended at T0+5000. Its user record names that record, so it has M's word in its past and gives no term: no record covers T0+6000.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "12f3366d0a0702bd",
+   "expect": "waiting:covering",
+   "records": [
+    "c9826436a5c48120",
+    "756c4d9174c1e3b5"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "waiting_all": [
+    "covering"
+   ]
+  },
+  {
+   "id": "user_record_beside_the_agent_record_gives_its_term",
+   "section": "place",
+   "description": "M's user record names no other record: the word is not in its past, and it covers T0+6000.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "12f3366d0a0702bd",
+   "expect": "valid",
+   "records": [
+    "c9826436a5c48120",
+    "cfa6775d058d5625"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": []
+  }
+ ]
+}
