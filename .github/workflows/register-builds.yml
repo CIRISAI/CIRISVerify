@@ -27,7 +27,7 @@ on:
         description: "released versions, space separated (X.Y.Z)"
         required: true
       mode:
-        description: "dry-run: sign and check, send nothing. send: register. check: read the nodes, no key"
+        description: "dry-run: sign, ask every node, send nothing. send: register. check: read the nodes, no key"
         type: choice
         options: [dry-run, send, check]
         default: dry-run
@@ -75,7 +75,7 @@ jobs:
           fi
           case "$MODE" in
             send) said="SEND: registers these builds on the registry nodes. A platform of a version is registered once, for good." ;;
-            dry-run) said="dry-run: signs and checks. Sends nothing." ;;
+            dry-run) said="dry-run: signs, asks every node, and fails where a send would stop. Sends nothing." ;;
             check) said="check: reads the nodes. No key, no approval." ;;
             *) echo "::error::mode: dry-run, send or check"; exit 1 ;;
           esac
