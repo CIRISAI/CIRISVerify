@@ -96,6 +96,7 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     // Referencing each address forces the linker to retain its object file
     // in a downstream cdylib fold (--gc-sections cannot drop a referenced sym).
     let mut acc: usize = 0;
+    acc ^= ciris_verify_agent_key_status as usize;
     acc ^= ciris_verify_app_attest as usize;
     acc ^= ciris_verify_audit_trail as usize;
     acc ^= ciris_verify_await_key_registration as usize;
@@ -127,6 +128,7 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
+    acc ^= ciris_verify_remove_plain_key_file as usize;
     acc ^= ciris_verify_run_attestation as usize;
     acc ^= ciris_verify_run_conformance_tests as usize;
     acc ^= ciris_verify_save_manifest_cache as usize;
@@ -194,7 +196,7 @@ mod link_anchor_tests {
 
 use std::ffi::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
@@ -370,134 +372,16 @@ fn dirs_home() -> Option<PathBuf> {
     }
 }
 
-/// Try to auto-import the agent signing key from a file.
-///
-/// Reads the key file and imports it into the Ed25519 signer.
-/// Supports both raw 32-byte keys and base64-encoded keys.
-fn try_auto_import_key(signer: &MutableEd25519Signer, path: &PathBuf) -> bool {
-    tracing::info!("Attempting to auto-import key from: {}", path.display());
-
-    let content = match std::fs::read(path) {
-        Ok(c) => c,
+/// Take the agent's key from a key file of an earlier place, for a home that
+/// holds none. The file holds 32 raw bytes, or the same in base64 or hex.
+fn try_auto_import_key(signer: &MutableEd25519Signer, path: &Path) -> bool {
+    match signer.adopt_key_file(path) {
+        Ok(taken) => taken,
         Err(e) => {
-            tracing::warn!("Failed to read key file {}: {}", path.display(), e);
-            return false;
+            tracing::warn!("Failed to import key file {}: {}", path.display(), e);
+            false
         },
-    };
-
-    // Try to parse as raw 32-byte key first
-    if content.len() == 32 {
-        match signer.import_key(&content) {
-            Ok(()) => {
-                tracing::info!("Auto-imported 32-byte raw Ed25519 key");
-                return true;
-            },
-            Err(e) => {
-                tracing::warn!("Failed to import raw key: {}", e);
-            },
-        }
     }
-
-    // Try to parse as base64 (with optional newlines/whitespace)
-    let cleaned: String = content
-        .iter()
-        .filter_map(|&b| {
-            let c = b as char;
-            if c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=' {
-                Some(c)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if let Ok(decoded) = base64_decode(&cleaned) {
-        if decoded.len() == 32 {
-            match signer.import_key(&decoded) {
-                Ok(()) => {
-                    tracing::info!("Auto-imported base64-encoded Ed25519 key");
-                    return true;
-                },
-                Err(e) => {
-                    tracing::warn!("Failed to import base64 key: {}", e);
-                },
-            }
-        } else {
-            tracing::warn!(
-                "Base64 decoded key is {} bytes (expected 32)",
-                decoded.len()
-            );
-        }
-    }
-
-    // Try hex format
-    let hex_str: String = content
-        .iter()
-        .filter_map(|&b| {
-            let c = b as char;
-            if c.is_ascii_hexdigit() {
-                Some(c.to_ascii_lowercase())
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if hex_str.len() == 64 {
-        if let Ok(decoded) = hex::decode(&hex_str) {
-            match signer.import_key(&decoded) {
-                Ok(()) => {
-                    tracing::info!("Auto-imported hex-encoded Ed25519 key");
-                    return true;
-                },
-                Err(e) => {
-                    tracing::warn!("Failed to import hex key: {}", e);
-                },
-            }
-        }
-    }
-
-    tracing::warn!(
-        "Could not parse key file {} (tried raw, base64, hex formats)",
-        path.display()
-    );
-    false
-}
-
-/// Simple base64 decoder (avoiding additional dependencies).
-fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-    fn char_to_val(c: char) -> Result<u8, &'static str> {
-        if let Some(pos) = ALPHABET.iter().position(|&b| b as char == c) {
-            Ok(pos as u8)
-        } else if c == '=' {
-            Ok(0) // Padding
-        } else {
-            Err("Invalid base64 character")
-        }
-    }
-
-    let input = input.trim_end_matches('=');
-    let mut output = Vec::with_capacity(input.len() * 3 / 4);
-
-    let chars: Vec<char> = input.chars().collect();
-    for chunk in chars.chunks(4) {
-        let vals: Result<Vec<u8>, _> = chunk.iter().map(|&c| char_to_val(c)).collect();
-        let vals = vals?;
-
-        if vals.len() >= 2 {
-            output.push((vals[0] << 2) | (vals[1] >> 4));
-        }
-        if vals.len() >= 3 {
-            output.push((vals[1] << 4) | (vals[2] >> 2));
-        }
-        if vals.len() >= 4 {
-            output.push((vals[2] << 6) | vals[3]);
-        }
-    }
-
-    Ok(output)
 }
 
 /// Ensure tracing is initialized exactly once.
@@ -1262,22 +1146,8 @@ fn ciris_verify_init_inner() -> *mut CirisVerifyHandle {
     tracing::info!("VERIFY Ed25519 signer initialized");
     tracing::info!("{}", ed25519_signer.diagnostics());
 
-    // Check if key was loaded from persistence
-    if ed25519_signer.has_key() {
-        tracing::info!(
-            "✓ Portal key loaded from persistent storage at {:?}",
-            ed25519_signer.current_storage_path()
-        );
-    } else {
-        tracing::info!(
-            "No persisted Portal key found. Key will be stored at {:?} after import.",
-            ed25519_signer.current_storage_path().or_else(|| {
-                // Trigger path calculation if not set
-                let _ = ed25519_signer.diagnostics();
-                ed25519_signer.current_storage_path()
-            })
-        );
-
+    // A home that holds a key, also one that does not open now, takes no other.
+    if !ed25519_signer.has_key() {
         // Legacy auto-migration: try to import agent_signing.key if found in old locations
         if let Some(key_path) = find_agent_signing_key() {
             tracing::info!(
@@ -2291,20 +2161,14 @@ unsafe fn export_attestation_inner(
         let pk = match handle.ed25519_signer.get_public_key() {
             Some(pk) => pk,
             None => {
-                tracing::error!("Ed25519 key loaded but public key unavailable");
+                tracing::error!("the agent's key is here and does not open; no other is made");
                 return CirisVerifyError::InternalError as i32;
             },
         };
         ("persisted".to_string(), pk)
     } else {
-        // No key yet - generate one for initial attestation
-        // This will use hardware protection (TPM/Keystore/SE) if available
-        tracing::info!(
-            hardware_available = handle.ed25519_signer.is_hardware_backed(),
-            "No persisted key found, generating Ed25519 key for initial attestation"
-        );
-
-        // Generate key (uses hardware if available, sets hardware marker)
+        // No key in this home: make one. It is sealed where that is possible.
+        tracing::info!("No persisted key found, generating Ed25519 key for initial attestation");
         if let Err(e) = handle.ed25519_signer.generate_key() {
             tracing::error!("Failed to generate key: {}", e);
             return CirisVerifyError::InternalError as i32;
@@ -2489,7 +2353,13 @@ pub unsafe extern "C" fn ciris_verify_import_key(
         },
         Ok(Err(e)) => {
             tracing::error!("Failed to import Ed25519 key: {}", e);
-            CirisVerifyError::InvalidArgument as i32
+            match e {
+                ciris_keyring::KeyringError::InvalidKey { .. } => {
+                    CirisVerifyError::InvalidArgument as i32
+                },
+                // A sealed key is here and the new one could not be sealed.
+                _ => CirisVerifyError::RequestFailed as i32,
+            }
         },
         Err(e) => {
             let msg = if let Some(s) = e.downcast_ref::<&str>() {
@@ -2680,7 +2550,10 @@ unsafe fn ciris_verify_await_key_registration_inner(
 ///
 /// # Returns
 ///
-/// 1 if a key is loaded, 0 if no key is loaded, negative on error.
+/// 1 if this home holds a key, 0 if it holds none, negative on error. A key
+/// that is here and does not open now also answers 1: a caller that makes a key
+/// on 0 never makes one beside it. `ciris_verify_agent_key_status` tells the two
+/// apart.
 ///
 /// # Safety
 ///
@@ -2781,13 +2654,15 @@ pub unsafe extern "C" fn ciris_verify_delete_key(handle: *mut CirisVerifyHandle)
 
 /// Generate a new Ed25519 signing key.
 ///
-/// This creates an ephemeral key that can be used for attestation before
-/// Portal issues a permanent key. The key is stored with hardware protection
+/// This creates a key that can be used for attestation before Portal issues a
+/// permanent key. The key is stored with hardware protection
 /// (TPM/Keystore/Secure Enclave) if available.
+///
+/// A home that holds a key keeps it: the call succeeds and makes none. Where
+/// that key does not open now the call fails and makes none either.
 ///
 /// Use cases:
 /// - Initial attestation before Portal key activation
-/// - Recovery after orphaned key cleanup
 /// - Testing/development without Portal
 ///
 /// # Arguments
@@ -2819,24 +2694,13 @@ pub unsafe extern "C" fn ciris_verify_generate_key(handle: *mut CirisVerifyHandl
 
     let handle_ref = &*handle;
 
-    // Check if key already exists - wrap in catch_unwind since has_key()
-    // on Android creates a tokio runtime and runs JNI code that can panic
+    // The home is asked first. `generate_key` itself keeps a key that is here
+    // and refuses where one is here and does not open.
     let key_exists = match catch_unwind(AssertUnwindSafe(|| handle_ref.ed25519_signer.has_key())) {
-        Ok(exists) => exists,
-        Err(e) => {
-            // has_key() panicked - treat as "no key exists" and proceed to generate
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::warn!(
-                "generate_key: has_key() panicked (JNI issue?): {} - proceeding to generate",
-                msg
-            );
-            false
+        Ok(exists) => exists && handle_ref.ed25519_signer.status().usable,
+        Err(_) => {
+            tracing::error!("generate_key: has_key() panicked; no key is made");
+            return CirisVerifyError::InternalError as i32;
         },
     };
 
@@ -2846,16 +2710,7 @@ pub unsafe extern "C" fn ciris_verify_generate_key(handle: *mut CirisVerifyHandl
         return CirisVerifyError::Success as i32;
     }
 
-    // Also wrap is_hardware_backed() in case of JNI issues
-    let hardware_available = catch_unwind(AssertUnwindSafe(|| {
-        handle_ref.ed25519_signer.is_hardware_backed()
-    }))
-    .unwrap_or(false);
-
-    tracing::info!(
-        hardware_available = hardware_available,
-        "Generating new Ed25519 key (ephemeral)"
-    );
+    tracing::info!("Generating new Ed25519 key (ephemeral)");
 
     match catch_unwind(AssertUnwindSafe(|| {
         handle_ref.ed25519_signer.generate_key()
@@ -3224,6 +3079,115 @@ fn keychain_wait_json(wait: Option<ciris_keyring::KeychainWait>) -> serde_json::
     serde_json::json!({ "waiting": waiting, "key": key, "waiting_ms": waiting_ms })
 }
 
+/// `KeyAttestationResult::storage_mode`: where the agent's key is kept.
+fn storage_mode(status: &ciris_keyring::AgentKeyStatus) -> String {
+    let label = status.custody.label();
+    if status.present && !status.usable {
+        format!("{label}, does not open")
+    } else {
+        label.to_string()
+    }
+}
+
+/// Where the agent's Ed25519 key is kept, as JSON:
+///
+/// ```json
+/// {
+///   "present": true,            // this home holds a key, usable now or not
+///   "usable": true,             // it signs now
+///   "custody": "tpm",           // tpm | android_keystore | secure_enclave |
+///                               // keychain | plain_file | memory | none
+///   "hardware_backed": true,    // hardware seals the key in use at rest
+///   "plain_key_file": null,     // the plain key file of this home, if any
+///   "plain_key_file_matches": null, // whether that is the key in use
+///   "reason": null              // why the key does not open
+/// }
+/// ```
+///
+/// # Arguments
+///
+/// * `handle` - Handle from `ciris_verify_init`
+/// * `result_out` - Receives the JSON string (free with `ciris_verify_free_string`)
+///
+/// # Returns
+///
+/// 0 on success, negative error code on failure.
+///
+/// # Safety
+///
+/// - `handle` must be a valid handle from `ciris_verify_init`
+/// - `result_out` must be a valid pointer
+#[no_mangle]
+pub unsafe extern "C" fn ciris_verify_agent_key_status(
+    handle: *mut CirisVerifyHandle,
+    result_out: *mut *mut c_char,
+) -> i32 {
+    ffi_guard!("ciris_verify_agent_key_status", {
+        if handle.is_null() || result_out.is_null() {
+            tracing::error!("agent_key_status: null arguments");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        let mut status = (*handle).ed25519_signer.status();
+        // The key store of an emulator is no hardware.
+        status.hardware_backed &= !is_emulator();
+        match serde_json::to_string(&status)
+            .ok()
+            .and_then(|json| std::ffi::CString::new(json).ok())
+        {
+            Some(json) => {
+                *result_out = json.into_raw();
+                CirisVerifyError::Success as i32
+            },
+            None => CirisVerifyError::SerializationError as i32,
+        }
+    })
+}
+
+/// Delete the plain key file of a home whose key is sealed by hardware.
+///
+/// The file goes only if the sealed key opens now, from disk, and is the key in
+/// the file. Hardware-sealed keys cannot be read on another machine, nor on
+/// this one once its TPM is cleared, so the caller first asks the person
+/// whether a recovery copy is saved off this machine and passes their answer.
+/// `ciris_verify_import_key` takes the key back from such a copy.
+///
+/// # Arguments
+///
+/// * `handle` - Handle from `ciris_verify_init`
+/// * `recovery_copy_saved` - 1 on the person's word that a copy is saved.
+///   Anything else is refused.
+///
+/// # Returns
+///
+/// 1 if the file was deleted, 0 if there was none, negative on error. After an
+/// error the file is still there, and the log says why.
+///
+/// # Safety
+///
+/// - `handle` must be a valid handle from `ciris_verify_init`
+#[no_mangle]
+pub unsafe extern "C" fn ciris_verify_remove_plain_key_file(
+    handle: *mut CirisVerifyHandle,
+    recovery_copy_saved: i32,
+) -> i32 {
+    ffi_guard!("ciris_verify_remove_plain_key_file", {
+        if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
+            return CirisVerifyError::AttestationInProgress as i32;
+        }
+        if handle.is_null() || recovery_copy_saved != 1 {
+            tracing::error!("remove_plain_key_file: null handle, or no recovery copy confirmed");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        match (*handle).ed25519_signer.remove_plain_key_file(true) {
+            Ok(removed) => i32::from(removed),
+            Err(e) => {
+                tracing::error!("remove_plain_key_file: {e}");
+                CirisVerifyError::RequestFailed as i32
+            },
+        }
+    })
+}
+
 /// Get diagnostic information about the Ed25519 signer state.
 ///
 /// Returns detailed diagnostic info including:
@@ -3527,12 +3491,10 @@ unsafe fn run_attestation_inner(
     };
 
     // Populate key_attestation with signer info
-    // If no key exists, auto-generate an ephemeral one for attestation
-    let (has_key, key_was_generated) = if !handle.ed25519_signer.has_key() {
-        tracing::info!(
-            hardware_available = handle.ed25519_signer.is_hardware_backed(),
-            "No key found during attestation, generating ephemeral Ed25519 key"
-        );
+    // If no key exists, auto-generate an ephemeral one for attestation. A key
+    // that is here and does not open is no reason to make one.
+    let (key_present, key_was_generated) = if !handle.ed25519_signer.has_key() {
+        tracing::info!("No key found during attestation, generating ephemeral Ed25519 key");
         match handle.ed25519_signer.generate_key() {
             Ok(()) => {
                 if let Some(pk) = handle.ed25519_signer.get_public_key() {
@@ -3552,6 +3514,16 @@ unsafe fn run_attestation_inner(
     } else {
         (true, false)
     };
+    // Reading the public key opens a key that did not open before, if it can.
+    let agent_public_key = handle.ed25519_signer.get_public_key();
+    let key_status = handle.ed25519_signer.status();
+    let has_key = key_present && agent_public_key.is_some();
+    if let Some(reason) = &key_status.reason {
+        result.errors.push(format!(
+            "The agent's key is here ({}) and does not open: {reason}",
+            key_status.custody.label()
+        ));
+    }
 
     // Determine key_type based on registry verification status (not just has_key)
     // - "portal": Key fingerprint verified as active in registry
@@ -3559,7 +3531,8 @@ unsafe fn run_attestation_inner(
     // - "local": Key exists but not found in registry (self-generated)
     // - "ephemeral": Key was just generated for this attestation
     // - "unverified": Key exists but registry couldn't be contacted
-    // - "none": No key loaded (generation failed)
+    // - "none": No key loaded (generation failed, or a key is here and does not
+    //   open: `errors` says so)
     let key_type = if !has_key {
         "none"
     } else if key_was_generated {
@@ -3578,24 +3551,20 @@ unsafe fn run_attestation_inner(
     };
 
     // Get public key and compute fingerprint
-    let (ed25519_fingerprint, public_key_hex) = if has_key {
-        match handle.ed25519_signer.get_public_key() {
-            Some(pk) => {
-                let fingerprint = ciris_verify_core::registry::compute_ed25519_fingerprint(&pk);
-                (fingerprint, hex::encode(&pk))
-            },
-            None => (String::new(), String::new()),
-        }
-    } else {
-        (String::new(), String::new())
+    let (ed25519_fingerprint, public_key_hex) = match &agent_public_key {
+        Some(pk) if has_key => {
+            let fingerprint = ciris_verify_core::registry::compute_ed25519_fingerprint(pk);
+            (fingerprint, hex::encode(pk))
+        },
+        _ => (String::new(), String::new()),
     };
 
-    // Detect hardware type and derive storage_mode from actual platform capabilities
+    // What the platform has, and where the agent's key is
     let capabilities = ciris_keyring::detect_hardware_type();
     let hw_type_str = format!("{:?}", capabilities.hardware_type);
     // On emulators, even if KeyStore API is available, it's software-emulated (no TEE/SE)
     let running_in_vm = is_emulator();
-    let signer_hw_backed = handle.ed25519_signer.is_hardware_backed();
+    let signer_hw_backed = key_status.hardware_backed;
     let hardware_backed = signer_hw_backed && !running_in_vm;
 
     tracing::info!(
@@ -3605,17 +3574,8 @@ unsafe fn run_attestation_inner(
         hardware_type = %hw_type_str,
         "Attestation hardware detection"
     );
-    let storage_mode = match capabilities.hardware_type {
-        ciris_keyring::HardwareType::AndroidKeystore => {
-            "HW-AES-256-GCM (Android Keystore)".to_string()
-        },
-        ciris_keyring::HardwareType::IosSecureEnclave
-        | ciris_keyring::HardwareType::MacOsSecureEnclave => "Secure Enclave".to_string(),
-        ciris_keyring::HardwareType::TpmDiscrete | ciris_keyring::HardwareType::TpmFirmware => {
-            "TPM".to_string()
-        },
-        _ => "Software".to_string(),
-    };
+    // Where the key is, not what the platform could do.
+    let storage_mode = storage_mode(&key_status);
 
     // CIRISVerify#60: boundary_degraded = NO hardware secure element is
     // present, so software signing is the baseline (informational). This

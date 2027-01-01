@@ -109,8 +109,17 @@ int32_t ciris_verify_import_key(
     CirisVerifyHandle handle,
     const uint8_t *key_data, size_t key_len);
 
-/// Check if an Ed25519 key is loaded. Returns 1 if loaded, 0 if not.
+/// Whether this home holds an Ed25519 key: 1 or 0. A key that is here and does
+/// not open now also answers 1.
 int32_t ciris_verify_has_key(CirisVerifyHandle handle);
+
+/// Where the key is kept, as JSON (free with ciris_verify_free_string).
+int32_t ciris_verify_agent_key_status(CirisVerifyHandle handle, char **result_out);
+
+/// Delete the plain key file of a sealed key. `recovery_copy_saved` is 1 only on
+/// the person's word. Returns 1 if deleted, 0 if there was none, < 0 on error.
+int32_t ciris_verify_remove_plain_key_file(
+    CirisVerifyHandle handle, int32_t recovery_copy_saved);
 
 /// Delete the loaded Ed25519 key (from memory and persistent storage).
 int32_t ciris_verify_delete_key(CirisVerifyHandle handle);

@@ -183,6 +183,39 @@ pub struct FullAttestationResult {
     pub timestamp: i64,
 }
 
+/// What the registry hosts said in this run about the manifests of the running
+/// verify version, which Level 1 is read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryManifests {
+    /// Both manifests came.
+    Found,
+    /// A host answered, and at least one of the manifests is not published.
+    NotPublished,
+    /// No host gave a manifest or said that there is none: no network, a
+    /// fault of the hosts, or no answer in the time the run had.
+    NoAnswer,
+}
+
+impl RegistryManifests {
+    /// The word for a fetch that brought no manifest.
+    fn without(error: Option<&VerifyError>) -> Self {
+        match error {
+            Some(VerifyError::NotFound { .. }) => Self::NotPublished,
+            _ => Self::NoAnswer,
+        }
+    }
+
+    /// The word for the two fetches together.
+    fn of<B, F>(binary: &Result<B, Self>, function: &Result<F, Self>) -> Self {
+        match (binary.as_ref().err(), function.as_ref().err()) {
+            (None, None) => Self::Found,
+            (Some(Self::NotPublished), _) | (_, Some(Self::NotPublished)) => Self::NotPublished,
+            _ => Self::NoAnswer,
+        }
+    }
+}
+
 /// Self-verification result (Level 1).
 ///
 /// Recursive check: CIRISVerify verifies its own integrity before
@@ -207,8 +240,14 @@ pub struct SelfVerificationResult {
     pub functions_checked: usize,
     /// Number of functions passed.
     pub functions_passed: usize,
-    /// Registry reachable for manifest fetch.
+    /// Whether a registry manifest was read, also one kept from an earlier run.
+    /// `false` says nothing of the network: [`Self::registry_manifests`] tells
+    /// "not published" from "no answer".
     pub registry_reachable: bool,
+    /// What the registry hosts said in this run. `None` where they were not
+    /// asked (the host gave its manifest) and in payloads before 27.5.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_manifests: Option<RegistryManifests>,
     /// Error message if failed. When verify runs embedded in a host binary
     /// that the registry has no manifest for, exactly
     /// [`EMBEDDED_NO_MANIFEST`].
@@ -269,6 +308,7 @@ impl SelfVerificationResult {
             functions_checked: running.and_then(|r| r.functions_listed).map_or(0, count),
             functions_passed: running.map_or(0, |r| count(r.functions_matched)),
             registry_reachable: false,
+            registry_manifests: None,
             error: reading.error(),
             module_path: running.and_then(|r| r.module_path.clone()),
             embedded_in_host: running.and_then(|r| r.embedded_in_host).unwrap_or(false),
@@ -340,7 +380,11 @@ pub struct KeyAttestationResult {
     /// lossy proxy that conflates the two cases). Informational severity.
     #[serde(default)]
     pub boundary_degraded: bool,
-    /// Storage mode description (e.g., "Software", "HW-AES-256-GCM", "SecureEnclave", "TPM").
+    /// Where the key is kept, for people to read: "TPM", "HW-AES-256-GCM
+    /// (Android Keystore)", "Secure Enclave", "Keychain", "Software" (a plain
+    /// file), "Software (memory only)" or "None". A sealed key that does not
+    /// open now adds ", does not open". Never what the platform could do:
+    /// that is [`Self::hardware_type`].
     #[serde(default)]
     pub storage_mode: String,
     /// Ed25519 public key fingerprint (SHA-256 hex, 64 chars).
@@ -1051,7 +1095,14 @@ impl UnifiedAttestationEngine {
             // local computation.
             let local_self = match held {
                 Some(build) => read_host_build(build).await,
-                None => self.run_self_verification_with_manifests(None, None).await,
+                None => {
+                    self.run_self_verification_with_manifests(
+                        None,
+                        None,
+                        RegistryManifests::NoAnswer,
+                    )
+                    .await
+                },
             };
             return Ok(self.network_unavailable_result(elapsed, Some(local_self)));
         }
@@ -1115,7 +1166,7 @@ impl UnifiedAttestationEngine {
                 info!("VERIFY STEP 1/5 STARTING: Binary manifest fetch");
                 if held.is_some() {
                     info!("VERIFY STEP 1/5 COMPLETE: SKIP (the host gave its manifest)");
-                    None
+                    Err(RegistryManifests::NoAnswer)
                 } else if let Some(ref client) = self.registry_client {
                     match within_budget(
                         left,
@@ -1128,20 +1179,20 @@ impl UnifiedAttestationEngine {
                                 "VERIFY STEP 1/5 COMPLETE: OK ({} targets)",
                                 m.binaries.len()
                             );
-                            Some(m)
+                            Ok(m)
                         },
                         Some(Err(e)) => {
                             warn!("VERIFY STEP 1/5 COMPLETE: FAILED ({})", e);
-                            None
+                            Err(RegistryManifests::without(Some(&e)))
                         },
                         None => {
                             warn!("VERIFY STEP 1/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
-                            None
+                            Err(RegistryManifests::without(None))
                         },
                     }
                 } else {
                     info!("VERIFY STEP 1/5 COMPLETE: SKIP (no client)");
-                    None
+                    Err(RegistryManifests::NoAnswer)
                 }
             },
             // 2. Function manifest (verify version + target) - for self-verification
@@ -1149,7 +1200,7 @@ impl UnifiedAttestationEngine {
                 info!("VERIFY STEP 2/5 STARTING: Function manifest fetch");
                 if held.is_some() {
                     info!("VERIFY STEP 2/5 COMPLETE: SKIP (the host gave its manifest)");
-                    None
+                    Err(RegistryManifests::NoAnswer)
                 } else if let Some(ref client) = self.registry_client {
                     match within_budget(
                         left,
@@ -1162,20 +1213,20 @@ impl UnifiedAttestationEngine {
                                 "VERIFY STEP 2/5 COMPLETE: OK ({} functions)",
                                 m.functions.len()
                             );
-                            Some(m)
+                            Ok(m)
                         },
                         Some(Err(e)) => {
                             warn!("VERIFY STEP 2/5 COMPLETE: FAILED ({})", e);
-                            None
+                            Err(RegistryManifests::without(Some(&e)))
                         },
                         None => {
                             warn!("VERIFY STEP 2/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
-                            None
+                            Err(RegistryManifests::without(None))
                         },
                     }
                 } else {
                     info!("VERIFY STEP 2/5 COMPLETE: SKIP (no client)");
-                    None
+                    Err(RegistryManifests::NoAnswer)
                 }
             },
             // 3. Agent build record (agent version) - for file/module/python integrity.
@@ -1283,6 +1334,10 @@ impl UnifiedAttestationEngine {
         );
 
         info!("VERIFY PHASE 1/2 COMPLETE: All network fetches done");
+        let registry_manifests =
+            RegistryManifests::of(&binary_manifest_fresh, &function_manifest_fresh);
+        let (binary_manifest_fresh, function_manifest_fresh) =
+            (binary_manifest_fresh.ok(), function_manifest_fresh.ok());
 
         // =======================================================================
         // MANIFEST CACHE: Store fresh fetches, fall back to cache on failure.
@@ -1376,6 +1431,7 @@ impl UnifiedAttestationEngine {
                 self.run_self_verification_with_manifests(
                     binary_manifest_result.as_ref(),
                     function_manifest_result.as_ref(),
+                    registry_manifests,
                 )
                 .await
             },
@@ -1516,6 +1572,9 @@ impl UnifiedAttestationEngine {
                 "manifest from the host"
             } else if self_verification.registry_reachable {
                 "registry=reachable"
+            } else if self_verification.registry_manifests == Some(RegistryManifests::NotPublished)
+            {
+                "registry=reachable, no manifest for this version"
             } else {
                 "registry=UNREACHABLE"
             }
@@ -2407,6 +2466,7 @@ impl UnifiedAttestationEngine {
         &self,
         binary_manifest: Option<&BinaryManifest>,
         function_manifest: Option<&FunctionManifest>,
+        registry_manifests: RegistryManifests,
     ) -> SelfVerificationResult {
         let version = env!("CARGO_PKG_VERSION");
         let target = current_target();
@@ -2438,6 +2498,7 @@ impl UnifiedAttestationEngine {
                     functions_checked: 0,
                     functions_passed: 0,
                     registry_reachable: false,
+                    registry_manifests: Some(registry_manifests),
                     error: Some(format!("Failed to compute self hash: {}", e)),
                 };
             },
@@ -2565,6 +2626,7 @@ impl UnifiedAttestationEngine {
             functions_checked,
             functions_passed,
             registry_reachable: binary_manifest.is_some() || function_manifest.is_some(),
+            registry_manifests: Some(registry_manifests),
             error,
             module_path,
             embedded_in_host,
@@ -2963,6 +3025,10 @@ fn walk_py_files(
 mod tests {
     use super::*;
 
+    /// `set_host_build` serves the whole process, so the tests that set it or
+    /// need it unset take turns.
+    static HOST_BUILD_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn sample_self_verification() -> SelfVerificationResult {
         SelfVerificationResult {
             binary_valid: false,
@@ -2975,6 +3041,7 @@ mod tests {
             functions_checked: 0,
             functions_passed: 0,
             registry_reachable: true,
+            registry_manifests: None,
             error: Some(EMBEDDED_NO_MANIFEST.into()),
             module_path: Some("/srv/ciris_server/_native.abi3.so".into()),
             embedded_in_host: true,
@@ -3007,6 +3074,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn level_one_reads_the_hosts_manifest() {
         use crate::running_build::{set_host_build, tests::blob_of_this_module, HostBuild};
+        let _turn = HOST_BUILD_TURN.lock().await;
         let engine = offline_engine();
         let good = HostBuild {
             manifest: hex::encode(blob_of_this_module()),
@@ -3686,6 +3754,89 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{port}"), report)
+    }
+
+    /// A loopback host that answers every request with `status` and no body.
+    async fn host_saying(status: &'static str) -> String {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (read_half, mut write_half) = sock.split();
+                    let mut reader = BufReader::new(read_half);
+                    loop {
+                        let mut line = String::new();
+                        match reader.read_line(&mut line).await {
+                            Ok(n) if n > 0 && line != "\r\n" => {},
+                            _ => break,
+                        }
+                    }
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = write_half.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    /// "There is no manifest for this version" and "nobody answered" both
+    /// leave `registry_reachable` false. The added member tells them apart.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn not_published_is_told_from_no_answer() {
+        let _turn = HOST_BUILD_TURN.lock().await;
+        for (status, said) in [
+            ("404 Not Found", RegistryManifests::NotPublished),
+            ("500 Internal Server Error", RegistryManifests::NoAnswer),
+        ] {
+            let host = host_saying(status).await;
+            let config = VerifyConfig {
+                probe_targets_override: Some(vec![host.clone()]),
+                ..VerifyConfig::default()
+            };
+            let engine = UnifiedAttestationEngine {
+                trust_root_validator: TrustRootValidator::new(vec![host.clone()], config.timeout),
+                registry_client: Some(
+                    crate::registry::ResilientRegistryClient::new(
+                        &host,
+                        &[],
+                        Duration::from_secs(2),
+                    )
+                    .unwrap(),
+                ),
+                config,
+            };
+            let result = engine.run_attestation(request(None)).await.unwrap();
+            let sv = result.self_verification.unwrap();
+            assert_eq!(sv.registry_manifests, Some(said), "{status}");
+            assert!(!sv.registry_reachable);
+        }
+    }
+
+    #[test]
+    fn one_manifest_that_is_not_published_decides() {
+        use RegistryManifests::{Found, NoAnswer, NotPublished};
+        let of = |binary: Result<(), _>, function: Result<(), _>| {
+            RegistryManifests::of(&binary, &function)
+        };
+        assert_eq!(of(Ok(()), Ok(())), Found);
+        assert_eq!(of(Ok(()), Err(NotPublished)), NotPublished);
+        assert_eq!(of(Err(NoAnswer), Err(NotPublished)), NotPublished);
+        assert_eq!(of(Ok(()), Err(NoAnswer)), NoAnswer);
+        assert_eq!(
+            serde_json::to_value([Found, NotPublished, NoAnswer]).unwrap(),
+            serde_json::json!(["found", "not_published", "no_answer"])
+        );
+        // A payload of an earlier version has no such member.
+        let mut earlier = serde_json::to_value(sample_self_verification()).unwrap();
+        assert!(earlier.get("registry_manifests").is_none());
+        earlier["registry_reachable"] = false.into();
+        let read: SelfVerificationResult = serde_json::from_value(earlier).unwrap();
+        assert_eq!(read.registry_manifests, None);
     }
 
     /// A host that accepts a connection and then says nothing holds a fetch

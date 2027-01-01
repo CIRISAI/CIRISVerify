@@ -263,10 +263,19 @@ pub fn create_hardware_signer(
             },
             // No plugin, no TPM or no signer path: select another signer.
             Err(e @ KeyringError::NotSupported { .. }) => {
-                tracing::debug!(
-                    error = %e,
-                    "TPM plugin signer unavailable, continuing signer selection"
-                );
+                if super::tpm_plugin_signer::PluginTpmSigner::key_exists(alias, &default_key_dir())
+                {
+                    tracing::warn!(
+                        error = %e,
+                        "this alias has a signing key in the TPM, which cannot be reached now; \
+                         another signer is used for this start"
+                    );
+                } else {
+                    tracing::debug!(
+                        error = %e,
+                        "TPM plugin signer unavailable, continuing signer selection"
+                    );
+                }
             },
             // The TPM is there and the key for this alias lives in it, and it
             // did not open. Selecting another signer would mint a second

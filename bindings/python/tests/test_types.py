@@ -285,3 +285,36 @@ class TestSelfVerificationResult:
         sv = SelfVerificationResult.model_validate({"host_build": reading})
         assert sv.host_build == reading
         assert not sv.valid
+
+
+class TestAgentKeyStatus:
+    """Where the agent's key is kept, as the library reports it (27.5.0)."""
+
+    def test_reads_the_library_json(self):
+        from ciris_verify.types import AgentKeyStatus
+
+        status = AgentKeyStatus.model_validate_json(
+            '{"present":true,"usable":false,"custody":"tpm","hardware_backed":false,'
+            '"plain_key_file":null,"plain_key_file_matches":null,"reason":"no plugin",'
+            '"a_later_member":1}'
+        )
+        assert status.present and not status.usable
+        assert (status.custody, status.reason) == ("tpm", "no plugin")
+
+    def test_a_custody_of_a_later_library_still_reads(self):
+        from ciris_verify.types import AgentKeyStatus
+
+        status = AgentKeyStatus(
+            present=True, usable=True, custody="something_new", hardware_backed=True
+        )
+        assert status.custody == "something_new"
+
+
+class TestRegistryManifests:
+    def test_absent_in_earlier_payloads(self):
+        from ciris_verify.types import SelfVerificationResult
+
+        assert SelfVerificationResult().registry_manifests is None
+        parsed = SelfVerificationResult(registry_manifests="not_published")
+        assert parsed.registry_manifests == "not_published"
+        assert parsed.registry_reachable is False

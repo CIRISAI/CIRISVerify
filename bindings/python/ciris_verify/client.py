@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 from .types import (
+    AgentKeyStatus,
     LicenseStatus,
     LicenseTier,
     LicenseDetails,
@@ -546,6 +547,19 @@ class CIRISVerify:
             # CRITICAL: Must be set or ctypes truncates 64-bit pointers to 32-bit!
             self._lib.ciris_verify_generate_key.argtypes = [ctypes.c_void_p]
             self._lib.ciris_verify_generate_key.restype = ctypes.c_int
+
+            # Where the key is kept, and the removal of its plain file (27.5.0)
+            if hasattr(self._lib, "ciris_verify_agent_key_status"):
+                self._lib.ciris_verify_agent_key_status.argtypes = [
+                    ctypes.c_void_p,  # handle
+                    ctypes.POINTER(ctypes.c_char_p),  # result_out
+                ]
+                self._lib.ciris_verify_agent_key_status.restype = ctypes.c_int
+                self._lib.ciris_verify_remove_plain_key_file.argtypes = [
+                    ctypes.c_void_p,  # handle
+                    ctypes.c_int,  # recovery_copy_saved
+                ]
+                self._lib.ciris_verify_remove_plain_key_file.restype = ctypes.c_int
 
             # ciris_verify_sign_ed25519(handle, data, data_len, sig_data, sig_len) -> i32
             self._lib.ciris_verify_sign_ed25519.argtypes = [
@@ -2498,10 +2512,14 @@ class CIRISVerify:
             }
 
     def has_key_sync(self) -> bool:
-        """Check if an Ed25519 signing key is loaded.
+        """Whether this home holds an Ed25519 signing key.
+
+        A key that is here and does not open now (its key store cannot be
+        asked) also answers True, so a caller that makes a key on False never
+        makes one beside it. `agent_key_status_sync` tells the two apart.
 
         Returns:
-            True if a key is loaded, False otherwise.
+            True if this home holds a key, False otherwise.
 
         Raises:
             NotImplementedError: If Ed25519 support is not available.
@@ -2514,8 +2532,62 @@ class CIRISVerify:
             raise AttestationInProgressError("has_key")
         return ret == 1
 
+    def agent_key_status_sync(self) -> AgentKeyStatus:
+        """Where the agent's Ed25519 key is kept, and whether it opens (27.5.0).
+
+        Raises:
+            NotImplementedError: If the library is older than 27.5.0.
+        """
+        if not hasattr(self._lib, "ciris_verify_agent_key_status"):
+            raise NotImplementedError("agent_key_status needs ciris-verify >= 27.5.0")
+        out = ctypes.c_char_p()
+        ret = self._lib.ciris_verify_agent_key_status(self._handle, ctypes.byref(out))
+        if ret != 0 or out.value is None:
+            raise VerificationFailedError(ret, "agent_key_status failed")
+        try:
+            return AgentKeyStatus.model_validate_json(out.value)
+        finally:
+            self._lib.ciris_verify_free_string(out)
+
+    def remove_plain_key_file_sync(self, *, recovery_copy_saved: bool) -> bool:
+        """Delete the plain key file of a home whose key is sealed (27.5.0).
+
+        The file goes only if the sealed key opens now, from disk, and is the
+        key in the file. A key sealed by hardware cannot be read on another
+        machine, nor on this one once its TPM is cleared, so ask the person
+        first whether a recovery copy is saved off this machine, and pass their
+        answer. `import_key_sync` takes the key back from such a copy.
+
+        Args:
+            recovery_copy_saved: The person's word that a copy is saved.
+
+        Returns:
+            True if the file was deleted, False if there was none.
+
+        Raises:
+            ValueError: Without `recovery_copy_saved`. Nothing is deleted.
+            VerificationFailedError: The key is not sealed, does not open, or
+                is not the one in the file. The file is still there.
+            NotImplementedError: If the library is older than 27.5.0.
+            AttestationInProgressError: If attestation is currently running.
+        """
+        if recovery_copy_saved is not True:
+            raise ValueError("the plain key file is deleted only once a recovery copy is saved")
+        if not hasattr(self._lib, "ciris_verify_remove_plain_key_file"):
+            raise NotImplementedError("remove_plain_key_file needs ciris-verify >= 27.5.0")
+        ret = self._lib.ciris_verify_remove_plain_key_file(self._handle, 1)
+        if ret == CIRIS_ERROR_ATTESTATION_IN_PROGRESS:
+            raise AttestationInProgressError("remove_plain_key_file")
+        if ret < 0:
+            raise VerificationFailedError(
+                ret,
+                "the plain key file was not deleted: the key is not sealed, does not "
+                "open, or is not the one in the file",
+            )
+        return ret == 1
+
     def delete_key_sync(self) -> bool:
-        """Delete the loaded Ed25519 signing key.
+        """Delete the Ed25519 signing key, sealed and plain.
 
         Returns:
             True if deletion succeeded, False otherwise.
@@ -2540,12 +2612,12 @@ class CIRISVerify:
 
         Use cases:
             - Initial attestation before Portal key activation
-            - Recovery after orphaned key cleanup
             - Testing/development without Portal
 
         Returns:
-            True if key was generated successfully, False otherwise.
-            Returns True if a key already exists (idempotent).
+            True if this home holds a usable key afterwards: one that was
+            already there is kept. False otherwise; where a key is here and
+            does not open, none is made.
 
         Raises:
             NotImplementedError: If Ed25519 support is not available.

@@ -57,9 +57,16 @@ The tricky part? Finding "yourself" when you're a library loaded inside another 
 
 ### 1. Driver's License — Identity & Signing Key
 
-CIRISVerify holds a hardware-bound Ed25519 signing key that **is** the agent's identity. The key doesn't represent the identity — it *is* the identity, the same mechanism. Stored in secure hardware (TPM, Secure Enclave, Android Keystore), it cannot be forged, copied, or transferred. Every response the agent produces is signed with this key, proving authenticity.
+CIRISVerify holds an Ed25519 signing key that **is** the agent's identity. The key doesn't represent the identity — it *is* the identity, the same mechanism. Every response the agent produces is signed with this key, proving authenticity.
 
-**Storage descriptor (v1.7+):** Every signer declares where its identity material lives via `HardwareSigner::storage_descriptor()`. Surfaced through the FFI as `ciris_verify_signer_storage_descriptor()` and through the Python/Swift bindings. Four variants:
+**Where the key is.** On disk the key is sealed by the platform's key store where there is one: the TPM on Linux and Windows (through the plugin), the Android Keystore, the Secure Enclave or the keychain on Apple platforms. Elsewhere it is a file only its owner can read, `agent_signing.key` in `CIRIS_DATA_DIR`. While the process runs the key is in its memory, and signing is done in software.
+
+- A key that an earlier version left in a file is sealed at the next start, as the same key. The file stays until it is removed on request: `CIRISVerify.remove_plain_key_file_sync(recovery_copy_saved=True)`. Before that, copy the file to a place off the machine. A key sealed by hardware cannot be read on another machine, nor on this one once its TPM is cleared, and `import_key_sync` takes the key back from the copy.
+- `CIRISVerify.agent_key_status_sync()` says where the key is, whether it opens, and whether the plain file is still there.
+- A sealed key that does not open is kept. `has_key_sync()` stays true, signing fails, no other key is made, and the next use asks the key store again. Only `import_key_sync` replaces a key, and only `delete_key_sync` deletes one.
+- `CIRIS_KEY_PATH` names a key file outright. On Linux and Windows a key in such a file is used from there and not sealed.
+
+**Storage descriptor (v1.7+):** This describes the platform key (ECDSA P-256), a second key that proves the device. Every signer declares where its identity material lives via `HardwareSigner::storage_descriptor()`. Surfaced through the FFI as `ciris_verify_signer_storage_descriptor()` and through the Python/Swift bindings. Four variants:
 
 - `Hardware { hardware_type, blob_path }` — HSM-protected. `blob_path`, when present (for example the TPM plugin signer's sealed key, `<alias>.tpmplugin_signer`), is informational; the file is useless without the HSM.
 - `SoftwareFile { path }` — software seed on disk. **This is the path ephemeral-storage heuristics must check.** A path under `/tmp`, `/var/cache`, or a container writable layer without a mounted volume means the identity churns every restart and the federation's longitudinal score (PoB §2.4 S-factor, 30-day decay window) cannot accumulate.
@@ -686,11 +693,11 @@ assert recovered == bytes.fromhex(wallet['evm_address'][2:])
 ### Hardware Binding
 
 When running on hardware-backed platforms (TPM, Secure Enclave, Android Keystore):
-- The Ed25519 seed is protected by hardware
-- Wallet derivation requires hardware unlock
+- The wallet seed is sealed by the key store at rest
+- Opening it asks the key store
 - Software-only mode still works but lacks hardware protection
 
-**Note**: The secp256k1 key itself is derived in software (HKDF), not stored in hardware. The hardware protection is at the Ed25519 seed level. This is intentional — hardware secure elements rarely support secp256k1 directly.
+**Note**: The secp256k1 key itself is derived in software (HKDF), not stored in hardware. The hardware protection is of the wallet seed at rest. This is intentional — hardware secure elements rarely support secp256k1 directly.
 
 ---
 

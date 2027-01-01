@@ -590,3 +590,42 @@ class TestDefaultDisclosure:
         client = MockCIRISVerify()
         disclosure = client.get_mandatory_disclosure(LicenseStatus.LOCKDOWN_INTEGRITY_FAILURE)
         assert "critical" in disclosure.text.lower() or "failed" in disclosure.text.lower()
+
+
+class TestPlainKeyFileRemoval:
+    """`remove_plain_key_file_sync` deletes nothing without the person's word."""
+
+    class _Lib:
+        def __init__(self, answer):
+            self.answer, self.calls = answer, []
+
+        def ciris_verify_remove_plain_key_file(self, handle, saved):
+            self.calls.append(saved)
+            return self.answer
+
+    def _client(self, answer):
+        from ciris_verify.client import CIRISVerify
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        client._lib, client._handle = self._Lib(answer), 1
+        return client
+
+    def test_needs_the_persons_word(self):
+        client = self._client(1)
+        for word in (False, None, 1, "yes"):
+            with pytest.raises(ValueError):
+                client.remove_plain_key_file_sync(recovery_copy_saved=word)
+        assert client._lib.calls == []
+
+    def test_answers(self):
+        from ciris_verify.exceptions import (
+            AttestationInProgressError,
+            VerificationFailedError,
+        )
+
+        assert self._client(1).remove_plain_key_file_sync(recovery_copy_saved=True) is True
+        assert self._client(0).remove_plain_key_file_sync(recovery_copy_saved=True) is False
+        with pytest.raises(VerificationFailedError):
+            self._client(-3).remove_plain_key_file_sync(recovery_copy_saved=True)
+        with pytest.raises(AttestationInProgressError):
+            self._client(-100).remove_plain_key_file_sync(recovery_copy_saved=True)
