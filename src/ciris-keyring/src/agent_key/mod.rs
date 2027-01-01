@@ -608,9 +608,10 @@ impl MutableEd25519Signer {
         let seed = Seed::new(key.to_bytes());
         match self.seal_in_place(home, &seed) {
             Ok(()) => {
+                let public = fingerprint(&public_of(&seed));
                 tracing::info!(
                     custody = home.custody().label(),
-                    fingerprint = %fingerprint(&public_of(&seed)),
+                    fingerprint = %public,
                     path = %self.plain.display(),
                     "the agent's key is now sealed, as the same key; the plain file stays until \
                      its removal is asked for"
@@ -1070,9 +1071,10 @@ impl MutableEd25519Signer {
         })?);
         let _turn = self.turn();
         self.keep(&seed, Why::Import)?;
+        let public = fingerprint(&public_of(&seed));
         tracing::info!(
             custody = self.custody().label(),
-            fingerprint = %fingerprint(&public_of(&seed)),
+            fingerprint = %public,
             "the agent's key is imported"
         );
         Ok(())
