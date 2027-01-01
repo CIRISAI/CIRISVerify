@@ -329,6 +329,18 @@ class Sending(unittest.TestCase):
             self.send()
         self.assertEqual(sum(len(f.sent("POST")) for f in self.fakes), 0)
 
+    def test_a_dry_run_asks_every_node_and_fails_where_a_send_would_stop(self) -> None:
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rb.rehearse(VERSION, self.rows, [f.node() for f in self.fakes])
+        self.assertEqual(said.getvalue().count("a send would add 6 rows and 6 blobs"), 3)
+        self.fakes[0].head = self.fakes[2].head = "11" * 32
+        with contextlib.redirect_stdout(said), self.assertRaises(rb.RegisterError) as stopped:
+            rb.rehearse(VERSION, self.rows, [f.node() for f in self.fakes])
+        self.assertEqual(str(stopped.exception).count("out of date"), 2)  # both are named, and the one between was asked
+        self.assertEqual(said.getvalue().count("a send would add"), 4)
+        self.assertEqual(sum(len(f.sent("POST")) + len(f.sent("PUT")) for f in self.fakes), 0)
+
     def test_a_row_refused_after_it_was_sent_means_no_blob_goes_anywhere(self) -> None:
         self.fakes[2].refuse_after_post = "x86_64-pc-windows-msvc"
         with self.assertRaisesRegex(rb.RegisterError, "is refused"):

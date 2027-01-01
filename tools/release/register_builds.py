@@ -40,7 +40,8 @@ The rules, and why each is here:
 6. THE TIME. `--asserted-at` is this run's own time in whole seconds (a row dated before the pipeline's grant is
    taken and never appears). A run that finishes an earlier one is given that run's value, which it printed.
 
-Without --send, `register` signs and checks, asks every node what a send would meet, and sends nothing.
+Without --send, `register` signs and checks, asks every node what a send would meet, and sends nothing. It fails where
+a send would stop.
 """
 
 from __future__ import annotations
@@ -78,7 +79,11 @@ NODES = (
 
 #: What a row stands on: the trust-root bundle in force, and the owner's acceptance of this pipeline's grant. Public
 #: row ids. HEAD changes when a successor bundle comes into force; every node's draft is compared with both.
-HEAD = "cb9ada31fbce34103a8b01acecc67bbb8cb0e96c1210bb83e40c5f34d8e6deb5"
+#:
+#: HEAD is the trust root's version 2. Its id was computed on 2027-01-01 from the statements the US and EU nodes serve
+#: at `/v1/trust-root/statements` (`["CEG-object/2", "ceg-genesis-bundle/2", null, payload]`, CC 2.6.1.11); its `prev`
+#: is version 1, cb9ada31fbce34103a8b01acecc67bbb8cb0e96c1210bb83e40c5f34d8e6deb5.
+HEAD = "90da03f1032cec66636a55488ddd578258901444a808bd3d6493f5185641042b"
 STANDS_ON = "81ab924814a16611cd08eba51ccb837d0d07f9f252d94e50eb2223dceaa9c853"
 
 #: The pipeline key the grant names (the ceremony of 2026-12-14). A node's draft answers 200 for it.
@@ -658,6 +663,21 @@ def send(version: str, rows: Dict[str, Row], nodes: List[Node]) -> None:
         print(f"  {node.base}: every row stands with its blob", flush=True)
 
 
+def rehearse(version: str, rows: Dict[str, Row], nodes: List[Node]) -> None:
+    """What a send would meet on every node, sending nothing. All of them are asked, and a dry run that a send could
+    not follow fails: the owner approves the send on the word of the dry run before it."""
+    stops: List[str] = []
+    for node in nodes:
+        try:
+            plan = judge(node, version, rows)
+            print(f"  {node.base}: a send would add {len(plan.rows)} rows and {len(plan.blobs)} blobs")
+        except RegisterError as e:
+            stops.append(one_line(str(e)))
+    print("  dry run: nothing sent")
+    if stops:
+        raise RegisterError(f"{version}: a send would stop:\n  " + "\n  ".join(stops))
+
+
 def register(version: str, blobs_dir: Path, nodes: List[Node], do_send: bool, made_ms: Optional[int], sign_tool: str = "ciris-build-sign") -> None:
     blobs = load_set(version, blobs_dir)
     now_ms = int(time.time()) * 1000
@@ -672,13 +692,7 @@ def register(version: str, blobs_dir: Path, nodes: List[Node], do_send: bool, ma
             send(version, rows, nodes)
             print(f"  {version} is registered. The old read routes show it an hour after its last blob arrived")
             return
-        for node in nodes:
-            try:
-                plan = judge(node, version, rows)
-                print(f"  {node.base}: a send would add {len(plan.rows)} rows and {len(plan.blobs)} blobs")
-            except RegisterError as e:
-                print(f"::warning::a send would stop: {one_line(str(e))}")
-        print("  dry run: nothing sent")
+        rehearse(version, rows, nodes)
 
 
 # ─── check: what the nodes answer now ───────────────────────────────────────
