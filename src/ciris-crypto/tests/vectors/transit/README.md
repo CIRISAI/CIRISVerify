@@ -139,7 +139,7 @@ phase change; a second promotion.
 
 `transit_link_stream_v2.json` is the known-answer set for the CC 5.3.3.10 E1
 link-stream seal, version 0x01 (the doc's "The link-stream seal"): the seal of
-a byte stream that travels on a link beside the lanes, and the link's bulk
+a byte stream that travels on a link beside the lanes, and the link's carrier
 key.
 
 ```
@@ -151,8 +151,8 @@ head   = last << 31 | len              len = the unit's length + 16
 nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be
 aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
 
-k_bulk = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
-                     info = "CIRIS-E1-LINK-BULK-V1")
+k_carrier = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
+                        info = "CIRIS-E1-LINK-CARRIER-V1")
 ```
 
 `number` is the carrier's number for the stream. `gen_link_stream.py` writes
@@ -177,8 +177,8 @@ its promotion's. The Rust test checks the two files agree.
 
 **The file holds:**
 
-- `bulk_keys` (2): `k_bulk` of phase 0 and of phase 1, each from that
-  phase's two direction keys. `bulk_keys_other` (2): phase 0's keys in the
+- `carrier_keys` (2): `k_carrier` of phase 0 and of phase 1, each from that
+  phase's two direction keys. `carrier_keys_other` (2): phase 0's keys in the
   other order, and on another link id; each gives another key.
 - `stream_keys` (16): `k_s` for each phase and direction at the numbers 0, 1,
   2^32 and 2^64 − 1.

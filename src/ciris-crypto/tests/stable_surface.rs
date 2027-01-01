@@ -4,9 +4,9 @@
 #![cfg(feature = "transit")]
 
 use ciris_crypto::transit::link_stream::{
-    link_bulk_key, link_bulk_key_from_session_keys, LinkStreamAccept, LinkStreamAcceptor,
-    LinkStreamError, LinkStreamOpener, LinkStreamSealer, LinkStreamSender, LABEL_LINK_BULK,
-    LINK_BULK_KEY_LEN, LINK_STREAM_HEAD_LEN, LINK_STREAM_META_MAX, LINK_STREAM_META_OVERHEAD,
+    link_carrier_key, link_carrier_key_from_session_keys, LinkStreamAccept, LinkStreamAcceptor,
+    LinkStreamError, LinkStreamOpener, LinkStreamSealer, LinkStreamSender, LABEL_LINK_CARRIER,
+    LINK_CARRIER_KEY_LEN, LINK_STREAM_HEAD_LEN, LINK_STREAM_META_MAX, LINK_STREAM_META_OVERHEAD,
     LINK_STREAM_RECORD_OVERHEAD, LINK_STREAM_UNIT_MAX, LINK_STREAM_WINDOW,
 };
 use ciris_crypto::transit::{
@@ -81,11 +81,11 @@ fn link_stream_surface_signatures() {
         &[u8; SESSION_KEY_LEN],
         &[u8; SESSION_KEY_LEN],
         &[u8; LINK_ID_LEN],
-    ) -> Zeroizing<[u8; LINK_BULK_KEY_LEN]> = link_bulk_key;
-    let _: fn(&SessionKeys, &[u8; LINK_ID_LEN]) -> Zeroizing<[u8; LINK_BULK_KEY_LEN]> =
-        link_bulk_key_from_session_keys;
-    let _: [u8; 32] = [0; LINK_BULK_KEY_LEN];
-    let _: &[u8] = LABEL_LINK_BULK;
+    ) -> Zeroizing<[u8; LINK_CARRIER_KEY_LEN]> = link_carrier_key;
+    let _: fn(&SessionKeys, &[u8; LINK_ID_LEN]) -> Zeroizing<[u8; LINK_CARRIER_KEY_LEN]> =
+        link_carrier_key_from_session_keys;
+    let _: [u8; 32] = [0; LINK_CARRIER_KEY_LEN];
+    let _: &[u8] = LABEL_LINK_CARRIER;
     let _: fn(LinkStreamError) -> bool = LinkStreamError::closes_link;
     let _: fn(LinkStreamError) -> &'static str = LinkStreamError::code;
     let _: [usize; 4] = [

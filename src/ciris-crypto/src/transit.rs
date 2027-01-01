@@ -63,8 +63,8 @@
 //!   travels on a link beside the lanes: a key for each stream, derived from
 //!   the same direction keys and the carrier's number for the stream, and a
 //!   count of its records. A stream goes through no lane's counter or replay
-//!   window. [`link_stream::link_bulk_key`] is the key a host gives the
-//!   carrier to put under the carrier's own stream packets.
+//!   window. [`link_stream::link_carrier_key`] is the key a host gives the
+//!   carrier to put under every packet the carrier sends on the link.
 //! - **The part framing** (`"CTKX" ‖ 0x02 ‖ kind ‖ …`) is here:
 //!   [`encode_parts`] and [`Reassembler`]. `CTKX` 0x01 is refused by name.
 //!

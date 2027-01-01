@@ -12,8 +12,8 @@ seal"), not from the Rust in src/ciris-crypto/src/transit/link_stream.rs:
     nonce  = 0x06 || 0x0000 || last u8 || n u64_be
     aad    = 0x01 || 0x06 || phase u8 || link_id || number u64_be
 
-    k_bulk = HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id,
-                         info = "CIRIS-E1-LINK-BULK-V1")
+    k_carrier = HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id,
+                            info = "CIRIS-E1-LINK-CARRIER-V1")
 
 `number` is the carrier's number for the stream. HKDF-SHA256 (RFC 5869) is
 written out over the standard library's `hmac` and checked against RFC 5869
@@ -48,7 +48,7 @@ SEAL_FRAME = os.path.join(HERE, "transit_seal_frame_v2_v1.json")
 OUT = os.path.join(HERE, "transit_link_stream_v2.json")
 
 LABEL = b"CIRIS-E1-LINK-STREAM-V1"
-LABEL_BULK = b"CIRIS-E1-LINK-BULK-V1"
+LABEL_CARRIER = b"CIRIS-E1-LINK-CARRIER-V1"
 VERSION = 0x01
 LANE = 0x06
 TAG = 16
@@ -99,11 +99,11 @@ def stream_key(k_dir: bytes, link_id: bytes, number: int) -> bytes:
     return hkdf(link_id, k_dir, LABEL + number.to_bytes(8, "big"), 32)
 
 
-def bulk_key(k_i2r: bytes, k_r2i: bytes, link_id: bytes) -> bytes:
+def carrier_key(k_i2r: bytes, k_r2i: bytes, link_id: bytes) -> bytes:
     """The key a host gives the carrier for its stream packets, for one key
     phase: one for both directions."""
     assert len(k_i2r) == 32 and len(k_r2i) == 32
-    return hkdf(link_id, k_i2r + k_r2i, LABEL_BULK, 32)
+    return hkdf(link_id, k_i2r + k_r2i, LABEL_CARRIER, 32)
 
 
 def nonce(last: bool, n: int) -> bytes:
@@ -1050,39 +1050,39 @@ def main():
     with open(SEAL_FRAME) as f:
         seal_frame = json.load(f)
     keys = Keys(seal_frame)
-    bulk_keys = []
+    carrier_keys = []
     for phase in (0, 1):
         k_i2r, k_r2i = keys.k[(phase, "i2r")], keys.k[(phase, "r2i")]
-        bulk_keys.append(
+        carrier_keys.append(
             {
                 "phase": phase,
                 "k_i2r": hx(k_i2r),
                 "k_r2i": hx(k_r2i),
                 "link_id": hx(keys.link_id),
-                "key": hx(bulk_key(k_i2r, k_r2i, keys.link_id)),
+                "key": hx(carrier_key(k_i2r, k_r2i, keys.link_id)),
             }
         )
-    # What the bulk key must not be: the same keys in the other order, and
+    # What the carrier key must not be: the same keys in the other order, and
     # the same keys on another link.
     k_i2r, k_r2i = keys.k[(0, "i2r")], keys.k[(0, "r2i")]
     other_link = bytes(b ^ 0x01 for b in keys.link_id)
-    bulk_keys_other = [
+    carrier_keys_other = [
         {
             "what": "phase 0 with the direction keys in the other order",
             "k_i2r": hx(k_r2i),
             "k_r2i": hx(k_i2r),
             "link_id": hx(keys.link_id),
-            "key": hx(bulk_key(k_r2i, k_i2r, keys.link_id)),
+            "key": hx(carrier_key(k_r2i, k_i2r, keys.link_id)),
         },
         {
             "what": "phase 0 on another link id",
             "k_i2r": hx(k_i2r),
             "k_r2i": hx(k_r2i),
             "link_id": hx(other_link),
-            "key": hx(bulk_key(k_i2r, k_r2i, other_link)),
+            "key": hx(carrier_key(k_i2r, k_r2i, other_link)),
         },
     ]
-    assert len({b["key"] for b in bulk_keys + bulk_keys_other}) == 4
+    assert len({b["key"] for b in carrier_keys + carrier_keys_other}) == 4
     stream_keys = []
     for phase in (0, 1):
         for direction in ("i2r", "r2i"):
@@ -1098,7 +1098,7 @@ def main():
     doc = {
         "description": (
             "CC 5.3.3.10 E1 link-stream seal, version 0x01, with the carrier's "
-            "stream number and the bulk key: known answers from "
+            "stream number and the carrier key: known answers from "
             "gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md."
         ),
         "layout": {
@@ -1108,7 +1108,7 @@ def main():
             "head": "last << 31 | len, len = the unit's length + 16",
             "nonce": "0x06 || 0x0000 || last u8 || n u64_be",
             "aad": "0x01 || 0x06 || phase u8 || link_id || number u64_be",
-            "k_bulk": 'HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = "CIRIS-E1-LINK-BULK-V1")',
+            "k_carrier": 'HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = "CIRIS-E1-LINK-CARRIER-V1")',
         },
         "limits": {
             "unit_max": UNIT_MAX,
@@ -1137,8 +1137,8 @@ def main():
             "meta, and the record of the unit sealed as the stream's one and "
             "last. A refused open seals nothing and spends no number."
         ),
-        "bulk_keys": bulk_keys,
-        "bulk_keys_other": bulk_keys_other,
+        "carrier_keys": carrier_keys,
+        "carrier_keys_other": carrier_keys_other,
         "stream_keys": stream_keys,
         "streams": whole_streams(keys),
         "senders": senders(keys),
@@ -1150,7 +1150,7 @@ def main():
     steps = sum(len(s["steps"]) for s in doc["sequences"])
     sender_steps = sum(len(s["steps"]) for s in doc["senders"])
     print(
-        "wrote %s: %d streams, %d senders (%d steps), %d sequences (%d steps), %d bulk keys"
+        "wrote %s: %d streams, %d senders (%d steps), %d sequences (%d steps), %d carrier keys"
         % (
             os.path.basename(OUT),
             len(doc["streams"]),
@@ -1158,7 +1158,7 @@ def main():
             sender_steps,
             len(doc["sequences"]),
             steps,
-            len(doc["bulk_keys"]),
+            len(doc["carrier_keys"]),
         )
     )
 

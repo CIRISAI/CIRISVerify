@@ -1,37 +1,37 @@
 {
- "bulk_keys": [
+ "carrier_keys": [
   {
    "k_i2r": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
    "k_r2i": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
-   "key": "7be8167e383212de53c20c4a8e78d97053747cdc1a15ca156fd297b7d26d7bba",
+   "key": "8e4a84b4715b13492c817e365018f978b66079fea43fd3ba015922fa4411a440",
    "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
    "phase": 0
   },
   {
    "k_i2r": "6fe70821493c33016f9eb2a0e73a8c8af37e4673c87cd3814de175a077fdff9d",
    "k_r2i": "1ec4dbe4b02d89d7c48aef7ec3b119bacc16f331bb41127db48e75475c655976",
-   "key": "fd8fa336618218e77530e57e08e77b5a3e3ad2def567502208c2fb65d1d36f45",
+   "key": "dd1df31ca8ff2b41a15b3d91a44acfd3bd388bd59b2a1210f8c29bc8ca3cfe23",
    "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
    "phase": 1
   }
  ],
- "bulk_keys_other": [
+ "carrier_keys_other": [
   {
    "k_i2r": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
    "k_r2i": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
-   "key": "ac8b70c138e7b858aefb515d4f4b04ffe882e0def280bd40e075273e0e8275ae",
+   "key": "3c0165042ab435a242f3d56f91af3ea0aab25f341361efa0f79a7ee9a5a34709",
    "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
    "what": "phase 0 with the direction keys in the other order"
   },
   {
    "k_i2r": "d27ed907a4bd51e67821f9d81b8dc7db036b702644a5ab1f20cead2abff81eb9",
    "k_r2i": "23c1200674c4828ad2305a2b319b636ce11397e52c6500a4bdf2634c1ab2d2dc",
-   "key": "c3028f7a9b2699790b98e443deca511f0171af71d1c7ccf9d6050b28b029734d",
+   "key": "c3c7003741def48b8d322408a441698dc20ce42274aa952c2305fdb8d80963ca",
    "link_id": "f0d2fb64a26f9efa733eff90eeb42579",
    "what": "phase 0 on another link id"
   }
  ],
- "description": "CC 5.3.3.10 E1 link-stream seal, version 0x01, with the carrier's stream number and the bulk key: known answers from gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md.",
+ "description": "CC 5.3.3.10 E1 link-stream seal, version 0x01, with the carrier's stream number and the carrier key: known answers from gen_link_stream.py, written from docs/TRANSIT_HANDSHAKE_V2.md.",
  "inputs": {
   "handshake": "first_contact_unbound_static",
   "link_id": "f1d3fa65a36e9ffb723ffe91efb52478",
@@ -49,7 +49,7 @@
  "layout": {
   "aad": "0x01 || 0x06 || phase u8 || link_id || number u64_be",
   "head": "last << 31 | len, len = the unit's length + 16",
-  "k_bulk": "HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = \"CIRIS-E1-LINK-BULK-V1\")",
+  "k_carrier": "HKDF-SHA256(ikm = k_i2r(phase) || k_r2i(phase), salt = link_id, info = \"CIRIS-E1-LINK-CARRIER-V1\")",
   "k_s": "HKDF-SHA256(ikm = k_dir(phase), salt = link_id, info = \"CIRIS-E1-LINK-STREAM-V1\" || number u64_be)",
   "meta": "0x01 || phase u8 || number u64_be || AES-256-GCM(k_s, nonce(0, 0), aad, m) || tag[16]",
   "nonce": "0x06 || 0x0000 || last u8 || n u64_be",

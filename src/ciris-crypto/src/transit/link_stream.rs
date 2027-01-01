@@ -18,8 +18,8 @@
 //! nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be                                (12 bytes)
 //! aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id ‖ number u64_be                   (27 bytes)
 //!
-//! k_bulk = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id,
-//!                      info = "CIRIS-E1-LINK-BULK-V1")                        (32 bytes)
+//! k_carrier = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id,
+//!                         info = "CIRIS-E1-LINK-CARRIER-V1")                     (32 bytes)
 //! ```
 //!
 //! - **`k_dir(phase)`** is the frame seal's: `k_i2r` or `k_r2i` for the
@@ -40,9 +40,9 @@
 //! - **`0x06`** is the stream lane. It is in the nonce and the AAD as a
 //!   frame's lane is, and is no lane of [`Lane`](super::Lane): a stream has no
 //!   frame counter and no frame window.
-//! - **`k_bulk`** seals nothing here. It is the key a host gives the carrier
-//!   to put under the carrier's own stream packets: see
-//!   [the bulk key](#the-bulk-key).
+//! - **`k_carrier`** seals nothing here. It is the key a host gives the carrier
+//!   to put under every packet the carrier sends on the link: see
+//!   [the carrier key](#the-carrier-key).
 //!
 //! A (key, nonce) pair never repeats: `number` changes the key, a sender
 //! seals under a number once, and within a stream `n` makes each nonce
@@ -84,7 +84,7 @@
 //!
 //! The receiver keeps no record of the numbers it has had. That a number
 //! comes once on a link is the carrier's to keep, and it keeps it under its
-//! own packet seal, which [the bulk key](#the-bulk-key) puts under the
+//! own packet seal, which [the carrier key](#the-carrier-key) puts under the
 //! hybrid exchange. Given the same number and the same sealed meta twice,
 //! [`LinkStreamAcceptor::accept`] opens both.
 //!
@@ -106,45 +106,50 @@
 //! Neither receiving half remembers a refusal. The caller closes the link
 //! where [`LinkStreamError::closes_link`] says so and uses them no more.
 //!
-//! # The bulk key
+//! # The carrier key
 //!
-//! A carrier says things of its own about a stream, outside the stream's
-//! bytes: its number, offsets and lengths, acknowledgements and flow
-//! control, how much goes at which priority, and that a stream was refused
-//! or given up, with the code. This seal cannot cover them: they are the
-//! carrier's packets, not the stream's bytes.
+//! A carrier says things of its own on a link, outside a stream's bytes and
+//! a frame's: a stream's number, offsets and lengths, acknowledgements and
+//! flow control, that a stream was refused or given up, the numbers and
+//! lengths of messages, the proof that a packet arrived, who identifies
+//! itself, addresses for a direct path, and the end of the link. This seal
+//! cannot cover them: they are the carrier's packets, not the stream's bytes.
 //!
-//! [`link_bulk_key`] is the key a host gives a carrier that takes one for
-//! its stream packets (leviculum: `set_bulk_key`). It is 32 bytes from both
-//! direction keys of one key phase, the same at both ends and for both
-//! directions. The carrier mixes it with its own link key and seals its
-//! stream packets under the result with its own cipher, which is not this
-//! module's AES-256-GCM (leviculum: AES-256-CBC with HMAC-SHA256). From then
-//! on what the carrier says about a stream is under the hybrid exchange too:
-//! who holds only the carrier's own key reads none of it and forges none of
-//! it, and a relay sees that a packet is a stream packet and how long it is.
+//! [`link_carrier_key`] is the key a host gives its carrier for every packet
+//! of the link, with the key phase as the key's number (leviculum:
+//! `set_host_key`). It is 32 bytes from both direction keys of one key phase,
+//! the same at both ends and for both directions. The carrier mixes it with
+//! its own link key and seals its packets under the result with its own
+//! cipher, which is not this module's AES-256-GCM (leviculum: AES-256-CBC
+//! with HMAC-SHA256). From then on what the carrier says on the link is under
+//! the hybrid exchange too: who holds only the carrier's own key reads none
+//! of it and forges none of it.
 //!
 //! A caller:
 //!
 //! - gives the carrier the key of phase 0 where it installs the handshake's
 //!   keys, at both ends, and the key of phase 1 where it installs a
 //!   promotion's;
-//! - runs no stream on a link before the first key is set at both ends, and
-//!   uses no carrier for these streams that would run one without it;
-//! - runs no stream across the change at a promotion, where the two ends
-//!   install the new keys one message apart and their bulk keys differ for
-//!   that long, unless its carrier keeps the earlier key for the packets
-//!   still on their way;
-//! - still seals every stream with this module. The bulk key is a second
-//!   layer under the carrier's packets, and no replacement for the seal of
-//!   a stream's meta and records.
+//! - runs no stream on a link before both ends' packets are under the first
+//!   key, and uses no carrier for these streams that would run one without it;
+//! - has nothing to stop at a promotion on this key's account. The two ends
+//!   install the new keys one message apart; the carrier goes over to the
+//!   key of phase 1 when both ends have it, and not back. When a sender
+//!   opens streams around a promotion is the stream seal's own rule;
+//! - still seals every frame and every stream as before. The carrier key is a
+//!   second layer under the carrier's packets, and no replacement for the
+//!   seal of a stream's meta and records.
+//!
+//! It does not cover what goes out before there is a key (the link's own
+//! handshake and the node's, whose first frame shows who is calling), nor the
+//! header, length and time of any packet.
 //!
 //! # What the seal does not cover
 //!
 //! The ten clear bytes of the header, each record's `head`, and whatever the
 //! carrier says about a stream outside its bytes: its number for it,
 //! offsets, acknowledgements, flow control, and its word that a stream was
-//! refused, given up or late. Under the bulk key those are sealed by the
+//! refused, given up or late. Under the carrier key those are sealed by the
 //! carrier, under the hybrid exchange, and are the far end's word. Without
 //! it they are under the carrier's own encryption only, and no stream runs.
 //!
@@ -175,10 +180,10 @@ pub const LINK_STREAM_VERSION: u8 = 0x01;
 pub const LINK_STREAM_LANE: u8 = 0x06;
 /// HKDF info prefix of a stream's key; the stream's number follows it.
 pub const LABEL_LINK_STREAM: &[u8] = b"CIRIS-E1-LINK-STREAM-V1";
-/// HKDF info of a link's bulk key ([`link_bulk_key`]).
-pub const LABEL_LINK_BULK: &[u8] = b"CIRIS-E1-LINK-BULK-V1";
-/// The length of a link's bulk key, in bytes.
-pub const LINK_BULK_KEY_LEN: usize = 32;
+/// HKDF info of a link's carrier key ([`link_carrier_key`]).
+pub const LABEL_LINK_CARRIER: &[u8] = b"CIRIS-E1-LINK-CARRIER-V1";
+/// The length of a link's carrier key, in bytes.
+pub const LINK_CARRIER_KEY_LEN: usize = 32;
 /// The clear header of a sealed meta: version, phase, `u64_be` number.
 pub const LINK_STREAM_HEADER_LEN: usize = 1 + 1 + 8;
 /// What sealing adds to a stream's own meta: the header and a tag.
@@ -324,36 +329,36 @@ pub fn link_stream_key(
     out
 }
 
-/// `k_bulk = HKDF-SHA256(ikm = k_i2r ‖ k_r2i, salt = link_id, info =
-/// "CIRIS-E1-LINK-BULK-V1")`: the key a host gives the carrier of a link's
-/// streams to put under the carrier's own stream packets, for one key phase.
+/// `k_carrier = HKDF-SHA256(ikm = k_i2r ‖ k_r2i, salt = link_id, info =
+/// "CIRIS-E1-LINK-CARRIER-V1")`: the key a host gives a link's
+/// carrier to put under every packet it sends on the link, for one key phase.
 ///
 /// It is the same at both ends and for both directions. The keys of the
 /// handshake give the first; a promotion's keys give the next. It seals
-/// nothing in this module: see [the bulk key](self#the-bulk-key).
+/// nothing in this module: see [the carrier key](self#the-carrier-key).
 #[must_use]
-pub fn link_bulk_key(
+pub fn link_carrier_key(
     k_i2r: &[u8; SESSION_KEY_LEN],
     k_r2i: &[u8; SESSION_KEY_LEN],
     link_id: &[u8; LINK_ID_LEN],
-) -> Zeroizing<[u8; LINK_BULK_KEY_LEN]> {
+) -> Zeroizing<[u8; LINK_CARRIER_KEY_LEN]> {
     let mut ikm = Zeroizing::new([0u8; 2 * SESSION_KEY_LEN]);
     ikm[..SESSION_KEY_LEN].copy_from_slice(k_i2r);
     ikm[SESSION_KEY_LEN..].copy_from_slice(k_r2i);
     let hk = Hkdf::<Sha256>::new(Some(&link_id[..]), &ikm[..]);
-    let mut out = Zeroizing::new([0u8; LINK_BULK_KEY_LEN]);
-    hk.expand(LABEL_LINK_BULK, out.as_mut())
+    let mut out = Zeroizing::new([0u8; LINK_CARRIER_KEY_LEN]);
+    hk.expand(LABEL_LINK_CARRIER, out.as_mut())
         .expect("32 bytes is within HKDF-SHA256's output bound");
     out
 }
 
-/// [`link_bulk_key`] from a handshake's or a promotion's [`SessionKeys`].
+/// [`link_carrier_key`] from a handshake's or a promotion's [`SessionKeys`].
 #[must_use]
-pub fn link_bulk_key_from_session_keys(
+pub fn link_carrier_key_from_session_keys(
     keys: &SessionKeys,
     link_id: &[u8; LINK_ID_LEN],
-) -> Zeroizing<[u8; LINK_BULK_KEY_LEN]> {
-    link_bulk_key(keys.k_i2r(), keys.k_r2i(), link_id)
+) -> Zeroizing<[u8; LINK_CARRIER_KEY_LEN]> {
+    link_carrier_key(keys.k_i2r(), keys.k_r2i(), link_id)
 }
 
 /// `nonce = 0x06 ‖ 0x0000 ‖ last ‖ n u64_be`.
@@ -1721,17 +1726,17 @@ mod tests {
     }
 
     #[test]
-    fn the_bulk_key_is_one_per_link_and_phase_and_no_other_key() {
-        let k = link_bulk_key(&K_I2R, &K_R2I, &LINK);
-        assert_eq!(k.len(), LINK_BULK_KEY_LEN);
-        assert_eq!(&k[..], &link_bulk_key(&K_I2R, &K_R2I, &LINK)[..]);
+    fn the_carrier_key_is_one_per_link_and_phase_and_no_other_key() {
+        let k = link_carrier_key(&K_I2R, &K_R2I, &LINK);
+        assert_eq!(k.len(), LINK_CARRIER_KEY_LEN);
+        assert_eq!(&k[..], &link_carrier_key(&K_I2R, &K_R2I, &LINK)[..]);
         // Both direction keys, in their order, and the link.
-        assert_ne!(&k[..], &link_bulk_key(&K_R2I, &K_I2R, &LINK)[..]);
-        assert_ne!(&k[..], &link_bulk_key(&K_I2R, &K_I2R, &LINK)[..]);
-        assert_ne!(&k[..], &link_bulk_key(&K_R2I, &K_R2I, &LINK)[..]);
-        assert_ne!(&k[..], &link_bulk_key(&K_I2R, &K_R2I, &[8; 16])[..]);
+        assert_ne!(&k[..], &link_carrier_key(&K_R2I, &K_I2R, &LINK)[..]);
+        assert_ne!(&k[..], &link_carrier_key(&K_I2R, &K_I2R, &LINK)[..]);
+        assert_ne!(&k[..], &link_carrier_key(&K_R2I, &K_R2I, &LINK)[..]);
+        assert_ne!(&k[..], &link_carrier_key(&K_I2R, &K_R2I, &[8; 16])[..]);
         // The next phase's keys give another.
-        assert_ne!(&k[..], &link_bulk_key(&K_I2R_1, &K_R2I_1, &LINK)[..]);
+        assert_ne!(&k[..], &link_carrier_key(&K_I2R_1, &K_R2I_1, &LINK)[..]);
         // It is no direction key, no frame-seal key and no stream's key.
         for k_dir in [&K_I2R, &K_R2I] {
             assert_ne!(&k[..], &k_dir[..]);
@@ -1740,7 +1745,7 @@ mod tests {
                 assert_ne!(&k[..], &link_stream_key(k_dir, &LINK, n)[..]);
             }
         }
-        assert_eq!(LABEL_LINK_BULK, b"CIRIS-E1-LINK-BULK-V1");
+        assert_eq!(LABEL_LINK_CARRIER, b"CIRIS-E1-LINK-CARRIER-V1");
 
         // HKDF-SHA256 written out: extract with the link id as salt over
         // k_i2r ‖ k_r2i, then one block of expand under the label.
@@ -1753,7 +1758,7 @@ mod tests {
             m.finalize().into_bytes()
         };
         let prk = mac(&LINK, &[&K_I2R, &K_R2I]);
-        let okm = mac(&prk, &[LABEL_LINK_BULK, &[1]]);
+        let okm = mac(&prk, &[LABEL_LINK_CARRIER, &[1]]);
         assert_eq!(&k[..], &okm[..]);
     }
 }

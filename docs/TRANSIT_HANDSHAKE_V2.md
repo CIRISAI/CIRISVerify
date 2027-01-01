@@ -249,7 +249,7 @@ CTKC'  = "CTKC" ‖ MAC(k_conf', "initiator" ‖ h3')
 
 ## The link-stream seal
 
-A link's frames are sealed one at a time and opened through a window of 128 frames on each lane. A **stream** is a reliable, ordered run of bytes that travels on the link beside the lanes: a file, a long message, one picture of a call. Many run at once and they overtake one another, so one counter and one window for all of them do not fit: a stream that waited behind 128 others would be refused. Without a seal of its own a stream would have only the carrier's classical encryption, which E1 rule 3 does not accept. So each stream has a key of its own, derived from the same direction keys, and counts its own records. And the carrier's own packets for streams go under a second key from the same exchange, the bulk key.
+A link's frames are sealed one at a time and opened through a window of 128 frames on each lane. A **stream** is a reliable, ordered run of bytes that travels on the link beside the lanes: a file, a long message, one picture of a call. Many run at once and they overtake one another, so one counter and one window for all of them do not fit: a stream that waited behind 128 others would be refused. Without a seal of its own a stream would have only the carrier's classical encryption, which E1 rule 3 does not accept. So each stream has a key of its own, derived from the same direction keys, and counts its own records. And every packet the carrier sends on the link goes under a second key from the same exchange, the carrier key.
 
 ```
 k_s    = HKDF-SHA256(ikm = k_dir(phase), salt = link_id[16],
@@ -260,8 +260,8 @@ head   = last << 31 | len              len = the unit's length + 16
 nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be               (12 bytes)
 aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
 
-k_bulk = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
-                     info = "CIRIS-E1-LINK-BULK-V1")               (32 bytes)
+k_carrier = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
+                        info = "CIRIS-E1-LINK-CARRIER-V1")            (32 bytes)
 ```
 
 - **`k_dir(phase)`** is the frame seal's: `k_i2r` or `k_r2i` for the stream's direction, of the key phase the stream is opened in. A stream keeps that key to its end, whatever the link's phase becomes.
@@ -271,14 +271,14 @@ k_bulk = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
 - **`n` is not on the wire.** Records are opened in the order they arrive, the first as 1. The carrier delivers a stream's bytes in order or not at all.
 - **`0x06`** is the stream lane. It stands in the nonce and the AAD where a frame's lane does, and is no lane of the per-frame seal: a stream has no frame counter and no frame window.
 - **A (key, nonce) pair never repeats:** `number` changes the key, a sender seals under a number once (below), and within a stream `n` makes each nonce unique. The label keeps `k_s` apart from the per-frame key of the same direction key.
-- **`k_bulk`** seals nothing of a stream's bytes. It is the key the carrier puts under its own stream packets: see [the bulk key](#the-bulk-key) below.
+- **`k_carrier`** seals nothing of a stream's bytes. It is the key the carrier puts under every packet it sends on the link: see [the carrier key](#the-carrier-key) below.
 - **Cost:** 26 bytes for each stream and 20 for each record.
 
 **The carrier.** These streams run on a carrier that:
 
 - numbers each stream of a link, the same at both ends, and uses a number once for as long as the link is there, whichever end opens the stream;
 - numbers the streams one end opens in rising order, and tells the sender a stream's number before the stream's meta is sealed;
-- takes a key from the host for its stream packets, runs no stream on the link before it has one, and refuses a stream packet that does not open under it.
+- takes a key from the host for its packets on the link, runs no stream there before both ends' packets are under it, and from then on refuses a packet of the link that does not open under it.
 
 A carrier that cannot do these does not carry these streams.
 
@@ -287,7 +287,7 @@ A carrier that cannot do these does not carry these streams.
 - A node says that it reads streams only on a link it holds attributed (see [Confirmation and authentication](#confirmation-and-authentication)). What it said holds for the links between the two nodes for as long as a link it was said on is open; how it is said is the protocol's above this one.
 - A node opens a stream only on a link it holds attributed itself, and only to a node that has said so. A node that has said nothing accepts every stream and reads none where its carrier is older than this seal, and the carrier reports no error.
 - A receiver refuses, unread, a stream on a link it does not hold attributed. The link stays open, as it does for a frame of a plane the link may not carry yet. This is what a stream meets that was opened on a second link to a node before that node held it attributed.
-- No stream runs on a link before both ends have given the carrier the link's bulk key.
+- No stream runs on a link before both ends' packets are under the link's carrier key.
 - A sender opens no stream while a promotion is under way at it: at the responder from sending `msg3` until `CTKC'` verifies, at the initiator from reading `msg3` until it has sent `CTKC'`. After that it opens its streams in phase 1. A stream opened before stays in phase 0 to its end.
 
 **The sender** seals a stream's meta once the carrier has opened the stream and said its number.
@@ -303,35 +303,36 @@ A carrier that cannot do these does not carry these streams.
 - **A header whose `number` is not the carrier's number for the stream** closes the link (`link_stream_number_mismatch`). It is read before the phase and before any key is used. So a sealed stream opens only as the carrier's stream it was sealed for.
 - A phase of 2 or more, a phase-1 stream on a link not promoted, or a meta of a held phase that does not open **closes the link**.
 - **A phase-0 stream after phase 0 is retired** is dropped unopened and counted (`stream_stale_phase`); the link stays open. Phase 0 is retired for streams one handshake budget after the promotion, and by nothing else: streams overtake one another, so a phase-1 stream says nothing about the phase-0 streams still on their way. This differs from a lane, where a phase-1 frame retires phase 0.
-- **The receiver keeps no record of the numbers it has had.** That a number comes once on a link is the carrier's to keep, under its own packet seal, which the bulk key puts under the hybrid exchange. Given the same number and the same sealed meta twice, a receiver opens both.
+- **The receiver keeps no record of the numbers it has had.** That a number comes once on a link is the carrier's to keep, under its own packet seal, which the carrier key puts under the hybrid exchange. Given the same number and the same sealed meta twice, a receiver opens both.
 - A window of numbers at the receiver would not do. Streams do not arrive in the order they were opened: a stream of low priority waits while later ones pass, and a window of 16,384 numbers drops a stream that as many others have passed, though nothing is wrong with it. The carrier says each number once on a link, so the receiver needs no window.
 - **A record** that does not open, a `len` under 16 or over 16,400, a record after 2^32 of them, or any byte after the last record **closes the link**.
 - **A stream that ends before its last record** is cut short, wherever it ends: after its meta, between two records or inside one. It never counts as whole, a part of a record is never opened, and the link stays open. The units that opened before are authentic and in the sender's order, and no more is known of them. So a reader uses none of them, unless what the stream carries is checked without its end: a part of a file under a digest of the whole, or a run of messages that each carry their own length and are each checked by themselves.
 - **After the last record** a receiver reads on to the carrier's end, to see that no byte follows. It need not wait for that end longer than a bound it sets (some seconds); it then tells the carrier it reads no more, and what arrives later is not read.
 
-### The bulk key
+### The carrier key
 
-A carrier says things of its own about a stream, outside the stream's bytes: its number, offsets and lengths, acknowledgements and flow control, how much goes at which priority, and that a stream was refused or given up, with a code. The stream seal cannot cover them: they are the carrier's packets, not the stream's bytes. Under the carrier's own encryption alone they would rest on a classical exchange.
+A carrier says things of its own on a link, outside the bytes of a frame or a stream: a stream's number, offsets and lengths, acknowledgements and flow control, how much goes at which priority, that a stream was refused or given up, with a code; the numbers and lengths of messages; the proof that a packet arrived; who identifies itself; addresses for a direct path; and the end of the link. Edge's seals cannot cover them: they are the carrier's packets. Under the carrier's own encryption alone they would rest on a classical exchange.
 
-- **`k_bulk`** is 32 bytes from both direction keys of one key phase and the link id. It is the same at both ends and for both directions. The handshake's keys give the first; a promotion's keys give the next.
-- **A node gives it to the carrier** as the host's key for the link's stream packets (in leviculum, `set_bulk_key`): the key of phase 0 where it installs the handshake's keys, at both ends, and the key of phase 1 where it installs a promotion's.
-- **The carrier seals its stream packets under it with its own cipher,** mixed with the carrier's own link key. That cipher is not this section's AES-256-GCM (leviculum: AES-256-CBC with HMAC-SHA256 under 64 bytes from HKDF-SHA256 over the host's key and the link's key).
-- **From then on what the carrier says about a stream is under the hybrid exchange too.** Whoever holds only the carrier's own key reads none of it and forges none of it. A relay sees that a packet is a stream packet and how long it is.
-- **It replaces nothing.** Every stream is still sealed as above: the bulk key is a second layer, under the carrier's packets.
-- **At a promotion** the two ends install the new keys one message apart, and for that long their bulk keys differ. A node runs no stream across the change, unless its carrier keeps the earlier key for the packets still on their way.
+- **`k_carrier`** is 32 bytes from both direction keys of one key phase and the link id. It is the same at both ends and for both directions. The handshake's keys give the first; a promotion's keys give the next.
+- **A node gives it to its carrier for every packet of the link,** with the key phase as its number (in leviculum, `set_host_key`): the key of phase 0 where it installs the handshake's keys, at both ends, and the key of phase 1 where it installs a promotion's.
+- **The carrier seals its packets under it with its own cipher,** mixed with the carrier's own link key. That cipher is not this section's AES-256-GCM (leviculum: AES-256-CBC with HMAC-SHA256 under 64 bytes from HKDF-SHA256 over the host's key and the link's key).
+- **From then on what the carrier says on the link is under the hybrid exchange too.** Whoever holds only the carrier's own key reads none of it and forges none of it.
+- **It replaces nothing.** Every frame and every stream is still sealed as above: the carrier key is a second layer, under the carrier's packets.
+- **At a promotion** the two ends install the new keys one message apart. The carrier goes over to the key of phase 1 when both ends have it, and not back. So nothing has to stop on this key's account. When a sender opens streams around a promotion is the stream seal's own rule, above.
+- **It does not cover** what goes out before there is a key, nor the header, length and time of any packet. Before the key come the link's own handshake and the node's, whose first frame shows who is calling.
 
 **What the seal does not cover, and what follows from it.**
 
-- **Not sealed by the stream seal:** the ten clear bytes of the header, each record's `head`, and what the carrier itself says about a stream outside its bytes: its number for it, offsets, order of sending, acknowledgements, flow control, and its word that a stream was refused, given up or late. Under the bulk key the carrier seals those, and they are the far end's word. An observer of the carrier's traffic learns sizes and times as it does for frames.
-- **A node puts nothing a relay must not learn where a relay can read it.** Under the bulk key a relay reads no field of the carrier's stream packets, a stream's priority among them. What a stream is goes in `m`.
+- **Not sealed by the stream seal:** the ten clear bytes of the header, each record's `head`, and what the carrier itself says about a stream outside its bytes: its number for it, offsets, order of sending, acknowledgements, flow control, and its word that a stream was refused, given up or late. Under the carrier key the carrier seals those, and they are the far end's word. An observer of the carrier's traffic learns sizes and times as it does for frames.
+- **A node puts nothing a relay must not learn where a relay can read it.** Under the carrier key a relay reads nothing inside the carrier's packets, a stream's priority among them; it still sees each packet's header, length and time. What a stream is goes in `m`.
 - **A receiver reads what a stream is from `m` alone.** The carrier's number says which stream it is, not what it carries. An answer names in its `m` what it answers.
 - **What a stream carries is safe to receive twice, or says in `m` which it is.** A sender that gives a stream up as late and opens it again may have delivered it already, and the receiver then holds both: each is a stream of its own number.
 
-**In the module** (`ciris_crypto::transit::link_stream`): `LinkStreamSender` holds one end's sending key of the newest phase and the numbers it has sealed under (`LinkStreamWindow`), so a node cannot seal two streams under one number or seal in the far end's direction; `LinkStreamSealer` seals one stream's records; `LinkStreamAcceptor` is given the carrier's number with each sealed meta and reads it, with the phases; `LinkStreamOpener` opens one stream's records and takes its end; `link_bulk_key` gives `k_bulk`. `LinkStreamError::closes_link` says which refusals close the link. Neither receiving half remembers a refusal: the caller closes the link and uses them no more.
+**In the module** (`ciris_crypto::transit::link_stream`): `LinkStreamSender` holds one end's sending key of the newest phase and the numbers it has sealed under (`LinkStreamWindow`), so a node cannot seal two streams under one number or seal in the far end's direction; `LinkStreamSealer` seals one stream's records; `LinkStreamAcceptor` is given the carrier's number with each sealed meta and reads it, with the phases; `LinkStreamOpener` opens one stream's records and takes its end; `link_carrier_key` gives `k_carrier`. `LinkStreamError::closes_link` says which refusals close the link. Neither receiving half remembers a refusal: the caller closes the link and uses them no more.
 
-**Known answers** are in `src/ciris-crypto/tests/vectors/transit/transit_link_stream_v2.json`, generated by `gen_link_stream.py` from this section: pyca AES-GCM, its own HKDF, and a sender that keeps every number it has sealed under in a plain set. The keys are those of the seal-frame vectors. (The file is v2: v1 was a draft's and was never released. The bytes sealed for a stream are the same in both.) `tests/transit_link_stream_vectors.rs` derives the two bulk keys, seals the file's six whole streams byte for byte, replays its 8 senders (the direction, the phase, the numbers refused) and its 55 receiver sequences: outcomes, refusal names and the counter. They cover:
+**Known answers** are in `src/ciris-crypto/tests/vectors/transit/transit_link_stream_v2.json`, generated by `gen_link_stream.py` from this section: pyca AES-GCM, its own HKDF, and a sender that keeps every number it has sealed under in a plain set. The keys are those of the seal-frame vectors. (The file is v2: v1 was a draft's and was never released. The bytes sealed for a stream are the same in both.) `tests/transit_link_stream_vectors.rs` derives the two carrier keys, seals the file's six whole streams byte for byte, replays its 8 senders (the direction, the phase, the numbers refused) and its 55 receiver sequences: outcomes, refusal names and the counter. They cover:
 
-- the bulk key of phase 0 and of phase 1, and that the direction keys in the other order and another link id each give another key;
+- the carrier key of phase 0 and of phase 1, and that the direction keys in the other order and another link id each give another key;
 - whole streams in each direction and each phase: empty, one record, a full unit, an empty last record, a meta of 4,096 bytes, the numbers 0, 2^40 and 2^64 − 1;
 - each end's sender under numbers as a carrier gives them: rising and not every one, two opens that reach the seal out of order, an over-long meta that spends none, a number sealed under refused, a promotion after which a number of phase 0 stays refused, a second promotion refused;
 - the sender's window: a number sealed under once; 16,383 behind sealed; 16,384 behind refused; the highest moving on by one past a full window, by a few past it, by exactly the window and by several windows, each ending in a number that must still be sealed; the last number, 2^64 − 1, reached from just below; the window kept across the promotion;
@@ -344,7 +345,7 @@ A carrier says things of its own about a stream, outside the stream's bytes: its
 - a record with its ciphertext or tag changed, its last mark set or removed on the way, out of order, repeated, or of another stream; a record after the last; three bytes after the last; lengths of 0, 15, 16,401 and 2^31 − 1; sealed bytes shorter than `head` says: each closes;
 - a stream cut short after two records, after its meta alone, and inside a record: dropped, the link stays open.
 
-The bound of 2^32 records has no known answer: the module's own tests reach it by setting the count. The carrier's own cipher under the bulk key has none here either: it is the carrier's.
+The bound of 2^32 records has no known answer: the module's own tests reach it by setting the count. The carrier's own cipher under the carrier key has none here either: it is the carrier's.
 
 ## Downgrade
 
