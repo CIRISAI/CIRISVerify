@@ -1069,26 +1069,7 @@ impl SecureEnclaveWrappedEd25519Signer {
             }
         }
 
-        // Read encrypted file
-        let path = self.encrypted_key_path();
-        let encrypted = std::fs::read(&path).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to read encrypted key file: {e}"),
-        })?;
-
-        // Decrypt with SE
-        let plaintext = self.decrypt_with_se(&encrypted)?;
-
-        if plaintext.len() != 32 {
-            return Err(KeyringError::InvalidKey {
-                reason: format!(
-                    "Decrypted key has invalid length: {} (expected 32)",
-                    plaintext.len()
-                ),
-            });
-        }
-
-        let mut seed = [0u8; 32];
-        seed.copy_from_slice(&plaintext);
+        let seed = self.open_key_file()?;
         let signing_key = ed25519_dalek::SigningKey::from_bytes(&seed);
 
         // Update cache
@@ -1097,6 +1078,23 @@ impl SecureEnclaveWrappedEd25519Signer {
         }
 
         Ok(signing_key)
+    }
+
+    /// Decrypt the key file as it is now. An error changes nothing.
+    fn open_key_file(&self) -> Result<crate::agent_key::Seed, KeyringError> {
+        let encrypted =
+            std::fs::read(self.encrypted_key_path()).map_err(|e| KeyringError::StorageFailed {
+                reason: format!("Failed to read encrypted key file: {e}"),
+            })?;
+        let plaintext = zeroize::Zeroizing::new(self.decrypt_with_se(&encrypted)?);
+        <[u8; 32]>::try_from(plaintext.as_slice())
+            .map(crate::agent_key::Seed::new)
+            .map_err(|_| KeyringError::InvalidKey {
+                reason: format!(
+                    "Decrypted key has invalid length: {} (expected 32)",
+                    plaintext.len()
+                ),
+            })
     }
 
     /// Import an Ed25519 key, encrypting it with the SE wrapper key.
@@ -1197,6 +1195,44 @@ impl SecureEnclaveWrappedEd25519Signer {
 
         tracing::info!(alias = %self.alias, "SE-wrapped Ed25519 key deleted");
         Ok(())
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+impl crate::agent_key::SealedKeyHome for SecureEnclaveWrappedEd25519Signer {
+    /// On iOS the wrapper key is made in the enclave or not at all. On macOS
+    /// it may be a key of the keychain, and the keychain says which.
+    fn custody(&self) -> crate::KeyCustody {
+        if cfg!(target_os = "ios")
+            || crate::storage::ios::in_secure_enclave(
+                self.build_wrapper_key_query(),
+                &self.wrapper_key_tag,
+            )
+        {
+            crate::KeyCustody::SecureEnclave
+        } else {
+            crate::KeyCustody::Keychain
+        }
+    }
+
+    fn holds_key(&self) -> bool {
+        self.key_exists()
+    }
+
+    fn files(&self) -> Vec<std::path::PathBuf> {
+        vec![self.encrypted_key_path()]
+    }
+
+    fn open(&self) -> Result<crate::agent_key::Seed, KeyringError> {
+        self.open_key_file()
+    }
+
+    fn seal(&self, seed: &crate::agent_key::Seed) -> Result<(), KeyringError> {
+        self.import_key(&seed[..])
+    }
+
+    fn remove(&self) -> Result<(), KeyringError> {
+        self.delete_key()
     }
 }
 

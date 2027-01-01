@@ -91,7 +91,7 @@ impl PluginTpmSecureBlobStorage {
             reason: format!("create storage dir: {e}"),
         })?;
 
-        let seal_path = storage_dir.join(format!("{alias}.tpmplugin_seal"));
+        let seal_path = super::tpm_seal_file(&storage_dir, &alias);
         let superseded: Vec<super::SupersededLegacyKey> = Vec::new();
         // The master the seal file holds.
         let open_sealed = || -> Result<[u8; MASTER_SECRET_SIZE], KeyringError> {
@@ -158,18 +158,7 @@ impl PluginTpmSecureBlobStorage {
     }
 
     fn blob_path(&self, key_id: &str) -> PathBuf {
-        let safe_id: String = key_id
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        self.storage_dir
-            .join(format!("{}.{}.tpmp_blob", self.alias, safe_id))
+        super::tpm_blob_file(&self.storage_dir, &self.alias, key_id)
     }
 
     fn derive_aes_key(&self, key_id: &str) -> [u8; 32] {
@@ -304,9 +293,7 @@ impl SecureBlobStorage for PluginTpmSecureBlobStorage {
     /// flushed first: a durable blob is unreadable without it.
     fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
         use crate::storage::{durable, durable_write_failed};
-        let seal_path = self
-            .storage_dir
-            .join(format!("{}.tpmplugin_seal", self.alias));
+        let seal_path = super::tpm_seal_file(&self.storage_dir, &self.alias);
         durable::flush_existing(&seal_path)
             .map_err(|e| durable_write_failed("the seal file", &e))?;
         let key = self.derive_aes_key(key_id);

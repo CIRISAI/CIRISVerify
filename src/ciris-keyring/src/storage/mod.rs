@@ -818,6 +818,36 @@ fn alias_files(alias: &str, storage_dir: &std::path::Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The file the TPM tier keeps the sealed master of `alias` in.
+#[cfg(feature = "fs")]
+#[cfg_attr(
+    any(target_os = "android", target_os = "ios", target_os = "macos"),
+    allow(dead_code)
+)]
+pub(crate) fn tpm_seal_file(storage_dir: &std::path::Path, alias: &str) -> PathBuf {
+    storage_dir.join(format!("{alias}.tpmplugin_seal"))
+}
+
+/// The file the TPM tier keeps the blob `key_id` of `alias` in.
+#[cfg(feature = "fs")]
+#[cfg_attr(
+    any(target_os = "android", target_os = "ios", target_os = "macos"),
+    allow(dead_code)
+)]
+pub(crate) fn tpm_blob_file(storage_dir: &std::path::Path, alias: &str, key_id: &str) -> PathBuf {
+    let safe_id: String = key_id
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    storage_dir.join(format!("{alias}.{safe_id}.tpmp_blob"))
+}
+
 /// Which tier holds this alias's keys, by the artifacts present.
 ///
 /// - plugin blobs (`{alias}.*.tpmp_blob`) → the plugin tier;

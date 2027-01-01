@@ -499,6 +499,29 @@ class HostBuild(BaseModel):
     row_id: Optional[str] = Field(default=None, description="The manifest's row id")
 
 
+class AgentKeyStatus(BaseModel):
+    """Where the agent's Ed25519 key is kept (27.5.0+).
+
+    `custody` is one of "tpm", "android_keystore", "secure_enclave",
+    "keychain", "plain_file", "memory" and "none"; a later library may add one.
+    For a key that does not open (`present` and not `usable`) it names where
+    the key is sealed, and `reason` says what went wrong.
+
+    `plain_key_file` is the home's unencrypted key file where there is one. It
+    stays after the key is sealed until
+    `CIRISVerify.remove_plain_key_file_sync` is called.
+    """
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    present: bool
+    usable: bool
+    custody: str
+    hardware_backed: bool
+    plain_key_file: Optional[str] = None
+    plain_key_file_matches: Optional[bool] = None
+    reason: Optional[str] = None
+
+
 class SelfVerificationResult(BaseModel):
     """Level 1 self-verification, the `self_verification` member of
     `run_attestation`'s result (`SelfVerificationResult` in Rust).
@@ -522,7 +545,17 @@ class SelfVerificationResult(BaseModel):
     expected_hash: Optional[str] = None
     functions_checked: int = 0
     functions_passed: int = 0
-    registry_reachable: bool = False
+    registry_reachable: bool = Field(
+        default=False,
+        description="A registry manifest was read; False says nothing of the network",
+    )
+    registry_manifests: Optional[str] = Field(
+        default=None,
+        description=(
+            'What the registry hosts said in this run (27.5.0+): "found", '
+            '"not_published" or "no_answer". None where they were not asked'
+        ),
+    )
     error: Optional[str] = None
     module_path: Optional[str] = Field(
         default=None, description="File verify's code runs from (found by address)"

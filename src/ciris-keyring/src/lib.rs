@@ -85,6 +85,8 @@ mod types;
 /// + an honestly-stubbed PC/SC token-signer entry point.
 pub mod hw_token;
 
+#[cfg(feature = "fs")]
+mod agent_key;
 #[cfg(feature = "software")]
 mod software;
 
@@ -295,10 +297,13 @@ pub use sealed_ed25519::{get_platform_ed25519_signer, SealedEd25519Signer};
 #[cfg(feature = "keyring-storage")]
 pub use keyring_storage::{create_keyring_signer, KeyringStorageSigner};
 
+#[cfg(feature = "fs")]
+pub use software::MutableSoftwareSigner;
 #[cfg(feature = "software")]
 pub use software::{Ed25519SoftwareSigner, SoftwareSigner};
+
 #[cfg(feature = "fs")]
-pub use software::{MutableEd25519Signer, MutableSoftwareSigner};
+pub use agent_key::{AgentKeyStatus, KeyCustody, MutableEd25519Signer};
 
 #[cfg(feature = "pqc-ml-dsa")]
 pub use pqc::{get_platform_pqc_signer, MlDsa65SoftwareSigner, PqcAlgorithm, PqcSigner};

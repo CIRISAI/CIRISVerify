@@ -94,7 +94,8 @@ When verify is folded into a host binary (`embedded_in_host` is true) and the re
 | `binary_hash` | The hash measured from the module's file |
 | `expected_hash` | The hash the manifest gives, where it gives one |
 | `functions_checked`, `functions_passed` | Counts only. Which function differs is not told |
-| `registry_reachable` | A registry manifest was read (false on the host-build path) |
+| `registry_reachable` | A registry manifest was read, also one kept from an earlier run (false on the host-build path). `false` says nothing of the network |
+| `registry_manifests` | What the registry hosts said in this run (27.5.0): `found`; `not_published`, a host answered and a manifest of this version is not there; `no_answer`, no host could be asked. Absent on the host-build path |
 | `error` | Why it is not a pass; `None` when it is |
 | `module_path` | The file found by address, or `None` |
 | `embedded_in_host` | `module_path` is not one of verify's own artifacts. A measurement, not a pass |

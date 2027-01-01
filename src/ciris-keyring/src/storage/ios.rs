@@ -292,54 +292,7 @@ impl SecureEnclaveSecureBlobStorage {
     /// enclave": the claim is made only where the keychain states it.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn wrapper_in_secure_enclave(&self) -> bool {
-        use core_foundation_sys::base::{CFEqual, CFGetTypeID, CFRelease, CFTypeRef};
-        use core_foundation_sys::dictionary::{
-            CFDictionaryGetTypeID, CFDictionaryGetValueIfPresent,
-        };
-        use security_framework_sys::item::*;
-        use security_framework_sys::keychain_item::SecItemCopyMatching;
-
-        // SAFETY: the query outlives the call. `result` is owned here and
-        // released once, after the value read from it (not retained) is last
-        // used. The constants are CFStrings the Security framework exports.
-        unsafe {
-            let mut query = self.build_wrapper_key_query();
-            query.set(
-                CFString::wrap_under_get_rule(kSecReturnAttributes).as_CFTypeRef(),
-                CFBoolean::true_value().as_CFTypeRef(),
-            );
-            query.set(
-                CFString::wrap_under_get_rule(kSecMatchLimit).as_CFTypeRef(),
-                CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
-            );
-
-            let _asking = keychain::asking(&self.wrapper_key_tag);
-            let mut result: CFTypeRef = std::ptr::null();
-            let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
-            if status != 0 || result.is_null() {
-                debug!(
-                    tag = %self.wrapper_key_tag,
-                    status,
-                    "wrapper key attributes not returned; reported as not in the Secure Enclave"
-                );
-                if !result.is_null() {
-                    CFRelease(result);
-                }
-                return false;
-            }
-
-            let mut token: *const std::ffi::c_void = std::ptr::null();
-            let in_enclave = CFGetTypeID(result) == CFDictionaryGetTypeID()
-                && CFDictionaryGetValueIfPresent(result.cast(), kSecAttrTokenID.cast(), &mut token)
-                    != 0
-                && !token.is_null()
-                && CFEqual(
-                    token as CFTypeRef,
-                    kSecAttrTokenIDSecureEnclave as CFTypeRef,
-                ) != 0;
-            CFRelease(result);
-            in_enclave
-        }
+        in_secure_enclave(self.build_wrapper_key_query(), &self.wrapper_key_tag)
     }
 
     /// Generate a new P-256 key for ECIES wrapping.
@@ -823,6 +776,61 @@ impl SecureBlobStorage for SecureEnclaveSecureBlobStorage {
              - Stored keys: {:?}",
             self.alias, self.storage_dir, self.wrapper_key_tag, self.is_secure_enclave, keys
         )
+    }
+}
+
+/// Whether the keychain states that the key `query` finds, named `tag`, is in
+/// the Secure Enclave. Anything else reads as "not in the enclave", and the key
+/// itself is not asked.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub(crate) fn in_secure_enclave(
+    mut query: core_foundation::dictionary::CFMutableDictionary,
+    tag: &str,
+) -> bool {
+    use core_foundation_sys::base::{CFEqual, CFGetTypeID, CFRelease, CFTypeRef};
+    use core_foundation_sys::dictionary::{CFDictionaryGetTypeID, CFDictionaryGetValueIfPresent};
+    use security_framework_sys::item::*;
+    use security_framework_sys::keychain_item::SecItemCopyMatching;
+
+    // SAFETY: the query outlives the call. `result` is owned here and
+    // released once, after the value read from it (not retained) is last
+    // used. The constants are CFStrings the Security framework exports.
+    unsafe {
+        query.set(
+            CFString::wrap_under_get_rule(kSecReturnAttributes).as_CFTypeRef(),
+            CFBoolean::true_value().as_CFTypeRef(),
+        );
+        query.set(
+            CFString::wrap_under_get_rule(kSecMatchLimit).as_CFTypeRef(),
+            CFString::wrap_under_get_rule(kSecMatchLimitOne).as_CFTypeRef(),
+        );
+
+        let _asking = keychain::asking(tag);
+        let mut result: CFTypeRef = std::ptr::null();
+        let status = SecItemCopyMatching(query.as_concrete_TypeRef(), &mut result);
+        if status != 0 || result.is_null() {
+            debug!(
+                tag = %tag,
+                status,
+                "wrapper key attributes not returned; reported as not in the Secure Enclave"
+            );
+            if !result.is_null() {
+                CFRelease(result);
+            }
+            return false;
+        }
+
+        let mut token: *const std::ffi::c_void = std::ptr::null();
+        let in_enclave = CFGetTypeID(result) == CFDictionaryGetTypeID()
+            && CFDictionaryGetValueIfPresent(result.cast(), kSecAttrTokenID.cast(), &mut token)
+                != 0
+            && !token.is_null()
+            && CFEqual(
+                token as CFTypeRef,
+                kSecAttrTokenIDSecureEnclave as CFTypeRef,
+            ) != 0;
+        CFRelease(result);
+        in_enclave
     }
 }
 

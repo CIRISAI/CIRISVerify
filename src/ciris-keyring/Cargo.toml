@@ -27,7 +27,7 @@ software = []
 # traits, the in-memory software signers from caller-supplied seeds, the custody
 # types and the `hw_token` taxonomy, building for `wasm32-unknown-unknown` with
 # no wasm-bindgen. Every feature that needs files implies `fs`.
-fs = ["software", "dep:dirs"]
+fs = ["software", "dep:dirs", "dep:zeroize"]
 android = ["jni", "fs"]
 ios = ["fs"]
 # Runtime-loaded TPM backend (CIRISVerify#130/#141): dlopen `libciris_tpm_plugin.so`
@@ -92,7 +92,7 @@ dirs = { version = "6", optional = true }
 aes-gcm = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
-# Wipes a slot's stored state once loaded (`link` only).
+# Wipes a seed or a slot's stored state once used (`fs`, `link`).
 zeroize = { workspace = true, optional = true }
 
 # Hex encoding for fingerprints
@@ -128,6 +128,10 @@ getrandom = { version = "0.2", default-features = false, features = ["custom"] }
 jni = { version = "0.21", optional = true }
 # Tokio for blocking on async hardware operations in sync context
 tokio = { version = "1.41", features = ["rt"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# geteuid, to leave another user's key file unsealed.
+libc = "0.2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # fcntl(F_FULLFSYNC) for the durable store (FSD-009 §5.2).
