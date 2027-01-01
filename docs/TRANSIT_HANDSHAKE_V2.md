@@ -278,7 +278,7 @@ k_carrier = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
 
 - numbers each stream of a link, the same at both ends, and uses a number once for as long as the link is there, whichever end opens the stream;
 - numbers the streams one end opens in rising order, and tells the sender a stream's number before the stream's meta is sealed;
-- takes a key from the host for its packets on the link, runs no stream there before both ends' packets are under it, and from then on refuses a packet of the link that does not open under it.
+- takes a key from the host for its packets on the link. Its stream packets are under that key from the first one, and never under the carrier's own alone; its other packets go over once both ends have the key. A packet that should be under the key and does not open under it is refused.
 
 A carrier that cannot do these does not carry these streams.
 
@@ -287,7 +287,7 @@ A carrier that cannot do these does not carry these streams.
 - A node says that it reads streams only on a link it holds attributed (see [Confirmation and authentication](#confirmation-and-authentication)). What it said holds for the links between the two nodes for as long as a link it was said on is open; how it is said is the protocol's above this one.
 - A node opens a stream only on a link it holds attributed itself, and only to a node that has said so. A node that has said nothing accepts every stream and reads none where its carrier is older than this seal, and the carrier reports no error.
 - A receiver refuses, unread, a stream on a link it does not hold attributed. The link stays open, as it does for a frame of a plane the link may not carry yet. This is what a stream meets that was opened on a second link to a node before that node held it attributed.
-- No stream runs on a link before both ends' packets are under the link's carrier key.
+- No stream is opened on a link before both ends have the link's carrier key. On a link whose far end never answers the key the link stays up for frames, which have their own seal, and carries no stream.
 - A sender opens no stream while a promotion is under way at it: at the responder from sending `msg3` until `CTKC'` verifies, at the initiator from reading `msg3` until it has sent `CTKC'`. After that it opens its streams in phase 1. A stream opened before stays in phase 0 to its end.
 
 **The sender** seals a stream's meta once the carrier has opened the stream and said its number.
@@ -316,7 +316,7 @@ A carrier says things of its own on a link, outside the bytes of a frame or a st
 - **`k_carrier`** is 32 bytes from both direction keys of one key phase and the link id. It is the same at both ends and for both directions. The handshake's keys give the first; a promotion's keys give the next.
 - **A node gives it to its carrier for every packet of the link,** with the key phase as its number (in leviculum, `set_host_key`): the key of phase 0 where it installs the handshake's keys, at both ends, and the key of phase 1 where it installs a promotion's.
 - **The carrier seals its packets under it with its own cipher,** mixed with the carrier's own link key. That cipher is not this section's AES-256-GCM (leviculum: AES-256-CBC with HMAC-SHA256 under 64 bytes from HKDF-SHA256 over the host's key and the link's key).
-- **From then on what the carrier says on the link is under the hybrid exchange too.** Whoever holds only the carrier's own key reads none of it and forges none of it.
+- **What the carrier says under it is under the hybrid exchange too:** of a stream from its first packet, of the rest of the link from when both ends have the key. Whoever holds only the carrier's own key reads none of it and forges none of it.
 - **It replaces nothing.** Every frame and every stream is still sealed as above: the carrier key is a second layer, under the carrier's packets.
 - **At a promotion** the two ends install the new keys one message apart. The carrier goes over to the key of phase 1 when both ends have it, and not back. So nothing has to stop on this key's account. When a sender opens streams around a promotion is the stream seal's own rule, above.
 - **It does not cover** what goes out before there is a key, nor the header, length and time of any packet. Before the key come the link's own handshake and the node's, whose first frame shows who is calling.

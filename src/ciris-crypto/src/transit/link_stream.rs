@@ -121,17 +121,18 @@
 //! the same at both ends and for both directions. The carrier mixes it with
 //! its own link key and seals its packets under the result with its own
 //! cipher, which is not this module's AES-256-GCM (leviculum: AES-256-CBC
-//! with HMAC-SHA256). From then on what the carrier says on the link is under
-//! the hybrid exchange too: who holds only the carrier's own key reads none
-//! of it and forges none of it.
+//! with HMAC-SHA256). What the carrier says under it is under the hybrid
+//! exchange too, of a stream from its first packet and of the rest of the
+//! link from when both ends have the key: who holds only the carrier's own
+//! key reads none of it and forges none of it.
 //!
 //! A caller:
 //!
 //! - gives the carrier the key of phase 0 where it installs the handshake's
 //!   keys, at both ends, and the key of phase 1 where it installs a
 //!   promotion's;
-//! - runs no stream on a link before both ends' packets are under the first
-//!   key, and uses no carrier for these streams that would run one without it;
+//! - opens no stream on a link before both ends have the first key, and uses
+//!   no carrier for these streams that would run one without it;
 //! - has nothing to stop at a promotion on this key's account. The two ends
 //!   install the new keys one message apart; the carrier goes over to the
 //!   key of phase 1 when both ends have it, and not back. When a sender
