@@ -5,9 +5,11 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
+**Last updated:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
-**Before that:** 2026-12-31 (27.4.1): AV-84 is new: a key that signs, later, its own word that it is a machine's. Through 27.4.0 such a word was read wherever it was held, so one record by a person's removed first device left unproven what the person's other devices sign. It is now read only in the row that gives the key its place and in that row's past. AV-82 and AV-83 are restated to that rule, and `machine_key_under_person` may now be lifted by a row held later.
+**Before that:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
+
+**Earlier:** 2026-12-31 (27.4.1): AV-84 is new: a key that signs, later, its own word that it is a machine's. Through 27.4.0 such a word was read wherever it was held, so one record by a person's removed first device left unproven what the person's other devices sign. It is now read only in the row that gives the key its place and in that row's past. AV-82 and AV-83 are restated to that rule, and `machine_key_under_person` may now be lifted by a row held later.
 
 **Earlier:** 2026-12-27 (27.4.0): AV-82 and AV-83 are new. AV-82 covers a further key added to an agent (CIRISConstitution rc25): which row adds one, what a stolen key of the agent cannot do at the door, a person's record of a machine's key, and what stays with the Kernel. AV-83 covers a row that names a key it does not belong to: such a row refutes nothing unless the key itself signed it. AV-14 says the sealed seeds and the wallet seed are now minted in turn, and what is still not.
 
@@ -563,6 +565,21 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 - **Whoever can write to the home can delete the sealed key.** The next start then makes another; a deletion is not told from a first start.
 - **Releases through 27.4.1 are affected on Android.** Where the copy of Verify in use has no JavaVM, the first call that needs a key (an attestation) deletes the sealed one and makes another, and so does every later start.
 
+#### AV-86: A byte stream on a link read, altered, cut short or replayed
+
+**Attack surface**: two nodes send byte streams (files, long messages, pictures of a call) beside the sealed frames of a link. Under the carrier's encryption alone they rest on a classical exchange, so whoever records them can read them once that exchange is broken, and a relay that holds the carrier's key can change them.
+
+**Primary mitigation** (`ciris_crypto::transit::link_stream`, CC 5.3.3.10 E1): each stream is sealed under a key of its own, from the hybrid handshake's direction key, the link id and the carrier's number for the stream. Phase, link and number are in the associated data. The last record is marked in its nonce, so a stream that was cut short never counts as whole. A record that is altered, out of order or of another stream closes the link. A sender seals under a number once, whatever number the carrier gives it, so a carrier cannot make it repeat a nonce.
+
+**Secondary**: the carrier key (`link_carrier_key`), from the same handshake, goes under the carrier's own packets, so stream numbers, offsets, acknowledgements and a stream's end are under the hybrid exchange too.
+
+**Residual**:
+
+- **The receiver keeps no stream numbers.** A stream given to it twice opens twice. That a number comes once on a link is the carrier's to keep, under the carrier key. A host opens no stream before both ends have that key, and uses no carrier that would run one without it. What a stream carries is safe to receive twice, or says which it is.
+- **One sender for each link.** A second `LinkStreamSender` made from the same keys knows nothing of the first one's numbers and could repeat a nonce. The host makes one, for the life of the link.
+- **Not hidden:** the time, length and header of each packet, and what goes out before there is a key.
+- The construction has been read by its authors and by Verify. It has not survived outside attack.
+
 #### AV-79: Link downgrade, or loss, copy or rollback of the stored link state
 
 **Attack surface**: a session with a peer this end holds a slot for completes without the link; or the stored state is lost, copied to a second live secret, or replaced by an older one.
@@ -614,6 +631,7 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 | AV-83 | A row that names a key it does not belong to | A row refutes only what the key itself signed (`KeyRecordDirectory::own_word`) | A failed link and a machine's key under a person are told apart | ✓ Mitigated; residual: a key that signs a row which cannot bind it |
 | AV-84 | A key that says, later, that it is a machine's | A key's kind is read at the row that gives it its place and in that row's past (`KeyRecordDirectory::machine_at`) | A word with no placing row held is waited on, never refused | ✓ Mitigated from 27.4.1; residual: the past is read as far as it is held |
 | AV-85 | The agent's own key lost, replaced or readable at rest | A key that is here and does not open is kept, and no other is made beside it; sealed by default (TPM, Keystore, Secure Enclave, keychain) | The plain file stands in only for the same key and is reported as software | 🟡 Partial: the key is in memory while the process runs; a TPM-sealed key has no export |
+| AV-86 | A byte stream on a link read, altered, cut short or replayed | A key for each stream from the hybrid handshake; phase, link and number in the associated data; the last record marked; a sender seals under a number once (`transit::link_stream`) | The carrier key puts the carrier's own packets under the same handshake | 🟡 Partial: that a number comes once rests on the carrier, and one sender for each link on the host; has not survived outside attack |
 | AV-78 | Host-given build manifest decides Level 1 | Level 1 passes only where the row stands and the running module's file and code match the manifest (`running_build`) | `not_checked` never a pass (iOS reads `not_checked`) | 🟡 Partial — the comparison is Verify's; `stands` is the host's report |
 | AV-79 | Link downgrade, or loss / copy / rollback of link state | No path to keys without the link once offered; `NoSlot` only where no slot exists; directory lock, one hold, durable write before release | Constant-time proofs; zeroized state | 🟡 Partial — caller rules (FSD-009 §8): no `for_a_build_with_no_slot_store()` in a slot build, no backup, no fork without exec; not yet reviewed by outside attack |
 | AV-80 | Registry rate limit stalls attestation | Per-host cooldown kept for the process; a race skips a cooling host and never sleeps; a "not found" is remembered five minutes | `RateLimited` returned at once when every host cools | ✓ Mitigated (availability); trust root needs no host |
