@@ -248,6 +248,7 @@ not consent to any grant.
 | Held | Reading |
 |---|---|
 | a counted `withdraws` of the grant by a strict majority of the holders of the bundle it names in `refs.head` (`read_grant_withdrawal`) | `grant_withdrawn` |
+| the same under a bundle that is neither one the grant names nor a later one of its lineage | no end (`withdrawal_not_from_grant_bundle`); under a bundle not held, `waiting:bundle` |
 | an acceptance and a decline, both standing | `grant_contested` (CC 3.1.3.2, CC 2.7.7 rule 6): neither counts |
 | the same, with the decline withdrawn by the owner | the acceptance decides: in force |
 | the same, with the acceptance withdrawn | `grant_declined` |
