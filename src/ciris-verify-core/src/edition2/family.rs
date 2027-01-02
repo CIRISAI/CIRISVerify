@@ -103,14 +103,14 @@ impl FamilyModel for BTreeMap<String, FamilyRule> {
 /// `data/cc/family_authorship.json`.
 pub const FAMILY_AUTHORSHIP_JSON: &str = include_str!("../../data/cc/family_authorship.json");
 /// The CC commit the extract comes from.
-pub const FAMILY_MODEL_CC_COMMIT: &str = "5d946ed";
+pub const FAMILY_MODEL_CC_COMMIT: &str = "61b5854";
 /// SHA-256 (lowercase hex) of the vendored extract, LF line endings.
 pub const FAMILY_AUTHORSHIP_SHA256: &str =
-    "ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6";
+    "f73e1f212fec964666426d430d927568ce715b66a2fd3dac67d3167eded5e77b";
 /// SHA-256 of the family model the extract is cut from (its
 /// `_meta.source_sha256`).
 pub const FAMILY_MODEL_SHA256: &str =
-    "2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e";
+    "5a52fabcec26c58d06bf0294e7f3c2cf28201c1aa5f277226bb59e54840a5148";
 
 /// Second-signer members the vendored model cannot resolve from the row: a
 /// `gap` (the text names no member), `owner_of_sub` (the owner the
@@ -805,16 +805,17 @@ mod tests {
             Some(VendoredRule::Known(FamilyRule { authored: true, .. }))
         ));
         assert!(matches!(
-            vendored_rule("group:roster"),
+            vendored_rule("duty_seat:end"),
             Some(VendoredRule::Known(FamilyRule {
                 authored: false,
                 ..
             }))
         ));
-        // Selectors (rc20: key:record and licensure read `act`): the row's
-        // keys decide.
+        // Selectors (rc20: key:record and licensure read `act`; rc26:
+        // group:roster reads the verb and `act`): the row's keys decide.
         for f in [
             "accord:.",
+            "group:roster",
             "key:record",
             "licensure:.authority_id",
             "self:delegates_to",
@@ -857,10 +858,17 @@ mod tests {
         };
         assert!(k.authored);
         assert!(k.roles.is_empty());
-        // group:roster's listed_member is by `members` (rc20).
-        let Some(VendoredRule::Known(g)) = vendored_rule("group:roster") else {
+        // group:roster's listed_member is by `members` (rc20), and a row of
+        // it that is no withdrawal is counted whoever signs (rc26).
+        let version = SelectContext {
+            verb: Some("attest".to_owned()),
+            ..SelectContext::default()
+        };
+        let RuleAnswer::Rule(g) = VendoredFamilyModel.rule_for("group:roster", None, &version)
+        else {
             panic!()
         };
+        assert!(!g.authored);
         assert_eq!(
             g.roles,
             vec![(
@@ -1251,6 +1259,86 @@ mod tests {
         let target = Value::Map(vec![(t("head"), row_ref(9)), (t("target"), row_ref(7))]);
         refused(end("", Some(("refs", target))), "refs");
         refused(end("refs", None), "refs");
+    }
+
+    /// An `observation` row is about its signer and no other key (CC 3.1.9.4),
+    /// and its signer alone withdraws it. A withdrawal of a `group:roster` row
+    /// is its signer's own act where it carries an `author` (a founder or a
+    /// member who leaves), and the group's where it carries none (CC 2.4.1.1).
+    /// Any other row of that family is counted.
+    #[test]
+    fn who_signs_an_observation_and_a_withdrawal_of_a_roster_row() {
+        let (a, b) = (key(1), key(2));
+        let d = held(&[&a, &b]);
+        let read = |signer: &CompositeSigningKey, sub: &str, ty: &str, f: &str, p: &Value| {
+            let st = sign_placed(signer, &idr(signer), sub, ty, f, p, vec![]).unwrap();
+            let target = TargetRow {
+                row_id: [7; 32],
+                family_id: f.to_owned(),
+                payload: Value::Map(vec![]),
+            };
+            let ctx = |act| SelectContext {
+                act,
+                target: Some(target.clone()),
+                ..SelectContext::default()
+            };
+            [None, Some(Act::Group)]
+                .map(|act| verify_row_in_family_with(&st, &d, &VendoredFamilyModel, &ctx(act)))
+        };
+        let valid = |v: &FamilyVerdict| matches!(v, FamilyVerdict::Valid { role: None, .. });
+        let withdrawal = |author: Option<&CompositeSigningKey>| {
+            let mut p = vec![
+                (t("asserted_at"), Value::Uint(1)),
+                (
+                    t("refs"),
+                    Value::Map(vec![(
+                        t("target"),
+                        Value::Array(vec![
+                            Value::Uint(2),
+                            Value::Array(vec![Value::Nint(15), Value::Bytes(vec![7; 32])]),
+                        ]),
+                    )]),
+                ),
+            ];
+            p.extend(author.map(|k| (t("author"), t(&idr(k)))));
+            Value::Map(p)
+        };
+        for (f, dimension) in [
+            (
+                "observation:access_assumption",
+                "observation:access_assumption:v1",
+            ),
+            ("observation:reachability", "observation:reachability:v1"),
+            ("observation:result:.kind", "observation:result:http:v1"),
+        ] {
+            let seen = Value::Map(vec![
+                (t("asserted_at"), Value::Uint(1)),
+                (t("author"), t(&idr(&a))),
+                (t("dimension"), t(dimension)),
+            ]);
+            assert!(valid(&read(&a, &idr(&a), "scores", f, &seen)[0]), "{f}");
+            assert_eq!(
+                read(&a, &idr(&b), "scores", f, &seen)[0],
+                FamilyVerdict::FamilyInvalid(FamilyFault::IssNotInRole),
+                "{f}: about another key"
+            );
+            let back = read(&a, &idr(&a), "withdraws", f, &withdrawal(Some(&a)));
+            assert!(valid(&back[0]), "{f}: {back:?}");
+        }
+
+        let f = "group:roster";
+        let [own, as_group] = read(&a, &idr(&a), "withdraws", f, &withdrawal(Some(&a)));
+        assert!(valid(&own), "{own:?}");
+        assert_eq!(
+            as_group,
+            FamilyVerdict::FamilyInvalid(FamilyFault::AuthorColumn)
+        );
+        let [alone, counted] = read(&a, &idr(&a), "withdraws", f, &withdrawal(None));
+        assert_eq!(
+            alone,
+            FamilyVerdict::FamilyInvalid(FamilyFault::AuthorshipUndetermined)
+        );
+        assert!(valid(&counted), "{counted:?}");
     }
 
     /// The family model reads `location_proof:{version}` as authored by its

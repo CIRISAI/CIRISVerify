@@ -580,8 +580,11 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
 /// [`super::check_refs`]'s rule.
 ///
 /// Every row of a private room names its signer's voice head under
-/// `also.voice` or is refused at the room's door (CC 3.1.3.2), so a landing may
-/// name it. Whether the row is a private room's is that door's to read.
+/// `also.voice` or is refused at the room's door (CC 3.1.3.2), so a landing
+/// names it there, a set of exactly one: the payload's "no other role" is read
+/// with that head set aside (the Constitution's ruling in
+/// CIRISAI/CIRISConstitution#344, derived; v1.0-rc26 states it nowhere yet).
+/// Whether the row is a private room's is that door's to read.
 ///
 /// A landing without `refs.target` closes a window of an election. Whether
 /// the held row it names is one of an election, and with a target whether it

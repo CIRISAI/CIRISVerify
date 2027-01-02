@@ -236,9 +236,9 @@ CC ruled on the points rc20 64c5918 left open:
   twice verifies again. A `constitutional` row that shares one with another
   row is a halt of its own, known by its row id; a store hands it to the latch
   and never drops, ranks or joins halts by an id or nonce they share (CC
-  4.2.1.1, rc25 5d946ed1). A second `notify` or `drill` with an id or nonce
-  already held within `valid_until` is kept and changes nothing, which is the
-  store's to note.
+  4.2.1.1, v1.0-rc26). A second `notify` or `drill` is one that the same key
+  signed with the id or nonce of its first, before that one's `valid_until`. It
+  is kept and changes nothing, which is the store's to note.
 
 Still as the text stands:
 

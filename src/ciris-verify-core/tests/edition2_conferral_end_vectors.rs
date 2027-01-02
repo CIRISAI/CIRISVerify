@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::edition2::family::{
-    verify_row_in_family, FamilyVerdict, VendoredFamilyModel,
+    select::Act, verify_row_in_family_with, FamilyVerdict, SelectContext, VendoredFamilyModel,
 };
 use ciris_verify_core::edition2::{thumbprint, verify_row_statement, Digest32, Invalid, Verdict};
 use serde_json::Value as J;
@@ -34,6 +34,14 @@ fn held(c: &J) -> BTreeMap<Digest32, CompositePublicKey> {
         .collect()
 }
 
+fn read(statement: &[u8], c: &J, act: Option<Act>) -> FamilyVerdict {
+    let ctx = SelectContext {
+        act,
+        ..SelectContext::default()
+    };
+    verify_row_in_family_with(statement, &held(c), &VendoredFamilyModel, &ctx)
+}
+
 fn invalid(i: &Invalid) -> String {
     match i {
         Invalid::Malformed { member } => format!("invalid:malformed:{member}"),
@@ -51,6 +59,12 @@ fn file_is_pinned() {
     );
 }
 
+/// The answer that moved with v1.0-rc26: a withdrawal of a `group:roster` row
+/// is its signer's own act or the group's (CC 2.4.1.1), so one voice without
+/// an `author`, read with no act supplied, waits. The file states `valid`,
+/// which is how it reads as the group's act.
+const ROSTER_WITHDRAWAL_MOVED: &str = "lifts_true_on_counted_end";
+
 #[test]
 fn lifts_and_receipter() {
     let f: J = serde_json::from_str(FILE).unwrap();
@@ -59,13 +73,21 @@ fn lifts_and_receipter() {
     for c in cases {
         let id = c["id"].as_str().unwrap();
         let bytes = hex::decode(c["statement_hex"].as_str().unwrap()).unwrap();
+        let act = (id == ROSTER_WITHDRAWAL_MOVED).then_some(Act::Group);
+        if act.is_some() {
+            let alone = read(&bytes, c, None);
+            assert!(
+                matches!(alone, FamilyVerdict::Waiting(_)),
+                "{id}: {alone:?}"
+            );
+        }
         let got = match c["level"].as_str().unwrap() {
             "statement" => match verify_row_statement(&bytes, &held(c)) {
                 Verdict::Valid(_) => "valid".to_owned(),
                 Verdict::Invalid(i) => invalid(&i),
                 Verdict::Waiting { .. } => "waiting".to_owned(),
             },
-            "family" => match verify_row_in_family(&bytes, &held(c), &VendoredFamilyModel) {
+            "family" => match read(&bytes, c, act) {
                 FamilyVerdict::Valid { role: None, .. } => "valid".to_owned(),
                 FamilyVerdict::Valid { role: Some(r), .. } => format!("valid:role:{r}"),
                 FamilyVerdict::FamilyInvalid(fault) => format!("family_invalid:{}", fault.token()),

@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 use ciris_crypto::composite::{CompositePublicKey, CompositeSigningKey};
 use ciris_verify_core::cde;
 use ciris_verify_core::edition2::family::{
-    verify_row_in_family_with, FamilyVerdict, SelectContext, TargetRow, VendoredFamilyModel,
+    select::Act, verify_row_in_family_with, FamilyVerdict, SelectContext, TargetRow,
+    VendoredFamilyModel,
 };
 use ciris_verify_core::edition2::{thumbprint, Digest32, Invalid, MissingKey};
 use serde_json::Value as J;
@@ -84,8 +85,14 @@ const GROUP_PLACEMENT_MOVED: [(&str, &str); 2] = [
     ),
 ];
 
+/// The answer of `composer_v2.json` that moved with v1.0-rc26: a withdrawal of
+/// a `group:roster` row is its signer's own act or the group's (CC 2.4.1.1), so
+/// one voice without an `author`, read with no act supplied, no longer
+/// concludes. The file states `valid`, which it reads as the group's act.
+const ROSTER_WITHDRAWAL_MOVED: &str = "withdraws_leaf_free_family";
+
 /// The cases whose reading is off what they state, moved answers apart.
-fn off_the_file(cases: &[J]) -> Vec<String> {
+fn off_the_file(cases: &[J], act: Option<Act>) -> Vec<String> {
     let mut off = vec![];
     for c in cases {
         let id = c["id"].as_str().unwrap();
@@ -96,6 +103,7 @@ fn off_the_file(cases: &[J]) -> Vec<String> {
         });
         let ctx = SelectContext {
             target,
+            act,
             ..SelectContext::default()
         };
         let got = verify_row_in_family_with(
@@ -122,7 +130,20 @@ fn composers_read_their_targets_leaf() {
     let f: J = serde_json::from_str(FILE).unwrap();
     let cases = f["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 19);
-    let off = off_the_file(cases);
+    let named = hex::encode([0x7a; 32]);
+    assert_eq!(
+        off_the_file(cases, None),
+        [format!(
+            "{ROSTER_WITHDRAWAL_MOVED}: valid -> waiting:row:{named}"
+        )]
+    );
+    let moved: Vec<J> = cases
+        .iter()
+        .filter(|c| c["id"] == ROSTER_WITHDRAWAL_MOVED)
+        .cloned()
+        .collect();
+    assert_eq!(moved.len(), 1);
+    let off = off_the_file(&moved, Some(Act::Group));
     assert!(off.is_empty(), "answers off the file: {off:#?}");
 }
 
@@ -134,6 +155,6 @@ fn rows_placed_in_their_group_read_their_own_leaf() {
         serde_json::from_str(include_str!("vectors/edition2/group_placement_v1.json")).unwrap();
     let cases = f["composers"].as_array().unwrap();
     assert_eq!(cases.len(), 2);
-    let off = off_the_file(cases);
+    let off = off_the_file(cases, None);
     assert!(off.is_empty(), "answers off the file: {off:#?}");
 }
