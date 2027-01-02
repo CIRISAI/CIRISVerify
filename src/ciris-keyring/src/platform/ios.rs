@@ -570,9 +570,8 @@ impl HardwareSigner for SecureEnclaveSigner {
     async fn attestation(&self) -> Result<PlatformAttestation, KeyringError> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
-            use rand_core::{OsRng, RngCore};
             let mut challenge = [0u8; 32];
-            OsRng.fill_bytes(&mut challenge);
+            crate::mint_key_material(&mut challenge, "a challenge")?;
 
             let app_attest = self.get_app_attest(&challenge).await.ok();
 

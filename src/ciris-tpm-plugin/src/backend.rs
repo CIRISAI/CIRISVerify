@@ -159,34 +159,18 @@ mod imp {
             })
             .map_err(|e| format!("TPM2_Create (seal): {e}"))?;
 
-        let private_blob = create_result.out_private.to_vec();
         let public_blob = create_result
             .out_public
             .marshall()
             .map_err(|e| format!("marshall sealed public: {e}"))?;
         let _ = context.flush_context(primary.into());
 
-        let plen = u32::try_from(private_blob.len()).map_err(|_| "private blob too large")?;
-        let mut blob = Vec::with_capacity(4 + private_blob.len() + public_blob.len());
-        blob.extend_from_slice(&plen.to_le_bytes());
-        blob.extend_from_slice(&private_blob);
-        blob.extend_from_slice(&public_blob);
-        Ok(blob)
+        frame_blob(create_result.out_private.to_vec(), public_blob)
     }
 
     /// Unseal a blob produced by [`seal`] → the original plaintext.
     pub fn unseal(blob: &[u8]) -> Result<Vec<u8>, String> {
-        if blob.len() < 4 {
-            return Err("sealed blob too short".into());
-        }
-        let plen = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
-        if blob.len() < 4 + plen {
-            return Err("sealed blob truncated".into());
-        }
-        let private = Private::try_from(blob[4..4 + plen].to_vec())
-            .map_err(|e| format!("sealed private: {e}"))?;
-        let public =
-            Public::unmarshall(&blob[4 + plen..]).map_err(|e| format!("sealed public: {e}"))?;
+        let (private, public) = parse_blob(blob)?;
 
         let mut context = create_context()?;
         let primary = get_or_create_primary(&mut context)?;
@@ -324,8 +308,8 @@ mod imp {
         extract_ecdsa_signature(&signature)
     }
 
-    /// `u32_le(private_len) ‖ private ‖ public` — the opaque blob framing
-    /// shared with seal.
+    /// `u32_le(private_len) ‖ private ‖ public`: the opaque blob of a sealed
+    /// secret and of a key.
     fn frame_blob(private: Vec<u8>, public: Vec<u8>) -> Result<Vec<u8>, String> {
         let plen = u32::try_from(private.len()).map_err(|_| "private blob too large")?;
         let mut blob = Vec::with_capacity(4 + private.len() + public.len());
@@ -335,18 +319,11 @@ mod imp {
         Ok(blob)
     }
 
+    /// What [`frame_blob`] framed: a sealed secret or a key.
     fn parse_blob(blob: &[u8]) -> Result<(Private, Public), String> {
-        if blob.len() < 4 {
-            return Err("signer blob too short".into());
-        }
-        let plen = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
-        if blob.len() < 4 + plen {
-            return Err("signer blob truncated".into());
-        }
-        let private = Private::try_from(blob[4..4 + plen].to_vec())
-            .map_err(|e| format!("signer private: {e}"))?;
-        let public =
-            Public::unmarshall(&blob[4 + plen..]).map_err(|e| format!("signer public: {e}"))?;
+        let (private, public) = crate::split_framed(blob).ok_or("blob truncated")?;
+        let private = Private::try_from(private.to_vec()).map_err(|e| format!("private: {e}"))?;
+        let public = Public::unmarshall(public).map_err(|e| format!("public: {e}"))?;
         Ok((private, public))
     }
 

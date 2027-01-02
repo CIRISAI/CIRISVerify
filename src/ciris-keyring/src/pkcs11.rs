@@ -46,7 +46,7 @@ use crate::types::ClassicalAlgorithm;
 
 /// How to reach a user-identity signing key on a PKCS#11 hardware token.
 /// Always available (data only); the signer is `pkcs11`-feature-gated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Pkcs11Config {
     /// Filesystem path to the token's PKCS#11 module (`.so`/`.dll`/`.dylib`),
     /// e.g. `libykcs11.so` (Yubico PIV) or `opensc-pkcs11.so`.
@@ -60,6 +60,19 @@ pub struct Pkcs11Config {
     pub key_id: Option<Vec<u8>>,
     /// Which token slot to use (index into `get_slots_with_token()`); default 0.
     pub slot_index: usize,
+}
+
+/// Says whether there is a PIN, and never which.
+impl std::fmt::Debug for Pkcs11Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pkcs11Config")
+            .field("module_path", &self.module_path)
+            .field("user_pin", &self.user_pin.as_ref().map(|_| "set"))
+            .field("key_label", &self.key_label)
+            .field("key_id", &self.key_id)
+            .field("slot_index", &self.slot_index)
+            .finish()
+    }
 }
 
 impl Pkcs11Config {
@@ -670,6 +683,16 @@ mod tests {
         assert_eq!(c.slot_index, 0);
         assert_eq!(c.user_pin.as_deref(), Some("123456"));
         assert!(c.key_label.is_some());
+    }
+
+    #[test]
+    fn a_config_never_shows_its_pin() {
+        let mut c = Pkcs11Config::new("/usr/lib/libykcs11.so", "123456", "PIV AUTH key");
+        let shown = format!("{c:?} {c:#?}");
+        assert!(!shown.contains("123456"), "{shown}");
+        assert!(shown.contains(r#"user_pin: Some("set")"#), "{shown}");
+        c.user_pin = None;
+        assert!(format!("{c:?}").contains("user_pin: None"));
     }
 
     #[cfg(not(feature = "pkcs11"))]

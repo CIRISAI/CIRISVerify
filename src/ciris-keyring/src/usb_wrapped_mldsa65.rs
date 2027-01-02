@@ -51,9 +51,9 @@ use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use async_trait::async_trait;
 use hkdf::Hkdf;
-use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::error::KeyringError;
 use crate::pqc::{MlDsa65SoftwareSigner, PqcAlgorithm, PqcSigner};
@@ -80,10 +80,10 @@ fn wrap_challenge(key_id: &str) -> Vec<u8> {
 }
 
 /// Derive the 32-byte AEAD wrap key from the Ed25519 signature + salt.
-fn derive_wrap_key(ed_sig: &[u8], salt: &[u8]) -> [u8; 32] {
+fn derive_wrap_key(ed_sig: &[u8], salt: &[u8]) -> Zeroizing<[u8; 32]> {
     let hk = Hkdf::<Sha256>::new(Some(salt), ed_sig);
-    let mut key = [0u8; 32];
-    hk.expand(WRAP_HKDF_INFO, &mut key)
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand(WRAP_HKDF_INFO, key.as_mut())
         .expect("32 bytes is within HKDF-SHA256 output bound");
     key
 }
@@ -142,8 +142,9 @@ impl UsbWrappedMlDsa65Signer {
     ///
     /// # Errors
     ///
-    /// [`KeyringError`] on a signer fault, a non-deterministic Ed25519 signer, or
-    /// a USB write failure.
+    /// [`KeyringError`] on a signer fault, a non-deterministic Ed25519 signer, a
+    /// USB write failure, or a blob of `key_id` already there: it is the only
+    /// copy of its seed, and is never written over.
     pub async fn provision(
         ed: &dyn HardwareSigner,
         key_id: impl Into<String>,
@@ -153,29 +154,26 @@ impl UsbWrappedMlDsa65Signer {
         let key_id = key_id.into();
         let usb_dir = usb_dir.into();
 
-        let mut seed = [0u8; SEED_LEN];
+        // Before the touches; `write_blob` refuses one that appears later.
+        let path = blob_path(&usb_dir, &key_id);
+        if path.exists() {
+            return Err(blob_exists(&path));
+        }
+
+        let mut seed = Zeroizing::new([0u8; SEED_LEN]);
         match adopt_seed {
             Some(s) => seed.copy_from_slice(s),
-            // #207 item 6 / #74: a PQC seed is key material, so it goes
-            // through the SP 800-90B health latch rather than raw OsRng.
-            None => {
-                crate::ensure_rng_health_checked()?;
-                ciris_crypto::random::fill(&mut seed).map_err(|e| {
-                    KeyringError::KeyGenerationFailed {
-                        reason: format!("RNG health check failed; refusing to mint a seed: {e}"),
-                    }
-                })?;
-            },
+            None => crate::mint_key_material(seed.as_mut(), "a seed")?,
         }
 
         // The wrap key is derived from a deterministic Ed25519 signature. Prove
         // the signer is actually deterministic before we depend on it — a
         // non-deterministic signer would make the seed permanently unrecoverable.
         let challenge = wrap_challenge(&key_id);
-        let sig1 = ed.sign(&challenge).await?;
-        let sig2 = ed.sign(&challenge).await?;
+        // The wrap key is made from this signature alone: it is a secret.
+        let sig1 = Zeroizing::new(ed.sign(&challenge).await?);
+        let sig2 = Zeroizing::new(ed.sign(&challenge).await?);
         if sig1 != sig2 {
-            seed.iter_mut().for_each(|b| *b = 0);
             return Err(invalid(
                 "Ed25519 signer is non-deterministic — cannot derive a stable wrap key \
                  (Ed25519 MUST be RFC 8032 deterministic)",
@@ -183,18 +181,18 @@ impl UsbWrappedMlDsa65Signer {
         }
 
         let mut salt = [0u8; 32];
-        OsRng.fill_bytes(&mut salt);
+        crate::mint_key_material(&mut salt, "a salt")?;
         let wrap_key = derive_wrap_key(&sig1, &salt);
         let mut nonce = [0u8; 12];
-        OsRng.fill_bytes(&mut nonce);
+        crate::mint_key_material(&mut nonce, "a nonce")?;
 
-        let cipher =
-            Aes256Gcm::new_from_slice(&wrap_key).map_err(|e| invalid(format!("AEAD init: {e}")))?;
+        let cipher = Aes256Gcm::new_from_slice(wrap_key.as_ref())
+            .map_err(|e| invalid(format!("AEAD init: {e}")))?;
         let ciphertext = cipher
-            .encrypt(Nonce::from_slice(&nonce), seed.as_ref())
+            .encrypt(Nonce::from_slice(&nonce), seed.as_slice())
             .map_err(|e| invalid(format!("AEAD seal: {e}")))?;
 
-        let inner = MlDsa65SoftwareSigner::from_seed_bytes(&seed, key_id.clone())?;
+        let inner = MlDsa65SoftwareSigner::from_seed_bytes(seed.as_ref(), key_id.clone())?;
         let mldsa_pub = inner.public_key().await?;
         let ed_pub = ed.public_key().await?;
 
@@ -208,9 +206,6 @@ impl UsbWrappedMlDsa65Signer {
             ciphertext_b64: hex::encode(&ciphertext),
         };
         write_blob(&usb_dir, &key_id, &blob)?;
-
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 
         // **Verify-by-open** — the determinism double-check above only proves the
         // signer is stable across two back-to-back signs. It cannot prove `open()`
@@ -275,28 +270,21 @@ impl UsbWrappedMlDsa65Signer {
         let ciphertext =
             hex::decode(&blob.ciphertext_b64).map_err(|e| invalid(format!("ciphertext: {e}")))?;
 
-        let sig = ed.sign(&wrap_challenge(&blob.key_id)).await?; // touch + PIN
+        let sig = Zeroizing::new(ed.sign(&wrap_challenge(&blob.key_id)).await?); // touch + PIN
         let wrap_key = derive_wrap_key(&sig, &salt);
-        let cipher =
-            Aes256Gcm::new_from_slice(&wrap_key).map_err(|e| invalid(format!("AEAD init: {e}")))?;
-        let mut seed_vec = cipher
-            .decrypt(Nonce::from_slice(&nonce), ciphertext.as_ref())
-            .map_err(|_| {
-                invalid(
-                    "AEAD open failed — wrong YubiKey, wrong PIN-gated key, or tampered USB blob",
-                )
-            })?;
-        if seed_vec.len() != SEED_LEN {
-            seed_vec.iter_mut().for_each(|b| *b = 0);
-            return Err(invalid("decrypted seed has wrong length"));
-        }
-        let mut seed = [0u8; SEED_LEN];
-        seed.copy_from_slice(&seed_vec);
-        seed_vec.iter_mut().for_each(|b| *b = 0);
-
+        let cipher = Aes256Gcm::new_from_slice(wrap_key.as_ref())
+            .map_err(|e| invalid(format!("AEAD init: {e}")))?;
+        let seed = Zeroizing::new(
+            cipher
+                .decrypt(Nonce::from_slice(&nonce), ciphertext.as_ref())
+                .map_err(|_| {
+                    invalid(
+                        "AEAD open failed — wrong YubiKey, wrong PIN-gated key, or tampered USB blob",
+                    )
+                })?,
+        );
+        // A seed of another length is refused here.
         let inner = MlDsa65SoftwareSigner::from_seed_bytes(&seed, blob.key_id.clone())?;
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 
         // Corruption check: the reconstructed pubkey must match the blob's.
         if hex::encode(inner.public_key().await?) != blob.mldsa65_pubkey_b64 {
@@ -313,14 +301,26 @@ impl UsbWrappedMlDsa65Signer {
     }
 }
 
+/// The refusal to write over the only copy of another seed.
+fn blob_exists(path: &Path) -> KeyringError {
+    invalid(format!(
+        "{} holds a wrapped key already; move it away first",
+        path.display()
+    ))
+}
+
+/// Write the blob under its own name, where none is there.
 fn write_blob(usb_dir: &Path, key_id: &str, blob: &WrappedBlob) -> Result<(), KeyringError> {
     std::fs::create_dir_all(usb_dir)
         .map_err(|e| invalid(format!("create USB dir {}: {e}", usb_dir.display())))?;
     let path = blob_path(usb_dir, key_id);
     let json =
         serde_json::to_string_pretty(blob).map_err(|e| invalid(format!("serialize blob: {e}")))?;
-    std::fs::write(&path, json).map_err(|e| invalid(format!("write {}: {e}", path.display())))?;
-    Ok(())
+    match crate::storage::durable::create_private(&path, json.as_bytes()) {
+        Ok(crate::storage::durable::Created::New) => Ok(()),
+        Ok(crate::storage::durable::Created::Existing) => Err(blob_exists(&path)),
+        Err(e) => Err(invalid(format!("write {}: {e}", path.display()))),
+    }
 }
 
 fn read_blob(usb_dir: &Path, key_id: &str) -> Result<WrappedBlob, KeyringError> {
@@ -446,7 +446,7 @@ mod tests {
 
     fn tmp_dir(tag: &str) -> PathBuf {
         let mut s = [0u8; 8];
-        OsRng.fill_bytes(&mut s);
+        ciris_crypto::random::fill(&mut s).unwrap();
         let hex: String = s.iter().map(|b| format!("{b:02x}")).collect();
         std::env::temp_dir().join(format!("ciris-usb-{tag}-{hex}"))
     }
@@ -480,6 +480,28 @@ mod tests {
         // It actually signs ML-DSA-65.
         let sig = opened.sign(b"accord-invocation-bytes").await.unwrap();
         assert_eq!(sig.len(), 3309); // FIPS 204 ML-DSA-65 signature length
+    }
+
+    #[tokio::test]
+    async fn a_blob_that_is_there_is_never_written_over() {
+        let usb = tmp_usb();
+        let yk = yubikey("yk");
+        UsbWrappedMlDsa65Signer::provision(&yk, "k1", &usb, None)
+            .await
+            .unwrap();
+        let before = std::fs::read(blob_path(&usb, "k1")).unwrap();
+        let err = UsbWrappedMlDsa65Signer::provision(&yk, "k1", &usb, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("holds a wrapped key already"));
+        // One that appears after the first look is refused at the write.
+        let blob = read_blob(&usb, "k1").unwrap();
+        assert!(write_blob(&usb, "k1", &blob).is_err());
+        assert_eq!(std::fs::read(blob_path(&usb, "k1")).unwrap(), before);
+        // Another key's blob has its own file.
+        UsbWrappedMlDsa65Signer::provision(&yk, "k2", &usb, None)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

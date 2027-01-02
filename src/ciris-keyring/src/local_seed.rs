@@ -138,10 +138,11 @@ pub async fn load_local_seed(
 
     // 2. Read Ed25519 seed.
     let path_str = config.key_path.display().to_string();
-    let seed_bytes =
-        std::fs::read(&config.key_path).map_err(|e| KeyringError::OperationFailed {
+    let seed_bytes = zeroize::Zeroizing::new(std::fs::read(&config.key_path).map_err(|e| {
+        KeyringError::OperationFailed {
             reason: format!("reading Ed25519 local seed from {path_str}: {e}"),
-        })?;
+        }
+    })?);
 
     // 3. Construct classical signer (Ed25519SoftwareSigner validates the
     //    32-byte length internally and returns InvalidKey if wrong).

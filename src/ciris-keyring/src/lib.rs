@@ -137,6 +137,8 @@ pub mod link_slot;
 /// TPM/SE-sealed Ed25519 federation signing key (CIRISVerify#70).
 #[cfg(feature = "fs")]
 pub mod sealed_ed25519;
+#[cfg(feature = "fs")]
+mod sealed_seed;
 
 /// User-identity hardware custody — the responsible owner's federation key,
 /// multi-factor (YubiKey/PKCS#11 + TPM-SE signing, WebAuthn/passkey presence)
@@ -220,14 +222,13 @@ pub(crate) fn ensure_rng_health_checked() -> Result<(), KeyringError> {
 /// (CIRISVerify#207 item 6 / #74).
 ///
 /// The same draw [`mint_p256_signing_key`] and the sealed-seed mints make, for
-/// the remaining raw key material (blob master keys, the wallet seed): run the
-/// startup check if nothing has, then draw through
+/// all other raw key material (sealed seeds, blob master keys, the wallet seed)
+/// and for nonces: run the startup check if nothing has, then draw through
 /// [`ciris_crypto::random::fill`], which refuses on a tripped latch. `what`
-/// names the key in the error.
+/// names what was to be made in the error.
 ///
 /// # Errors
 /// [`KeyringError::KeyGenerationFailed`] if the RNG health latch has tripped.
-#[cfg(feature = "fs")]
 pub(crate) fn mint_key_material(out: &mut [u8], what: &str) -> Result<(), KeyringError> {
     ensure_rng_health_checked()?;
     ciris_crypto::random::fill(out).map_err(|e| KeyringError::KeyGenerationFailed {

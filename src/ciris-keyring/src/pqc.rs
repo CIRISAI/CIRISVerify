@@ -30,6 +30,7 @@
 use std::path::PathBuf;
 
 use async_trait::async_trait;
+use zeroize::Zeroizing;
 
 use crate::error::KeyringError;
 use crate::types::{HardwareType, PlatformAttestation, SoftwareAttestation, StorageDescriptor};
@@ -266,14 +267,10 @@ impl MlDsa65SoftwareSigner {
                 reason: format!("ML-DSA-65 seed must be 32 bytes, got {}", seed_bytes.len()),
             });
         }
-        let mut seed = [0u8; 32];
+        let mut seed = Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(seed_bytes);
 
-        // Build the signer, then scrub our seed copy on EVERY path (success or
-        // error) — don't leave a plaintext ML-DSA seed on the stack.
-        let built = ciris_crypto::MlDsa65Signer::from_seed(&seed);
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+        let built = ciris_crypto::MlDsa65Signer::from_seed(&*seed);
         let inner = Box::new(built.map_err(|e| KeyringError::InvalidKey {
             reason: format!("ML-DSA-65 seed rejected by ciris-crypto: {e}"),
         })?);
@@ -310,18 +307,13 @@ impl MlDsa65SoftwareSigner {
     ) -> Result<Self, KeyringError> {
         let path = path.into();
         let alias = alias.into();
-        let mut bytes = std::fs::read(&path).map_err(|e| KeyringError::OperationFailed {
-            reason: format!("reading ML-DSA-65 seed from {}: {e}", path.display()),
-        })?;
-        // CIRISVerify#87: `std::fs::read` lands the raw 32-byte ML-DSA seed in
-        // a heap `Vec<u8>` that lives past `from_seed_bytes` (which scrubs only
-        // its own stack copy). Scrub this file buffer on EVERY exit path —
-        // success or the error `?` below — using the crate-wide manual-fence
-        // idiom (see sealed_mldsa65.rs / usb_wrapped_mldsa65.rs).
-        let built = Self::from_seed_bytes(&bytes, alias);
-        bytes.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-        let mut signer = built?;
+        let bytes =
+            Zeroizing::new(
+                std::fs::read(&path).map_err(|e| KeyringError::OperationFailed {
+                    reason: format!("reading ML-DSA-65 seed from {}: {e}", path.display()),
+                })?,
+            );
+        let mut signer = Self::from_seed_bytes(&bytes, alias)?;
         signer.seed_path = Some(path);
         Ok(signer)
     }
