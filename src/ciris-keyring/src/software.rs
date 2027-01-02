@@ -564,7 +564,7 @@ impl Ed25519SoftwareSigner {
             });
         }
 
-        let mut seed = [0u8; 32];
+        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(key_bytes);
 
         let signing_key = Ed25519SigningKey::from_bytes(&seed);

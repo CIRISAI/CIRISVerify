@@ -26,7 +26,8 @@ use std::path::PathBuf;
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 use crate::error::KeyringError;
-use crate::storage::{create_platform_storage, SecureBlobStorage};
+use crate::storage::{create_platform_storage, load_secret, SecureBlobStorage};
+use zeroize::Zeroizing;
 
 /// SecureBlobStorage key the sealed Ed25519 seed lives under — the SAME key
 /// [`crate::sealed_ed25519::SealedEd25519Signer`] uses, so the content-enc
@@ -66,6 +67,21 @@ impl std::fmt::Debug for SelfEncKeys {
     }
 }
 
+/// The X25519 pair of `seed`: the secret, wiped when dropped, and the public half.
+fn x25519_pair(seed: &[u8; SEED_LEN]) -> (Zeroizing<[u8; 32]>, [u8; 32]) {
+    let (secret, public) = ciris_crypto::self_enc::derive_self_enc_x25519(seed);
+    (Zeroizing::new(secret), public)
+}
+
+/// The ML-KEM-768 pair of `seed`, as [`x25519_pair`].
+fn mlkem768_pair(seed: &[u8; SEED_LEN]) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), KeyringError> {
+    ciris_crypto::self_enc::derive_self_enc_mlkem768(seed)
+        .map(|(secret, public)| (Zeroizing::new(secret), public))
+        .map_err(|e| KeyringError::InvalidKey {
+            reason: format!("ML-KEM-768 derive: {e}"),
+        })
+}
+
 impl SelfEncKeys {
     /// Open the content-enc capability over the sealed Ed25519 seed at
     /// `seed_dir` under `alias` (the SAME resolution as
@@ -82,8 +98,7 @@ impl SelfEncKeys {
         let storage = create_platform_storage(&alias, &seed_dir)?;
         // Probe now so a missing seed fails at `open`, not on first use.
         // `KeyNotFound` propagates (never mint here).
-        let mut probe = storage.load(SEED_KEY_ID)?;
-        probe.iter_mut().for_each(|b| *b = 0);
+        load_secret::<SEED_LEN>(storage.as_ref(), SEED_KEY_ID)?;
         Ok(Self {
             storage,
             alias,
@@ -103,32 +118,12 @@ impl SelfEncKeys {
         &self.seed_dir
     }
 
-    /// Retrieve the sealed seed, hand it to `f`, and scrub every in-process
-    /// copy afterward (the sealed durable copy stays in `storage`). Mirrors
-    /// the sealed signers' per-op retrieve → use → scrub posture.
+    /// Hand the sealed seed to `f`; the copy in memory is wiped after it.
     fn with_seed<T>(
         &self,
         f: impl FnOnce(&[u8; SEED_LEN]) -> Result<T, KeyringError>,
     ) -> Result<T, KeyringError> {
-        let mut raw = self.storage.load(SEED_KEY_ID)?;
-        if raw.len() != SEED_LEN {
-            raw.iter_mut().for_each(|b| *b = 0);
-            return Err(KeyringError::InvalidKey {
-                reason: format!(
-                    "sealed Ed25519 seed is {} bytes, expected {SEED_LEN}",
-                    raw.len()
-                ),
-            });
-        }
-        let mut seed = [0u8; SEED_LEN];
-        seed.copy_from_slice(&raw);
-        raw.iter_mut().for_each(|b| *b = 0);
-
-        let out = f(&seed);
-
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-        out
+        f(&*load_secret(self.storage.as_ref(), SEED_KEY_ID)?)
     }
 
     /// Derive + return the PUBLIC content-enc halves (X25519 32 B + ML-KEM-768
@@ -136,14 +131,8 @@ impl SelfEncKeys {
     /// return — no private byte leaves.
     pub fn enc_pubkeys(&self) -> Result<EncryptionPubkeysOut, KeyringError> {
         self.with_seed(|seed| {
-            let (mut x_secret, x_public) = ciris_crypto::self_enc::derive_self_enc_x25519(seed);
-            // We only need the public half here — scrub the secret immediately.
-            x_secret.iter_mut().for_each(|b| *b = 0);
-            let (mut dk_seed, ek) = ciris_crypto::self_enc::derive_self_enc_mlkem768(seed)
-                .map_err(|e| KeyringError::InvalidKey {
-                    reason: format!("ML-KEM-768 derive: {e}"),
-                })?;
-            dk_seed.iter_mut().for_each(|b| *b = 0);
+            let (_, x_public) = x25519_pair(seed);
+            let (_, ek) = mlkem768_pair(seed)?;
             Ok(EncryptionPubkeysOut {
                 x25519_base64: STANDARD.encode(x_public),
                 ml_kem_768_base64: STANDARD.encode(ek),
@@ -178,30 +167,20 @@ impl SelfEncKeys {
             .to_string();
 
         self.with_seed(|seed| {
-            let (mut x_secret, _x_public) = ciris_crypto::self_enc::derive_self_enc_x25519(seed);
+            let (x_secret, _) = x25519_pair(seed);
 
-            let result = if algorithm == KEX_ALGORITHM_HYBRID_V1 {
-                let msg: HybridHandshakeMsg =
-                    serde_json::from_slice(handshake_json).map_err(|e| {
-                        KeyringError::InvalidKey {
-                            reason: format!("hybrid handshake: {e}"),
-                        }
-                    })?;
-                let (mut dk_seed, ek) = ciris_crypto::self_enc::derive_self_enc_mlkem768(seed)
-                    .map_err(|e| KeyringError::InvalidKey {
-                        reason: format!("ML-KEM-768 derive: {e}"),
-                    })?;
-                let r = respond_hybrid_with_public(&x_secret, &dk_seed, &ek, &msg);
-                dk_seed.iter_mut().for_each(|b| *b = 0);
-                r
-            } else {
-                x_secret.iter_mut().for_each(|b| *b = 0);
+            if algorithm != KEX_ALGORITHM_HYBRID_V1 {
                 return Err(KeyringError::InvalidKey {
                     reason: format!("unsupported KEX algorithm `{algorithm}`"),
                 });
-            };
+            }
+            let msg: HybridHandshakeMsg =
+                serde_json::from_slice(handshake_json).map_err(|e| KeyringError::InvalidKey {
+                    reason: format!("hybrid handshake: {e}"),
+                })?;
+            let (dk_seed, ek) = mlkem768_pair(seed)?;
+            let result = respond_hybrid_with_public(&x_secret, &dk_seed, &ek, &msg);
 
-            x_secret.iter_mut().for_each(|b| *b = 0);
             result.map_err(|e| KeyringError::InvalidKey {
                 reason: format!("KEX respond: {e}"),
             })

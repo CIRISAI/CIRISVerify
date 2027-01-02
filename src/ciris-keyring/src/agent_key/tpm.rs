@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use super::{KeyCustody, SealedKeyHome, Seed};
 #[cfg(feature = "tpm-plugin")]
-use crate::storage::{PluginTpmSecureBlobStorage, SecureBlobStorage};
+use crate::storage::PluginTpmSecureBlobStorage;
 use crate::{error::KeyringError, storage::durable};
 
 /// The blob the seed is.
@@ -76,12 +76,7 @@ impl TpmKeyHome {
     }
 
     fn unseal(&self) -> Result<Seed, KeyringError> {
-        let raw = zeroize::Zeroizing::new(self.store()?.load(SEED_BLOB)?);
-        <[u8; super::SEED_LEN]>::try_from(raw.as_slice())
-            .map(Seed::new)
-            .map_err(|_| KeyringError::InvalidKey {
-                reason: format!("the sealed key has {} bytes", raw.len()),
-            })
+        crate::storage::load_secret(&self.store()?, SEED_BLOB)
     }
 
     /// Seal `seed`, and open it again as the next start will.

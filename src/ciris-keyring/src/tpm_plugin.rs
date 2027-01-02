@@ -74,20 +74,17 @@ fn not_supported(reason: impl Into<String>) -> KeyringError {
 
 /// Split the plugin's `u32_le(len)‖bytes` × 4 quote framing into a
 /// [`PluginQuote`]. Mirrors the plugin's `frame_fields`.
-fn parse_quote(framed: &[u8]) -> Result<PluginQuote, KeyringError> {
+fn parse_quote(mut framed: &[u8]) -> Result<PluginQuote, KeyringError> {
     let mut fields = Vec::with_capacity(4);
-    let mut i = 0usize;
-    while i + 4 <= framed.len() {
-        let len =
-            u32::from_le_bytes([framed[i], framed[i + 1], framed[i + 2], framed[i + 3]]) as usize;
-        i += 4;
-        if i + len > framed.len() {
-            return Err(err("ciris-tpm-plugin quote framing truncated"));
-        }
-        fields.push(framed[i..i + len].to_vec());
-        i += len;
+    while let Some((len, rest)) = framed.split_first_chunk::<4>() {
+        let len = u32::from_le_bytes(*len) as usize;
+        let (field, rest) = rest
+            .split_at_checked(len)
+            .ok_or_else(|| err("ciris-tpm-plugin quote framing truncated"))?;
+        fields.push(field.to_vec());
+        framed = rest;
     }
-    if fields.len() != 4 || i != framed.len() {
+    if fields.len() != 4 || !framed.is_empty() {
         return Err(err(
             "ciris-tpm-plugin quote framing malformed (expected 4 fields)",
         ));
@@ -514,8 +511,9 @@ impl TpmPlugin {
         self.finish(rc, out, out_len, what)
     }
 
-    /// Common tail for every op: check the return code, copy out the
-    /// plugin-owned buffer, free it, and return the bytes.
+    /// Common tail for every op: copy out the plugin-owned buffer, wipe it and
+    /// give it back, whatever the return code. An older plugin does not wipe
+    /// what it frees, and the buffer may hold an unsealed secret.
     fn finish(
         &self,
         rc: i32,
@@ -523,16 +521,21 @@ impl TpmPlugin {
         out_len: usize,
         what: &str,
     ) -> Result<Vec<u8>, KeyringError> {
+        let mut result = Vec::new();
+        if !out.is_null() && out_len != 0 {
+            // SAFETY: the plugin set both out-params to a buffer of its own
+            // (they were null and 0 before the call). It is ours until `free`.
+            unsafe {
+                let buffer = std::slice::from_raw_parts_mut(out, out_len);
+                if rc == CIRIS_TPM_OK {
+                    result.extend_from_slice(buffer);
+                }
+                zeroize::Zeroize::zeroize(buffer);
+                (self.free)(out, out_len);
+            }
+        }
         if rc != CIRIS_TPM_OK {
             return Err(err(format!("ciris-tpm-plugin {what} failed (code {rc})")));
-        }
-        let result = if out_len == 0 || out.is_null() {
-            Vec::new()
-        } else {
-            unsafe { std::slice::from_raw_parts(out, out_len).to_vec() }
-        };
-        if !out.is_null() && out_len != 0 {
-            unsafe { (self.free)(out, out_len) };
         }
         Ok(result)
     }
@@ -541,6 +544,33 @@ impl TpmPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quote_is_four_fields_and_no_more() {
+        let field = |bytes: &[u8]| {
+            let mut framed = u32::try_from(bytes.len()).unwrap().to_le_bytes().to_vec();
+            framed.extend_from_slice(bytes);
+            framed
+        };
+        let four = [field(b"q"), field(b"sig"), field(b""), field(b"key")].concat();
+        let quote = parse_quote(&four).unwrap();
+        assert_eq!(quote.quoted, b"q");
+        assert_eq!(quote.signature, b"sig");
+        assert!(quote.pcr_selection.is_empty());
+        assert_eq!(quote.ak_public_key, b"key");
+
+        // Fewer, more, a cut one, and a length no buffer has.
+        let past_the_end = [&four[..], &[0xFF; 4]].concat();
+        for bad in [
+            &four[..5],
+            &[four.clone(), field(b"x")].concat(),
+            &four[..four.len() - 1],
+            &past_the_end,
+            &[0xFF; 5],
+        ] {
+            assert!(parse_quote(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn missing_plugin_is_not_supported_not_a_crash() {

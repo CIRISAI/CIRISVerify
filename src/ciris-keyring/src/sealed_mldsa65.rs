@@ -41,13 +41,12 @@ use async_trait::async_trait;
 
 use crate::error::KeyringError;
 use crate::pqc::{MlDsa65SoftwareSigner, PqcAlgorithm, PqcSigner};
-use crate::storage::{create_platform_storage, SecureBlobStorage};
+use crate::sealed_seed::{self, Opened, SEED_LEN};
+use crate::storage::SecureBlobStorage;
 use crate::types::{HardwareType, PlatformAttestation, StorageDescriptor};
 
 /// SecureBlobStorage key the sealed ML-DSA-65 seed lives under.
 const SEED_KEY_ID: &str = "mldsa65.seed";
-/// ML-DSA-65 seed length (FIPS 204 ξ).
-const SEED_LEN: usize = 32;
 
 /// A [`PqcSigner`] whose ML-DSA-65 seed is sealed at rest by the platform's
 /// best [`SecureBlobStorage`] tier, while signing in software ML-DSA-65.
@@ -59,6 +58,15 @@ pub struct SealedMlDsa65Signer {
 }
 
 impl SealedMlDsa65Signer {
+    fn of(alias: String, seed_dir: PathBuf, (storage, seed): Opened) -> Result<Self, KeyringError> {
+        Ok(Self {
+            inner: MlDsa65SoftwareSigner::from_seed_bytes(seed.as_ref(), alias.clone())?,
+            storage,
+            alias,
+            seed_dir,
+        })
+    }
+
     /// **Re-open** an existing sealed ML-DSA-65 signer — **load-only**. Errors
     /// [`KeyringError::KeyNotFound`] if no sealed seed is present at `seed_dir`.
     ///
@@ -72,31 +80,9 @@ impl SealedMlDsa65Signer {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let seed_dir = seed_dir.into();
-        let storage = create_platform_storage(&alias, &seed_dir)?;
-
-        // `KeyNotFound` propagates — re-open does NOT fabricate a seed (#134).
-        let raw = storage.load(SEED_KEY_ID)?;
-        let mut seed: [u8; SEED_LEN] =
-            raw.as_slice()
-                .try_into()
-                .map_err(|_| KeyringError::InvalidKey {
-                    reason: format!(
-                        "sealed ML-DSA-65 seed is {} bytes, expected {SEED_LEN}",
-                        raw.len()
-                    ),
-                })?;
-
-        let inner = MlDsa65SoftwareSigner::from_seed_bytes(&seed, alias.clone())?;
-        // Scrub the local seed copy; the durable copy is sealed in `storage`.
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-
-        Ok(Self {
-            inner,
-            storage,
-            alias,
-            seed_dir,
-        })
+        // `KeyNotFound` propagates: a re-open makes no seed (#134).
+        let opened = sealed_seed::open(&alias, &seed_dir, SEED_KEY_ID)?;
+        Self::of(alias, seed_dir, opened)
     }
 
     /// **Deliberate first-seal.** Re-opens a sealed seed if present; otherwise
@@ -117,45 +103,8 @@ impl SealedMlDsa65Signer {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let seed_dir = seed_dir.into();
-
-        match Self::open_existing(alias.clone(), seed_dir.clone()) {
-            Ok(signer) => Ok(signer),
-            Err(KeyringError::KeyNotFound { .. }) => {
-                // One caller mints: see `SealedEd25519Signer::open_or_create`.
-                let _turn = crate::storage::mint_turn(&seed_dir, &alias, SEED_KEY_ID)?;
-                match Self::open_existing(alias.clone(), seed_dir.clone()) {
-                    Err(KeyringError::KeyNotFound { .. }) => {},
-                    opened => return opened,
-                }
-                let storage = create_platform_storage(&alias, &seed_dir)?;
-                let mut s = [0u8; SEED_LEN];
-                match adopt_seed {
-                    Some(existing) => s.copy_from_slice(existing),
-                    None => {
-                        // #207 item 6 / #74: key material goes through the SP 800-90B health
-                        // latch. A raw `OsRng` draw bypassed it, so "no weak key is ever
-                        // produced" held for ciris-crypto keys and NOT for keyring-minted ones.
-                        crate::ensure_rng_health_checked()?;
-                        ciris_crypto::random::fill(&mut s).map_err(|e| {
-                            KeyringError::KeyGenerationFailed {
-                                reason: format!("RNG health check failed; refusing to mint: {e}"),
-                            }
-                        })?;
-                    },
-                }
-                crate::storage::store_lasting(storage.as_ref(), SEED_KEY_ID, &s)?;
-                let inner = MlDsa65SoftwareSigner::from_seed_bytes(&s, alias.clone())?;
-                s.iter_mut().for_each(|b| *b = 0);
-                core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-                Ok(Self {
-                    inner,
-                    storage,
-                    alias,
-                    seed_dir,
-                })
-            },
-            Err(e) => Err(e),
-        }
+        let opened = sealed_seed::open_or_make(&alias, &seed_dir, SEED_KEY_ID, adopt_seed)?;
+        Self::of(alias, seed_dir, opened)
     }
 
     /// **Re-open** an existing sealed signer (load-only). Errors

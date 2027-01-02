@@ -90,6 +90,7 @@ pub use ios::SecureEnclaveSecureBlobStorage;
 use crate::error::KeyringError;
 #[cfg(feature = "fs")]
 use std::path::PathBuf;
+use zeroize::Zeroizing;
 
 /// Take a turn at minting the secret `key_id` of `alias` kept under
 /// `storage_dir` ([`durable::mint_turn`]): held from a second look for the
@@ -232,6 +233,71 @@ pub fn store_lasting(
     })
 }
 
+/// The secret of `N` bytes stored under `key_id`, wiped when it is dropped.
+///
+/// # Errors
+/// That of `load`; [`KeyringError::InvalidKey`] where what is stored has
+/// another length.
+pub(crate) fn load_secret<const N: usize>(
+    storage: &dyn SecureBlobStorage,
+    key_id: &str,
+) -> Result<Zeroizing<[u8; N]>, KeyringError> {
+    let raw = Zeroizing::new(storage.load(key_id)?);
+    <[u8; N]>::try_from(raw.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| KeyringError::InvalidKey {
+            reason: format!(
+                "what is stored as {key_id} has {} bytes, not {N}",
+                raw.len()
+            ),
+        })
+}
+
+/// The bytes of a nonce in a file of [`seal_blob`].
+#[cfg(feature = "fs")]
+const BLOB_NONCE_LEN: usize = 12;
+
+/// The key of the blob `key_id` under a storage's master key. `salt` is the
+/// storage's own.
+#[cfg(feature = "fs")]
+pub(crate) fn blob_key(salt: &[u8], master: &[u8; 32], key_id: &str) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), master)
+        .expand(key_id.as_bytes(), key.as_mut())
+        .expect("32 is a valid HKDF-SHA256 output length");
+    key
+}
+
+/// `plaintext` under AES-256-GCM: `nonce (12) ‖ ciphertext ‖ tag`.
+#[cfg(feature = "fs")]
+pub(crate) fn seal_blob(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit};
+    let mut nonce = [0u8; BLOB_NONCE_LEN];
+    crate::mint_key_material(&mut nonce, "a nonce")?;
+    let ciphertext = Aes256Gcm::new(key.into())
+        .encrypt(&nonce.into(), plaintext)
+        .map_err(|e| KeyringError::StorageFailed {
+            reason: format!("Encryption failed: {e}"),
+        })?;
+    Ok([&nonce[..], &ciphertext].concat())
+}
+
+/// What [`seal_blob`] sealed.
+#[cfg(feature = "fs")]
+pub(crate) fn open_blob(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, KeyringError> {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit};
+    let (nonce, ciphertext) = sealed
+        .split_first_chunk::<BLOB_NONCE_LEN>()
+        .ok_or_else(|| KeyringError::StorageFailed {
+            reason: "Encrypted data too short".into(),
+        })?;
+    Aes256Gcm::new(key.into())
+        .decrypt(nonce.into(), ciphertext)
+        .map_err(|e| KeyringError::StorageFailed {
+            reason: format!("Decryption failed (wrong key or changed data): {e}"),
+        })
+}
+
 /// The error of a durable write of `key_id`.
 #[cfg(feature = "fs")]
 pub(crate) fn durable_write_failed(key_id: &str, e: &std::io::Error) -> KeyringError {
@@ -287,7 +353,7 @@ pub struct SoftwareSecureBlobStorage {
     /// Alias prefix for file naming
     alias: String,
     /// Cached encryption key (derived from password or generated)
-    encryption_key: std::sync::RwLock<Option<[u8; 32]>>,
+    encryption_key: std::sync::RwLock<Option<Zeroizing<[u8; 32]>>>,
 }
 
 #[cfg(feature = "fs")]
@@ -332,7 +398,7 @@ impl SoftwareSecureBlobStorage {
             .map_err(|_| KeyringError::StorageFailed {
                 reason: "Failed to acquire encryption key lock".into(),
             })?;
-        *key = Some(*master_key);
+        *key = Some(Zeroizing::new(*master_key));
         Ok(())
     }
 
@@ -344,34 +410,29 @@ impl SoftwareSecureBlobStorage {
     /// replaced, since every blob under it would be lost, and of several
     /// callers that find none, one stores its key and the others load it.
     pub fn init_with_random_key(&self) -> Result<(), KeyringError> {
-        let mut master_key = [0u8; 32];
-        crate::mint_key_material(&mut master_key, "a software blob master key")?;
+        let mut master_key = Zeroizing::new([0u8; 32]);
+        crate::mint_key_material(master_key.as_mut(), "a software blob master key")?;
 
         // Store the master key (this is the weak point for software-only mode)
         // The file is created readable by its owner alone (Unix) and appears
         // whole: at no moment do other users read the key.
         let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
-        let created = durable::create_private(&master_key_path, &master_key).map_err(|e| {
+        let created = durable::create_private(&master_key_path, master_key.as_ref()).map_err(|e| {
             KeyringError::StorageFailed {
                 reason: format!("Failed to write master key: {}", e),
             }
         });
-        let stored = match created {
-            Ok(durable::Created::New) => self.init_with_master_key(&master_key),
+        match created? {
+            durable::Created::New => self.init_with_master_key(&master_key)?,
             // Another caller's master key is the file: load it.
-            Ok(durable::Created::Existing) => match self.try_load_master_key() {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(KeyringError::StorageFailed {
-                    reason: "the master key file appeared and is gone".into(),
-                }),
-                Err(e) => Err(e),
+            durable::Created::Existing => {
+                if !self.try_load_master_key()? {
+                    return Err(KeyringError::StorageFailed {
+                        reason: "the master key file appeared and is gone".into(),
+                    });
+                }
             },
-            Err(e) => Err(e),
-        };
-
-        // Zero the local copy
-        master_key.iter_mut().for_each(|b| *b = 0);
-        stored?;
+        }
 
         tracing::info!("Master key ready");
         Ok(())
@@ -385,84 +446,49 @@ impl SoftwareSecureBlobStorage {
             return Ok(false);
         }
 
-        let mut master_key_bytes =
-            std::fs::read(&master_key_path).map_err(|e| KeyringError::StorageFailed {
+        let bytes = Zeroizing::new(std::fs::read(&master_key_path).map_err(|e| {
+            KeyringError::StorageFailed {
                 reason: format!("Failed to read master key: {}", e),
+            }
+        })?);
+        let master_key =
+            <&[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| KeyringError::StorageFailed {
+                reason: format!("Invalid master key length: {}", bytes.len()),
             })?;
-
-        if master_key_bytes.len() != 32 {
-            return Err(KeyringError::StorageFailed {
-                reason: format!("Invalid master key length: {}", master_key_bytes.len()),
-            });
-        }
-
-        let mut master_key = [0u8; 32];
-        master_key.copy_from_slice(&master_key_bytes);
-
-        // Zero the read bytes
-        master_key_bytes.iter_mut().for_each(|b| *b = 0);
-
-        self.init_with_master_key(&master_key)?;
-
-        // Zero local copy
-        master_key.iter_mut().for_each(|b| *b = 0);
+        self.init_with_master_key(master_key)?;
 
         tracing::debug!("Loaded existing master key");
         Ok(true)
     }
 
-    /// Get or initialize the master key.
-    fn ensure_master_key(&self) -> Result<[u8; 32], KeyringError> {
-        // Check if already initialized
-        {
-            let key = self
-                .encryption_key
-                .read()
-                .map_err(|_| KeyringError::StorageFailed {
-                    reason: "Failed to acquire encryption key lock".into(),
-                })?;
-            if let Some(k) = *key {
-                return Ok(k);
-            }
-        }
-
-        // Try to load existing key
-        if self.try_load_master_key()? {
-            let key = self
-                .encryption_key
-                .read()
-                .map_err(|_| KeyringError::StorageFailed {
-                    reason: "Failed to acquire encryption key lock".into(),
-                })?;
-            return key.ok_or_else(|| KeyringError::StorageFailed {
-                reason: "Master key not initialized after load".into(),
-            });
-        }
-
-        // Generate new key
-        self.init_with_random_key()?;
-
-        let key = self
-            .encryption_key
+    /// The master key held in memory, if one is.
+    fn held_master_key(&self) -> Result<Option<Zeroizing<[u8; 32]>>, KeyringError> {
+        self.encryption_key
             .read()
+            .map(|key| key.clone())
             .map_err(|_| KeyringError::StorageFailed {
                 reason: "Failed to acquire encryption key lock".into(),
-            })?;
-        key.ok_or_else(|| KeyringError::StorageFailed {
-            reason: "Master key not initialized after generation".into(),
-        })
+            })
     }
 
-    /// Derive a per-blob encryption key from the master key and key_id.
-    fn derive_blob_key(&self, master_key: &[u8; 32], key_id: &str) -> [u8; 32] {
-        use hkdf::Hkdf;
-        use sha2::Sha256;
+    /// The master key: the one held, else the stored one, else a new one.
+    fn ensure_master_key(&self) -> Result<Zeroizing<[u8; 32]>, KeyringError> {
+        if let Some(key) = self.held_master_key()? {
+            return Ok(key);
+        }
+        if !self.try_load_master_key()? {
+            self.init_with_random_key()?;
+        }
+        self.held_master_key()?
+            .ok_or_else(|| KeyringError::StorageFailed {
+                reason: "Master key not initialized".into(),
+            })
+    }
 
-        let hkdf = Hkdf::<Sha256>::new(Some(b"CIRIS-blob-storage-v1"), master_key);
-        let mut derived = [0u8; 32];
-        hkdf.expand(key_id.as_bytes(), &mut derived)
-            .expect("HKDF expansion should not fail for 32 bytes");
-        derived
+    /// The key of one blob, from the master key.
+    fn derive_blob_key(&self, key_id: &str) -> Result<Zeroizing<[u8; 32]>, KeyringError> {
+        let master = self.ensure_master_key()?;
+        Ok(blob_key(b"CIRIS-blob-storage-v1", &master, key_id))
     }
 
     /// Get the file path for a key ID.
@@ -472,71 +498,12 @@ impl SoftwareSecureBlobStorage {
         self.storage_dir
             .join(format!("{}.{}.blob", self.alias, safe_id))
     }
-
-    /// Encrypt data with AES-256-GCM.
-    #[allow(deprecated)] // from_slice deprecation warning from aes-gcm
-    fn encrypt(&self, key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-        use rand_core::{OsRng, RngCore};
-
-        let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to create cipher: {}", e),
-        })?;
-
-        // Generate random nonce
-        let mut nonce_bytes = [0u8; 12];
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-
-        // Encrypt
-        let ciphertext =
-            cipher
-                .encrypt(nonce, plaintext)
-                .map_err(|e| KeyringError::StorageFailed {
-                    reason: format!("Encryption failed: {}", e),
-                })?;
-
-        // Format: nonce (12) || ciphertext (includes tag)
-        let mut result = Vec::with_capacity(12 + ciphertext.len());
-        result.extend_from_slice(&nonce_bytes);
-        result.extend_from_slice(&ciphertext);
-
-        Ok(result)
-    }
-
-    /// Decrypt data with AES-256-GCM.
-    /// Decrypt data with AES-256-GCM.
-    #[allow(deprecated)] // from_slice deprecation warning from aes-gcm
-    fn decrypt(&self, key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, KeyringError> {
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-
-        if encrypted.len() < 12 {
-            return Err(KeyringError::StorageFailed {
-                reason: "Encrypted data too short".into(),
-            });
-        }
-
-        let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Failed to create cipher: {}", e),
-        })?;
-
-        let nonce = Nonce::from_slice(&encrypted[..12]);
-        let ciphertext = &encrypted[12..];
-
-        cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|e| KeyringError::StorageFailed {
-                reason: format!("Decryption failed: {}", e),
-            })
-    }
 }
 
 #[cfg(feature = "fs")]
 impl SecureBlobStorage for SoftwareSecureBlobStorage {
     fn store(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
-        let master_key = self.ensure_master_key()?;
-        let blob_key = self.derive_blob_key(&master_key, key_id);
-        let encrypted = self.encrypt(&blob_key, data)?;
+        let encrypted = seal_blob(&*self.derive_blob_key(key_id)?, data)?;
 
         let path = self.blob_path(key_id);
 
@@ -562,9 +529,7 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
             reason: format!("Failed to read blob: {}", e),
         })?;
 
-        let master_key = self.ensure_master_key()?;
-        let blob_key = self.derive_blob_key(&master_key, key_id);
-        let decrypted = self.decrypt(&blob_key, &encrypted)?;
+        let decrypted = open_blob(&*self.derive_blob_key(key_id)?, &encrypted)?;
 
         tracing::debug!(key_id = %key_id, "Loaded encrypted blob");
         Ok(decrypted)
@@ -618,12 +583,12 @@ impl SecureBlobStorage for SoftwareSecureBlobStorage {
     /// The software tier's sealing, written durably. The master key file is
     /// flushed first: a durable blob is unreadable without it.
     fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
-        let master_key = self.ensure_master_key()?;
+        // First: it stores the master key where there is none yet.
+        let blob_key = self.derive_blob_key(key_id)?;
         let master_key_path = self.storage_dir.join(format!("{}.master.key", self.alias));
         durable::flush_existing(&master_key_path)
             .map_err(|e| durable_write_failed("the master key", &e))?;
-        let blob_key = self.derive_blob_key(&master_key, key_id);
-        let encrypted = self.encrypt(&blob_key, data)?;
+        let encrypted = seal_blob(&blob_key, data)?;
         durable::write(&self.blob_path(key_id), &encrypted)
             .map_err(|e| durable_write_failed(key_id, &e))?;
         tracing::debug!(key_id = %key_id, "Stored encrypted blob durably");
@@ -1295,6 +1260,40 @@ mod tests {
     /// one stores it and the others load it, so a blob one of them stores is
     /// read by all. A caller left with a master key the file does not hold
     /// would lose every blob it stored.
+    /// A file written by an earlier release opens: the blob is made with
+    /// Python's `cryptography` from the master key, and not by this code.
+    #[test]
+    fn a_blob_on_disk_opens_as_it_did() {
+        let home = TempDir::new().unwrap();
+        let blob = hex::decode(
+            "242424242424242424242424c9b3e75540fd81599922234157b26c66e386\
+             bf8ece8c64ae30a82a3a0d54731395302024b1a648c00e860687b16def63",
+        )
+        .unwrap();
+        let master: Vec<u8> = (0..32).collect();
+        std::fs::write(home.path().join("agent.master.key"), master).unwrap();
+        std::fs::write(home.path().join("agent.ed25519.seed.blob"), &blob).unwrap();
+        let storage = SoftwareSecureBlobStorage::new("agent", home.path()).unwrap();
+        let seed: Zeroizing<[u8; 32]> = load_secret(&storage, "ed25519.seed").unwrap();
+        assert_eq!(*seed, [7u8; 32]);
+
+        // Another length than the one asked for is refused, and so is a file
+        // cut short or changed.
+        assert!(matches!(
+            load_secret::<64>(&storage, "ed25519.seed"),
+            Err(KeyringError::InvalidKey { .. })
+        ));
+        let mut changed = blob.clone();
+        changed[20] ^= 1;
+        for bad in [&blob[..11], &blob[..blob.len() - 1], &changed] {
+            std::fs::write(home.path().join("agent.ed25519.seed.blob"), bad).unwrap();
+            assert!(matches!(
+                storage.load("ed25519.seed"),
+                Err(KeyringError::StorageFailed { .. })
+            ));
+        }
+    }
+
     #[test]
     fn storages_opened_at_once_share_one_master_key() {
         const CALLERS: usize = 10;
