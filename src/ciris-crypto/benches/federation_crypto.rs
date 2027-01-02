@@ -23,9 +23,6 @@
 //! * `federation_crypto/hybrid_kex_*` — full 2-party hybrid X25519 +
 //!   ML-KEM-768 handshake. Initiate (ephemeral X25519 + encaps + HKDF
 //!   binding) + respond (X25519 DH + decaps + HKDF re-derive).
-//! * `federation_crypto/classical_kex_*` — X25519-only fallback (no
-//!   ML-KEM). Delta vs `hybrid_kex_*` is the cost of PQ coverage on
-//!   one handshake.
 //! * `federation_crypto/key_grant_*` — HPKE-RFC-9180-base-mode-shaped
 //!   DEK wrap/unwrap (X25519 ECDH → HKDF wrap key → AES-256-GCM seal).
 //!   Comparison point for OpenMLS TreeKEM path-update.
@@ -194,29 +191,6 @@ fn bench_hybrid_kex(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_classical_kex(c: &mut Criterion) {
-    // X25519-only fallback path. The delta vs `hybrid_kex_*` is the
-    // cost of PQ coverage on one handshake.
-    let (recipient_x_sk, recipient_x_pk) =
-        x25519::generate_ephemeral_keypair().expect("x25519 keygen");
-    let (classical_msg, _initiator_session_key) =
-        hybrid_kex::initiate_classical(&recipient_x_pk).expect("initiate classical");
-
-    let mut group = c.benchmark_group("federation_crypto");
-    group.bench_function("classical_kex_initiate", |b| {
-        b.iter(|| {
-            hybrid_kex::initiate_classical(black_box(&recipient_x_pk)).expect("initiate classical")
-        });
-    });
-    group.bench_function("classical_kex_respond", |b| {
-        b.iter(|| {
-            hybrid_kex::respond_classical(black_box(&recipient_x_sk), black_box(&classical_msg))
-                .expect("respond classical")
-        });
-    });
-    group.finish();
-}
-
 fn bench_key_grant(c: &mut Criterion) {
     // HPKE-RFC-9180-base-mode-shaped DEK wrap/unwrap. Comparison point
     // for OpenMLS TreeKEM path-update (one rekey edge).
@@ -245,7 +219,6 @@ criterion_group!(
     bench_hybrid_verify,
     bench_ml_kem,
     bench_hybrid_kex,
-    bench_classical_kex,
     bench_key_grant,
     bench_aes_gcm,
     bench_kdf,

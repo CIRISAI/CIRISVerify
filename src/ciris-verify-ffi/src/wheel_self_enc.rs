@@ -214,7 +214,8 @@ pub unsafe extern "C" fn ciris_verify_self_enc_pubkeys(
 /// KEX **respond** by alias, from inside custody (CIRISVerify#183).
 ///
 /// `config_json` = `{"alias":"..","seed_dir":".."}`; `handshake_json` = the
-/// initiator's wire handshake (its `algorithm` selects hybrid vs classical).
+/// initiator's wire handshake, X25519 + ML-KEM-768; one without ML-KEM-768 is
+/// refused (`SerializationError`).
 /// The private halves are derived in-process from the sealed seed, the respond
 /// runs inside keyring, the privs are scrubbed, and **only** the 32-byte
 /// session key is returned: `{"session_key_base64":".."}`. Caller frees via

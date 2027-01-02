@@ -155,12 +155,13 @@ impl SelfEncKeys {
     /// in-process from the sealed seed, run the algorithm-dispatched respond
     /// ([`ciris_crypto::hybrid_kex`]), scrub the privs, and return ONLY the
     /// 32-byte session key. `handshake_json` is the wire handshake message the
-    /// initiator sent (its `algorithm` field selects hybrid vs classical, same
-    /// negotiation rule as the responder crypto enforces).
+    /// initiator sent. Its `algorithm` must be the hybrid one
+    /// (X25519 + ML-KEM-768): the X25519-only exchange is refused, since the
+    /// answer could not say that what follows is readable once X25519 is
+    /// broken.
     pub fn kex_respond(&self, handshake_json: &[u8]) -> Result<[u8; 32], KeyringError> {
         use ciris_crypto::hybrid_kex::{
-            respond_classical, respond_hybrid_with_public, ClassicalHandshakeMsg,
-            HybridHandshakeMsg, KEX_ALGORITHM_CLASSICAL_V1, KEX_ALGORITHM_HYBRID_V1,
+            respond_hybrid_with_public, HybridHandshakeMsg, KEX_ALGORITHM_HYBRID_V1,
         };
 
         // Peek the algorithm to dispatch without committing to a message shape.
@@ -179,33 +180,26 @@ impl SelfEncKeys {
         self.with_seed(|seed| {
             let (mut x_secret, _x_public) = ciris_crypto::self_enc::derive_self_enc_x25519(seed);
 
-            let result =
-                if algorithm == KEX_ALGORITHM_HYBRID_V1 {
-                    let msg: HybridHandshakeMsg =
-                        serde_json::from_slice(handshake_json).map_err(|e| {
-                            KeyringError::InvalidKey {
-                                reason: format!("hybrid handshake: {e}"),
-                            }
-                        })?;
-                    let (mut dk_seed, ek) = ciris_crypto::self_enc::derive_self_enc_mlkem768(seed)
-                        .map_err(|e| KeyringError::InvalidKey {
-                            reason: format!("ML-KEM-768 derive: {e}"),
-                        })?;
-                    let r = respond_hybrid_with_public(&x_secret, &dk_seed, &ek, &msg);
-                    dk_seed.iter_mut().for_each(|b| *b = 0);
-                    r
-                } else if algorithm == KEX_ALGORITHM_CLASSICAL_V1 {
-                    let msg: ClassicalHandshakeMsg = serde_json::from_slice(handshake_json)
-                        .map_err(|e| KeyringError::InvalidKey {
-                            reason: format!("classical handshake: {e}"),
-                        })?;
-                    respond_classical(&x_secret, &msg)
-                } else {
-                    x_secret.iter_mut().for_each(|b| *b = 0);
-                    return Err(KeyringError::InvalidKey {
-                        reason: format!("unsupported KEX algorithm `{algorithm}`"),
-                    });
-                };
+            let result = if algorithm == KEX_ALGORITHM_HYBRID_V1 {
+                let msg: HybridHandshakeMsg =
+                    serde_json::from_slice(handshake_json).map_err(|e| {
+                        KeyringError::InvalidKey {
+                            reason: format!("hybrid handshake: {e}"),
+                        }
+                    })?;
+                let (mut dk_seed, ek) = ciris_crypto::self_enc::derive_self_enc_mlkem768(seed)
+                    .map_err(|e| KeyringError::InvalidKey {
+                        reason: format!("ML-KEM-768 derive: {e}"),
+                    })?;
+                let r = respond_hybrid_with_public(&x_secret, &dk_seed, &ek, &msg);
+                dk_seed.iter_mut().for_each(|b| *b = 0);
+                r
+            } else {
+                x_secret.iter_mut().for_each(|b| *b = 0);
+                return Err(KeyringError::InvalidKey {
+                    reason: format!("unsupported KEX algorithm `{algorithm}`"),
+                });
+            };
 
             x_secret.iter_mut().for_each(|b| *b = 0);
             result.map_err(|e| KeyringError::InvalidKey {
@@ -315,25 +309,23 @@ mod tests {
 
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     #[test]
-    fn classical_roundtrip_in_custody() {
+    #[allow(deprecated)] // what an old peer would send
+    fn an_exchange_without_ml_kem_is_refused() {
         use ciris_crypto::hybrid_kex::initiate_classical;
 
         let dir = seed_dir();
-        let seed = [0x9u8; 32];
-        seal_seed("node", dir.path(), &seed);
+        seal_seed("node", dir.path(), &[0x9u8; 32]);
         let keys = SelfEncKeys::open("node", dir.path().to_path_buf()).unwrap();
-
-        let pubs = keys.enc_pubkeys().unwrap();
         let x_pub: [u8; 32] = STANDARD
-            .decode(&pubs.x25519_base64)
+            .decode(keys.enc_pubkeys().unwrap().x25519_base64)
             .unwrap()
             .try_into()
             .unwrap();
-        let (msg, initiator_key) = initiate_classical(&x_pub).unwrap();
-        let responder_key = keys
+        let (msg, _) = initiate_classical(&x_pub).unwrap();
+        let err = keys
             .kex_respond(&serde_json::to_vec(&msg).unwrap())
-            .unwrap();
-        assert_eq!(initiator_key, responder_key);
+            .unwrap_err();
+        assert!(matches!(err, KeyringError::InvalidKey { .. }), "{err:?}");
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
