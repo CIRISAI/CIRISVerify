@@ -60,11 +60,8 @@ mod wheel_self_enc;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile_trust_root;
 
-#[cfg(target_os = "android")]
-mod android_sync;
-
-#[cfg(target_os = "ios")]
-mod ios_sync;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod mobile_status;
 
 /// Keep-alive anchor for downstream cdylib folds (CIRISVerify#189 / CIRISServer#232).
 ///
@@ -283,13 +280,7 @@ use ciris_keyring::storage::{create_platform_storage, SecureBlobStorage};
 use ciris_keyring::MutableEd25519Signer;
 use ciris_verify_core::config::VerifyConfig;
 use ciris_verify_core::level::HardwareEvidence;
-use ciris_verify_core::license::LicenseStatus;
 use ciris_verify_core::security::is_emulator;
-use ciris_verify_core::types::{
-    DisclosureSeverity, LicenseStatusRequest, LicenseStatusResponse, MandatoryDisclosure,
-    ResponseAttestation, ResponseMetadata, ResponseSignature, SourceResult, ValidationResults,
-    ValidationStatus,
-};
 use ciris_verify_core::unified::{
     FullAttestationRequest, FullAttestationResult, UnifiedAttestationEngine,
 };
@@ -1256,8 +1247,14 @@ fn get_or_init_named_storage(
 ///
 /// Returns a valid LicenseStatusResponse with error details so the client
 /// knows what happened instead of just getting a Python-level timeout.
-fn build_timeout_response(_request: &LicenseStatusRequest) -> LicenseStatusResponse {
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn build_timeout_response() -> ciris_verify_core::types::LicenseStatusResponse {
     use ciris_keyring::{PlatformAttestation, SoftwareAttestation};
+    use ciris_verify_core::license::LicenseStatus;
+    use ciris_verify_core::types::{
+        DisclosureSeverity, LicenseStatusResponse, MandatoryDisclosure, ResponseAttestation,
+        ResponseMetadata, ResponseSignature, SourceResult, ValidationResults, ValidationStatus,
+    };
 
     let now = ciris_verify_core::utc::UtcDateTime::now().timestamp();
 
@@ -1416,31 +1413,13 @@ unsafe fn get_status_inner(
     tracing::info!("FFI: Starting get_license_status with 15s timeout");
     let start = std::time::Instant::now();
 
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let response = {
-        // The status call of a phone goes through the blocking client.
-        tracing::info!("FFI (Android): Using blocking I/O (ureq) - bypassing tokio");
-        let result =
-            android_sync::get_license_status_blocking(&request, std::time::Duration::from_secs(10));
-        tracing::info!(
-            "FFI (Android): Blocking call completed in {:?}",
-            start.elapsed()
-        );
-        result
-    };
-
-    #[cfg(target_os = "ios")]
-    let response = {
-        // On iOS, bypass tokio entirely and use blocking I/O.
-        // getaddrinfo() can hang for 30s on iOS (IPv6 AAAA query timeout).
-        tracing::info!("FFI (iOS): Using blocking I/O (ureq) - bypassing tokio");
-        let result =
-            ios_sync::get_license_status_blocking(&request, std::time::Duration::from_secs(10));
-        tracing::info!(
-            "FFI (iOS): Blocking call completed in {:?}",
-            start.elapsed()
-        );
-        result
+        // It had to be a request; nothing in it changes the answer.
+        let _ = request;
+        let response = mobile_status::license_status(handle, std::time::Duration::from_secs(10));
+        tracing::info!("FFI: get_license_status completed in {:?}", start.elapsed());
+        response
     };
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1472,12 +1451,12 @@ unsafe fn get_status_inner(
                     "FFI: THREAD TIMEOUT after {:?} - worker thread abandoned",
                     start.elapsed()
                 );
-                build_timeout_response(&request)
+                build_timeout_response()
             },
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 // Worker thread panicked or dropped sender
                 tracing::error!("FFI: Worker thread died unexpectedly");
-                build_timeout_response(&request)
+                build_timeout_response()
             },
         }
     };
@@ -5664,7 +5643,7 @@ mod android {
     /// Sign data with hardware-bound key
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeSign<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
         data: JByteArray<'local>,
@@ -5723,7 +5702,7 @@ mod android {
     /// Get public key
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeGetPublicKey<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
     ) -> JByteArray<'local> {
@@ -5782,7 +5761,7 @@ mod android {
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeExportAttestation<
         'local,
     >(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
         challenge: JByteArray<'local>,
@@ -5841,7 +5820,7 @@ mod android {
     /// Run unified attestation (returns JSON as byte array)
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeRunAttestation<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
         request_json: JByteArray<'local>,
@@ -5900,7 +5879,7 @@ mod android {
     /// Import Ed25519 key from Portal
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeImportKey<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
         key_bytes: JByteArray<'local>,
@@ -6051,7 +6030,7 @@ mod android {
     /// Sign with Ed25519 key
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeSignEd25519<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
         data: JByteArray<'local>,
@@ -6112,7 +6091,7 @@ mod android {
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeGetEd25519PublicKey<
         'local,
     >(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
     ) -> JByteArray<'local> {
@@ -6156,7 +6135,7 @@ mod android {
     /// Get library version
     #[no_mangle]
     pub extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeVersion<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
     ) -> JByteArray<'local> {
         tracing::debug!("JNI: nativeVersion called");
@@ -6187,7 +6166,7 @@ mod android {
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeGetIntegrityNonce<
         'local,
     >(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
     ) -> JString<'local> {
@@ -6655,7 +6634,7 @@ mod android {
     /// List all named keys.
     #[no_mangle]
     pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeListNamedKeys<'local>(
-        mut env: JNIEnv<'local>,
+        env: JNIEnv<'local>,
         _class: JClass<'local>,
         handle: jlong,
     ) -> JString<'local> {

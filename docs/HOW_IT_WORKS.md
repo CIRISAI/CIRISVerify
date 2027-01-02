@@ -920,7 +920,7 @@ CIRISVerify/
 │   ├── ciris-verify-ffi/       # C FFI layer
 │   │   └── src/
 │   │       ├── lib.rs          # FFI functions called by Python
-│   │       ├── android_sync.rs # Android-specific sync I/O
+│   │       ├── mobile_status.rs # The status answer on a phone
 │   └── ciris-manifest-tool/    # Manifest generation tool
 │       └── src/
 │           ├── main.rs         # CLI for generating manifests
