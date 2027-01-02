@@ -2,7 +2,7 @@
 
 use goblin::pe::PE;
 
-use super::{FunctionInfo, ParseError, ParsedBinary};
+use super::{Code, ParseError, ParsedBinary};
 
 // PE machine type constants
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
@@ -25,11 +25,18 @@ pub fn parse_pe(
         })
         .ok_or(ParseError::NoCodeSection)?;
 
-    let code_section_offset = u64::from(text_section.pointer_to_raw_data);
-    let code_section_size = u64::from(text_section.size_of_raw_data);
-    let code_section_vaddr = u64::from(text_section.virtual_address) + pe.image_base as u64;
     // For PE, the "segment" base is the image base (where GetModuleHandle returns)
-    let exec_segment_vaddr = pe.image_base as u64;
+    let image_base = pe.image_base as u64;
+    let section_rva = u64::from(text_section.virtual_address);
+    let code = Code::new(
+        data,
+        u64::from(text_section.pointer_to_raw_data),
+        image_base
+            .checked_add(section_rva)
+            .ok_or(ParseError::CodeOutsideBinary("its addresses wrap"))?,
+        u64::from(text_section.size_of_raw_data),
+        image_base,
+    )?;
 
     // Extract functions from export table
     let mut functions = Vec::new();
@@ -51,44 +58,18 @@ pub fn parse_pe(
         if rva == 0 {
             continue;
         }
-        let addr = rva as u64 + pe.image_base as u64;
-
-        // Check if in .text section
-        let section_start = u64::from(text_section.virtual_address) + pe.image_base as u64;
-        let section_end = section_start + u64::from(text_section.virtual_size);
-
-        if addr >= section_start && addr < section_end {
-            functions.push(FunctionInfo {
-                name: name.to_string(),
-                // For PE, use RVA directly - it's relative to image base
-                // which is what GetModuleHandle returns at runtime
-                offset: rva as u64,
-                size: 0, // Will be computed below
-            });
+        // What the file holds of a section is padded: the code ends where the
+        // section does in memory.
+        let rva = rva as u64;
+        if rva < section_rva || rva - section_rva >= u64::from(text_section.virtual_size) {
+            continue;
         }
+        // An export says no size: a function runs to the next one.
+        let addr = image_base.saturating_add(rva);
+        functions.extend(code.function(name, addr, 0));
     }
 
-    // Sort by offset
-    functions.sort_by_key(|f| f.offset);
-
-    // Compute sizes based on gaps
-    let section_end_rva = u64::from(text_section.virtual_address) + code_section_size;
-    for i in 0..functions.len() {
-        let end = if i + 1 < functions.len() {
-            functions[i + 1].offset
-        } else {
-            section_end_rva
-        };
-        functions[i].size = end - functions[i].offset;
-    }
-
-    Ok(ParsedBinary {
-        data: data.to_vec(),
-        functions,
-        code_section_offset,
-        code_section_vaddr,
-        exec_segment_vaddr,
-    })
+    Ok(code.parsed_by_gaps(data, functions))
 }
 
 /// Detect the target triple from a PE binary.
