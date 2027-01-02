@@ -26,7 +26,7 @@
 //!   blob is defined over (the codec's module docs). A read is made only
 //!   inside the module's own mapped image: on ELF the executable segment that
 //!   holds this code, on Windows committed readable pages of the module, on
-//!   macOS the image. An entry that reaches outside it is a mismatch and is
+//!   macOS the image's `__TEXT`. An entry that reaches outside it is a mismatch and is
 //!   not read. Where the bounds are not known nothing is read.
 //!
 //! Which function differs is not told (FSD-001, "Integrity Check Opacity");
@@ -54,7 +54,7 @@
 //! evidence for the party that holds the module, never proof to another.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -62,6 +62,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::edition2::build_manifest::{self, BinaryManifest, FunctionLeaf};
+use crate::security::own_code::{own_code, self_code_address, Code, CodeUnread};
 
 /// The comparison's answer (module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,17 +380,25 @@ struct Measured {
 impl Measured {
     fn now() -> Self {
         let module = own_module();
-        let file_hash = module.as_ref().map_err(|r| *r).and_then(|path| {
-            std::fs::read(path)
-                .map(|bytes| crate::binary_format::canonical_binary_hash(&bytes))
-                .map_err(|_| NotCheckedReason::ModuleFileUnreadable)
-        });
+        let file_hash = module.as_deref().map_err(|r| *r).and_then(hash_of);
         Self {
             module,
             file_hash,
-            code: own_code(),
+            code: readable_code(),
         }
     }
+}
+
+/// This module's code, where a blob's offsets describe it: not on iOS, whose
+/// signing for distribution moves code after the build (module docs).
+fn readable_code() -> Result<Code, NotCheckedReason> {
+    if cfg!(target_os = "ios") {
+        return Err(NotCheckedReason::CodeMovedByPlatform);
+    }
+    own_code().map_err(|why| match why {
+        CodeUnread::NotFound => NotCheckedReason::CodeNotFound,
+        CodeUnread::NotReadable => NotCheckedReason::CodeNotReadable,
+    })
 }
 
 /// What a file of other bytes says on this platform (module docs).
@@ -435,32 +444,6 @@ fn compare(manifest: &BinaryManifest, m: &Measured) -> RunningBuildReading {
     }
 }
 
-/// Mapped code that may be read: `len` bytes from `base`.
-struct Code {
-    base: usize,
-    len: usize,
-}
-
-impl Code {
-    /// The `size` bytes at `offset`, where they lie inside the bounds and are
-    /// readable.
-    fn bytes(&self, offset: u64, size: u64) -> Option<&[u8]> {
-        let (offset, size) = (usize::try_from(offset).ok()?, usize::try_from(size).ok()?);
-        if size == 0 || offset.checked_add(size)? > self.len {
-            return None;
-        }
-        let at = self.base.checked_add(offset)?;
-        #[cfg(target_os = "windows")]
-        if !crate::security::function_integrity::windows_range_readable(at, size) {
-            return None;
-        }
-        // SAFETY: `[base, base + len)` is mapped readable for the life of the
-        // module this code runs from (`own_code`), and `[at, at + size)` lies
-        // inside it.
-        Some(unsafe { std::slice::from_raw_parts(at as *const u8, size) })
-    }
-}
-
 /// Every entry is read, whatever an earlier one gave. An empty table compares
 /// nothing and is no match.
 fn compare_functions(table: &[FunctionLeaf], code: &Code) -> (Compared, u64) {
@@ -484,12 +467,24 @@ fn compare_functions(table: &[FunctionLeaf], code: &Code) -> (Compared, u64) {
 fn own_module() -> Result<PathBuf, NotCheckedReason> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
-        let addr = crate::security::function_integrity::self_code_address();
+        let addr = self_code_address();
         if mapping_is_deleted(&maps, addr) {
             return Err(NotCheckedReason::ModuleFileReplaced);
         }
     }
     crate::registry::self_module_path().ok_or(NotCheckedReason::ModuleFileNotFound)
+}
+
+/// [`crate::binary_format::canonical_binary_hash`] of the file behind this
+/// module.
+pub(crate) fn own_file_hash() -> Result<[u8; 32], NotCheckedReason> {
+    own_module().and_then(|path| hash_of(&path))
+}
+
+fn hash_of(path: &Path) -> Result<[u8; 32], NotCheckedReason> {
+    std::fs::read(path)
+        .map(|bytes| crate::binary_format::canonical_binary_hash(&bytes))
+        .map_err(|_| NotCheckedReason::ModuleFileUnreadable)
 }
 
 /// Whether the mapping that holds `addr` is of a file the kernel marks as
@@ -514,111 +509,6 @@ fn mapping_is_deleted(maps: &str, addr: usize) -> bool {
     })
 }
 
-/// The executable segment that holds this code, from its first byte: the base
-/// an ELF blob's offsets count from (`st_value - p_vaddr`).
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn own_code() -> Result<Code, NotCheckedReason> {
-    // `p_flags` of the ELF format; `libc` has no names for them on Android.
-    const PF_X: u32 = 1;
-    const PF_R: u32 = 4;
-
-    struct Search {
-        addr: usize,
-        found: Option<Result<Code, NotCheckedReason>>,
-    }
-
-    unsafe extern "C" fn visit(
-        info: *mut libc::dl_phdr_info,
-        _size: libc::size_t,
-        data: *mut libc::c_void,
-    ) -> libc::c_int {
-        // SAFETY: `data` is the `Search` passed below, alive and not aliased
-        // for the call; `info` is the loader's, valid for the callback.
-        let (search, info) = unsafe { (&mut *data.cast::<Search>(), &*info) };
-        if info.dlpi_phdr.is_null() {
-            return 0;
-        }
-        // SAFETY: the loader gives `dlpi_phnum` headers at `dlpi_phdr`.
-        let headers =
-            unsafe { std::slice::from_raw_parts(info.dlpi_phdr, usize::from(info.dlpi_phnum)) };
-        for h in headers {
-            if h.p_type != libc::PT_LOAD || h.p_flags & PF_X == 0 {
-                continue;
-            }
-            // Only the bytes that come from the file: the rest of a segment
-            // is zero fill, which no function is.
-            let base = (info.dlpi_addr as usize).wrapping_add(h.p_vaddr as usize);
-            let len = h.p_filesz.min(h.p_memsz) as usize;
-            if search.addr >= base && search.addr - base < len {
-                search.found = Some(if h.p_flags & PF_R == 0 {
-                    Err(NotCheckedReason::CodeNotReadable)
-                } else {
-                    Ok(Code { base, len })
-                });
-                return 1;
-            }
-        }
-        0
-    }
-
-    let mut search = Search {
-        addr: crate::security::function_integrity::self_code_address(),
-        found: None,
-    };
-    // SAFETY: `visit` has the callback's signature, and `search` outlives the
-    // call.
-    unsafe {
-        libc::dl_iterate_phdr(Some(visit), std::ptr::from_mut(&mut search).cast());
-    }
-    search.found.unwrap_or(Err(NotCheckedReason::CodeNotFound))
-}
-
-/// The module's image from its base: a PE blob's offsets are RVAs. Each read
-/// is probed page by page ([`Code::bytes`]).
-#[cfg(target_os = "windows")]
-fn own_code() -> Result<Code, NotCheckedReason> {
-    match crate::security::function_integrity::get_code_base_windows() {
-        Some(m) if m.base != 0 && m.image_size > 0 => Ok(Code {
-            base: m.base,
-            len: m.image_size,
-        }),
-        _ => Err(NotCheckedReason::CodeNotFound),
-    }
-}
-
-/// The image from its Mach-O header: a Mach-O blob's offsets count from
-/// `__TEXT`, which begins there.
-#[cfg(target_os = "macos")]
-fn own_code() -> Result<Code, NotCheckedReason> {
-    use crate::security::function_integrity::{get_code_base_macos, self_code_address};
-    let addr = self_code_address();
-    match get_code_base_macos() {
-        // The lookup may fall back to a name: only the image that holds this
-        // code is read.
-        Some(m) if m.base != 0 && addr >= m.base && addr - m.base < m.image_size => Ok(Code {
-            base: m.base,
-            len: m.image_size,
-        }),
-        _ => Err(NotCheckedReason::CodeNotFound),
-    }
-}
-
-#[cfg(target_os = "ios")]
-fn own_code() -> Result<Code, NotCheckedReason> {
-    Err(NotCheckedReason::CodeMovedByPlatform)
-}
-
-#[cfg(not(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios"
-)))]
-fn own_code() -> Result<Code, NotCheckedReason> {
-    Err(NotCheckedReason::CodeNotFound)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -632,8 +522,8 @@ pub(crate) mod tests {
             .code
             .as_ref()
             .unwrap_or_else(|r| panic!("{}", r.token()));
-        let addr = crate::security::function_integrity::self_code_address();
-        let offset = (addr - code.base) as u64;
+        let addr = self_code_address();
+        let offset = (addr - code.base()) as u64;
         let hash = Sha256::digest(code.bytes(offset, 16).unwrap()).into();
         let m = manifest(
             now.file_hash.unwrap_or_else(|r| panic!("{}", r.token())),
@@ -718,34 +608,9 @@ c000-d000 r-xp 00000000 fd:01 8 /opt/(deleted)/lib.so
     }
 
     #[test]
-    fn nothing_is_read_outside_the_bounds() {
-        let held = [7u8; 64];
-        let code = Code {
-            base: held.as_ptr() as usize,
-            len: held.len(),
-        };
-        assert_eq!(code.bytes(0, 64), Some(&held[..]));
-        assert_eq!(code.bytes(63, 1), Some(&held[..1]));
-        for (offset, size) in [
-            (0, 65),
-            (64, 1),
-            (63, 2),
-            (0, 0),
-            (u64::MAX, 1),
-            (1, u64::MAX),
-            (u64::MAX, u64::MAX),
-        ] {
-            assert_eq!(code.bytes(offset, size), None, "{offset} {size}");
-        }
-    }
-
-    #[test]
     fn every_function_must_match_and_an_empty_table_is_no_match() {
         let held: Vec<u8> = (0..64).collect();
-        let code = Code {
-            base: held.as_ptr() as usize,
-            len: held.len(),
-        };
+        let code = Code::of(&held);
         let h = |r: std::ops::Range<usize>| <[u8; 32]>::from(Sha256::digest(&held[r]));
         let good = vec![leaf("a", 0, 16, h(0..16)), leaf("b", 16, 48, h(16..64))];
         assert_eq!(compare_functions(&good, &code), (Compared::Matched, 2));
@@ -764,14 +629,14 @@ c000-d000 r-xp 00000000 fd:01 8 /opt/(deleted)/lib.so
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     #[test]
     fn this_code_against_a_blob_of_itself() {
-        let addr = crate::security::function_integrity::self_code_address();
+        let addr = self_code_address();
         let now = Measured::now();
         let code = now
             .code
             .as_ref()
             .unwrap_or_else(|r| panic!("{}", r.token()));
-        assert!(addr >= code.base && addr - code.base < code.len);
-        let offset = (addr - code.base) as u64;
+        assert!(addr >= code.base() && addr - code.base() < code.len());
+        let offset = (addr - code.base()) as u64;
         let bytes = code.bytes(offset, 16).unwrap();
         let f = leaf("self", offset, 16, Sha256::digest(bytes).into());
 

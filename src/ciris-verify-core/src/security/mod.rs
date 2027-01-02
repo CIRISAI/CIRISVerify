@@ -26,14 +26,13 @@ pub mod build_manifest;
 #[cfg(feature = "host")]
 pub mod file_integrity;
 pub mod function_integrity;
+pub(crate) mod own_code;
 #[cfg(feature = "host")]
 mod platform;
 #[cfg(feature = "host")]
 pub mod wheel;
 
 // Re-export from the main security module
-#[cfg(feature = "host")]
-use sha2::{Digest, Sha256};
 #[cfg(feature = "host")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -152,10 +151,8 @@ impl IntegrityChecker {
             },
         };
 
-        match compute_self_hash() {
-            Some(actual) => constant_time_eq(expected, &actual),
-            None => false,
-        }
+        crate::running_build::own_file_hash()
+            .is_ok_and(|actual| constant_time_eq(expected, &actual))
     }
 
     /// Check execution environment.
@@ -178,38 +175,6 @@ impl Default for IntegrityChecker {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Compute SHA-256 hash of the current binary.
-///
-/// Returns `None` if the binary cannot be read (which is itself
-/// an integrity failure).
-#[cfg(feature = "host")]
-fn compute_self_hash() -> Option<[u8; 32]> {
-    // The file holding this crate's code, found by address (CIRISVerify#210);
-    // current_exe() is the last resort and names the host when verify is a
-    // library.
-    let exe_path = match crate::registry::self_module_path() {
-        Some(p) => p,
-        None => {
-            let exe = std::env::current_exe().ok()?;
-            tracing::warn!(
-                fallback = %exe.display(),
-                "integrity self-hash: module holding CIRISVerify code not found; hashing current_exe()"
-            );
-            exe
-        },
-    };
-
-    // Read binary contents
-    let binary_data = std::fs::read(&exe_path).ok()?;
-
-    // Compute SHA-256
-    let mut hasher = Sha256::new();
-    hasher.update(&binary_data);
-    let hash = hasher.finalize();
-
-    Some(hash.into())
 }
 
 /// Constant-time byte comparison.

@@ -29,9 +29,9 @@
 //!
 //! Two verdicts on [`TreeVerifyResult`]:
 //!
-//! - `valid` (tampering verdict — what desktop callers gate on):
-//!   no `Mismatch`, no `Extra`, registry reachable. Does NOT gate on
-//!   `Missing`.
+//! - `valid` (tampering verdict — what desktop callers gate on): a file
+//!   passed, no `Mismatch`, no `Extra`, and a registered manifest to compare
+//!   with. Does NOT gate on `Missing`.
 //! - `registry_match` (strict literal-equality verdict — what mobile
 //!   gates on, since mobile bundles ship every signed file):
 //!   `total_hash == expected_total_hash` AND no failed AND no missing.
@@ -39,7 +39,7 @@
 //! Per-file divergences split into two buckets:
 //!
 //! - [`TreeVerifyResult::failed_files`] — `Mismatch` + `Extra` only.
-//!   Empty iff `valid == true`.
+//!   Empty where `valid == true`.
 //! - [`TreeVerifyResult::missing_files`] — files in registry, absent
 //!   on disk. Informational; doesn't gate `valid`.
 //!
@@ -53,8 +53,8 @@
 //! code uses `verify_tree`.
 
 use crate::error::VerifyError;
-use crate::registry::RegistryClient;
-use crate::security::build_manifest::{walk_file_tree, ExemptRules, FileTreeExtras};
+use crate::registry::{BuildRecord, RegistryClient};
+use crate::security::build_manifest::{walk_tree, ExemptRules, FileTreeExtras, WalkedTree};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tracing::{debug, info, instrument, warn};
@@ -118,11 +118,14 @@ pub struct FailedFile {
 /// `valid` is the top-level **tampering** verdict and demotes `Missing`
 /// from a fail signal:
 ///
-/// - `valid == true` ⇔ no `Mismatch`, no `Extra`, AND registry reachable.
-///   This is the signal callers should gate on for "is this install
-///   tampered?"
+/// - `valid == true` ⇔ at least one file passed, no `Mismatch`, no `Extra`,
+///   AND a registered manifest to compare with. This is the signal callers
+///   should gate on for "is this install tampered?"
+/// - A link or another special file in the tree is no file of a manifest. It
+///   is a `Mismatch` at a registered path and an `Extra` elsewhere, with no
+///   `computed_hash`. An editable install, which links to its source, fails.
 /// - `failed_files` carries only `Mismatch` + `Extra` (the tampering
-///   signals). It is empty iff `valid == true`.
+///   signals). It is empty where `valid == true`.
 /// - `missing_files` is informational: files in the registered manifest
 ///   that aren't on disk. Common reason: platform-asymmetric build
 ///   artifacts (e.g. mobile-only secrets that desktop wheels intentionally
@@ -136,9 +139,10 @@ pub struct FailedFile {
 ///   uses `valid`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreeVerifyResult {
-    /// Tampering verdict — read this first. `true` iff no
-    /// `Mismatch`, no `Extra`, AND registry reachable. **Does not gate
-    /// on `Missing`** — see module docs for rationale.
+    /// Tampering verdict — read this first. `true` iff at least one file
+    /// passed, no `Mismatch`, no `Extra`, AND a registered manifest was
+    /// fetched. **Does not gate on `Missing`** — see module docs for
+    /// rationale.
     pub valid: bool,
     /// Number of files walked on disk.
     pub files_checked: u32,
@@ -203,9 +207,9 @@ pub async fn verify_tree(
     };
 
     debug!("Walking tree under {}", request.root);
-    let computed_files = walk_file_tree(Path::new(&request.root), &rules)?;
-    let total_hash = FileTreeExtras::compute_tree_hash(&computed_files);
-    let files_checked = u32::try_from(computed_files.len()).unwrap_or(u32::MAX);
+    let walked = walk_tree(Path::new(&request.root), &rules)?;
+    let total_hash = FileTreeExtras::compute_tree_hash(&walked.files);
+    let files_checked = u32::try_from(walked.files.len()).unwrap_or(u32::MAX);
     info!(
         files_checked = files_checked,
         total_hash = %total_hash,
@@ -218,7 +222,7 @@ pub async fn verify_tree(
         files_passed: 0,
         failed_files: Vec::new(),
         missing_files: Vec::new(),
-        total_hash: total_hash.clone(),
+        total_hash,
         expected_total_hash: None,
         registry_match: false,
         registry_error: None,
@@ -255,11 +259,32 @@ pub async fn verify_tree(
         },
     };
 
+    compare(&mut result, &walked, &build);
+    info!(
+        valid = result.valid,
+        registry_match = result.registry_match,
+        files_passed = result.files_passed,
+        failed = result.failed_files.len(),
+        missing = result.missing_files.len(),
+        "verify_tree complete"
+    );
+    Ok(result)
+}
+
+/// Fill in `result` with how the walked tree compares with the registered
+/// build, or with why it was not compared.
+fn compare(result: &mut TreeVerifyResult, walked: &WalkedTree, build: &BuildRecord) {
+    if !build.is_reference() {
+        warn!(status = %build.status, "verify_tree: the registered build is no reference");
+        result.registry_error = Some(format!("not_a_reference: status {}", build.status));
+        return;
+    }
+
     let registered_files = build.file_manifest_json.files();
     result.expected_total_hash = Some(build.file_manifest_hash.clone());
 
     // 1. Disk-walked files vs registered manifest: mismatch + extra detection.
-    for (path, computed_hash) in &computed_files {
+    for (path, computed_hash) in &walked.files {
         match registered_files.get(path) {
             Some(expected) if expected == computed_hash => result.files_passed += 1,
             Some(expected) => result.failed_files.push(FailedFile {
@@ -277,6 +302,22 @@ pub async fn verify_tree(
         }
     }
 
+    // A link or special file is never the registered file, whatever it leads
+    // to.
+    for path in &walked.others {
+        let expected_hash = registered_files.get(path).cloned();
+        result.failed_files.push(FailedFile {
+            path: path.clone(),
+            kind: if expected_hash.is_some() {
+                FailedFileKind::Mismatch
+            } else {
+                FailedFileKind::Extra
+            },
+            computed_hash: None,
+            expected_hash,
+        });
+    }
+
     // 2. Registered files absent from disk. v1.14.0+: kept SEPARATE
     //    from `failed_files` because a missing file is not a tampering
     //    signal — the agent that's missing critical code doesn't run
@@ -285,7 +326,7 @@ pub async fn verify_tree(
     //    bundled into mobile AABs but excluded from desktop wheels).
     //    See CIRISVerify#15.
     for (path, expected) in registered_files {
-        if !computed_files.contains_key(path) {
+        if !walked.files.contains_key(path) && !walked.others.contains(path) {
             result.missing_files.push(FailedFile {
                 path: path.clone(),
                 kind: FailedFileKind::Missing,
@@ -296,32 +337,23 @@ pub async fn verify_tree(
     }
 
     // 3. Top-level verdicts.
-    //    `valid` (tampering verdict): no Mismatch, no Extra. Does NOT
-    //    gate on missing — that's the v1.14.0 semantic change.
+    //    `valid` (tampering verdict): something passed, no Mismatch, no
+    //    Extra. Does NOT gate on missing — that's the v1.14.0 semantic
+    //    change.
     //    `registry_match` (strict literal-equality): everything matches
     //    AND nothing is missing AND total_hash equals registered. This
     //    is the signal mobile gates on (mobile bundles ship every
     //    signed file).
-    let total_match = total_hash == build.file_manifest_hash;
-    result.valid = result.failed_files.is_empty();
-    result.registry_match =
-        total_match && result.failed_files.is_empty() && result.missing_files.is_empty();
-
-    info!(
-        valid = result.valid,
-        registry_match = result.registry_match,
-        files_passed = result.files_passed,
-        failed = result.failed_files.len(),
-        missing = result.missing_files.len(),
-        "verify_tree complete"
-    );
-
-    Ok(result)
+    result.valid = result.files_passed > 0 && result.failed_files.is_empty();
+    result.registry_match = result.valid
+        && result.missing_files.is_empty()
+        && result.total_hash == build.file_manifest_hash;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::security::build_manifest::walk_file_tree;
     use std::collections::BTreeMap;
     use std::fs;
 
@@ -388,184 +420,158 @@ mod tests {
         assert_eq!(computed.len(), 3);
     }
 
-    /// Per-file diff classification (v1.14.0+): mismatch + extra go to
-    /// `failed_files` (tampering signals); missing goes to its own
-    /// `missing_files` (informational, not a fail).
-    #[test]
-    fn compare_logic_classifies_failures() {
-        // We test the diff loop in isolation by building the maps the
-        // real function passes through.
-        let mut computed: BTreeMap<String, String> = BTreeMap::new();
-        computed.insert(
-            "kept.py".into(),
-            "sha256:1111111111111111111111111111111111111111111111111111111111111111".into(),
-        );
-        computed.insert(
-            "drifted.py".into(),
-            "sha256:2222222222222222222222222222222222222222222222222222222222222222".into(),
-        );
-        computed.insert(
-            "extra.py".into(),
-            "sha256:3333333333333333333333333333333333333333333333333333333333333333".into(),
-        );
-
-        let mut registered: std::collections::HashMap<String, String> = Default::default();
-        registered.insert(
-            "kept.py".into(),
-            "sha256:1111111111111111111111111111111111111111111111111111111111111111".into(),
-        );
-        registered.insert(
-            "drifted.py".into(),
-            "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into(),
-        );
-        registered.insert(
-            "missing.py".into(),
-            "sha256:5555555555555555555555555555555555555555555555555555555555555555".into(),
-        );
-
-        // Mirror the real `verify_tree` logic.
-        let mut failed: Vec<FailedFile> = Vec::new();
-        let mut missing: Vec<FailedFile> = Vec::new();
-        let mut passed: u32 = 0;
-        for (path, computed_hash) in &computed {
-            match registered.get(path) {
-                Some(expected) if expected == computed_hash => passed += 1,
-                Some(expected) => failed.push(FailedFile {
-                    path: path.clone(),
-                    kind: FailedFileKind::Mismatch,
-                    computed_hash: Some(computed_hash.clone()),
-                    expected_hash: Some(expected.clone()),
-                }),
-                None => failed.push(FailedFile {
-                    path: path.clone(),
-                    kind: FailedFileKind::Extra,
-                    computed_hash: Some(computed_hash.clone()),
-                    expected_hash: None,
-                }),
-            }
-        }
-        for (path, expected) in &registered {
-            if !computed.contains_key(path) {
-                missing.push(FailedFile {
-                    path: path.clone(),
-                    kind: FailedFileKind::Missing,
-                    computed_hash: None,
-                    expected_hash: Some(expected.clone()),
-                });
-            }
-        }
-
-        assert_eq!(passed, 1);
-        // Tampering signals only — both Mismatch and Extra, no Missing.
-        let failed_kinds: Vec<FailedFileKind> = failed.iter().map(|f| f.kind).collect();
-        assert!(failed_kinds.contains(&FailedFileKind::Mismatch));
-        assert!(failed_kinds.contains(&FailedFileKind::Extra));
-        assert!(!failed_kinds.contains(&FailedFileKind::Missing));
-        assert_eq!(failed.len(), 2);
-        // Missing is its own bucket.
-        assert_eq!(missing.len(), 1);
-        assert_eq!(missing[0].kind, FailedFileKind::Missing);
-        assert_eq!(missing[0].path, "missing.py");
-    }
-
-    /// CIRISVerify#15 verdict semantic: missing files alone must NOT
-    /// flip `valid` to false. Tampering signals (mismatch / extra) DO.
-    /// Locks the platform-asymmetric desktop case (`_build_secrets.py`
-    /// signed in the manifest, intentionally absent from desktop wheels).
-    #[test]
-    fn missing_only_keeps_valid_true_but_registry_match_false() {
-        // Build a result that mirrors the desktop wheel scenario:
-        // walk found everything except 1 platform-asymmetric file.
+    /// What `verify_tree` answers for the tree at `root` against a registered
+    /// build that lists `registered`, without the fetch.
+    fn compared(root: &Path, registered: &[(&str, &[u8])], status: &str) -> TreeVerifyResult {
+        use sha2::{Digest, Sha256};
+        let files: BTreeMap<String, String> = registered
+            .iter()
+            .map(|(path, bytes)| {
+                let hash = format!("sha256:{}", hex::encode(Sha256::digest(bytes)));
+                ((*path).to_string(), hash)
+            })
+            .collect();
+        let build: BuildRecord = serde_json::from_value(serde_json::json!({
+            "build_id": "b",
+            "version": "9.9.9",
+            "build_hash": "",
+            "file_manifest_hash": FileTreeExtras::compute_tree_hash(&files),
+            "file_manifest_count": files.len(),
+            "file_manifest_json": { "version": "9.9.9", "files": files },
+            "registered_at": 0,
+            "status": status,
+        }))
+        .expect("a build record");
+        let walked = walk_tree(root, &ExemptRules::default()).unwrap();
         let mut result = TreeVerifyResult {
             valid: false,
-            files_checked: 1499,
-            files_passed: 1499,
+            files_checked: 0,
+            files_passed: 0,
             failed_files: Vec::new(),
-            missing_files: vec![FailedFile {
-                path: "ciris_adapters/wallet/providers/_build_secrets.py".into(),
-                kind: FailedFileKind::Missing,
-                computed_hash: None,
-                expected_hash: Some("sha256:abcd".into()),
-            }],
-            total_hash: "sha256:walk".into(),
-            expected_total_hash: Some("sha256:registered".into()),
+            missing_files: Vec::new(),
+            total_hash: FileTreeExtras::compute_tree_hash(&walked.files),
+            expected_total_hash: None,
             registry_match: false,
             registry_error: None,
             project: "ciris-agent".into(),
-            binary_version: "2.8.7".into(),
+            binary_version: "9.9.9".into(),
         };
-        // Mirror the real verdict computation from verify_tree().
-        let total_match = result.total_hash == *result.expected_total_hash.as_ref().unwrap();
-        result.valid = result.failed_files.is_empty();
-        result.registry_match =
-            total_match && result.failed_files.is_empty() && result.missing_files.is_empty();
-
-        // Tampering verdict: clean (no Mismatch / Extra). This is the
-        // signal desktop gates on.
-        assert!(result.valid, "missing-only must not flip valid=false");
-        // Strict-equality verdict: still false. Mobile gates on this
-        // because mobile bundles ship every signed file.
-        assert!(!result.registry_match);
+        compare(&mut result, &walked, &build);
+        result
     }
 
-    /// Inverse: a single Mismatch flips valid=false even if
-    /// missing_files is empty. Tampering IS detected.
-    #[test]
-    fn mismatch_flips_valid_false() {
-        let mut result = TreeVerifyResult {
-            valid: false,
-            files_checked: 100,
-            files_passed: 99,
-            failed_files: vec![FailedFile {
-                path: "evil.py".into(),
-                kind: FailedFileKind::Mismatch,
-                computed_hash: Some("sha256:tampered".into()),
-                expected_hash: Some("sha256:original".into()),
-            }],
-            missing_files: Vec::new(),
-            total_hash: "sha256:walk".into(),
-            expected_total_hash: Some("sha256:registered".into()),
-            registry_match: false,
-            registry_error: None,
-            project: "ciris-agent".into(),
-            binary_version: "2.8.7".into(),
-        };
-        let total_match = result.total_hash == *result.expected_total_hash.as_ref().unwrap();
-        result.valid = result.failed_files.is_empty();
-        result.registry_match =
-            total_match && result.failed_files.is_empty() && result.missing_files.is_empty();
-        assert!(!result.valid, "mismatch MUST flip valid=false");
-        assert!(!result.registry_match);
+    fn kinds(files: &[FailedFile]) -> Vec<(&str, FailedFileKind)> {
+        files.iter().map(|f| (f.path.as_str(), f.kind)).collect()
     }
 
-    /// And: an Extra also flips valid=false (someone slipped a file
-    /// into the install that wasn't signed).
+    const LISTED: &[(&str, &[u8])] = &[("p/a.py", b"a"), ("p/b.py", b"b")];
+
+    /// Mismatch and extra are tampering signals and go to `failed_files`. A
+    /// missing file is informational and keeps `valid` (CIRISVerify#15: the
+    /// desktop wheel that leaves out `_build_secrets.py`).
     #[test]
-    fn extra_flips_valid_false() {
-        let mut result = TreeVerifyResult {
-            valid: false,
-            files_checked: 101,
-            files_passed: 100,
-            failed_files: vec![FailedFile {
-                path: "backdoor.py".into(),
-                kind: FailedFileKind::Extra,
-                computed_hash: Some("sha256:slipped-in".into()),
-                expected_hash: None,
-            }],
-            missing_files: Vec::new(),
-            total_hash: "sha256:walk".into(),
-            expected_total_hash: Some("sha256:registered".into()),
-            registry_match: false,
-            registry_error: None,
-            project: "ciris-agent".into(),
-            binary_version: "2.8.7".into(),
+    fn each_difference_is_classified() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "p/a.py", b"a");
+        write(tmp.path(), "p/b.py", b"b");
+        let same = compared(tmp.path(), LISTED, "active");
+        assert!(same.valid && same.registry_match, "{same:?}");
+        assert_eq!(same.files_passed, 2);
+
+        let more = [LISTED, &[("p/only_mobile.py", b"c")]].concat();
+        let missing = compared(tmp.path(), &more, "active");
+        assert!(missing.valid && !missing.registry_match);
+        assert!(missing.failed_files.is_empty());
+        assert_eq!(
+            kinds(&missing.missing_files),
+            [("p/only_mobile.py", FailedFileKind::Missing)]
+        );
+
+        write(tmp.path(), "p/b.py", b"changed");
+        write(tmp.path(), "p/c.py", b"added");
+        let changed = compared(tmp.path(), LISTED, "active");
+        assert!(!changed.valid && !changed.registry_match);
+        assert_eq!(changed.files_passed, 1);
+        assert_eq!(
+            kinds(&changed.failed_files),
+            [
+                ("p/b.py", FailedFileKind::Mismatch),
+                ("p/c.py", FailedFileKind::Extra)
+            ]
+        );
+    }
+
+    /// A link is no file of the manifest, whatever it leads to: not in place
+    /// of a listed file, not in place of a listed directory, and not beside
+    /// them.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_tree_fails_it() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        write(elsewhere.path(), "b.py", b"b");
+        write(tmp.path(), "p/a.py", b"a");
+        symlink(elsewhere.path().join("b.py"), tmp.path().join("p/b.py")).unwrap();
+        let result = compared(tmp.path(), LISTED, "active");
+        assert!(!result.valid);
+        assert_eq!(
+            kinds(&result.failed_files),
+            [("p/b.py", FailedFileKind::Mismatch)]
+        );
+        assert!(result.failed_files[0].computed_hash.is_none());
+        assert!(result.missing_files.is_empty());
+
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "p/a.py", b"a");
+        write(tmp.path(), "p/b.py", b"b");
+        symlink(elsewhere.path(), tmp.path().join("q")).unwrap();
+        let result = compared(tmp.path(), LISTED, "active");
+        assert!(!result.valid);
+        assert_eq!(kinds(&result.failed_files), [("q", FailedFileKind::Extra)]);
+
+        // A walked root that is a link is one too, and its files are still
+        // compared.
+        let rules = ExemptRules {
+            include_roots: vec!["q".into()],
+            ..ExemptRules::default()
         };
-        let total_match = result.total_hash == *result.expected_total_hash.as_ref().unwrap();
-        result.valid = result.failed_files.is_empty();
-        result.registry_match =
-            total_match && result.failed_files.is_empty() && result.missing_files.is_empty();
-        assert!(!result.valid, "extra MUST flip valid=false");
-        assert!(!result.registry_match);
+        let walked = walk_tree(tmp.path(), &rules).unwrap();
+        assert_eq!(walked.others, ["q"]);
+        assert!(walked.files.contains_key("q/b.py"));
+        // What the rules leave out by name stays out as a link.
+        let rules = ExemptRules {
+            exempt_dirs: vec!["q".into()],
+            ..ExemptRules::default()
+        };
+        assert!(walk_tree(tmp.path(), &rules).unwrap().others.is_empty());
+    }
+
+    /// No file compared is no pass: a wrong root, or a list of none of the
+    /// files. A revoked build is nothing to compare with.
+    #[test]
+    fn a_comparison_of_nothing_is_no_pass() {
+        let empty = tempfile::tempdir().unwrap();
+        let result = compared(empty.path(), LISTED, "active");
+        assert!(!result.valid && !result.registry_match);
+        assert_eq!(result.missing_files.len(), 2);
+        assert!(!compared(empty.path(), &[], "active").registry_match);
+
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "p/a.py", b"a");
+        write(tmp.path(), "p/b.py", b"b");
+        for status in ["", "active", "deprecated"] {
+            assert!(compared(tmp.path(), LISTED, status).valid, "{status:?}");
+        }
+        for status in ["revoked", "withdrawn"] {
+            let result = compared(tmp.path(), LISTED, status);
+            assert!(!result.valid, "{status:?}");
+            assert_eq!(
+                result.registry_error.as_deref(),
+                Some(format!("not_a_reference: status {status}").as_str())
+            );
+            assert!(result.expected_total_hash.is_none());
+        }
     }
 
     /// Empty include_roots = walk fs_root. Empty exempt sets = include

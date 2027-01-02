@@ -209,9 +209,11 @@ jobs:
         # STEP 3/5 line.
         run: |
           set -o pipefail
+          # The attestation as a whole does not pass on a runner (no hardware,
+          # no agent installed), so its exit code is not this gate's answer.
           OUT=$(./target/release/ciris-verify attest --version 2.8.3 \
                                                     --agent-project ciris-agent \
-                                                    --project ciris-verify 2>&1)
+                                                    --project ciris-verify 2>&1) || true
           echo "$OUT"
           # A 429 means we could not run this gate, not that it failed (13.3.1):
           # same rule as the tree-verifier step below.

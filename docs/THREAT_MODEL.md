@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-9 says how a release's files are checked before a build is registered: each must carry the signature of the release workflow at the version's tag and commit.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-9 says how a release's files are checked before a build is registered: each must carry the signature of the release workflow at the version's tag and commit. AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out.
 
 **Before that:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -108,7 +108,7 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Attack**: Modify the running binary in memory to return fake "licensed" status.
 
-**Primary mitigation**: At start, debugger and hook detection (ptrace, Frida, Xposed); a failure caps the tier at COMMUNITY. Platform integrity checks (root/jailbreak, emulator) cap the tier likewise. At attestation, Level 1 compares the running module with a build manifest: the host's (`HostBuild`, AV-78) where the host gives one, else the registry's unsigned binary manifest (AV-5, known limitation). All checks return opaque pass/fail to prevent targeted bypasses (FSD-001 §"Integrity Check Opacity").
+**Primary mitigation**: At start, debugger and hook detection (ptrace, Frida, Xposed); a failure caps the tier at COMMUNITY. Platform integrity checks (root/jailbreak, emulator) cap the tier likewise. At attestation, Level 1 compares the running module with a build manifest: the host's (`HostBuild`, AV-78) where the host gives one, else the registry's unsigned binary manifest (AV-5, known limitation). Both paths find this module's file and its code in memory by the same lookup (`running_build`, `security::own_code`) and read code only inside the bounds the loader gives; a manifest that lists no function is no match, and a file replaced since it was loaded is not hashed in the running one's place. All checks return opaque pass/fail to prevent targeted bypasses (FSD-001 §"Integrity Check Opacity").
 
 **Secondary**: A licence is honoured only from a licensing authority's cosigned row in the reader's own trust set (CC 4.4.3.34), never from a peer's claim; until that gate exists no deployment is licensed.
 
@@ -143,6 +143,8 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 **Secondary**: TLS with web-PKI roots protects the transport's privacy and availability. No certificate is pinned: the trust root rides on content signatures (the holders' composite statements over the baked genesis, CC 5.3.4), so a host presenting another certificate can neither forge nor withhold it. Levels 1 and 5 do not yet have that property (below).
 
 **Known limitation — Level 1 and Level 4 inputs are unsigned**: Level 1 compares the running binary's hash (constant time) with the registry's binary manifest (`GET /v1/verify/binary-manifest/{version}`), and Level 4 compares agent files with the registry's build record. Both are plain JSON over web-PKI TLS: not signed and not pinned. An attacker who controls a registry host, or can present a web-PKI certificate for one, can serve a manifest naming a replaced binary or file set, and Level 1 / Level 4 would pass. Trusted-channel provisioning (app stores, PyPI) is the mitigation today. Where the host gives its own build manifest (`HostBuild`, AV-78), Level 1 is decided from it and not from the registry; its standing is the host's report. Level 4 still reads the registry's build record: the installed-file check against a file-tree manifest (`edition2::file_tree::check_file_tree`) exists but Level 4 does not call it.
+
+The agent-file comparison (Level 4, and `verify_tree`) takes the record's word for which files belong to the agent. Under the directories it names, a Python file it does not list, a link in the place of a file or directory (`verify_tree`), or a listed path that holds no readable file fails the check. A listed path that leads out of the root fails too. Files that are missing are reported and do not fail it. A record a host no longer publishes, or marks revoked, is nothing to compare with, and an earlier copy of it is not used in its place.
 
 **Residual**: A complete crypto break of both Ed25519 AND ML-DSA-65 simultaneously. ML-DSA-65 is NIST-standardized post-quantum; Ed25519 is classical. For edition-2 rows, transparency STHs and witness cosignatures, and the substrate objects, every signature is the CC 2.6.1.7 composite ML-DSA-65-Ed25519 (`ciris_crypto::composite`, COSE alg -70100), which verifies only when both halves do; no classical-only path reads them — see §3.2 AV-8 and `FEDERATION_THREAT_MODEL.md` F-AV-14. Ed25519 verification is strict (small-order `A`/`R` rejected).
 

@@ -32,11 +32,11 @@ use crate::validation::{TrustRootValidator, ValidationResult};
 // during periodic refresh don't cause L1/L2/L4 to fail and shut down the agent.
 // =============================================================================
 
-/// Cached manifests from a previous successful registry fetch.
+/// Manifests kept from an earlier fetch of this process.
 struct ManifestCache {
-    binary: Option<BinaryManifest>,
-    function: Option<FunctionManifest>,
-    build: Option<BuildRecord>,
+    binary: Option<Kept<BinaryManifest>>,
+    function: Option<Kept<FunctionManifest>>,
+    build: Option<Kept<BuildRecord>>,
     /// Baseline integrity snapshot from first successful attestation.
     /// Used to detect degradation: if a check was passing and now fails,
     /// something was tampered with (not a network issue).
@@ -50,6 +50,50 @@ struct IntegrityBaseline {
     functions_valid: bool,
     file_integrity_valid: bool,
     python_integrity_valid: bool,
+}
+
+/// An answer of an earlier fetch, and what was asked for.
+struct Kept<T> {
+    of: String,
+    answer: T,
+}
+
+/// What this run compares with: what it fetched or, where no host answered,
+/// the copy an earlier run kept of the same thing.
+///
+/// A host that answers "there is none" ends the copy: a build that was
+/// withdrawn is no reference, however often it was one before.
+fn fetched_or_kept<T: Clone>(
+    fetched: Result<T, RegistryManifests>,
+    slot: &mut Option<Kept<T>>,
+    what: &str,
+    of: String,
+) -> Option<T> {
+    match fetched {
+        Ok(answer) => {
+            *slot = Some(Kept {
+                of,
+                answer: answer.clone(),
+            });
+            Some(answer)
+        },
+        Err(RegistryManifests::NotPublished) => {
+            if slot.take_if(|kept| kept.of == of).is_some() {
+                warn!("VERIFY: {what} of {of} is no longer published; the kept copy is dropped");
+            }
+            None
+        },
+        Err(_) => match slot {
+            Some(kept) if kept.of == of => {
+                warn!("VERIFY: no host answered; using the kept {what} of {of}");
+                Some(kept.answer.clone())
+            },
+            _ => {
+                warn!("VERIFY: no host answered, and no {what} of {of} is kept");
+                None
+            },
+        },
+    }
 }
 
 /// Global manifest cache (populated on first successful fetch, used as fallback).
@@ -469,7 +513,9 @@ pub struct PythonIntegrityResult {
     pub expected_total_hash: Option<String>,
     /// Actual total hash from agent.
     pub actual_total_hash: String,
-    /// Verification mode: "total_hash_only", "individual_modules", "both".
+    /// Verification mode: `individual_modules` (compared with the registered
+    /// build), `total_hash_only` (compared with the caller's expected total) or
+    /// `record_only` (nothing to compare with: not checked, so not `valid`).
     pub verification_mode: String,
     /// List of modules that failed verification (path → reason).
     #[serde(default)]
@@ -1246,29 +1292,36 @@ impl UnifiedAttestationEngine {
                         )
                         .await
                         {
+                            Some(Ok(b)) if !b.is_reference() => {
+                                warn!(
+                                    "VERIFY STEP 3/5 COMPLETE: NOT A REFERENCE (status {:?})",
+                                    b.status
+                                );
+                                Err(RegistryManifests::NotPublished)
+                            },
                             Some(Ok(b)) => {
                                 info!(
                                     "VERIFY STEP 3/5 COMPLETE: OK ({} files)",
                                     b.file_manifest_json.files().len()
                                 );
-                                Some(b)
+                                Ok(b)
                             },
                             Some(Err(e)) => {
                                 warn!("VERIFY STEP 3/5 COMPLETE: FAILED ({})", e);
-                                None
+                                Err(RegistryManifests::without(Some(&e)))
                             },
                             None => {
                                 warn!("VERIFY STEP 3/5 COMPLETE: FAILED ({NO_ANSWER_IN_BUDGET})");
-                                None
+                                Err(RegistryManifests::without(None))
                             },
                         }
                     } else {
                         info!("VERIFY STEP 3/5 COMPLETE: SKIP (no client)");
-                        None
+                        Err(RegistryManifests::NoAnswer)
                     }
                 } else {
                     info!("VERIFY STEP 3/5 COMPLETE: SKIP (no agent_version)");
-                    None
+                    Err(RegistryManifests::NoAnswer)
                 }
             },
             // 4. Trust-root validation (CC 5.3.4)
@@ -1336,83 +1389,37 @@ impl UnifiedAttestationEngine {
         info!("VERIFY PHASE 1/2 COMPLETE: All network fetches done");
         let registry_manifests =
             RegistryManifests::of(&binary_manifest_fresh, &function_manifest_fresh);
-        let (binary_manifest_fresh, function_manifest_fresh) =
-            (binary_manifest_fresh.ok(), function_manifest_fresh.ok());
-
-        // =======================================================================
-        // MANIFEST CACHE: Store fresh fetches, fall back to cache on failure.
-        // This prevents intermittent network issues during periodic refresh
-        // from causing L1/L2/L4 degradation and agent shutdown.
-        // =======================================================================
+        // A run without an answer compares with what an earlier run fetched, so
+        // that a lost connection does not lower the level of a running agent.
         let (binary_manifest_result, function_manifest_result, agent_build_result) = {
             let mut cache = manifest_cache().write().await;
-
-            // Update cache with any fresh results
-            if let Some(ref m) = binary_manifest_fresh {
-                cache.binary = Some(m.clone());
-            }
-            if let Some(ref m) = function_manifest_fresh {
-                cache.function = Some(m.clone());
-            }
-            if let Some(ref b) = agent_build_fresh {
-                cache.build = Some(b.clone());
-            }
-
-            // Use fresh if available, otherwise fall back to cached
-            let binary = binary_manifest_fresh.or_else(|| {
-                if held.is_some() {
-                    None
-                } else if let Some(ref cached) = cache.binary {
-                    warn!(
-                        "VERIFY MANIFEST_CACHE FALLBACK: Using cached binary manifest \
-                         (version={}, generated_at={}) — registry unreachable",
-                        cached.version, cached.generated_at
-                    );
-                    Some(cached.clone())
-                } else {
-                    error!(
-                        "VERIFY MANIFEST_CACHE MISS: No cached binary manifest available \
-                         and registry unreachable — L1 binary check will be skipped"
-                    );
-                    None
-                }
+            let (binary, function) = if held.is_some() {
+                (None, None) // the host gave its manifest; no other is read
+            } else {
+                let of = format!("{engine_project} {verify_version}");
+                (
+                    fetched_or_kept(
+                        binary_manifest_fresh,
+                        &mut cache.binary,
+                        "binary manifest",
+                        of.clone(),
+                    ),
+                    fetched_or_kept(
+                        function_manifest_fresh,
+                        &mut cache.function,
+                        "function manifest",
+                        format!("{of} {target}"),
+                    ),
+                )
+            };
+            let build = request.agent_version.as_ref().and_then(|version| {
+                fetched_or_kept(
+                    agent_build_fresh,
+                    &mut cache.build,
+                    "build record",
+                    format!("{agent_project} {version}"),
+                )
             });
-            let function = function_manifest_fresh.or_else(|| {
-                if held.is_some() {
-                    None
-                } else if let Some(ref cached) = cache.function {
-                    warn!(
-                        "VERIFY MANIFEST_CACHE FALLBACK: Using cached function manifest \
-                         (version={}, target={}) — registry unreachable",
-                        cached.binary_version, cached.target
-                    );
-                    Some(cached.clone())
-                } else {
-                    error!(
-                        "VERIFY MANIFEST_CACHE MISS: No cached function manifest available \
-                         and registry unreachable — L1 function check will be skipped"
-                    );
-                    None
-                }
-            });
-            let build = agent_build_fresh.or_else(|| {
-                if let Some(ref cached) = cache.build {
-                    warn!(
-                        "VERIFY MANIFEST_CACHE FALLBACK: Using cached build record \
-                         (version={}, {} files) — registry unreachable",
-                        cached.version,
-                        cached.file_manifest_json.files().len()
-                    );
-                    Some(cached.clone())
-                } else {
-                    error!(
-                        "VERIFY MANIFEST_CACHE MISS: No cached build record available \
-                         and registry unreachable — L4 file integrity will be skipped"
-                    );
-                    None
-                }
-            });
-
             (binary, function, build)
         };
 
@@ -1831,7 +1838,12 @@ impl UnifiedAttestationEngine {
             .as_ref()
             .or(synthesized_python_hashes.as_ref());
 
-        let count_python_integrity = active_python_hashes.is_some() && !should_run_module_integrity;
+        // Hashes with nothing to compare them with are recorded and are no
+        // check: neither passed nor failed.
+        let python_compared =
+            build_record_for_python.is_some() || request.expected_python_hash.is_some();
+        let count_python_integrity =
+            active_python_hashes.is_some() && python_compared && !should_run_module_integrity;
 
         let python_integrity = if let Some(hashes) = active_python_hashes {
             if count_python_integrity {
@@ -1874,7 +1886,9 @@ impl UnifiedAttestationEngine {
                 matches
             } else {
                 diagnostics.push_str("  Total hash: ○ not verified (no expected_python_hash)\n");
-                true // No expected hash means we can't fail on it
+                // Nothing expected: no failure where the modules are compared,
+                // and no answer where they are not.
+                expected_hashes.is_some()
             };
 
             // Per-module validation
@@ -2009,28 +2023,34 @@ impl UnifiedAttestationEngine {
                     unexpected_modules.len()
                 ));
             } else {
-                // No manifest to compare against - record mode only
-                modules_passed = hashes.module_count;
+                // The total covers every module, so a total that matches passes
+                // them all and nothing else does.
+                if total_hash_valid {
+                    modules_passed = hashes.module_count;
+                }
                 diagnostics.push_str("  Per-module: ○ skipped (no manifest to compare)\n");
             }
 
             // Overall validity: all modules must pass AND total_hash must match (if provided)
             let all_modules_valid = modules_failed == 0;
-            let valid = total_hash_valid && all_modules_valid;
+            let valid = total_hash_valid && all_modules_valid && modules_passed > 0;
 
             if count_python_integrity && valid {
                 checks_passed += 1;
             }
-            if !valid {
-                if !total_hash_valid {
-                    errors.push("Python total_hash mismatch".to_string());
-                }
-                if !all_modules_valid {
-                    errors.push(format!(
-                        "Python module integrity: {} modules failed",
-                        modules_failed
-                    ));
-                }
+            let error = if valid {
+                None
+            } else if !python_compared {
+                Some("not checked: no registered build and no expected hash".to_string())
+            } else if !all_modules_valid {
+                Some(format!("{modules_failed} modules failed hash verification"))
+            } else if !total_hash_valid {
+                Some("Total hash mismatch".to_string())
+            } else {
+                Some("no listed module was compared".to_string())
+            };
+            if let (true, Some(why)) = (python_compared, &error) {
+                errors.push(format!("Python module integrity: {why}"));
             }
 
             diagnostics.push_str(&format!(
@@ -2064,16 +2084,7 @@ impl UnifiedAttestationEngine {
                 failed_modules,
                 unexpected_modules,
                 missing_modules,
-                error: if valid {
-                    None
-                } else if !all_modules_valid {
-                    Some(format!(
-                        "{} modules failed hash verification",
-                        modules_failed
-                    ))
-                } else {
-                    Some("Total hash mismatch".to_string())
-                },
+                error,
             };
             info!(
                 "VERIFY STEP 5/6 COMPLETE: {} ({}/{} modules passed)",
@@ -2374,7 +2385,11 @@ impl UnifiedAttestationEngine {
                     .map(|fi| fi.full.as_ref().map(|f| f.valid).unwrap_or(false))
             })
             .unwrap_or(true); // true if not checked (no degradation)
-        let python_integrity_valid = python_integrity.as_ref().map(|pi| pi.valid).unwrap_or(true); // true if not checked
+                              // True if not checked: absent, or recorded with nothing to compare with.
+        let python_integrity_valid = python_integrity
+            .as_ref()
+            .filter(|pi| pi.verification_mode != "record_only")
+            .is_none_or(|pi| pi.valid);
 
         let current = IntegrityBaseline {
             binary_valid: self_verification.binary_valid,
@@ -2702,7 +2717,6 @@ impl UnifiedAttestationEngine {
         agent_hashes: Option<&BTreeMap<String, String>>,
         excluded_extensions: &[&str],
     ) -> Result<ModuleIntegrityResult, VerifyError> {
-        use sha2::{Digest, Sha256};
         use std::collections::HashSet;
 
         let build = build.ok_or_else(|| VerifyError::HttpsError {
@@ -2756,17 +2770,18 @@ impl UnifiedAttestationEngine {
             None
         };
 
-        let compute_disk_hash = |file_path: &Path| -> Option<String> {
-            if !file_path.exists() {
-                return None;
-            }
-            match std::fs::read(file_path) {
-                Ok(contents) => {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&contents);
-                    Some(hex::encode(hasher.finalize()))
-                },
-                Err(_) => None,
+        // `Err` where something stands at the path and is no readable file, or
+        // where the manifest names a path outside the root: no missing file.
+        let disk_hash_of = |manifest_path: &str| -> Result<Option<String>, std::io::Error> {
+            let Some(root) = agent_root else {
+                return Ok(None);
+            };
+            let path = file_integrity::listed_path(Path::new(root), &normalize_path(manifest_path))
+                .ok_or_else(|| std::io::Error::other("a listed path outside the root"))?;
+            match file_integrity::hash_file(&path) {
+                Ok(hash) => Ok(Some(hash)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
             }
         };
 
@@ -2783,16 +2798,28 @@ impl UnifiedAttestationEngine {
                 .strip_prefix("sha256:")
                 .unwrap_or(registry_hash);
 
-            let disk_hash = agent_root.and_then(|root| {
-                let file_path = Path::new(root).join(normalize_path(manifest_path));
-                compute_disk_hash(&file_path)
-            });
-
             let agent_hash = find_agent_hash(manifest_path);
 
             if agent_hash.is_some() {
                 processed_agent_paths.insert(normalize_path(manifest_path));
             }
+
+            let disk_hash = match disk_hash_of(manifest_path) {
+                Ok(hash) => hash,
+                Err(e) => {
+                    warn!(path = %manifest_path, error = %e, "a listed file cannot be read");
+                    registry_mismatch.insert(
+                        manifest_path.clone(),
+                        RegistryMismatch {
+                            disk_hash: None,
+                            agent_hash,
+                            registry_hash: registry_hash_clean.to_string(),
+                            source: "disk".to_string(),
+                        },
+                    );
+                    continue;
+                },
+            };
 
             match (disk_hash.as_ref(), agent_hash.as_ref()) {
                 (Some(disk), Some(agent)) => {
@@ -2881,14 +2908,31 @@ impl UnifiedAttestationEngine {
             }
         }
 
+        // CC 3.1.2.1: no unlisted file under a directory the list occupies.
+        let unlisted = agent_root.map_or_else(Vec::new, |root| {
+            let listed: Vec<String> = registry_files.keys().map(|p| normalize_path(p)).collect();
+            file_integrity::unlisted_python_files(
+                Path::new(root),
+                listed.iter().map(String::as_str),
+            )
+        });
+        let unlisted_count = unlisted.len();
+        for path in unlisted {
+            if !unexpected.iter().any(|p| normalize_path(p) == path) {
+                unexpected.push(path);
+            }
+        }
+
         let verified_count =
             filesystem_verified.len() + agent_verified.len() + cross_validated.len();
         let failed_count = disk_agent_mismatch.len() + registry_mismatch.len();
         // Missing files (server-only, not bundled in mobile) do NOT fail integrity:
         // a hash mismatch does. A run that verified no file at all established
         // nothing, so it does not pass either (an empty manifest, a wrong
-        // `agent_root`, or a tree in which every listed file is gone).
-        let valid = failed_count == 0 && verified_count > 0;
+        // `agent_root`, or a tree in which every listed file is gone). A Python
+        // file on disk that the manifest does not list fails it: the agent would
+        // run it. One that only the caller names is reported and does not.
+        let valid = failed_count == 0 && unlisted_count == 0 && verified_count > 0;
 
         let summary = ModuleIntegritySummary {
             total_manifest: registry_files.len(),
@@ -2921,10 +2965,14 @@ impl UnifiedAttestationEngine {
             manifest_version: Some(build.version.clone()),
             error: if valid {
                 None
-            } else if failed_count == 0 {
+            } else if failed_count > 0 {
+                Some(format!("{} files failed integrity check", failed_count))
+            } else if verified_count == 0 {
                 Some("no file of the manifest was verified".to_string())
             } else {
-                Some(format!("{} files failed integrity check", failed_count))
+                Some(format!(
+                    "{unlisted_count} Python files are not in the manifest"
+                ))
             },
         })
     }
@@ -3783,6 +3831,22 @@ mod tests {
         format!("http://127.0.0.1:{port}")
     }
 
+    /// An engine that asks `host` and nothing on the internet.
+    fn engine_asking(
+        host: &str,
+        registry_client: Option<ResilientRegistryClient>,
+    ) -> UnifiedAttestationEngine {
+        let config = VerifyConfig {
+            probe_targets_override: Some(vec![host.to_string()]),
+            ..VerifyConfig::default()
+        };
+        UnifiedAttestationEngine {
+            trust_root_validator: TrustRootValidator::new(vec![host.to_string()], config.timeout),
+            registry_client,
+            config,
+        }
+    }
+
     /// "There is no manifest for this version" and "nobody answered" both
     /// leave `registry_reachable` false. The added member tells them apart.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -3794,22 +3858,8 @@ mod tests {
             ("500 Internal Server Error", RegistryManifests::NoAnswer),
         ] {
             let host = host_saying(status).await;
-            let config = VerifyConfig {
-                probe_targets_override: Some(vec![host.clone()]),
-                ..VerifyConfig::default()
-            };
-            let engine = UnifiedAttestationEngine {
-                trust_root_validator: TrustRootValidator::new(vec![host.clone()], config.timeout),
-                registry_client: Some(
-                    crate::registry::ResilientRegistryClient::new(
-                        &host,
-                        &[],
-                        Duration::from_secs(2),
-                    )
-                    .unwrap(),
-                ),
-                config,
-            };
+            let registry = ResilientRegistryClient::new(&host, &[], Duration::from_secs(2));
+            let engine = engine_asking(&host, Some(registry.unwrap()));
             let result = engine.run_attestation(request(None)).await.unwrap();
             let sv = result.self_verification.unwrap();
             assert_eq!(sv.registry_manifests, Some(said), "{status}");
@@ -3997,6 +4047,148 @@ mod tests {
             "registered_at": 0,
         }))
         .expect("a build record")
+    }
+
+    /// A kept answer stands in for a host that did not answer, and only for
+    /// the same thing. A host that says there is none ends it.
+    #[test]
+    fn a_kept_answer_stands_in_only_for_the_same_build() {
+        use RegistryManifests::{NoAnswer, NotPublished};
+        let mut slot: Option<Kept<u8>> = None;
+        let mut ask = |fetched, of: &str| fetched_or_kept(fetched, &mut slot, "x", of.to_string());
+
+        assert_eq!(ask(Err(NoAnswer), "agent 1"), None);
+        assert_eq!(ask(Ok(1), "agent 1"), Some(1));
+        assert_eq!(ask(Err(NoAnswer), "agent 1"), Some(1));
+        // Another version, or another project: nothing kept, and the kept copy
+        // stays what it is.
+        assert_eq!(ask(Err(NoAnswer), "agent 2"), None);
+        assert_eq!(ask(Err(NotPublished), "agent 2"), None);
+        assert_eq!(ask(Err(NoAnswer), "agent 1"), Some(1));
+        // Withdrawn: gone for good, also once the hosts are out of reach again.
+        assert_eq!(ask(Err(NotPublished), "agent 1"), None);
+        assert_eq!(ask(Err(NoAnswer), "agent 1"), None);
+        // The newest answer replaces the one before it.
+        assert_eq!(ask(Ok(2), "agent 2"), Some(2));
+        assert_eq!(ask(Ok(3), "agent 3"), Some(3));
+        assert_eq!(ask(Err(NoAnswer), "agent 2"), None);
+    }
+
+    /// What stands under a directory the manifest names and is not listed
+    /// fails the check: the agent would run it. So does a listed path that
+    /// holds something other than a readable file.
+    #[tokio::test]
+    async fn module_integrity_looks_on_disk_for_what_the_manifest_leaves_out() {
+        use sha2::{Digest, Sha256};
+
+        let engine = UnifiedAttestationEngine::new(VerifyConfig::default()).expect("engine ok");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let hash = hex::encode(Sha256::digest(b"print(1)\n"));
+        std::fs::create_dir_all(dir.path().join("engine/data")).unwrap();
+        std::fs::create_dir_all(dir.path().join("other_package")).unwrap();
+        for path in [
+            "engine/core.py",
+            "engine/data/tables.py",
+            "other_package/x.py",
+        ] {
+            std::fs::write(dir.path().join(path), b"print(1)\n").unwrap();
+        }
+        let build = build_record(&[
+            ("engine/core.py", &hash),
+            ("engine/data/tables.py", &format!("sha256:{hash}")),
+        ]);
+        let run = |agent: Option<BTreeMap<String, String>>| {
+            let (engine, build) = (&engine, &build);
+            async move {
+                engine
+                    .run_module_integrity_with_build(Some(build), Some(root), agent.as_ref(), &[])
+                    .await
+                    .unwrap()
+            }
+        };
+        let result = run(None).await;
+        assert!(result.valid, "{:?}", result.error);
+        assert!(result.unexpected.is_empty(), "{:?}", result.unexpected);
+
+        // A name only the caller sends is reported and fails nothing.
+        let sent = BTreeMap::from([("engine/gone.py".to_string(), hash.clone())]);
+        let result = run(Some(sent)).await;
+        assert!(result.valid);
+        assert_eq!(result.unexpected, ["engine/gone.py"]);
+
+        // The same file named by the caller and found on disk is one entry.
+        std::fs::write(dir.path().join("engine/data/added.py"), b"evil()\n").unwrap();
+        let sent = BTreeMap::from([("./engine/data/added.py".to_string(), hash.clone())]);
+        let result = run(Some(sent)).await;
+        assert!(!result.valid);
+        assert_eq!(result.unexpected, ["./engine/data/added.py"]);
+        assert_eq!(
+            result.error.as_deref(),
+            Some("1 Python files are not in the manifest")
+        );
+        std::fs::remove_file(dir.path().join("engine/data/added.py")).unwrap();
+
+        // A directory in the place of a listed file is no missing file.
+        std::fs::remove_file(dir.path().join("engine/core.py")).unwrap();
+        std::fs::create_dir(dir.path().join("engine/core.py")).unwrap();
+        let sent = BTreeMap::from([("engine/core.py".to_string(), hash.clone())]);
+        let result = run(Some(sent)).await;
+        assert!(!result.valid);
+        assert!(result.missing.is_empty() && result.agent_verified.is_empty());
+        assert!(result.registry_mismatch.contains_key("engine/core.py"));
+    }
+
+    /// Hashes with nothing to compare them with are recorded: not valid, no
+    /// module passed, and no check counted or failed.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn python_hashes_with_nothing_to_compare_are_not_a_pass() {
+        let engine = engine_asking(&host_saying("404 Not Found").await, None);
+        let run = |expected: Option<&str>| {
+            let request: FullAttestationRequest = serde_json::from_value(serde_json::json!({
+                "challenge": vec![0u8; 32],
+                "skip_file_integrity": true,
+                "skip_audit": true,
+                "python_hashes": {
+                    "total_hash": "ab".repeat(32),
+                    "module_hashes": { "engine/core.py": "cd".repeat(32) },
+                    "module_count": 1,
+                    "agent_version": "9.9.9",
+                    "computed_at": 0,
+                },
+                "expected_python_hash": expected,
+            }))
+            .unwrap();
+            let engine = &engine;
+            async move { engine.run_attestation(request).await.expect("attestation") }
+        };
+
+        let recorded = run(None).await;
+        let python = recorded.python_integrity.as_ref().unwrap();
+        assert_eq!(python.verification_mode, "record_only");
+        assert!(!python.valid && !python.total_hash_valid);
+        assert_eq!((python.modules_passed, python.modules_failed), (0, 0));
+        assert!(python.error.as_deref().unwrap().starts_with("not checked"));
+        assert!(
+            !recorded.errors.iter().any(|e| e.contains("Python")),
+            "{:?}",
+            recorded.errors
+        );
+
+        let equal = "ab".repeat(32);
+        let matched = run(Some(&equal)).await;
+        let python = matched.python_integrity.as_ref().unwrap();
+        assert_eq!(python.verification_mode, "total_hash_only");
+        assert!(python.valid);
+        assert_eq!(python.modules_passed, 1);
+        assert_eq!(matched.checks_total, recorded.checks_total + 1);
+
+        let other = run(Some("00")).await;
+        let python = other.python_integrity.as_ref().unwrap();
+        assert!(!python.valid);
+        assert_eq!(python.modules_passed, 0);
+        assert!(other.errors.iter().any(|e| e.contains("Total hash")));
     }
 
     /// The agent-file check passes only when it verified a file. Files that
