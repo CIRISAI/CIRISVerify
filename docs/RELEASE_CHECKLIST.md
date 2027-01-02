@@ -57,7 +57,9 @@ A tag push runs `.github/workflows/release.yml`: the native libraries
 (`libciris_verify_ffi.so`, `.dylib`, `ciris_verify_ffi.dll`), musl, Android
 (`--features android`) and iOS (`--features ios`) builds, the XCFramework and
 AAR, the C header (`generate-header`), `ciris-manifest-tool` and the build tools,
-then `create-release` (with `SHA256SUMS` and Sigstore signatures) and the PyPI
+then `create-release` (with `SHA256SUMS` and Sigstore signatures; the archives
+and `manifest.json` are made by `tools/release/pack_release.py`, which fails when
+a platform every release has is missing) and the PyPI
 jobs (`publish-pypi`, then `pypi-upload`; an `-rc`, `-beta` or `-alpha` tag is
 not uploaded).
 
@@ -75,7 +77,10 @@ with the version: first `dry-run`, then `send`. Its key is in the environment
 `build-registry`, which admits `main` only and holds every run until the owner
 approves it. A version is registered with every platform its release has, or
 not at all; each platform gets one blob, made by the pinned
-`ciris-manifest-tool` 25.2.0, for good. `tools/release/register_builds.py`
+`ciris-manifest-tool` 25.2.0, for good. Each file of the release is taken only
+with the Sigstore signature `release.yml` gave it at the version's tag and commit,
+so a file swapped after the release stops the run. The run's summary names the
+platforms the release does not have. `tools/release/register_builds.py`
 states the rules and why each is there; `check` mode reads what the nodes
 serve.
 

@@ -89,20 +89,20 @@ jobs:
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
       # Every tag: the tag of a version the old registry never held must be a commit of main.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
       # A blob names the tool that made it, so the tool is always the one of v25.2.0 (BLOB_TOOL in the script, which
       # refuses a blob made by another). The commit, not the tag: a tag can be moved.
       - name: The source of ciris-manifest-tool 25.2.0
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: 7118d79804b51e73e359e92fe61a8fec2f945f3d
           path: tool-src
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.97.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         continue-on-error: true
         with:
           workspaces: tool-src
@@ -111,6 +111,16 @@ jobs:
       - name: Build ciris-manifest-tool 25.2.0
         working-directory: tool-src
         run: cargo build --release --locked -p ciris-manifest-tool
+      # Every file is taken only with release.yml's signature over it, at the version's tag and commit.
+      - name: cosign 2.6.6, by its digest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cosign"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cosign/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
+          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  $RUNNER_TEMP/cosign/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign/cosign"
+          echo "$RUNNER_TEMP/cosign" >> "$GITHUB_PATH"
       - name: Make every platform's blob and check the set
         env:
           VERSIONS: ${{ inputs.versions }}
@@ -122,7 +132,7 @@ jobs:
           python3 tools/release/register_builds.py stage "${args[@]}" \
             --out "$RUNNER_TEMP/blobs" --manifest-tool tool-src/target/release/ciris-manifest-tool
       # Blobs are public: each is a pure function of a released binary.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: blobs
           path: ${{ runner.temp }}/blobs/
@@ -137,10 +147,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: blobs
           path: ${{ runner.temp }}/blobs
@@ -164,11 +174,11 @@ jobs:
     timeout-minutes: 120
     environment: build-registry
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: blobs
           path: ${{ runner.temp }}/blobs
@@ -200,6 +210,7 @@ jobs:
           trap 'rm -rf -- "$keys"' EXIT
           printf '%s' "$ED" | base64 -d > "$keys/ed"
           printf '%s' "$ML" | base64 -d > "$keys/ml"
+          unset ED ML # the programs below read the files, and get no seed in their environment
           export CIRIS_PIPELINE_ED25519_SEED_FILE="$keys/ed" CIRIS_PIPELINE_MLDSA_SEED_FILE="$keys/ml"
           args=()
           for v in $VERSIONS; do args+=(--version "$v"); done
