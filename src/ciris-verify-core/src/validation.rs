@@ -267,6 +267,22 @@ impl ValidationResult {
     }
 }
 
+/// `text` in lower case without the addresses in it. A host's name or port says
+/// nothing of why a request failed, and may hold `tls`, `dns` or `404`.
+fn without_addresses(text: &str) -> String {
+    let is_address = |word: &str| {
+        word.contains("://")
+            || word
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .contains('.')
+    };
+    text.to_lowercase()
+        .split_whitespace()
+        .filter(|word| !is_address(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Categorize and sanitize error messages for client visibility.
 ///
 /// Returns (error_category, error_details) where:
@@ -277,40 +293,31 @@ pub fn categorize_error(error: &Option<String>) -> (Option<String>, Option<Strin
         return (None, None);
     };
 
-    let err_lower = err.to_lowercase();
+    let said = without_addresses(err);
+    let says = |any: &[&str]| any.iter().any(|phrase| said.contains(phrase));
+    // A status is a number of its own, never digits inside another.
+    let status = |any: &[&str]| {
+        said.split(|c: char| !c.is_alphanumeric())
+            .any(|word| any.contains(&word))
+    };
 
-    // Categorize based on error message content
-    let category = if err_lower.contains("timeout") || err_lower.contains("timed out") {
+    let category = if says(&["timeout", "timed out"]) {
         "timeout"
-    } else if err_lower.contains("dns")
-        || err_lower.contains("resolve")
-        || err_lower.contains("no such host")
-    {
+    } else if says(&["dns", "resolve", "no such host"]) {
         "dns_resolution"
-    } else if err_lower.contains("tls")
-        || err_lower.contains("ssl")
-        || err_lower.contains("certificate")
-    {
+    } else if says(&["tls", "ssl", "certificate"]) {
         "tls_error"
-    } else if err_lower.contains("connection refused") || err_lower.contains("connrefused") {
+    } else if says(&["connection refused", "connrefused"]) {
         "connection_refused"
-    } else if err_lower.contains("connection reset") || err_lower.contains("connreset") {
+    } else if says(&["connection reset", "connreset"]) {
         "connection_reset"
-    } else if err_lower.contains("network") || err_lower.contains("unreachable") {
+    } else if says(&["network", "unreachable"]) {
         "network_unreachable"
-    } else if err_lower.contains("404") || err_lower.contains("not found") {
+    } else if status(&["404"]) || says(&["not found"]) {
         "not_found"
-    } else if err_lower.contains("401")
-        || err_lower.contains("403")
-        || err_lower.contains("unauthorized")
-        || err_lower.contains("forbidden")
-    {
+    } else if status(&["401", "403"]) || says(&["unauthorized", "forbidden"]) {
         "auth_error"
-    } else if err_lower.contains("500")
-        || err_lower.contains("502")
-        || err_lower.contains("503")
-        || err_lower.contains("504")
-    {
+    } else if status(&["500", "502", "503", "504"]) {
         "server_error"
     } else {
         "unknown"
@@ -668,6 +675,42 @@ mod tests {
         let r = select_trust_root(vec![down("a"), down("b")]);
         assert_eq!(r.status, ValidationStatus::PartialAgreement);
         assert!(r.has_trust_root());
+    }
+
+    /// What a host is called says nothing of why it failed.
+    #[test]
+    fn an_address_in_a_message_picks_no_category() {
+        let category = |text: &str| categorize_error(&Some(text.to_owned())).0.unwrap();
+        for (text, expected) in [
+            (
+                "HTTPS error: HTTP 503 from https://tls.dns-404.example:5000/v1",
+                "server_error",
+            ),
+            (
+                "HTTPS error: HTTP error: 404 (https://node-500.example/v1/builds/4.0.3)",
+                "not_found",
+            ),
+            (
+                "Request failed: http://10.0.0.1:50404/: Connection refused (os error 111)",
+                "connection_refused",
+            ),
+            (
+                "no answer from node-403.example (tls.example:443)",
+                "unknown",
+            ),
+            ("the body ends after 15040 bytes", "unknown"),
+            (
+                "HTTP status client error (401 Unauthorized) for url (https://a.b/)",
+                "auth_error",
+            ),
+            (
+                "dns error: failed to lookup address information",
+                "dns_resolution",
+            ),
+            ("invalid peer certificate: Expired", "tls_error"),
+        ] {
+            assert_eq!(category(text), expected, "{text}");
+        }
     }
 
     #[test]

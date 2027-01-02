@@ -41,7 +41,7 @@ CI:
 | `transparency_merkle` | ciris-verify-core | Merkle append / inclusion proof / consistency proof / root / verifiers |
 | `key_derivation` | ciris-verify-core | `derive_symmetric_key` (storage load + HKDF) |
 | `build_manifest` | ciris-verify-core | canonical-bytes + hybrid-signature verify |
-| `federation_crypto` | ciris-crypto | hybrid Ed25519+ML-DSA-65 sign/verify, AES-256-GCM, HKDF, PBKDF2, HMAC, ML-KEM-768 keygen / encapsulate / decapsulate, hybrid and classical KEX initiate / respond, `key_grant` wrap / unwrap |
+| `federation_crypto` | ciris-crypto | hybrid Ed25519+ML-DSA-65 sign/verify, AES-256-GCM, HKDF, PBKDF2, HMAC, ML-KEM-768 keygen / encapsulate / decapsulate, hybrid KEX initiate / respond, `key_grant` wrap / unwrap |
 | `liboqs_comparison` | ciris-crypto | the same ML-KEM-768 and ML-DSA-65 operations against liboqs (feature `bench-liboqs`, off by default) |
 | `storage_descriptor` | ciris-keyring | keyring descriptor construction / serde / helpers |
 

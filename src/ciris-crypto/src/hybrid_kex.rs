@@ -45,16 +45,14 @@
 //! recompute `shared_x` from `(recipient_x_sk, eph_pk)`, decapsulate
 //! `mlkem_ct` with `recipient_mlkem_sk`, run the same HKDF.
 //!
-//! ## Algorithm — classical fallback
+//! ## Algorithm — X25519 only, going away
 //!
-//! Used when a peer doesn't advertise ML-KEM-768 support. Identical
-//! shape but X25519-only:
-//! - IKM   = `shared_x`
-//! - salt  = `eph_pk || recipient_x_pk`
-//! - info  = `b"CIRIS-FED-KEX-V1-CLASSICAL"`
-//!
-//! ML-KEM-only mode is **NOT supported at v1** — both peers MUST
-//! advertise X25519 so classical fallback is always available.
+//! [`initiate_classical`] and [`respond_classical`] leave ML-KEM-768 out
+//! (`IKM = shared_x`, `salt = eph_pk || recipient_x_pk`,
+//! `info = b"CIRIS-FED-KEX-V1-CLASSICAL"`). What is agreed that way can be
+//! recorded today and read once X25519 is broken. Nothing in CIRIS uses them;
+//! they are deprecated and go in 28.0.0. A peer without ML-KEM-768 gets no
+//! session.
 //!
 //! ## Opaque-failure discipline
 //!
@@ -223,6 +221,10 @@ pub fn respond_hybrid_with_public(
 }
 
 /// Initiate side, classical fallback mode (no ML-KEM-768).
+#[deprecated(
+    since = "27.7.0",
+    note = "X25519 alone: what is agreed can be read once X25519 is broken. Use `initiate_hybrid`; removed in 28.0.0"
+)]
 pub fn initiate_classical(
     recipient_x25519_pub: &[u8; 32],
 ) -> Result<(ClassicalHandshakeMsg, [u8; 32]), KexError> {
@@ -239,6 +241,10 @@ pub fn initiate_classical(
 }
 
 /// Respond side, classical fallback mode.
+#[deprecated(
+    since = "27.7.0",
+    note = "X25519 alone: what is agreed can be read once X25519 is broken. Use `respond_hybrid_with_public`; removed in 28.0.0"
+)]
 pub fn respond_classical(
     recipient_x25519_priv: &[u8; 32],
     msg: &ClassicalHandshakeMsg,
@@ -296,6 +302,7 @@ fn derive_session_key_classical(
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // the X25519-only pair keeps its tests until it goes
 mod tests {
     use super::*;
 
