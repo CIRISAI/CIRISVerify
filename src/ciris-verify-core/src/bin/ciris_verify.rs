@@ -1991,24 +1991,18 @@ async fn main() {
 
     let json_output = cli.format == "json";
 
-    // Initialize logging (suppress for JSON output)
-    if json_output {
-        // No logging for JSON mode
-        tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::ERROR)
-            .with_target(false)
-            .init();
-    } else if cli.verbose {
-        tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_target(false)
-            .init();
-    } else {
-        tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_target(false)
-            .init();
-    }
+    // Standard output is the answer's. With JSON only errors are logged.
+    tracing_subscriber::fmt()
+        .with_max_level(if json_output {
+            tracing::Level::ERROR
+        } else if cli.verbose {
+            tracing::Level::DEBUG
+        } else {
+            tracing::Level::INFO
+        })
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .init();
 
     let outcome = match cli.command {
         Some(Commands::Sources { hosts, timeout }) => {

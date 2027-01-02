@@ -28,11 +28,6 @@ pub enum BlobGenError {
     #[error("No functions found matching filter")]
     NoFunctionsFound,
 
-    /// A function's bytes lie outside the file: the blob would cover less
-    /// than the symbol table names, so nothing is emitted.
-    #[error("function {0} lies outside the file")]
-    FunctionOutsideFile(String),
-
     /// A function of size 0 would verify nothing.
     #[error("function {0} has size 0")]
     EmptyFunction(String),
@@ -89,9 +84,7 @@ pub fn generate_blob(
         if func.size == 0 {
             return Err(BlobGenError::EmptyFunction(func.name.clone()));
         }
-        let bytes = parsed
-            .function_bytes(func)
-            .ok_or_else(|| BlobGenError::FunctionOutsideFile(func.name.clone()))?;
+        let bytes = parsed.function_bytes(func)?;
         let leaf = FunctionLeaf {
             name: func.name.clone(),
             offset: func.offset,
@@ -108,8 +101,7 @@ pub fn generate_blob(
             },
         }
     }
-    // The whole file as the runtime hashes it (`compute_self_hash`), not the
-    // parser's view: for a fat Mach-O the parser holds one slice.
+    // The file as the runtime hashes it (`compute_self_hash`).
     drop(parsed);
     let binary_hash = ciris_verify_core::binary_format::canonical_binary_hash(&data);
     let function_count = table.len();

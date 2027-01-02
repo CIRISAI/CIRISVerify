@@ -436,6 +436,7 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_max_level(level)
         .with_target(false)
+        .with_writer(std::io::stderr)
         .init();
 
     match cli.command {
@@ -566,8 +567,8 @@ fn main() -> Result<()> {
 
             // The two secret files are created owner-only and never over an
             // existing file: a key already there is not replaced.
-            write_new_secret(&ed_seed_path, &ed_seed)?;
-            write_new_secret(&mldsa_secret_path, &mldsa_secret)?;
+            write_new_secret(&ed_seed_path, &*ed_seed)?;
+            write_new_secret(&mldsa_secret_path, &*mldsa_secret)?;
             fs::write(&ed_pub_path, ed_pub)?;
             fs::write(&mldsa_pub_path, &mldsa_pub)?;
 

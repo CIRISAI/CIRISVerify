@@ -62,6 +62,7 @@ use ciris_verify_core::edition2::{
 };
 use ciris_verify_core::security::build_manifest::ExemptRules;
 use sha2::{Digest as _, Sha256};
+use zeroize::Zeroizing;
 
 /// The tool named in a blob's `tool` member: the generator and its version,
 /// and nothing about the run.
@@ -872,18 +873,21 @@ pub fn parse_row_id(s: &str) -> Result<Digest32> {
 /// # Errors
 /// A file unreadable or not 32 bytes.
 pub fn load_key(mldsa_seed: &Path, ed25519_seed: &Path) -> Result<CompositeSigningKey> {
-    let seed = |p: &Path, what: &str| -> Result<[u8; 32]> {
+    let seed = |p: &Path, what: &str| -> Result<Zeroizing<[u8; 32]>> {
         let b = crate::read_key(p)?;
-        <[u8; 32]>::try_from(b.as_slice()).map_err(|_| {
-            anyhow!(
+        let mut seed = Zeroizing::new([0u8; 32]);
+        if b.len() != seed.len() {
+            return Err(anyhow!(
                 "{what} seed at {} is {} bytes, not 32",
                 p.display(),
                 b.len()
-            )
-        })
+            ));
+        }
+        seed.copy_from_slice(&b);
+        Ok(seed)
     };
     Ok(CompositeSigningKey::from_seeds(
-        &seed(mldsa_seed, "ML-DSA-65")?,
-        &seed(ed25519_seed, "Ed25519")?,
+        &*seed(mldsa_seed, "ML-DSA-65")?,
+        &*seed(ed25519_seed, "Ed25519")?,
     ))
 }
