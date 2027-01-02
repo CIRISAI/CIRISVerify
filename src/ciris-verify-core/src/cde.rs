@@ -98,6 +98,11 @@ pub enum CdeError {
     /// ten: the one encoding of a non-integral number (CC 2.7.11).
     #[error("decimal fraction not normalised")]
     DecimalNotNormal,
+    /// A bignum (tag 2 or 3) of an integer CBOR writes without one, or with
+    /// a leading zero byte: a second encoding of one number (RFC 8949
+    /// section 3.4.3).
+    #[error("bignum not in its shortest form")]
+    BignumNotShortest,
 }
 
 /// The most array or map entries reserved up front while decoding; the
@@ -298,11 +303,22 @@ impl Reader<'_> {
                 Value::Map(m)
             },
             6 => {
-                let inner = self.item(depth + 1)?;
+                let inner = match self.item(depth + 1) {
+                    // A decimal is normal by its mantissa as well.
+                    Err(CdeError::BignumNotShortest) if n == TAG_DECIMAL => {
+                        return Err(CdeError::DecimalNotNormal);
+                    },
+                    r => r?,
+                };
                 if n == TAG_DECIMAL && !decimal_is_normal(&inner) && !decimal_is_bignum(&inner) {
                     return Err(CdeError::DecimalNotNormal);
                 }
-                Value::Tag(n, Box::new(inner))
+                let v = Value::Tag(n, Box::new(inner));
+                let of_bytes = matches!(&v, Value::Tag(2 | 3, b) if b.as_bytes().is_some());
+                if of_bytes && !is_big_bignum(&v) {
+                    return Err(CdeError::BignumNotShortest);
+                }
+                v
             },
             _ => match (ai, n) {
                 (_, 20) => Value::Bool(false),
@@ -332,7 +348,8 @@ pub fn decimal_is_normal(v: &Value) -> bool {
 
 /// Whether `v` is a bignum (tag 2 or 3) whose magnitude is outside CBOR's
 /// integer range: more than eight bytes with no leading zero. A bignum that
-/// fits a CBOR integer is a second encoding of that integer, not this.
+/// fits a CBOR integer is a second encoding of that integer, and [`decode`]
+/// refuses it ([`CdeError::BignumNotShortest`]).
 #[must_use]
 pub fn is_big_bignum(v: &Value) -> bool {
     matches!(v, Value::Tag(2 | 3, b) if b.as_bytes().is_some_and(|b| b.len() > 8 && b[0] != 0))
@@ -478,6 +495,41 @@ mod tests {
 
     fn h(s: &str) -> Vec<u8> {
         hex::decode(s).unwrap()
+    }
+
+    /// An integer has one encoding: a bignum is refused where CBOR writes the
+    /// integer itself, and where it carries a leading zero (RFC 8949 section
+    /// 3.4.3). As a decimal's mantissa it makes the decimal not normal.
+    #[test]
+    fn a_bignum_of_a_cbor_integer_is_a_second_encoding() {
+        for small in [
+            "c240",
+            "c24101",
+            "c348ffffffffffffffff",
+            "c24900ffffffffffffffff",
+            "c24a00010000000000000000",
+        ] {
+            assert_eq!(
+                decode(&h(small)),
+                Err(CdeError::BignumNotShortest),
+                "{small}"
+            );
+            let in_a_list = format!("81{small}");
+            assert_eq!(
+                decode(&h(&in_a_list)),
+                Err(CdeError::BignumNotShortest),
+                "{in_a_list}"
+            );
+            let mantissa = format!("c48220{small}");
+            assert_eq!(
+                decode(&h(&mantissa)),
+                Err(CdeError::DecimalNotNormal),
+                "{mantissa}"
+            );
+        }
+        for big in ["c249010000000000000000", "c349010000000000000000"] {
+            assert!(decode(&h(big)).is_ok_and(|v| is_big_bignum(&v)), "{big}");
+        }
     }
 
     /// A big mantissa is left for the grammar only where the decimal is
@@ -664,10 +716,9 @@ mod tests {
                             .collect(),
                     )
                 }),
-                // Any tag but 4: a tag-4 decimal fraction decodes only
-                // normalised (`DecimalNotNormal`); its own vectors cover it.
-                (0u64..1000, inner)
-                    .prop_map(|(t, v)| Value::Tag(if t == 4 { 5 } else { t }, Box::new(v))),
+                // Any tag but 2, 3 and 4: a bignum and a decimal fraction
+                // decode only in their one form; their own tests cover them.
+                (5u64..1000, inner).prop_map(|(t, v)| Value::Tag(t, Box::new(v))),
             ]
         })
     }

@@ -42,6 +42,8 @@ std = [
     # over X-Wing.
     "ciris-crypto/hpke",
     "dep:rand_core",
+    # How a listed file is opened on Unix (`edition2::file_tree`).
+    "dep:libc",
 ]
 host = [
     "std",
@@ -58,7 +60,6 @@ host = [
     "dep:webpki-roots",
     "dep:reqwest",
     "dep:chacha20poly1305",
-    "dep:libc",
     "dep:goblin",
     "dep:rusqlite",
     "dep:zip",

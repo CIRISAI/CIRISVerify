@@ -68,8 +68,14 @@
 //! CC's claim needs both: a node makes it only where this reading is `Equal`
 //! and the node has itself checked that its runtime loads no such file.
 //!
-//! The reading is of the moment of the call: a file changed afterwards, or
-//! between its length being read and its bytes, is not seen.
+//! The reading is of the moment of the call: a file changed afterwards is not
+//! seen. What was looked at is what was read: on Unix the entry is opened
+//! without following a link and without waiting for a writer, its kind and
+//! length are the opened file's, and no more than one byte past the listed
+//! length is read. So an entry swapped for a link, a pipe or a growing file
+//! while the tree is read is none of them read as the listed file, and none
+//! holds the call up. A directory on the way swapped in that moment is not
+//! seen: whoever can write the tree can also change it once it was read.
 //!
 //! # Names
 //!
@@ -404,9 +410,51 @@ fn segment_is_one_name(seg: &str) -> bool {
     )
 }
 
-/// SHA-256 of a file's bytes and how many were read.
-fn hash_file(path: &Path, buf: &mut [u8]) -> io::Result<([u8; 32], u64)> {
-    let mut f = fs::File::open(path)?;
+/// Open `path` to read it: on Unix without following a link at its end, and
+/// without waiting where a pipe stands there.
+fn open_entry(path: &Path) -> io::Result<fs::File> {
+    let mut how = fs::OpenOptions::new();
+    how.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        how.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    how.open(path)
+}
+
+/// The listed file at `path`, opened once: everything said of it is of the
+/// file that was opened.
+fn check_opened(path: &Path, entry: &FileEntry, buf: &mut [u8]) -> Listed {
+    let read = open_entry(path).and_then(|f| {
+        let m = f.metadata()?;
+        if !m.is_file() {
+            return Ok(Listed::NotFile);
+        }
+        if m.len() != entry.size {
+            return Ok(Listed::Mismatched);
+        }
+        // One byte more than listed tells a file that grew from one that did
+        // not, and bounds the read.
+        let (digest, n) = hash(f.take(entry.size.saturating_add(1)), buf)?;
+        Ok(
+            if n == entry.size && bool::from(digest.ct_eq(&entry.sha256)) {
+                Listed::Matched
+            } else {
+                Listed::Mismatched
+            },
+        )
+    });
+    read.unwrap_or_else(|e| match e.kind() {
+        io::ErrorKind::NotFound => Listed::Missing,
+        // A link put there since it was looked at (`O_NOFOLLOW`).
+        _ if matches!(step(path), Step::Other | Step::Dir) => Listed::NotFile,
+        _ => Listed::Unreadable,
+    })
+}
+
+/// SHA-256 of what `f` gives and how many bytes were read.
+fn hash(mut f: impl Read, buf: &mut [u8]) -> io::Result<([u8; 32], u64)> {
     let mut h = Sha256::new();
     let mut n: u64 = 0;
     loop {
@@ -433,19 +481,9 @@ fn check_listed(root: &Path, entry: &FileEntry, buf: &mut [u8]) -> Listed {
         let last = segs.peek().is_none();
         match (step(&path), last) {
             (Step::Dir, false) => {},
-            (Step::File(len), true) => {
-                if len != entry.size {
-                    return Listed::Mismatched;
-                }
-                return match hash_file(&path, buf) {
-                    Ok((d, n)) if n == entry.size && bool::from(d.ct_eq(&entry.sha256)) => {
-                        Listed::Matched
-                    },
-                    Ok(_) => Listed::Mismatched,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => Listed::Missing,
-                    Err(_) => Listed::Unreadable,
-                };
-            },
+            // Another length refutes the entry whether or not it can be read.
+            (Step::File(len), true) if len != entry.size => return Listed::Mismatched,
+            (Step::File(_), true) => return check_opened(&path, entry, buf),
             (Step::Absent, _) => return Listed::Missing,
             (Step::Unreadable, _) => return Listed::Unreadable,
             // A directory where the file is listed, a file where a directory
@@ -948,6 +986,32 @@ mod tests {
         assert_eq!(paths(&r.not_files), ["pkg/core.py"]);
         assert_eq!(r.unlisted.count, 0, "a listed path is not also unlisted");
         assert_eq!(r.matched, 2);
+    }
+
+    /// What is put in a file's place after it was looked at: each is judged
+    /// by what was opened, and a pipe with no writer does not hold the call.
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_swapped_before_it_is_opened_is_judged_by_what_was_opened() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let listed = entry("f", b"listed");
+        let mut buf = vec![0u8; 16];
+        let mut at = |name: &str| check_opened(&dir.path().join(name), &listed, &mut buf);
+        write(dir.path(), "same", b"listed");
+        write(dir.path(), "other", b"LISTED");
+        write(dir.path(), "longer", b"listed and more than the list says");
+        symlink(dir.path().join("same"), dir.path().join("link")).unwrap();
+        let pipe = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        assert!(matches!(at("same"), Listed::Matched));
+        assert!(matches!(at("other"), Listed::Mismatched));
+        assert!(matches!(at("longer"), Listed::Mismatched));
+        assert!(matches!(at("link"), Listed::NotFile));
+        assert!(matches!(at("pipe"), Listed::NotFile));
+        assert!(matches!(at("."), Listed::NotFile));
+        assert!(matches!(at("gone"), Listed::Missing));
     }
 
     #[cfg(unix)]

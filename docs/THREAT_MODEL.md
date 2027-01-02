@@ -5,9 +5,11 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+**Last updated:** 2027-01-01 (27.7.0, the row reader): AV-83 now covers statements the named key did not sign: none of them refuses anything, and what a relay puts in a statement's unprotected header neither spoils a key's record nor takes its revocation back. Two disclosures of one member, and a second encoding of a small number, are refused; a listed file is judged by the file that was opened.
 
-**Before that:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
+**Before that:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+
+**Earlier:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
 
 **Earlier:** 2026-12-31 (27.4.1): AV-84 is new: a key that signs, later, its own word that it is a machine's. Through 27.4.0 such a word was read wherever it was held, so one record by a person's removed first device left unproven what the person's other devices sign. It is now read only in the row that gives the key its place and in that row's past. AV-82 and AV-83 are restated to that rule, and `machine_key_under_person` may now be lifted by a row held later.
 
@@ -513,9 +515,15 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 
 **Primary mitigation**: a row refutes only what the key itself signed (CC 2.6.1.7: "A row refutes nothing about a key that did not sign it, whoever authored it"). A failed occurrence or a failed rotation record counts against a key only where that key's own signature over the row verifies, checked under the key's own bytes (`KeyRecordDirectory::own_word`). The row's author is asked nothing. Through 27.3.0 a row the key had not signed could refute it.
 
+The same holds of a statement that names a key as its signer and was signed by somebody else. It is no voice of that key. Where it is all the reader holds of a voice (a key's own record, either voice of a rotation, an added key's possession), the statement that needs that voice waits on it, as it would without the forgery. Through 27.6.0 a forged record alone made a key read as not valid, and a forged voice in a rotation made the link fail. That could reach a host that files statements before it verifies them, which the directory's `insert` allows; Persist verifies at its door.
+
+The directory keeps only the signed part of a statement. The unprotected header is covered by no signature and no rule reads it (CC 2.6.1.1), so whoever passes a statement on can write there. Through 27.6.0 something malformed in it made a good statement unreadable. So a relay could hide a key's own revocation from a reader that took the row from it alone, and what the key signs after its end read as valid.
+
 **Secondary**: the answer says which refusal it is. `Invalid::KidNotOfIss` is a failed link, lifted by a row held later that links the key, so a store holds such a statement and does not drop it. `Invalid::MachineKeyUnderPerson` (the same token, detail `machine_key_under_person`) says that the row that binds the key binds it in a machine's place under a person (AV-84). It too is lifted by a row held later that gives the key a person's place, so a store holds the statement on either answer.
 
 **Residual**: a key that signs a row which cannot bind it refutes its own statements under that identity until a row that links it is held; that is the key's own doing. A reader that holds no record of a key cannot check its signature, and such a row then refutes nothing.
+
+**Evidence**: `tests/vectors/edition2/key_of_iss_v8.json` (32 cases from an independent generator). Over every published case, a forged copy beside the true statement changes no answer and one in its place refuses nothing (`what_nobody_signed_refuses_nothing`).
 
 #### AV-84: A key that says, later, that it is a machine's
 

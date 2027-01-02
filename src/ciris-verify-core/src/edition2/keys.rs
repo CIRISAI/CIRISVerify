@@ -426,10 +426,20 @@ impl KeyRecordDirectory {
     /// Hold a key-record statement under the kid of the key it records. The
     /// statement is judged when a lookup reaches it, not here.
     ///
+    /// **What nobody signed refuses nothing.** A statement given to any
+    /// `insert` of this directory may be a stranger's bytes, so no lookup
+    /// draws a refusal from one the key it names did not sign: it reads as
+    /// though that statement were not held, and waits where it would without
+    /// it. Of a statement only the signed part is kept, its protected header,
+    /// payload and signature: the unprotected header is never signed and no
+    /// rule reads it (CC 2.6.1.1), so whoever relays a statement cannot spoil
+    /// it there.
+    ///
     /// Returns the kid it is filed under, or `None` if the bytes carry no
     /// payload `key` to file it under.
     pub fn insert(&mut self, statement: Vec<u8>) -> Option<Digest32> {
         let kid = record_kid(&statement)?;
+        let statement = signed_part(&statement)?;
         self.note_held(&statement);
         let all = self.statements.entry(kid).or_default();
         if !all.contains(&statement) {
@@ -482,6 +492,7 @@ impl KeyRecordDirectory {
     pub fn insert_occurrence(&mut self, statement: Vec<u8>) -> Option<Digest32> {
         let p = payload_of(&statement)?;
         let kid = identity_ref_thumbprint(p.get_text("occurrence_key_id")?.as_text()?)?;
+        let statement = signed_part(&statement)?;
         self.note_held(&statement);
         let all = self.occurrences.entry(kid).or_default();
         if !all.contains(&statement) {
@@ -519,6 +530,7 @@ impl KeyRecordDirectory {
         }
         let kid = identity_ref_thumbprint(&sub)?;
         let row = peek(&statement)?.row_id;
+        let statement = signed_part(&statement)?;
         self.note_names(row, &statement);
         self.bindings_of.entry(kid).or_default().insert(row);
         let all = self.owner_bindings.entry(row).or_default();
@@ -617,6 +629,7 @@ impl KeyRecordDirectory {
             return None;
         }
         let kid = identity_ref_thumbprint(&sub)?;
+        let statement = signed_part(&statement)?;
         self.note_held(&statement);
         let all = self.revocations.entry(kid).or_default();
         if !all.contains(&statement) {
@@ -806,9 +819,9 @@ impl KeyRecordDirectory {
         };
         let records = self.statements.get(kid).map_or(&[][..], Vec::as_slice);
         let failed_rotation = records.iter().any(|s| {
-            peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid) && pk.iss.is_some_and(|i| ct_eq(&i, iss)))
+            peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss)))
                 && payload_of(s).is_some_and(|p| target_in(&p).is_some())
-                && signature_verifies(s, &key)
+                && signed_by(s, kid, &key)
         });
         let occurrences = self.occurrences.get(kid).map_or(&[][..], Vec::as_slice);
         let mut failed_occurrence = false;
@@ -840,11 +853,8 @@ impl KeyRecordDirectory {
     /// says only that the key put its name to the row, whatever else the
     /// statement is.
     fn own_word(&self, kid: &Digest32, voices: &[&Vec<u8>]) -> bool {
-        self.key_bytes(kid).is_some_and(|key| {
-            voices.iter().any(|s| {
-                peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)) && signature_verifies(s, &key)
-            })
-        })
+        self.key_bytes(kid)
+            .is_some_and(|key| voices.iter().any(|s| signed_by(s, kid, &key)))
     }
 
     /// Way (c): the bundle in force seats `kid` for `iss`.
@@ -1329,8 +1339,7 @@ impl KeyRecordDirectory {
     /// itself: its `iss` is the occurrence key, way (a) of step 8, since it
     /// is not yet an occurrence (CC 3.3.6, CC 3.3.6.4). A statement by the
     /// key under the identity's `iss` is no proof of possession. Where the
-    /// key's own voices are held and every one is refused, the row fails;
-    /// the caller counts that only where the key's signature is on the row.
+    /// key signed the row and every voice of it is refused, the row fails.
     fn possession(
         &self,
         kid: &Digest32,
@@ -1360,6 +1369,7 @@ impl KeyRecordDirectory {
             KeyLookup::NotHeld => return Err(Link::Waiting(vec![MissingKey::Kid(*kid)])),
             _ => return Err(Link::Fails),
         };
+        let signed = own.iter().any(|o| signed_by(o, kid, &own_key));
         let inner = Scoped {
             dir: self,
             depth: depth + 1,
@@ -1376,7 +1386,15 @@ impl KeyRecordDirectory {
                 Verdict::Invalid(_) => {},
             }
         }
-        Err(waiting.map_or(Link::Fails, Link::Waiting))
+        Err(match waiting {
+            Some(missing) => Link::Waiting(missing),
+            None if signed => Link::Fails,
+            // The key signed none of them: its voice is not held.
+            None => Link::Waiting(vec![MissingKey::Voice {
+                kid: *kid,
+                row: *row_id,
+            }]),
+        })
     }
 
     /// A voice over the row `row_id` whose `iss` is `who`, by a key other
@@ -1549,16 +1567,7 @@ impl KeyRecordDirectory {
         // signs its record, and no third party revives a key (CC 2.4.1.1), so
         // a record only other keys signed makes it live nowhere: held so, it
         // waits on the key's own voice.
-        let mut own = all
-            .iter()
-            .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)))
-            .peekable();
-        if own.peek().is_none() {
-            let row = all.iter().filter_map(|s| peek(s)).map(|pk| pk.row_id).min();
-            return row.map_or(KeyLookup::NotHeld, |row| {
-                KeyLookup::Waiting(vec![MissingKey::Voice { kid: *kid, row }])
-            });
-        }
+        let of_own_kid = |s: &&Vec<u8>| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid));
         // The key is live where one of its records covers the instant (CC
         // 2.4.1.1), whichever arrived first: every one is read, and one that
         // waits or is refused hides no other. A record covers `[asserted_at,
@@ -1566,7 +1575,7 @@ impl KeyRecordDirectory {
         // `exp`).
         let mut records: Vec<(Digest32, KeyRecord)> = Vec::new();
         let mut waits: BTreeMap<Digest32, Vec<MissingKey>> = BTreeMap::new();
-        for st in own {
+        for st in all.iter().filter(of_own_kid) {
             match verify_row_statement(st, &self.scoped(kid, st, depth)) {
                 Verdict::Valid(row) if row.family == KEY_RECORD_FAMILY => {
                     match check_key_record(&row.payload) {
@@ -1625,7 +1634,23 @@ impl KeyRecordDirectory {
                 }],
             },
             (None, Some(missing)) => KeyLookup::Waiting(missing),
-            (None, None) => KeyLookup::Invalid,
+            (None, None) => {
+                // Nothing of the key's own reads. That refuses the key only
+                // where it signed one of them; a statement it did not sign is
+                // no voice of it, and what is left is what others signed.
+                let signed = |s: &&Vec<u8>| record_key(s).is_some_and(|k| signed_by(s, kid, &k));
+                if all.iter().filter(of_own_kid).any(|s| signed(&s)) {
+                    return KeyLookup::Invalid;
+                }
+                all.iter()
+                    .filter_map(|s| peek(s))
+                    .filter(|pk| !ct_eq(&pk.kid, kid))
+                    .map(|pk| pk.row_id)
+                    .min()
+                    .map_or(KeyLookup::NotHeld, |row| {
+                        KeyLookup::Waiting(vec![MissingKey::Voice { kid: *kid, row }])
+                    })
+            },
         }
     }
 
@@ -1693,20 +1718,23 @@ impl KeyRecordDirectory {
                 peek(s).is_some_and(|pk| ct_eq(&pk.kid, &prev) && ct_eq(&pk.row_id, &target))
             })
             .collect();
-        if prev_own.is_empty() {
-            return KeyOf::Waiting(vec![MissingKey::Voice {
-                kid: prev,
-                row: target,
-            }]);
-        }
+        // Where a voice the row needs is held and does not do, the row fails
+        // only if the key it names signed it; else that voice is not held.
+        let fails = |voices: &[&Vec<u8>], by: &Digest32, row: &Digest32| {
+            if self.own_word(by, voices) {
+                KeyOf::No
+            } else {
+                KeyOf::Waiting(vec![MissingKey::Voice {
+                    kid: *by,
+                    row: *row,
+                }])
+            }
+        };
         // Of this issuer, and covering the rotation's instant: fixed by the
         // named record's own bytes (a later record of the predecessor never
         // puts the instant inside this one).
-        let of_iss = prev_own
-            .iter()
-            .any(|s| peek(s).is_some_and(|pk| pk.iss.is_some_and(|i| ct_eq(&i, iss))));
-        if !of_iss || !self.prev_record_covers(&prev, &target, at, depth) {
-            return KeyOf::No;
+        if !self.prev_record_covers(&prev, &target, Some(iss), at, depth) {
+            return fails(&prev_own, &prev, &target);
         }
         // The predecessor revoked itself at or before the rotation: the link
         // fails by that alone if every other rule holds (CC 2.6.1.7).
@@ -1721,19 +1749,13 @@ impl KeyRecordDirectory {
             .copied()
             .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, kid)))
             .collect();
-        if own.is_empty() {
-            return KeyOf::Waiting(vec![MissingKey::Voice {
-                kid: *kid,
-                row: *row_id,
-            }]);
-        }
         let Some((row, _rec, inner)) = own.iter().find_map(|o| {
             let inner = self.scoped(kid, o, depth);
             valid_record(o, &inner, kid)
                 .filter(|(r, _)| identity_ref_thumbprint(&r.iss).is_some_and(|i| ct_eq(&i, iss)))
                 .map(|(r, rec)| (r, rec, inner))
         }) else {
-            return KeyOf::No;
+            return fails(&own, kid, row_id);
         };
         // The predecessor's voice over the same row, of the same iss.
         let co: Vec<&Vec<u8>> = voices
@@ -1741,14 +1763,8 @@ impl KeyRecordDirectory {
             .copied()
             .filter(|s| peek(s).is_some_and(|pk| ct_eq(&pk.kid, &prev)))
             .collect();
-        if co.is_empty() {
-            return KeyOf::Waiting(vec![MissingKey::Voice {
-                kid: prev,
-                row: *row_id,
-            }]);
-        }
         let mut waiting = None;
-        for c in co {
+        for c in &co {
             match verify_row_statement(c, &inner) {
                 Verdict::Valid(v) if ct_eq(&v.row_id, &row.row_id) && v.iss == row.iss => {
                     // Two rotations of one key, neither naming the other,
@@ -1775,7 +1791,7 @@ impl KeyRecordDirectory {
                 _ => {},
             }
         }
-        waiting.map_or(KeyOf::No, KeyOf::Waiting)
+        waiting.map_or_else(|| fails(&co, &prev, row_id), KeyOf::Waiting)
     }
 
     /// The key the record `row` records, if any statement over it is held.
@@ -1787,14 +1803,16 @@ impl KeyRecordDirectory {
             .and_then(|s| record_kid(s))
     }
 
-    /// Is `target` a valid record of `prev`, by `prev`'s own statement,
-    /// covering the instant `at` (CC 2.4.1.1: the old key's signature is made
-    /// at an instant inside that record)? The one test of a predecessor's
-    /// record, for a rotation and for a rival alike.
+    /// Is `target` a valid record of `prev`, by `prev`'s own statement (under
+    /// `iss`, where one is asked for), covering the instant `at` (CC 2.4.1.1:
+    /// the old key's signature is made at an instant inside that record)? The
+    /// one test of a predecessor's record, for a rotation and for a rival
+    /// alike.
     fn prev_record_covers(
         &self,
         prev: &Digest32,
         target: &Digest32,
+        iss: Option<&Digest32>,
         at: u64,
         depth: usize,
     ) -> bool {
@@ -1803,12 +1821,13 @@ impl KeyRecordDirectory {
             .map_or(&[][..], Vec::as_slice)
             .iter()
             .any(|p| {
-                peek(p).is_some_and(|pk| ct_eq(&pk.kid, prev) && ct_eq(&pk.row_id, target))
-                    && valid_record(p, &self.scoped(prev, p, depth), prev).is_some_and(
-                        |(_, prec)| {
-                            prec.asserted_at <= at && prec.valid_until.is_none_or(|u| at < u)
-                        },
-                    )
+                peek(p).is_some_and(|pk| {
+                    ct_eq(&pk.kid, prev)
+                        && ct_eq(&pk.row_id, target)
+                        && iss.is_none_or(|i| pk.iss.is_some_and(|x| ct_eq(&x, i)))
+                }) && valid_record(p, &self.scoped(prev, p, depth), prev).is_some_and(
+                    |(_, prec)| prec.asserted_at <= at && prec.valid_until.is_none_or(|u| at < u),
+                )
             })
     }
 
@@ -1830,9 +1849,9 @@ impl KeyRecordDirectory {
                 };
                 // The rival must name a record of `prev` the chain itself
                 // would accept: valid, and covering the rival's instant.
-                if !target_of(&row)
-                    .is_some_and(|t| self.prev_record_covers(prev, &t, rec.asserted_at, depth))
-                {
+                if !target_of(&row).is_some_and(|t| {
+                    self.prev_record_covers(prev, &t, None, rec.asserted_at, depth)
+                }) {
                     return false;
                 }
                 sts.iter().any(|co| {
@@ -2138,6 +2157,30 @@ fn signature_verifies(statement: &[u8], key: &CompositePublicKey) -> bool {
         },
         _ => false,
     }
+}
+
+/// Whether the statement names `kid` as its signer and `key`, the key of that
+/// thumbprint, signed it. Anyone can write a statement that names a key, so
+/// one that fails here says nothing of `kid`.
+fn signed_by(statement: &[u8], kid: &Digest32, key: &CompositePublicKey) -> bool {
+    peek(statement).is_some_and(|pk| ct_eq(&pk.kid, kid)) && signature_verifies(statement, key)
+}
+
+/// A statement with an empty unprotected header: what its signature covers,
+/// and the signature. The unprotected header is never signed and no rule
+/// reads it (CC 2.6.1.1), so a directory keeps none.
+fn signed_part(statement: &[u8]) -> Option<Vec<u8>> {
+    let Value::Tag(18, inner) = cde::decode(statement).ok()? else {
+        return None;
+    };
+    let Value::Array(mut parts) = *inner else {
+        return None;
+    };
+    if parts.len() != 4 {
+        return None;
+    }
+    parts[1] = Value::Map(Vec::new());
+    Some(cde::encode(&Value::Tag(18, Box::new(Value::Array(parts)))))
 }
 
 /// How one held occurrence row reads for a key and an issuer.
