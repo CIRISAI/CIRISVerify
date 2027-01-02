@@ -341,19 +341,15 @@ pub fn get_platform_signer(alias: &str) -> Result<Box<dyn HardwareSigner>, Keyri
         "Platform signer: detected capabilities"
     );
 
-    if caps.has_hardware {
-        tracing::info!(
-            "Platform signer: attempting hardware signer (alias={})",
-            alias
-        );
-        create_hardware_signer(alias, false)
-    } else {
+    if !caps.has_hardware {
         tracing::warn!(
             "Platform signer: no hardware available, using software signer. \
              Deployment limited to UNLICENSED_COMMUNITY tier."
         );
-        create_software_signer(alias)
     }
+    // Asked in either case: an alias whose key is in a TPM that cannot be
+    // reached now is named in the log before another signer is used.
+    create_hardware_signer(alias, false)
 }
 
 /// Check if hardware-backed signing is available on this platform.

@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from. §5.1 says what `boundary_degraded` reads.
 
 **Earlier:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -689,15 +689,15 @@ CIRISVerify detects known hardware vulnerabilities that compromise TEE security 
 
 **Mitigation**: Devices with affected chipsets are reported with `hardware_trust_degraded = true` and `HardwareLimitation::VulnerableSoC` in their limitations. Withholding professional tiers on these devices is the consumer's decision from that report.
 
-**`boundary_degraded` vs `hardware_trust_degraded` — two orthogonal signals**: a CVE-degraded device like the above is the **forced/involuntary** case — hardware was expected and is compromised → `hardware_trust_degraded = true`. This is distinct from the **software-baseline** case — no secure element is present at all (community / pure-software mode) → `boundary_degraded = true`. The two never both apply to one condition:
+**`boundary_degraded` vs `hardware_trust_degraded` — two orthogonal signals**: a CVE-degraded device like the above is the **forced/involuntary** case — hardware was expected and is compromised → `hardware_trust_degraded = true`. This is distinct from the **software-baseline** case — the keyring has no secure element it can use (community / pure-software mode) → `boundary_degraded = true`. The two never both apply to one condition:
 
 | Condition | `boundary_degraded` | `hardware_trust_degraded` |
 |---|---|---|
 | Hardware present + trusted | false | false |
 | Hardware present, CVE/rooted/emulator forced down | **false** | **true** |
-| No secure element at all (software-only) | **true** | false |
+| No secure element the keyring can use (software-only) | **true** | false |
 
-`hardware_trust_degraded` is carried by the hardware report (`ciris_verify_get_hardware_info`), not by the attestation result. `boundary_degraded = (detected hardware_type == SoftwareOnly)` is **authored by Verify** on the attestation result, not derived by the consumer from `!hardware_backed` (a lossy proxy that conflates the two cases). Only Verify knows hardware-absent vs hardware-present-but-failed. Consumers surface both fields; they do not compute them. Informational severity (the forced case carries the warning/critical weight via `hardware_trust_degraded`).
+`hardware_trust_degraded` is carried by the hardware report (`ciris_verify_get_hardware_info`), not by the attestation result. `boundary_degraded = (detected hardware_type == SoftwareOnly)` is **authored by Verify** on the attestation result. On Linux and Windows the type is a TPM only where the plugin reaches one (a device file is none); on a Mac it is always the Secure Enclave, which is not asked for (#445). The field is not derived by the consumer from `!hardware_backed` (a lossy proxy that conflates the two cases). Only Verify knows hardware-absent vs hardware-present-but-failed. Consumers surface both fields; they do not compute them. Informational severity (the forced case carries the warning/critical weight via `hardware_trust_degraded`).
 
 ### CVE-2026-21385: Qualcomm Security Component Vulnerability
 

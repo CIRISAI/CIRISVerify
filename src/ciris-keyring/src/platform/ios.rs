@@ -627,9 +627,8 @@ impl HardwareSigner for SecureEnclaveSigner {
                 let query = self.build_key_query();
                 let status = SecItemDelete(query.as_concrete_TypeRef());
                 if status != 0 {
-                    return Err(KeyringError::KeyNotFound {
-                        alias: self.key_tag.clone(),
-                    });
+                    // A locked keychain is no absent key.
+                    return Err(crate::keychain::query_error(&self.key_tag, status, false));
                 }
             }
 

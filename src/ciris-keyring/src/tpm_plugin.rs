@@ -32,6 +32,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use libloading::{Library, Symbol};
 
@@ -213,6 +214,20 @@ pub struct PluginQuote {
     pub ak_public_key: Vec<u8>,
 }
 
+/// Whether a plugin in this process has reached a TPM.
+static REACHED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process reaches a TPM through the plugin.
+///
+/// A yes is kept, from whichever plugin gave it: this is asked each time a key
+/// is described, each asking loads the plugin, and a TPM that is busy for a
+/// moment is no reason to call a key sealed in it a software key. A no is asked
+/// again.
+#[allow(dead_code)] // only Linux and Windows have a TPM to ask for
+pub(crate) fn reached() -> bool {
+    REACHED.load(Ordering::Relaxed) || TpmPlugin::load().is_ok_and(|p| p.available())
+}
+
 impl TpmPlugin {
     /// `dlopen` the plugin and verify its ABI version.
     ///
@@ -337,7 +352,11 @@ impl TpmPlugin {
     #[must_use]
     pub fn available(&self) -> bool {
         // SAFETY: resolved, version-checked C fn taking no args.
-        unsafe { (self.available)() == 1 }
+        let available = unsafe { (self.available)() == 1 };
+        if available {
+            REACHED.store(true, Ordering::Relaxed);
+        }
+        available
     }
 
     /// Seal `input` under the TPM SRK; returns the opaque sealed blob.

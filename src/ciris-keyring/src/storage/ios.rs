@@ -147,25 +147,6 @@ impl SecureEnclaveSecureBlobStorage {
             .join(format!("{}.{}.blob", self.alias, safe_id))
     }
 
-    /// Check if Secure Enclave is available.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    #[allow(dead_code)]
-    fn is_se_available() -> bool {
-        // iOS always has SE on supported devices (iPhone 5s+)
-        #[cfg(target_os = "ios")]
-        {
-            true
-        }
-
-        // macOS: T2 chip or Apple Silicon
-        #[cfg(target_os = "macos")]
-        {
-            // Try to detect SE availability by checking system info
-            // For now, assume SE is available and let key generation fail if not
-            true
-        }
-    }
-
     /// Ensure the ECIES wrapper key exists, creating it if needed.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     fn ensure_wrapper_key(&mut self) -> Result<(), KeyringError> {
