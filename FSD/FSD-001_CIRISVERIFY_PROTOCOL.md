@@ -668,9 +668,12 @@ each host's:
    (`genesis::in_force` with no acknowledged bundle);
 3. two Valid first bundles under the anchor are a fork of the genesis: no root is
    selected (CC 3.2 T8(ii));
-4. a later bundle of the lineage is read and reported, never acted on: a reader
-   moves to a later bundle only by its owner's acknowledgement (CC 3.2), and this
-   reader holds none.
+4. a later bundle of the lineage is read and reported, never acted on. This is
+   Verify's own limit and no rule of the Constitution: under CC 3.2 a later
+   bundle that is counted is in force at a node that holds it with its
+   predecessor, and needs no acknowledgement of its own. What follows it on a
+   node is the host's trust root. Level 3 says that the baked first bundle
+   reads Valid and that no fork of it was seen.
 
 Status: a root selected and every configured host serving it is
 `ALL_SOURCES_AGREE`; a root selected otherwise is `PARTIAL_AGREEMENT`; a fork is
@@ -1202,7 +1205,7 @@ The protocol supports algorithm agility via the `PQCAlgorithm` enum. Future NIST
 ## Governance
 
 ### Trust-Root Rotation
-- The trust root moves by a later genesis bundle of the lineage (CC 2.6.1.11), counted at a strict majority of the holders the bundle in force seats. This reader acts on the first bundle its anchor names (§5) and reports later bundles; acting on one waits on an owner acknowledgement this reader does not yet hold.
+- The trust root moves by a later genesis bundle of the lineage (CC 2.6.1.11), counted at a strict majority of the holders the bundle in force seats. This reader acts on the first bundle its anchor names and reports later bundles (§5, Selection): a later bundle moves Verify's own root only with a release that bakes it.
 - The accord roster itself changes by such a later bundle, authorized by a strict majority of the prior roster (FSD-004, FSD-005).
 
 ### Revocation

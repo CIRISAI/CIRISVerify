@@ -428,7 +428,8 @@ impl SignedTreeHead {
     /// 4. **(CEG 0.2 §10.3.1)** the witness's embedded consistency
     ///    proof verifies against this STH's tree size and root
     ///    ([`WitnessConsistencyProof::verify`]); a cosignature whose
-    ///    proof does not verify is not counted.
+    ///    proof does not verify is not counted. The signature does not cover
+    ///    the proof, so this catches a broken proof and not a replaced one.
     ///
     /// Duplicate `witness_id`s count once — M cosignatures from one
     /// witness are not M witnesses.
@@ -522,6 +523,13 @@ pub struct WitnessSignature {
 ///
 /// Anything else is rejected — including a non-empty path with a
 /// genesis or identity claim, or a `prior_tree_size > current_tree_size`.
+///
+/// **The proof is not under the witness's signature.** It shows that the
+/// tree named here is a prefix of the cosigned one, and not that the witness
+/// ever held that tree: whoever passes a cosignature on can put
+/// [`genesis`](Self::genesis) in the proof's place, and it still counts. What a
+/// witness vouches for is the signed head alone. Putting the earlier head under
+/// the signature changes the wire format, which is the Constitution's to say.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WitnessConsistencyProof {
     /// Tree size of the prior STH the witness last cosigned. `0`

@@ -5,9 +5,11 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-3, §6 and §9.2 say that staying on the baked first bundle is this reader's limit and no rule of the Constitution. AV-44 says what a TPM's seal does not protect against. The witness cosigning entry says what its signature does not cover.
 
-**Before that:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
+**Before that:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+
+**Earlier:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
 
 **Earlier:** 2026-12-31 (27.4.1): AV-84 is new: a key that signs, later, its own word that it is a machine's. Through 27.4.0 such a word was read wherever it was held, so one record by a person's removed first device left unproven what the person's other devices sign. It is now read only in the row that gives the key its place and in that row's past. AV-82 and AV-83 are restated to that rule, and `machine_key_under_person` may now be lifted by a row held later.
 
@@ -116,11 +118,11 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 
 **Attack**: Intercept or replace responses from trust-root hosts, or operate a malicious host, to install a forged, rolled-back or split trust root.
 
-**Primary mitigation**: The trust root is the edition-2 genesis bundle (CC 2.6.1.11) the three HUMANITY_ACCORD holders signed. The binary carries it (`trust_root::BAKED_GENESIS`, pinned by SHA-256) and reads it under the holders' composite-key thumbprints baked beside it (`Anchor::Thumbprints`): each holder's ML-DSA-65-Ed25519 statement over the bundle, the count over every holder it seats, each named row by its family's rule, and each holder's custody chain to the baked Yubico root. So the root is read with no host, and no host can substitute, roll back or withhold it. Each host's answer (`GET /v1/trust-root/statements`) is read on its own under the same anchor; statements that do not verify take nothing away. A second Valid first bundle under the anchor is a fork: nothing is selected and the status is `ERROR_SOURCES_DISAGREE`. A later bundle of the lineage is reported and not acted on (acting on one needs the owner's acknowledgement, CC 3.2, which this reader does not hold). DNS is not a source, and the unsigned response body carries no authority.
+**Primary mitigation**: The trust root is the edition-2 genesis bundle (CC 2.6.1.11) the three HUMANITY_ACCORD holders signed. The binary carries it (`trust_root::BAKED_GENESIS`, pinned by SHA-256) and reads it under the holders' composite-key thumbprints baked beside it (`Anchor::Thumbprints`): each holder's ML-DSA-65-Ed25519 statement over the bundle, the count over every holder it seats, each named row by its family's rule, and each holder's custody chain to the baked Yubico root. So the root is read with no host, and no host can substitute, roll back or withhold it. Each host's answer (`GET /v1/trust-root/statements`) is read on its own under the same anchor; statements that do not verify take nothing away. A second Valid first bundle under the anchor is a fork: nothing is selected and the status is `ERROR_SOURCES_DISAGREE`. A later bundle of the lineage is reported and not acted on. That is this reader's limit: under CC 3.2 a counted later bundle needs no acknowledgement of its own. DNS is not a source, and the unsigned response body carries no authority.
 
 **Secondary**: TLS to each host. TLS is not the trust boundary — it protects availability and confidentiality of the fetch, not the authority of its content.
 
-**Residual**: Hosts cannot deny the root, since it is baked. An adversary holding every holder's keys (both halves of each composite) can sign a second first bundle and serve it: every node that reads it selects no root (a denial, not a substitution). Fewer keys cannot make a first bundle read Valid; a holder majority can sign a later bundle, which is reported and not acted on. The cost of that last property: a legitimate later bundle (a holder recovery or roster change) does not reach nodes until a release bakes it or the reader reads owner acknowledgements.
+**Residual**: Hosts cannot deny the root, since it is baked. An adversary holding every holder's keys (both halves of each composite) can sign a second first bundle and serve it: every node that reads it selects no root (a denial, not a substitution). Fewer keys cannot make a first bundle read Valid; a holder majority can sign a later bundle, which is reported and not acted on. The cost of that last property: a legitimate later bundle (a holder recovery or roster change) does not move Level 3 until a release bakes it or the reader follows the lineage. A host's own trust root follows it without Verify.
 
 #### AV-4: Replay After Revocation
 
@@ -463,7 +465,7 @@ Stated honestly rather than overclaimed: "hardware-rooted" means the *classical*
 
 **Primary mitigation**: the hybrid bound-signature property means recovering the PQC seed **alone** does not forge an accepted signature — a forger also needs the hardware Ed25519 half, which is non-extractable. So AV-44 in isolation is a *PQC-downgrade* threat (it removes the post-quantum leg for this identity), not an immediate forgery: it reduces this identity's signatures to classical-only strength until the seed is rotated.
 
-**Secondary**: TPM/SE sealing binds the seed blob to the hardware tier (it cannot be unsealed off-box). Without a TPM (or without the TPM plugin) the seal is a software AES-GCM blob under a derived master key — weaker than hardware, but still not a plaintext seed.
+**Secondary**: TPM/SE sealing binds the seed blob to the hardware tier (it cannot be unsealed off-box). On a TPM the seal carries no password and no boot-state policy: it protects a stolen disk and a copied home, and not against another program of the same user, which may have the TPM unseal the seed as this one does (as AV-85 says of the agent's key). Without a TPM (or without the TPM plugin) the seal is a software AES-GCM blob under a derived master key — weaker than hardware, but still not a plaintext seed.
 
 **Residual (open)**: *signing is software* — the seed is unsealed into process memory to produce each ML-DSA-65 signature, so a privileged attacker who can read the live process memory **at signing time** could capture the seed (a much higher bar than reading a file at rest). This is the irreducible boundary until a PQC-capable HSM/token ships; the seed is otherwise hardware-sealed at rest.
 
@@ -721,7 +723,7 @@ The last column is `HardwareLimitation::caps_attestation()`, a recommendation in
 From FSD-001, the system depends on these assumptions:
 
 1. **HSM integrity**: Hardware security modules (TPM 2.0, Secure Enclave, Android Keystore/StrongBox, YubiKey) are not compromised at the hardware level
-2. **Accord-holder keys**: Not every baked HUMANITY_ACCORD holder's key is compromised (all of them can sign a second first bundle and force a fork); fewer than a strict majority, for the later bundles a reader will act on once acknowledgement is read
+2. **Accord-holder keys**: Not every baked HUMANITY_ACCORD holder's key is compromised (all of them can sign a second first bundle and force a fork); fewer than a strict majority, for the later bundles a host acts on
 3. **Trust-root reachability**: None: the root is baked. Hosts are reported beside it
 4. **Physical security**: Adversary does not have physical access to the deployment hardware (physical access can bypass most HSM protections)
 5. **Clock accuracy**: System clocks are reasonably synchronized (within 5 minutes of actual UTC time)
@@ -806,7 +808,7 @@ The build-manifest substrate (the edition-2 build and installer rows with `editi
 
 ### 9.2 Trust rotation requirements
 
-- **Trust-root rotation:** a later genesis bundle of the lineage, counted at a strict majority of the holders the bundle in force seats (CC 2.6.1.11). This reader reports it and does not act on it: until owner acknowledgement (CC 3.2) is read, moving the root needs a release that bakes the later bundle.
+- **Trust-root rotation:** a later genesis bundle of the lineage, counted at a strict majority of the holders the bundle in force seats (CC 2.6.1.11). This reader reports it and does not act on it: moving Verify's own root needs a release that bakes the later bundle.
 - **Accord roster change and holder recovery:** a later genesis bundle (CC 2.6.1.11), counted at a strict majority of the roster in force; a recovery is signed under the holder's pre-committed recovery key, which signs no other row (`recovery_key_is_not_a_signer`) (FSD-004, FSD-005). This reader does not act on a later bundle: changing the baked roster requires a binary release.
 - **Pipeline key rotation:** a new grant to the new key; compromise ends the grant by the holders' counted `withdraws` or the owner's withdrawal of its acceptance, and the key's own `key:revocation:v1` (FSD-006, FSD-008).
 - **Algorithm rotation (PQC migration):** for edition-2 data the algorithm is the COSE `alg` of each signature (the composite, -70100, is the only one read; another `alg` is refused), and the genesis charter may carry a `suites` map (CC 2.6.1.13) naming signature, key-exchange and digest suites, whose shape this reader checks; the migration protocol is `docs/CRYPTO_AGILITY.md`.
@@ -926,7 +928,7 @@ The federation expects CIRISVerify to be the **substrate-level crypto authority*
 - 🟡 **Transport-identity binding (AV-42)** — shape check of the signed `transport_destination` (`edition2::check_identity_occurrence`), `transport_binding::verify_destination_hash`, deterministic `derive_transport_identity`. No envelope verifier, transport-epoch guard or enforcement policy.
 - ✅ **M-of-N count over composite statements** — the genesis reader counts holder statements (every holder for a first bundle, `edition2::strict_majority` after); the halt reader likewise (`edition2::count`).
 - 🟡 **Scalar-attestation surface** — only the dimension-name registry remains (`federation_provenance::dim`); Verify emits no attestation entries. Tier mapping is consumer policy (the §1.4 authentication ≠ trust invariant).
-- ✅ **Transparency-log witness cosigning receiver** — `SignedTreeHead::cosign`, `TrustedWitness`, `witness_quorum_met`; the STH and every cosignature are the CC 2.6.1.7 composite ML-DSA-65-Ed25519 signature, verified under the witness's pinned composite key; cosignatures count only with a verifying `WitnessConsistencyProof`. Library API: the engine's own log is in memory and signs no head (§4, Audit).
+- ✅ **Transparency-log witness cosigning receiver** — `SignedTreeHead::cosign`, `TrustedWitness`, `witness_quorum_met`; the STH and every cosignature are the CC 2.6.1.7 composite ML-DSA-65-Ed25519 signature, verified under the witness's pinned composite key; cosignatures count only with a verifying `WitnessConsistencyProof`. Library API: the engine's own log is in memory and signs no head (§4, Audit). The consistency proof beside a cosignature is not under its signature: it can be replaced by whoever passes the cosignature on, and says nothing of what the witness held before.
 - ✅ **Canonicalization discipline** — CBOR deterministic encoding (`cde`, CC 2.6.1), `canonical_subject` (CC 2.3.2.1). Verify has no RFC 8785 JSON canonicalizer.
 
 ### 11.2 Deferred / Roadmap (scheduled work, not blind spots)
