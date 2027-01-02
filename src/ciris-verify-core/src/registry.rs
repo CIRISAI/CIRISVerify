@@ -14,18 +14,28 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use reqwest::Client;
-
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, instrument, warn};
 
 use crate::error::VerifyError;
 use crate::security::own_code::self_code_address;
 
-// Use shared mobile_http module for Android/iOS
+/// The platform's HTTP client, by one set of names: `reqwest` on desktops, and
+/// blocking `ureq` off the runtime's thread on phones.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod http {
+    pub(super) use crate::http_client::{
+        check_status_async, create_client, get_json_async, post_json_async,
+    };
+    pub(super) use reqwest::Client;
+}
 #[cfg(any(target_os = "android", target_os = "ios"))]
-use crate::mobile_http;
+mod http {
+    pub(super) use crate::mobile_http::{
+        check_status_async, create_tls_agent as create_client, get_json_async, post_json_async,
+    };
+    pub(super) use ureq::Agent as Client;
+}
 
 /// Build record from CIRISRegistry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,10 +163,7 @@ impl FileManifest {
 #[derive(Clone)]
 pub struct RegistryClient {
     /// HTTP client (reqwest on desktop, ureq on mobile).
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    client: Client,
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    agent: ureq::Agent,
+    client: http::Client,
     /// Base URL for the registry API.
     base_url: String,
 }
@@ -194,41 +201,6 @@ pub(crate) fn validate_project(project: &str) -> Result<(), VerifyError> {
     Ok(())
 }
 
-/// Map an HTTP status code (and optional `Retry-After` value) to a
-/// structured [`VerifyError`]. Returns `Ok(())` for 2xx responses.
-///
-/// v2.2.0+ for issue #21: distinguish 404 (resource genuinely absent —
-/// fallback won't help) and 429 (rate-limited — fallback should wait
-/// the indicated interval) from generic [`VerifyError::HttpsError`].
-fn status_to_error(
-    status_code: u16,
-    url: &str,
-    retry_after_secs: Option<u64>,
-) -> Result<(), VerifyError> {
-    match status_code {
-        200..=299 => Ok(()),
-        404 => Err(VerifyError::NotFound {
-            url: url.to_string(),
-        }),
-        429 => Err(VerifyError::RateLimited {
-            url: url.to_string(),
-            retry_after_secs,
-        }),
-        _ => Err(VerifyError::HttpsError {
-            message: format!("Registry HTTP error: {} ({})", status_code, url),
-        }),
-    }
-}
-
-/// Parse a `Retry-After` header value into seconds, per RFC 7231 §7.1.3.
-///
-/// Supports the integer-seconds form (`"30"`). The HTTP-date form
-/// (`"Wed, 21 Oct 2015 07:28:00 GMT"`) returns `None` — too rare in
-/// practice to be worth the parse-and-clock-skew complexity.
-pub(crate) fn parse_retry_after(value: &str) -> Option<u64> {
-    value.trim().parse::<u64>().ok()
-}
-
 impl RegistryClient {
     /// Create a new registry client.
     ///
@@ -242,52 +214,39 @@ impl RegistryClient {
     /// Project is **not** bound at construction time. Each project-scoped
     /// read method takes `project: &str` as its first argument. See the
     /// type-level docs for rationale (closes #10).
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn new(base_url: &str, timeout: Duration) -> Result<Self, VerifyError> {
-        // Use aggressive timeouts to fail fast on unreachable hosts
-        // This is critical for emulators where TCP connections can hang indefinitely
-        let connect_timeout = Duration::from_secs(3);
-        let read_timeout = timeout.min(Duration::from_secs(8));
-
-        let client = Client::builder()
-            .timeout(read_timeout)                    // Total request timeout
-            .connect_timeout(connect_timeout)         // TCP connect timeout
-            .read_timeout(read_timeout)               // Read timeout
-            .pool_idle_timeout(Duration::from_secs(5)) // Don't keep idle connections
-            .pool_max_idle_per_host(1)                // Minimal connection pooling
-            .tcp_nodelay(true)                        // Disable Nagle for faster failure detection
-            .user_agent(format!("CIRISVerify/{}", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to create registry client: {}", e),
-            })?;
-
         Ok(Self {
-            client,
+            client: http::create_client(timeout)?,
             base_url: base_url.trim_end_matches('/').to_string(),
         })
     }
 
-    /// Create a new registry client (mobile - blocking ureq).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn new(base_url: &str, timeout: Duration) -> Result<Self, VerifyError> {
-        info!("RegistryClient: using mobile blocking HTTP (ureq)");
-        let agent = mobile_http::create_tls_agent(timeout)?;
-        Ok(Self {
-            agent,
-            base_url: base_url.trim_end_matches('/').to_string(),
-        })
+    /// Ask the registry for `path`.
+    async fn get<T>(&self, path: &str) -> Result<T, VerifyError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static,
+    {
+        http::get_json_async(&self.client, &format!("{}{path}", self.base_url)).await
     }
 
-    // =========================================================================
-    // Desktop implementations (async reqwest)
-    // =========================================================================
+    /// Send `body` to the registry's `path`.
+    async fn post<T, B>(&self, path: &str, body: &B) -> Result<T, VerifyError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static,
+        B: Serialize,
+    {
+        http::post_json_async(&self.client, &format!("{}{path}", self.base_url), body).await
+    }
+
+    /// Check if the registry is reachable.
+    pub async fn health_check(&self) -> Result<bool, VerifyError> {
+        http::check_status_async(&self.client, &format!("{}/health", self.base_url)).await
+    }
 
     /// Fetch a build record by version.
     ///
     /// `project` selects the registry namespace (e.g., `"ciris-verify"`,
     /// `"ciris-agent"`). Validated per-call via `validate_project`.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[instrument(skip(self), fields(project = %project, version = %version))]
     pub async fn get_build_by_version(
         &self,
@@ -295,133 +254,162 @@ impl RegistryClient {
         version: &str,
     ) -> Result<BuildRecord, VerifyError> {
         validate_project(project)?;
-        let url = format!(
-            "{}/v1/builds/{}?project={}",
-            self.base_url, version, project
-        );
-        debug!("Fetching build from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Registry request failed: {}", e),
-            })?;
-
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        status_to_error(response.status().as_u16(), &url, retry_after)?;
-
-        let build = response
-            .json::<BuildRecord>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse build record: {}", e),
-            })?;
-
+        let build: BuildRecord = self
+            .get(&format!("/v1/builds/{version}?project={project}"))
+            .await?;
         info!(
             build_id = %build.build_id,
             file_count = build.file_manifest_count,
             "Fetched build manifest from registry"
         );
-
         Ok(build)
     }
 
     /// Fetch a build record by build hash.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[instrument(skip(self), fields(build_hash = %build_hash))]
     pub async fn get_build_by_hash(&self, build_hash: &str) -> Result<BuildRecord, VerifyError> {
-        let url = format!("{}/v1/builds/hash/{}", self.base_url, build_hash);
-        debug!("Fetching build by hash from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Registry request failed: {}", e),
-            })?;
-
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        status_to_error(response.status().as_u16(), &url, retry_after)?;
-
-        response
-            .json::<BuildRecord>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse build record: {}", e),
-            })
+        self.get(&format!("/v1/builds/hash/{build_hash}")).await
     }
 
-    /// Check if the registry is reachable.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub async fn health_check(&self) -> Result<bool, VerifyError> {
-        let url = format!("{}/health", self.base_url);
-
-        match self.client.get(&url).send().await {
-            Ok(response) => Ok(response.status().is_success()),
-            Err(e) => {
-                warn!("Registry health check failed: {}", e);
-                Ok(false)
-            },
-        }
-    }
-
-    // =========================================================================
-    // Mobile implementations (blocking ureq)
-    // =========================================================================
-
-    /// Fetch a build record by version (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    /// Fetch the binary manifest for self-verification.
+    ///
+    /// `project` selects the registry namespace (typically `"ciris-verify"`
+    /// for an L1 self-attestation read).
     #[instrument(skip(self), fields(project = %project, version = %version))]
-    pub async fn get_build_by_version(
+    pub async fn get_binary_manifest(
         &self,
         project: &str,
         version: &str,
-    ) -> Result<BuildRecord, VerifyError> {
+    ) -> Result<BinaryManifest, VerifyError> {
         validate_project(project)?;
-        let url = format!(
-            "{}/v1/builds/{}?project={}",
-            self.base_url, version, project
-        );
-        debug!("Fetching build from {} (mobile blocking)", url);
-
-        let build: BuildRecord = mobile_http::get_json_async(&self.agent, &url).await?;
-
+        let path = format!("/v1/verify/binary-manifest/{version}?project={project}");
+        let manifest: BinaryManifest = self.get(&path).await.inspect_err(|e| {
+            warn!(host = %self.base_url, error = %e, "binary manifest not read");
+        })?;
         info!(
-            build_id = %build.build_id,
-            file_count = build.file_manifest_count,
-            "Fetched build manifest from registry (mobile)"
+            version = %manifest.version,
+            binary_count = manifest.binaries.len(),
+            "Fetched binary manifest from registry"
         );
-
-        Ok(build)
+        Ok(manifest)
     }
 
-    /// Fetch a build record by build hash (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(build_hash = %build_hash))]
-    pub async fn get_build_by_hash(&self, build_hash: &str) -> Result<BuildRecord, VerifyError> {
-        let url = format!("{}/v1/builds/hash/{}", self.base_url, build_hash);
-        debug!("Fetching build by hash from {} (mobile blocking)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
+    /// Fetch the function-level integrity manifest for a specific target.
+    ///
+    /// `project` selects the registry namespace.
+    #[instrument(skip(self), fields(project = %project, version = %version, target = %target))]
+    pub async fn get_function_manifest(
+        &self,
+        project: &str,
+        version: &str,
+        target: &str,
+    ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
+        validate_project(project)?;
+        let manifest: crate::security::function_integrity::FunctionManifest = self
+            .get(&format!(
+                "/v1/verify/function-manifest/{version}/{target}?project={project}"
+            ))
+            .await?;
+        info!(
+            version = %manifest.binary_version,
+            target = %manifest.target,
+            function_count = manifest.functions.len(),
+            "Fetched function manifest from registry"
+        );
+        Ok(manifest)
     }
 
-    /// Check if the registry is reachable (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub async fn health_check(&self) -> Result<bool, VerifyError> {
-        let url = format!("{}/health", self.base_url);
-        mobile_http::check_status_async(&self.agent, &url).await
+    /// List available target triples for function manifests.
+    ///
+    /// `project` selects the registry namespace.
+    #[instrument(skip(self), fields(project = %project, version = %version))]
+    pub async fn list_function_manifest_targets(
+        &self,
+        project: &str,
+        version: &str,
+    ) -> Result<FunctionManifestTargets, VerifyError> {
+        validate_project(project)?;
+        self.get(&format!(
+            "/v1/verify/function-manifests/{version}?project={project}"
+        ))
+        .await
+    }
+
+    /// Get a nonce for Play Integrity verification.
+    #[instrument(skip(self))]
+    pub async fn get_integrity_nonce(
+        &self,
+    ) -> Result<crate::play_integrity::IntegrityNonce, VerifyError> {
+        self.get("/v1/integrity/nonce").await
+    }
+
+    /// Verify a Play Integrity token from Android.
+    #[instrument(skip(self, integrity_token))]
+    pub async fn verify_integrity_token(
+        &self,
+        integrity_token: &str,
+        nonce: &str,
+    ) -> Result<crate::play_integrity::IntegrityVerifyResponse, VerifyError> {
+        let request = crate::play_integrity::IntegrityVerifyRequest {
+            integrity_token: integrity_token.to_string(),
+            nonce: nonce.to_string(),
+        };
+        let result: crate::play_integrity::IntegrityVerifyResponse =
+            self.post("/v1/integrity/verify", &request).await?;
+        info!(
+            verified = result.verified,
+            summary = %result.summary(),
+            "Play Integrity verification complete"
+        );
+        Ok(result)
+    }
+
+    /// Get a nonce for App Attest verification.
+    #[instrument(skip(self))]
+    pub async fn get_app_attest_nonce(
+        &self,
+    ) -> Result<crate::app_attest::AppAttestNonce, VerifyError> {
+        self.get("/v1/integrity/ios/nonce").await
+    }
+
+    /// Verify an App Attest attestation object from iOS.
+    #[instrument(skip(self, attestation))]
+    pub async fn verify_app_attest(
+        &self,
+        attestation: &str,
+        key_id: &str,
+        nonce: &str,
+    ) -> Result<crate::app_attest::AppAttestVerifyResponse, VerifyError> {
+        let request = crate::app_attest::AppAttestVerifyRequest {
+            attestation: attestation.to_string(),
+            key_id: key_id.to_string(),
+            nonce: nonce.to_string(),
+        };
+        let result: crate::app_attest::AppAttestVerifyResponse =
+            self.post("/v1/integrity/ios/verify", &request).await?;
+        info!(
+            verified = result.verified,
+            summary = %result.summary(),
+            "App Attest verification complete"
+        );
+        Ok(result)
+    }
+
+    /// Verify an agent signing key by its Ed25519 fingerprint.
+    #[instrument(skip(self), fields(fingerprint = %fingerprint))]
+    pub async fn verify_key_by_fingerprint(
+        &self,
+        fingerprint: &str,
+    ) -> Result<KeyVerificationResponse, VerifyError> {
+        let result: KeyVerificationResponse =
+            self.get(&format!("/v1/verify/key/{fingerprint}")).await?;
+        info!(
+            found = result.found,
+            status = ?result.status,
+            key_id = ?result.key_id,
+            "Key verification complete"
+        );
+        Ok(result)
     }
 }
 
@@ -487,594 +475,6 @@ pub struct BinaryManifest {
     /// ISO 8601 timestamp when manifest was generated.
     #[serde(default)]
     pub generated_at: String,
-}
-
-impl RegistryClient {
-    // =========================================================================
-    // Binary & Function Manifests - Desktop (async reqwest)
-    // =========================================================================
-
-    /// Fetch the binary manifest for self-verification.
-    ///
-    /// `project` selects the registry namespace (typically `"ciris-verify"`
-    /// for an L1 self-attestation read).
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self), fields(project = %project, version = %version))]
-    pub async fn get_binary_manifest(
-        &self,
-        project: &str,
-        version: &str,
-    ) -> Result<BinaryManifest, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/binary-manifest/{}?project={}",
-            self.base_url, version, project
-        );
-        info!("Fetching binary manifest from URL: {}", url);
-
-        let response = self.client.get(&url).send().await.map_err(|e| {
-            warn!("Binary manifest request FAILED: url={}, error={}", url, e);
-            VerifyError::HttpsError {
-                message: format!("Binary manifest request failed (url={}): {}", url, e),
-            }
-        })?;
-
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        status_to_error(response.status().as_u16(), &url, retry_after)?;
-
-        let manifest =
-            response
-                .json::<BinaryManifest>()
-                .await
-                .map_err(|e| VerifyError::HttpsError {
-                    message: format!("Failed to parse binary manifest: {}", e),
-                })?;
-
-        info!(
-            version = %manifest.version,
-            binary_count = manifest.binaries.len(),
-            "Fetched binary manifest from registry"
-        );
-
-        Ok(manifest)
-    }
-
-    /// Fetch the function-level integrity manifest for a specific target.
-    ///
-    /// `project` selects the registry namespace.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self), fields(project = %project, version = %version, target = %target))]
-    pub async fn get_function_manifest(
-        &self,
-        project: &str,
-        version: &str,
-        target: &str,
-    ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/function-manifest/{}/{}?project={}",
-            self.base_url, version, target, project
-        );
-        debug!("Fetching function manifest from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Function manifest request failed: {}", e),
-            })?;
-
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        status_to_error(response.status().as_u16(), &url, retry_after)?;
-
-        let manifest = response
-            .json::<crate::security::function_integrity::FunctionManifest>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse function manifest: {}", e),
-            })?;
-
-        info!(
-            version = %manifest.binary_version,
-            target = %manifest.target,
-            function_count = manifest.functions.len(),
-            "Fetched function manifest from registry"
-        );
-
-        Ok(manifest)
-    }
-
-    /// List available target triples for function manifests.
-    ///
-    /// `project` selects the registry namespace.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self), fields(project = %project, version = %version))]
-    pub async fn list_function_manifest_targets(
-        &self,
-        project: &str,
-        version: &str,
-    ) -> Result<FunctionManifestTargets, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/function-manifests/{}?project={}",
-            self.base_url, version, project
-        );
-        debug!("Listing function manifest targets from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Function manifest targets request failed: {}", e),
-            })?;
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!(
-                    "Function manifest targets HTTP error: {} (version={})",
-                    response.status(),
-                    version
-                ),
-            });
-        }
-
-        let targets = response
-            .json::<FunctionManifestTargets>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse function manifest targets: {}", e),
-            })?;
-
-        info!(
-            version = %targets.version,
-            target_count = targets.targets.len(),
-            "Listed function manifest targets from registry"
-        );
-
-        Ok(targets)
-    }
-
-    // =========================================================================
-    // Binary & Function Manifests - Mobile (blocking ureq)
-    // =========================================================================
-
-    /// Fetch the binary manifest for self-verification (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(project = %project, version = %version))]
-    pub async fn get_binary_manifest(
-        &self,
-        project: &str,
-        version: &str,
-    ) -> Result<BinaryManifest, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/binary-manifest/{}?project={}",
-            self.base_url, version, project
-        );
-        info!("Fetching binary manifest from URL: {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
-    /// Fetch the function-level integrity manifest (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(project = %project, version = %version, target = %target))]
-    pub async fn get_function_manifest(
-        &self,
-        project: &str,
-        version: &str,
-        target: &str,
-    ) -> Result<crate::security::function_integrity::FunctionManifest, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/function-manifest/{}/{}?project={}",
-            self.base_url, version, target, project
-        );
-        debug!("Fetching function manifest from {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
-    /// List available target triples for function manifests (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(project = %project, version = %version))]
-    pub async fn list_function_manifest_targets(
-        &self,
-        project: &str,
-        version: &str,
-    ) -> Result<FunctionManifestTargets, VerifyError> {
-        validate_project(project)?;
-        let url = format!(
-            "{}/v1/verify/function-manifests/{}?project={}",
-            self.base_url, version, project
-        );
-        debug!("Listing function manifest targets from {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
-    // =========================================================================
-    // Play Integrity (Google Android HW Attestation) - Desktop
-    // =========================================================================
-
-    /// Get a nonce for Play Integrity verification.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self))]
-    pub async fn get_integrity_nonce(
-        &self,
-    ) -> Result<crate::play_integrity::IntegrityNonce, VerifyError> {
-        let url = format!("{}/v1/integrity/nonce", self.base_url);
-        debug!("Fetching Play Integrity nonce from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Play Integrity nonce request failed: {}", e),
-            })?;
-
-        if response.status().as_u16() == 409 {
-            return Err(VerifyError::HttpsError {
-                message: "Play Integrity nonce conflict: a nonce was already issued for this session. Wait for it to expire or use the existing one.".to_string(),
-            });
-        }
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("Play Integrity nonce HTTP error: {}", response.status()),
-            });
-        }
-
-        response
-            .json::<crate::play_integrity::IntegrityNonce>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse integrity nonce: {}", e),
-            })
-    }
-
-    /// Verify a Play Integrity token from Android.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self, integrity_token))]
-    pub async fn verify_integrity_token(
-        &self,
-        integrity_token: &str,
-        nonce: &str,
-    ) -> Result<crate::play_integrity::IntegrityVerifyResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/verify", self.base_url);
-        debug!("Verifying Play Integrity token at {}", url);
-
-        let request = crate::play_integrity::IntegrityVerifyRequest {
-            integrity_token: integrity_token.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let response = self
-            .client
-            .post(&url)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Play Integrity verify request failed: {}", e),
-            })?;
-
-        if response.status().as_u16() == 503 {
-            return Err(VerifyError::HttpsError {
-                message: "Play Integrity not configured on registry".to_string(),
-            });
-        }
-
-        if response.status().as_u16() == 409 {
-            return Err(VerifyError::HttpsError {
-                message: "Play Integrity nonce already consumed or expired. Request a new nonce."
-                    .to_string(),
-            });
-        }
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("Play Integrity verify HTTP error: {}", response.status()),
-            });
-        }
-
-        let result = response
-            .json::<crate::play_integrity::IntegrityVerifyResponse>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse integrity response: {}", e),
-            })?;
-
-        info!(
-            verified = result.verified,
-            summary = %result.summary(),
-            "Play Integrity verification complete"
-        );
-
-        Ok(result)
-    }
-
-    // =========================================================================
-    // Play Integrity - Mobile (blocking ureq)
-    // =========================================================================
-
-    /// Get a nonce for Play Integrity verification (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self))]
-    pub async fn get_integrity_nonce(
-        &self,
-    ) -> Result<crate::play_integrity::IntegrityNonce, VerifyError> {
-        let url = format!("{}/v1/integrity/nonce", self.base_url);
-        debug!("Fetching Play Integrity nonce from {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
-    /// Verify a Play Integrity token (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self, integrity_token))]
-    pub async fn verify_integrity_token(
-        &self,
-        integrity_token: &str,
-        nonce: &str,
-    ) -> Result<crate::play_integrity::IntegrityVerifyResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/verify", self.base_url);
-        debug!("Verifying Play Integrity token at {} (mobile)", url);
-
-        let request = crate::play_integrity::IntegrityVerifyRequest {
-            integrity_token: integrity_token.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let (_, result): (u16, crate::play_integrity::IntegrityVerifyResponse) =
-            mobile_http::post_json_async(&self.agent, &url, &request).await?;
-
-        info!(
-            verified = result.verified,
-            summary = %result.summary(),
-            "Play Integrity verification complete (mobile)"
-        );
-
-        Ok(result)
-    }
-
-    // =========================================================================
-    // App Attest (Apple iOS HW Attestation) - Desktop
-    // =========================================================================
-
-    /// Get a nonce for App Attest verification.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self))]
-    pub async fn get_app_attest_nonce(
-        &self,
-    ) -> Result<crate::app_attest::AppAttestNonce, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/nonce", self.base_url);
-        debug!("Fetching App Attest nonce from {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("App Attest nonce request failed: {}", e),
-            })?;
-
-        if response.status().as_u16() == 409 {
-            return Err(VerifyError::HttpsError {
-                message: "App Attest nonce conflict: a nonce was already issued for this session. Wait for it to expire or use the existing one.".to_string(),
-            });
-        }
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("App Attest nonce HTTP error: {}", response.status()),
-            });
-        }
-
-        response
-            .json::<crate::app_attest::AppAttestNonce>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse App Attest nonce: {}", e),
-            })
-    }
-
-    /// Verify an App Attest attestation object from iOS.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self, attestation))]
-    pub async fn verify_app_attest(
-        &self,
-        attestation: &str,
-        key_id: &str,
-        nonce: &str,
-    ) -> Result<crate::app_attest::AppAttestVerifyResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/verify", self.base_url);
-        debug!("Verifying App Attest attestation at {}", url);
-
-        let request = crate::app_attest::AppAttestVerifyRequest {
-            attestation: attestation.to_string(),
-            key_id: key_id.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let response = self
-            .client
-            .post(&url)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("App Attest verify request failed: {}", e),
-            })?;
-
-        if response.status().as_u16() == 503 {
-            return Err(VerifyError::HttpsError {
-                message: "App Attest not configured on registry".to_string(),
-            });
-        }
-
-        if response.status().as_u16() == 409 {
-            return Err(VerifyError::HttpsError {
-                message: "App Attest nonce already consumed or expired. Request a new nonce."
-                    .to_string(),
-            });
-        }
-
-        if !response.status().is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("App Attest verify HTTP error: {}", response.status()),
-            });
-        }
-
-        let result = response
-            .json::<crate::app_attest::AppAttestVerifyResponse>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse App Attest response: {}", e),
-            })?;
-
-        info!(
-            verified = result.verified,
-            summary = %result.summary(),
-            "App Attest verification complete"
-        );
-
-        Ok(result)
-    }
-
-    // =========================================================================
-    // App Attest - Mobile (blocking ureq)
-    // =========================================================================
-
-    /// Get a nonce for App Attest verification (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self))]
-    pub async fn get_app_attest_nonce(
-        &self,
-    ) -> Result<crate::app_attest::AppAttestNonce, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/nonce", self.base_url);
-        debug!("Fetching App Attest nonce from {} (mobile)", url);
-        mobile_http::get_json_async(&self.agent, &url).await
-    }
-
-    /// Verify an App Attest attestation object (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self, attestation))]
-    pub async fn verify_app_attest(
-        &self,
-        attestation: &str,
-        key_id: &str,
-        nonce: &str,
-    ) -> Result<crate::app_attest::AppAttestVerifyResponse, VerifyError> {
-        let url = format!("{}/v1/integrity/ios/verify", self.base_url);
-        debug!("Verifying App Attest attestation at {} (mobile)", url);
-
-        let request = crate::app_attest::AppAttestVerifyRequest {
-            attestation: attestation.to_string(),
-            key_id: key_id.to_string(),
-            nonce: nonce.to_string(),
-        };
-
-        let (_, result): (u16, crate::app_attest::AppAttestVerifyResponse) =
-            mobile_http::post_json_async(&self.agent, &url, &request).await?;
-
-        info!(
-            verified = result.verified,
-            summary = %result.summary(),
-            "App Attest verification complete (mobile)"
-        );
-
-        Ok(result)
-    }
-
-    // =========================================================================
-    // TPM Attestation - Desktop (Linux/Windows)
-    // =========================================================================
-
-    // =========================================================================
-    // Key Verification - Desktop
-    // =========================================================================
-
-    /// Verify an agent signing key by its Ed25519 fingerprint.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    #[instrument(skip(self), fields(fingerprint = %fingerprint))]
-    pub async fn verify_key_by_fingerprint(
-        &self,
-        fingerprint: &str,
-    ) -> Result<KeyVerificationResponse, VerifyError> {
-        let url = format!("{}/v1/verify/key/{}", self.base_url, fingerprint);
-        debug!("Verifying key by fingerprint at {}", url);
-
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Key verification request failed: {}", e),
-            })?;
-
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        status_to_error(response.status().as_u16(), &url, retry_after)?;
-
-        let result = response
-            .json::<KeyVerificationResponse>()
-            .await
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to parse key verification response: {}", e),
-            })?;
-
-        info!(
-            found = result.found,
-            status = ?result.status,
-            key_id = ?result.key_id,
-            "Key verification complete"
-        );
-
-        Ok(result)
-    }
-
-    // =========================================================================
-    // Key Verification - Mobile (blocking ureq)
-    // =========================================================================
-
-    /// Verify an agent signing key by its Ed25519 fingerprint (mobile - blocking).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    #[instrument(skip(self), fields(fingerprint = %fingerprint))]
-    pub async fn verify_key_by_fingerprint(
-        &self,
-        fingerprint: &str,
-    ) -> Result<KeyVerificationResponse, VerifyError> {
-        let url = format!("{}/v1/verify/key/{}", self.base_url, fingerprint);
-        debug!("Verifying key by fingerprint at {} (mobile)", url);
-
-        let result: KeyVerificationResponse =
-            mobile_http::get_json_async(&self.agent, &url).await?;
-
-        info!(
-            found = result.found,
-            status = ?result.status,
-            key_id = ?result.key_id,
-            "Key verification complete (mobile)"
-        );
-
-        Ok(result)
-    }
 }
 
 /// Response from key verification endpoint.
@@ -2319,55 +1719,6 @@ mod tests {
     // =========================================================================
     // v2.2.0 #21 fix: 404 → NotFound, 429 → RateLimited, per-host cooldown (#399)
     // =========================================================================
-
-    #[test]
-    fn parse_retry_after_seconds_form() {
-        assert_eq!(parse_retry_after("30"), Some(30));
-        assert_eq!(parse_retry_after("  10  "), Some(10));
-        assert_eq!(parse_retry_after("0"), Some(0));
-    }
-
-    #[test]
-    fn parse_retry_after_rejects_http_date_and_garbage() {
-        // HTTP-date form (RFC 7231 §7.1.3) intentionally unsupported.
-        assert_eq!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
-        assert_eq!(parse_retry_after(""), None);
-        assert_eq!(parse_retry_after("foo"), None);
-        // Negative not valid for u64.
-        assert_eq!(parse_retry_after("-1"), None);
-    }
-
-    #[test]
-    fn status_to_error_maps_404_and_429_distinctly() {
-        let r = status_to_error(404, "https://api/v1/builds/2.0", None).unwrap_err();
-        assert!(matches!(r, VerifyError::NotFound { ref url } if url.contains("builds/2.0")));
-
-        let r = status_to_error(429, "https://api/x", Some(7)).unwrap_err();
-        assert!(matches!(
-            r,
-            VerifyError::RateLimited {
-                retry_after_secs: Some(7),
-                ..
-            }
-        ));
-
-        let r = status_to_error(429, "https://api/x", None).unwrap_err();
-        assert!(matches!(
-            r,
-            VerifyError::RateLimited {
-                retry_after_secs: None,
-                ..
-            }
-        ));
-
-        // 500 → generic HttpsError preserved.
-        let r = status_to_error(500, "https://api/x", None).unwrap_err();
-        assert!(matches!(r, VerifyError::HttpsError { .. }));
-
-        // 2xx → Ok.
-        assert!(status_to_error(200, "https://api/x", None).is_ok());
-        assert!(status_to_error(204, "https://api/x", None).is_ok());
-    }
 
     /// Spin up a mock server that always returns the given status + headers.
     /// `extra_header` is appended verbatim after the status line.

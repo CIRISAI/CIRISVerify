@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out. AV-5 also says how much of a host's answer is read, and that no redirect is followed.
 
 **Earlier:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -145,6 +145,8 @@ AV-46..AV-51 (presenter binding, device attestation, trust anchors, canonical by
 **Known limitation — Level 1 and Level 4 inputs are unsigned**: Level 1 compares the running binary's hash (constant time) with the registry's binary manifest (`GET /v1/verify/binary-manifest/{version}`), and Level 4 compares agent files with the registry's build record. Both are plain JSON over web-PKI TLS: not signed and not pinned. An attacker who controls a registry host, or can present a web-PKI certificate for one, can serve a manifest naming a replaced binary or file set, and Level 1 / Level 4 would pass. Trusted-channel provisioning (app stores, PyPI) is the mitigation today. Where the host gives its own build manifest (`HostBuild`, AV-78), Level 1 is decided from it and not from the registry; its standing is the host's report. Level 4 still reads the registry's build record: the installed-file check against a file-tree manifest (`edition2::file_tree::check_file_tree`) exists but Level 4 does not call it.
 
 The agent-file comparison (Level 4, and `verify_tree`) takes the record's word for which files belong to the agent. Under the directories it names, a Python file it does not list, a link in the place of a file or directory (`verify_tree`), or a listed path that holds no readable file fails the check. A listed path that leads out of the root fails too. Files that are missing are reported and do not fail it. A record a host no longer publishes, or marks revoked, is nothing to compare with, and an earlier copy of it is not used in its place.
+
+A host is not trusted with this process's memory either: an answer is read up to a bound (16 MiB for a registry, `https::MAX_TRUST_ROOT_BODY` for the trust root), within one time limit for the whole request, and a redirect is refused and not followed, on desktops and phones alike (`answer`, `http_client`, `mobile_http`).
 
 **Residual**: A complete crypto break of both Ed25519 AND ML-DSA-65 simultaneously. ML-DSA-65 is NIST-standardized post-quantum; Ed25519 is classical. For edition-2 rows, transparency STHs and witness cosignatures, and the substrate objects, every signature is the CC 2.6.1.7 composite ML-DSA-65-Ed25519 (`ciris_crypto::composite`, COSE alg -70100), which verifies only when both halves do; no classical-only path reads them — see §3.2 AV-8 and `FEDERATION_THREAT_MODEL.md` F-AV-14. Ed25519 verification is strict (small-order `A`/`R` rejected).
 

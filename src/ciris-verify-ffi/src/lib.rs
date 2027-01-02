@@ -5225,51 +5225,13 @@ fn verify_integrity_token_blocking(
 > {
     use ciris_verify_core::mobile_http;
 
-    tracing::debug!("verify_integrity_token_blocking: creating TLS agent");
+    let request = ciris_verify_core::play_integrity::IntegrityVerifyRequest {
+        integrity_token: token.to_string(),
+        nonce: nonce.to_string(),
+    };
     let agent = mobile_http::create_tls_agent(std::time::Duration::from_secs(15))?;
-    tracing::debug!("verify_integrity_token_blocking: TLS agent created");
-
     let url = "https://api.registry.ciris-services-1.ai/v1/integrity/verify";
-
-    tracing::debug!("Mobile Play Integrity verify: POST {}", url);
-
-    let payload = serde_json::json!({
-        "integrity_token": token,
-        "nonce": nonce,
-    });
-    tracing::debug!("verify_integrity_token_blocking: payload created");
-
-    tracing::debug!("verify_integrity_token_blocking: sending POST request");
-    let response = agent
-        .post(url)
-        .set("Content-Type", "application/json")
-        .send_json(&payload)
-        .map_err(|e| ciris_verify_core::VerifyError::HttpsError {
-            message: format!("Play Integrity verify request failed: {}", e),
-        })?;
-    tracing::debug!(
-        "verify_integrity_token_blocking: POST request completed, status={}",
-        response.status()
-    );
-
-    if response.status() != 200 {
-        return Err(ciris_verify_core::VerifyError::HttpsError {
-            message: format!(
-                "Play Integrity verify returned status {}",
-                response.status()
-            ),
-        });
-    }
-
-    tracing::debug!("verify_integrity_token_blocking: parsing JSON response");
-    let result: ciris_verify_core::play_integrity::IntegrityVerifyResponse =
-        response
-            .into_json()
-            .map_err(|e| ciris_verify_core::VerifyError::HttpsError {
-                message: format!("Failed to parse Play Integrity response: {}", e),
-            })?;
-    tracing::debug!("verify_integrity_token_blocking: JSON parsed successfully");
-
+    let result = mobile_http::post_json(&agent, url, &request)?;
     tracing::info!("Mobile Play Integrity verify: success");
     Ok(result)
 }

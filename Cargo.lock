@@ -681,7 +681,6 @@ dependencies = [
  "log",
  "oslog",
  "rand 0.8.6",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -690,8 +689,6 @@ dependencies = [
  "tracing",
  "tracing-log",
  "tracing-subscriber",
- "ureq",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]

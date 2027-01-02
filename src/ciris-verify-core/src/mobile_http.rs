@@ -30,6 +30,7 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 
+use crate::answer;
 use crate::error::VerifyError;
 
 /// Run a blocking `ureq` operation without parking the async runtime thread.
@@ -42,7 +43,7 @@ use crate::error::VerifyError;
 /// **Cancellation semantics:** `spawn_blocking` tasks are not cancellable, so a
 /// losing endpoint whose future is dropped (race won elsewhere, or the race
 /// budget elapsed) keeps running on the blocking pool until its own `ureq`
-/// connect/read timeout fires. That is bounded (~11s worst case) and no longer
+/// time limit ends it. That is bounded (10 s and the DNS answer) and no longer
 /// delays the *caller* — which is the property this bridge exists to restore.
 pub(crate) async fn run_blocking<T, F>(f: F) -> Result<T, VerifyError>
 where
@@ -83,7 +84,7 @@ pub async fn post_json_async<T, B>(
     agent: &ureq::Agent,
     url: &str,
     body: &B,
-) -> Result<(u16, T), VerifyError>
+) -> Result<T, VerifyError>
 where
     T: serde::de::DeserializeOwned + Send + 'static,
     B: serde::Serialize,
@@ -118,8 +119,11 @@ pub fn create_tls_agent(timeout: Duration) -> Result<ureq::Agent, VerifyError> {
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(3))
-        .timeout_read(timeout.min(Duration::from_secs(8)))
-        .timeout_write(Duration::from_secs(5))
+        // Of the request as a whole: a limit per read never ends for a host
+        // that sends a byte at a time.
+        .timeout(timeout.min(Duration::from_secs(10)))
+        // A redirect is then an answer of its own, which `check_status` refuses.
+        .redirects(0)
         .user_agent(&format!("CIRISVerify/{}", env!("CARGO_PKG_VERSION")))
         .tls_config(Arc::new(tls_config))
         .build();
@@ -128,101 +132,76 @@ pub fn create_tls_agent(timeout: Duration) -> Result<ureq::Agent, VerifyError> {
     Ok(agent)
 }
 
-/// GET request returning JSON.
+/// Ask `url` and read its JSON.
 ///
-/// v2.2.0+ for issue #21: maps HTTP 404 → [`VerifyError::NotFound`] and
-/// HTTP 429 → [`VerifyError::RateLimited`] (with `Retry-After` header
-/// parsed when present), so the caller can short-circuit dependent
-/// probes and honor backoff respectively. Other non-2xx statuses still
-/// flow as [`VerifyError::HttpsError`].
+/// # Errors
+/// [`VerifyError::NotFound`] and [`VerifyError::RateLimited`] as the host says;
+/// [`VerifyError::ResponseSchemaMismatch`] for a body that is not a `T`; else
+/// [`VerifyError::HttpsError`].
 pub fn get_json<T: serde::de::DeserializeOwned>(
     agent: &ureq::Agent,
     url: &str,
 ) -> Result<T, VerifyError> {
     info!("Mobile HTTP GET: {}", url);
-
-    let response = match agent.get(url).call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, resp)) => {
-            // ureq returns Err for any non-2xx, with the response attached.
-            let retry_after = resp
-                .header("Retry-After")
-                .and_then(crate::registry::parse_retry_after);
-            return Err(map_mobile_status(code, url, retry_after));
-        },
-        Err(e) => {
-            warn!("Mobile HTTP GET failed: {} - {}", url, e);
-            return Err(VerifyError::HttpsError {
-                message: format!("Request failed: {}", e),
-            });
-        },
-    };
-
-    // Read as text, then decode — so a schema drift is reported as
-    // ResponseSchemaMismatch with the same diagnosis the desktop path gives,
-    // rather than a generic HttpsError. The endpoint is identical; the
-    // diagnosis should be too.
-    let text = response
-        .into_string()
-        .map_err(|e| VerifyError::HttpsError {
-            message: format!("Read body from {url} failed: {e}"),
-        })?;
-    serde_json::from_str::<T>(&text).map_err(|e| VerifyError::ResponseSchemaMismatch {
-        url: url.to_string(),
-        status: 200,
-        detail: e.to_string(),
-    })
+    answered(agent.get(url).call(), url)
 }
 
-/// Same status mapping as the desktop `status_to_error`, but ureq
-/// already gave us a u16 directly.
-fn map_mobile_status(code: u16, url: &str, retry_after_secs: Option<u64>) -> VerifyError {
-    match code {
-        404 => VerifyError::NotFound {
-            url: url.to_string(),
-        },
-        429 => VerifyError::RateLimited {
-            url: url.to_string(),
-            retry_after_secs,
-        },
-        _ => VerifyError::HttpsError {
-            message: format!("HTTP error: {} ({})", code, url),
-        },
-    }
-}
-
-/// POST request with JSON body, returning JSON.
+/// Send `body` to `url` and read the JSON of the answer.
+///
+/// # Errors
+/// As [`get_json`].
 pub fn post_json<T: serde::de::DeserializeOwned, B: serde::Serialize>(
     agent: &ureq::Agent,
     url: &str,
     body: &B,
-) -> Result<(u16, T), VerifyError> {
+) -> Result<T, VerifyError> {
     info!("Mobile HTTP POST: {}", url);
+    answered(agent.post(url).send_json(body), url)
+}
 
-    let response = match agent.post(url).send_json(body) {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, resp)) => {
-            let retry_after = resp
-                .header("Retry-After")
-                .and_then(crate::registry::parse_retry_after);
-            return Err(map_mobile_status(code, url, retry_after));
-        },
+fn answered<T: serde::de::DeserializeOwned>(
+    sent: Result<ureq::Response, ureq::Error>,
+    url: &str,
+) -> Result<T, VerifyError> {
+    let response = match sent {
+        // ureq gives a status of 400 and above as an error that holds the answer.
+        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
         Err(e) => {
-            warn!("Mobile HTTP POST failed: {} - {}", url, e);
+            warn!("Mobile HTTP request failed: {} - {}", url, e);
             return Err(VerifyError::HttpsError {
-                message: format!("Request failed: {}", e),
+                message: format!("Request to {url} failed: {e}"),
             });
         },
     };
-
-    // ureq returned Ok, so the response is 2xx.
     let status = response.status();
+    answer::check_status(status, url, response.header("Retry-After"))?;
+    answer::decode(
+        &read_body(response, url, answer::MAX_REGISTRY_BODY)?,
+        url,
+        status,
+    )
+}
 
-    let body: T = response.into_json().map_err(|e| VerifyError::HttpsError {
-        message: format!("JSON parse error: {}", e),
-    })?;
-
-    Ok((status, body))
+/// Read a body, and one byte past `max` of a longer one: the caller sees by the
+/// length that it is over-long.
+///
+/// # Errors
+/// [`VerifyError::HttpsError`] where the host stops in between.
+pub(crate) fn read_body(
+    response: ureq::Response,
+    url: &str,
+    max: usize,
+) -> Result<Vec<u8>, VerifyError> {
+    use std::io::Read as _;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(max as u64 + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| VerifyError::HttpsError {
+            message: format!("Read body from {url} failed: {e}"),
+        })?;
+    Ok(body)
 }
 
 /// Check HTTP status without parsing body — returns `true` only on
