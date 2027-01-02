@@ -57,18 +57,55 @@
 //! It does **not** prove what code is running, and it does not prove the key is
 //! being used honestly — only that it lives where the vendor says it lives.
 //!
-//! ## Not covered here
+//! ## What the caller adds
 //!
-//! **Revocation.** Google publishes an attestation-status CRL; consulting it
-//! needs network I/O, so it cannot live in this pure function. A caller that
-//! needs revocation must check it separately. Nothing here should be read as
-//! "this key is not revoked".
+//! **The time, and who is revoked.** Nothing here reads a clock or the network,
+//! so neither is checked unless the caller gives it: the `_anchored` functions
+//! take both ([`ChainInputs`]), and their result says which were checked and
+//! which root the chain ends at ([`Anchored`]). From the others, nothing should
+//! be read as "this key is not revoked".
 
-use crate::trust_anchor_store::{check_issuers, IssuerRule};
+use crate::attestation_chain::{from_chain_fault, walk, Anchored, ChainInputs, Names};
+use crate::trust_anchor_store::{environments, IssuerRule, Purpose, TaFormat, TrustAnchorStore};
 use x509_parser::der_parser::asn1_rs::{Enumerated, FromDer, Integer, OctetString, Sequence};
 use x509_parser::prelude::*;
 
 use ciris_keyring::HardwareType;
+
+from_chain_fault!(AndroidAttestationError, AppAttestError, TpmEkError);
+
+/// The first root of `store` for `environment` under which `verify` accepts.
+///
+/// `Ok(None)` where the store holds no root for it: no hardware evidence, and
+/// no failure.
+///
+/// # Errors
+/// Roots were there and `verify` accepted under none: what it said of the last.
+fn first_anchor<V, E>(
+    store: &TrustAnchorStore,
+    environment: &str,
+    inputs: &ChainInputs<'_>,
+    mut verify: impl FnMut(&[u8]) -> Result<V, E>,
+) -> Result<Option<Anchored<V>>, E> {
+    use sha2::Digest;
+    let mut refused = None;
+    let roots = store.resolve(Purpose::KeyAttestation, environment);
+    for root in roots.iter().filter(|ta| ta.format == TaFormat::X509Cert) {
+        match verify(&root.data) {
+            Ok(verdict) => {
+                return Ok(Some(Anchored {
+                    verdict,
+                    root_sha256: sha2::Sha256::digest(&root.data).into(),
+                    root_provenance: root.provenance,
+                    dates_checked: inputs.now_unix_secs.is_some(),
+                    revocation_checked: inputs.revoked.is_some(),
+                }))
+            },
+            Err(e) => refused = Some(e),
+        }
+    }
+    refused.map_or(Ok(None), Err)
+}
 
 /// Android Key Attestation extension OID (the `KeyDescription`).
 pub const OID_ANDROID_KEY_ATTESTATION: &str = "1.3.6.1.4.1.11129.2.1.17";
@@ -404,43 +441,39 @@ pub fn verify_android_key_attestation_with_challenge_policy(
     expected_pubkey: &[u8],
     challenge_policy: AndroidChallengePolicy<'_>,
 ) -> Result<AndroidAttestationVerdict, AndroidAttestationError> {
-    let (_, leaf) = X509Certificate::from_der(leaf_der)
-        .map_err(|_| AndroidAttestationError::CertParse { which: "leaf" })?;
-    let chain: Vec<X509Certificate> = intermediate_ders
-        .iter()
-        .map(|der| {
-            X509Certificate::from_der(der).map(|(_, c)| c).map_err(|_| {
-                AndroidAttestationError::CertParse {
-                    which: "intermediate",
-                }
-            })
-        })
-        .collect::<Result<_, _>>()?;
-    let (_, root) = X509Certificate::from_der(pinned_root_der)
-        .map_err(|_| AndroidAttestationError::CertParse { which: "root" })?;
+    android(
+        leaf_der,
+        intermediate_ders,
+        pinned_root_der,
+        expected_pubkey,
+        challenge_policy,
+        &ChainInputs::default(),
+    )
+}
 
+/// Every check of an Android Key Attestation under one root.
+fn android(
+    leaf_der: &[u8],
+    intermediate_ders: &[&[u8]],
+    pinned_root_der: &[u8],
+    expected_pubkey: &[u8],
+    challenge_policy: AndroidChallengePolicy<'_>,
+    inputs: &ChainInputs<'_>,
+) -> Result<AndroidAttestationVerdict, AndroidAttestationError> {
     // --- 1. leaf → intermediates → pinned root. ---
     // Every certificate above the leaf is a CA: a key the TEE attested is not
     // one, so its holder cannot sign a KeyDescription of its own choosing and
     // present the genuine chain above it.
-    check_issuers(&chain, IssuerRule::RequireCa).map_err(|e| {
-        AndroidAttestationError::ChainInvalid {
-            detail: e.to_string(),
-        }
-    })?;
-    let first_parent = chain.first().map_or_else(|| &root, |c| c);
-    leaf.verify_signature(Some(first_parent.public_key()))
-        .map_err(|e| AndroidAttestationError::ChainInvalid {
-            detail: format!("leaf not signed by its parent: {e:?}"),
-        })?;
-    for i in 0..chain.len() {
-        let parent = chain.get(i + 1).map_or_else(|| &root, |c| c);
-        chain[i]
-            .verify_signature(Some(parent.public_key()))
-            .map_err(|e| AndroidAttestationError::ChainInvalid {
-                detail: format!("chain link {i} broken: {e:?}"),
-            })?;
-    }
+    const NAMES: Names = ["leaf", "intermediate", "root"];
+    let leaf = walk(
+        leaf_der,
+        intermediate_ders,
+        pinned_root_der,
+        NAMES,
+        IssuerRule::RequireCa,
+        inputs,
+    )?
+    .leaf;
 
     // --- 2. The KeyDescription. ---
     let ext = leaf
@@ -479,7 +512,7 @@ pub fn verify_android_key_attestation_with_challenge_policy(
 }
 
 /// Verify an Android Key Attestation chain, resolving the root from a
-/// **constrained** [`TrustAnchorStore`](crate::trust_anchor_store::TrustAnchorStore)
+/// **constrained** [`TrustAnchorStore`]
 /// instead of taking a hand-pinned root (CIRISVerify#227).
 ///
 /// Anchors are drawn from `(Purpose::KeyAttestation, environments::ANDROID_KEYSTORE)`
@@ -496,7 +529,7 @@ pub fn verify_android_key_attestation_with_challenge_policy(
 /// An [`AndroidAttestationError`] when anchors *were* available but none
 /// validated the chain — the last failure is reported.
 pub fn verify_android_key_attestation_with_store(
-    store: &crate::trust_anchor_store::TrustAnchorStore,
+    store: &TrustAnchorStore,
     leaf_der: &[u8],
     intermediate_ders: &[&[u8]],
     expected_pubkey: &[u8],
@@ -520,35 +553,49 @@ pub fn verify_android_key_attestation_with_store(
 /// An [`AndroidAttestationError`] when anchors *were* available but none
 /// validated the chain.
 pub fn verify_android_key_attestation_with_store_and_policy(
-    store: &crate::trust_anchor_store::TrustAnchorStore,
+    store: &TrustAnchorStore,
     leaf_der: &[u8],
     intermediate_ders: &[&[u8]],
     expected_pubkey: &[u8],
     challenge_policy: AndroidChallengePolicy<'_>,
 ) -> Result<Option<AndroidAttestationVerdict>, AndroidAttestationError> {
-    use crate::trust_anchor_store::{environments, Purpose};
+    verify_android_key_attestation_anchored(
+        store,
+        leaf_der,
+        intermediate_ders,
+        expected_pubkey,
+        challenge_policy,
+        &ChainInputs::default(),
+    )
+    .map(|found| found.map(|found| found.verdict))
+}
 
-    let anchors = store.resolve_x509(Purpose::KeyAttestation, environments::ANDROID_KEYSTORE);
-    if anchors.is_empty() {
-        return Ok(None);
-    }
-
-    let mut last_err = None;
-    for root in anchors {
-        match verify_android_key_attestation_with_challenge_policy(
+/// [`verify_android_key_attestation_with_store_and_policy`] with what the
+/// caller knows beyond the certificates: its clock and Google's list of revoked
+/// ones. The result names the root the chain ends at.
+///
+/// # Errors
+///
+/// As there; an expired or a revoked certificate is
+/// [`AndroidAttestationError::ChainInvalid`].
+pub fn verify_android_key_attestation_anchored(
+    store: &TrustAnchorStore,
+    leaf_der: &[u8],
+    intermediate_ders: &[&[u8]],
+    expected_pubkey: &[u8],
+    challenge_policy: AndroidChallengePolicy<'_>,
+    inputs: &ChainInputs<'_>,
+) -> Result<Option<Anchored<AndroidAttestationVerdict>>, AndroidAttestationError> {
+    first_anchor(store, environments::ANDROID_KEYSTORE, inputs, |root| {
+        android(
             leaf_der,
             intermediate_ders,
             root,
             expected_pubkey,
             challenge_policy,
-        ) {
-            Ok(v) => return Ok(Some(v)),
-            Err(e) => last_err = Some(e),
-        }
-    }
-    Err(last_err.unwrap_or(AndroidAttestationError::ChainInvalid {
-        detail: "no admissible anchor validated the chain".to_string(),
-    }))
+            inputs,
+        )
+    })
 }
 
 // ===========================================================================
@@ -583,6 +630,15 @@ pub enum AppAttestEnvironment {
 }
 
 impl AppAttestEnvironment {
+    /// The environment an `aaguid` names, if it names one.
+    fn of_aaguid(aaguid: &[u8]) -> Option<Self> {
+        match aaguid {
+            b"appattest\0\0\0\0\0\0\0" => Some(Self::Production),
+            b"appattestdevelop" => Some(Self::Development),
+            _ => None,
+        }
+    }
+
     /// The `hardware_class` this environment corresponds to.
     #[must_use]
     pub const fn hardware_class(self) -> &'static str {
@@ -665,6 +721,13 @@ pub enum AppAttestError {
     /// `sha256(credCert pubkey)` != the key identifier the caller pinned — the
     /// anti-lift check.
     KeyIdMismatch,
+    /// The `aaguid` names neither of Apple's two environments. Apple documents
+    /// both values; what another one means is not known, so it is not read as
+    /// production.
+    UnknownEnvironment {
+        /// The `aaguid` found, in hexadecimal.
+        aaguid: String,
+    },
     /// `signCount` was non-zero; a fresh attestation must start at 0.
     NonZeroSignCount {
         /// The count found.
@@ -684,6 +747,9 @@ impl std::fmt::Display for AppAttestError {
             Self::NonceExtensionMissing => write!(f, "credCert nonce extension absent/malformed"),
             Self::NonceMismatch => write!(f, "attestation nonce mismatch (replay)"),
             Self::KeyIdMismatch => write!(f, "attested key is not the pinned key identifier"),
+            Self::UnknownEnvironment { aaguid } => {
+                write!(f, "no App Attest environment has the aaguid {aaguid}")
+            },
             Self::NonZeroSignCount { found } => {
                 write!(f, "attestation signCount must be 0, got {found}")
             },
@@ -735,6 +801,25 @@ pub fn verify_apple_app_attest(
     expected_key_id: &[u8],
     pinned_root_der: &[u8],
 ) -> Result<AppAttestVerdict, AppAttestError> {
+    apple(
+        attestation_object_cbor,
+        challenge,
+        app_id,
+        expected_key_id,
+        pinned_root_der,
+        &ChainInputs::default(),
+    )
+}
+
+/// Every check of an App Attest object under one root.
+fn apple(
+    attestation_object_cbor: &[u8],
+    challenge: &[u8],
+    app_id: &str,
+    expected_key_id: &[u8],
+    pinned_root_der: &[u8],
+    inputs: &ChainInputs<'_>,
+) -> Result<AppAttestVerdict, AppAttestError> {
     use ciborium::value::Value as Cbor;
     use sha2::{Digest, Sha256};
 
@@ -778,40 +863,16 @@ pub fn verify_apple_app_attest(
         .collect::<Option<_>>()
         .ok_or_else(|| malformed("x5c entry not a byte string"))?;
 
-    let (_, cred_cert) = X509Certificate::from_der(ders[0])
-        .map_err(|_| AppAttestError::CertParse { which: "credCert" })?;
-    let intermediates: Vec<X509Certificate> = ders[1..]
-        .iter()
-        .map(|d| {
-            X509Certificate::from_der(d)
-                .map(|(_, c)| c)
-                .map_err(|_| AppAttestError::CertParse {
-                    which: "intermediate",
-                })
-        })
-        .collect::<Result<_, _>>()?;
-    let (_, root_cert) = X509Certificate::from_der(pinned_root_der)
-        .map_err(|_| AppAttestError::CertParse { which: "root" })?;
-
-    check_issuers(&intermediates, IssuerRule::RequireCa).map_err(|e| {
-        AppAttestError::ChainInvalid {
-            detail: e.to_string(),
-        }
-    })?;
-    let first_parent = intermediates.first().map_or_else(|| &root_cert, |c| c);
-    cred_cert
-        .verify_signature(Some(first_parent.public_key()))
-        .map_err(|e| AppAttestError::ChainInvalid {
-            detail: format!("credCert not signed by its parent: {e:?}"),
-        })?;
-    for i in 0..intermediates.len() {
-        let parent = intermediates.get(i + 1).map_or_else(|| &root_cert, |c| c);
-        intermediates[i]
-            .verify_signature(Some(parent.public_key()))
-            .map_err(|e| AppAttestError::ChainInvalid {
-                detail: format!("chain link {i} broken: {e:?}"),
-            })?;
-    }
+    const NAMES: Names = ["credCert", "intermediate", "root"];
+    let cred_cert = walk(
+        ders[0],
+        &ders[1..],
+        pinned_root_der,
+        NAMES,
+        IssuerRule::RequireCa,
+        inputs,
+    )?
+    .leaf;
 
     // --- 3. Nonce (anti-replay). ---
     let client_data_hash = Sha256::digest(challenge);
@@ -855,11 +916,11 @@ pub fn verify_apple_app_attest(
         return Err(AppAttestError::NonZeroSignCount { found: sign_count });
     }
     let aaguid = &auth_data[37..53];
-    let environment = if aaguid == b"appattestdevelop" {
-        AppAttestEnvironment::Development
-    } else {
-        AppAttestEnvironment::Production
-    };
+    let environment = AppAttestEnvironment::of_aaguid(aaguid).ok_or_else(|| {
+        AppAttestError::UnknownEnvironment {
+            aaguid: hex::encode(aaguid),
+        }
+    })?;
 
     Ok(AppAttestVerdict {
         key_id,
@@ -870,7 +931,7 @@ pub fn verify_apple_app_attest(
 }
 
 /// Verify an App Attest object, resolving the Apple root from a **constrained**
-/// [`TrustAnchorStore`](crate::trust_anchor_store::TrustAnchorStore).
+/// [`TrustAnchorStore`].
 ///
 /// Anchors come from `(Purpose::KeyAttestation, environments::APPLE_APP_ATTEST)`
 /// only. Returns `Ok(None)` on a store miss — **no hardware evidence, not a
@@ -879,34 +940,50 @@ pub fn verify_apple_app_attest(
 /// # Errors
 /// An [`AppAttestError`] when anchors were available but none validated.
 pub fn verify_apple_app_attest_with_store(
-    store: &crate::trust_anchor_store::TrustAnchorStore,
+    store: &TrustAnchorStore,
     attestation_object_cbor: &[u8],
     challenge: &[u8],
     app_id: &str,
     expected_key_id: &[u8],
 ) -> Result<Option<AppAttestVerdict>, AppAttestError> {
-    use crate::trust_anchor_store::{environments, Purpose};
+    verify_apple_app_attest_anchored(
+        store,
+        attestation_object_cbor,
+        challenge,
+        app_id,
+        expected_key_id,
+        &ChainInputs::default(),
+    )
+    .map(|found| found.map(|found| found.verdict))
+}
 
-    let anchors = store.resolve_x509(Purpose::KeyAttestation, environments::APPLE_APP_ATTEST);
-    if anchors.is_empty() {
-        return Ok(None);
-    }
-    let mut last = None;
-    for root in anchors {
-        match verify_apple_app_attest(
+/// [`verify_apple_app_attest_with_store`] with the caller's clock and a list of
+/// revoked certificates. The result names the root the chain ends at.
+///
+/// Apple's certificate for a device's key may be short-lived: the time to give
+/// is when the attestation was received.
+///
+/// # Errors
+/// As there; an expired or a revoked certificate is
+/// [`AppAttestError::ChainInvalid`].
+pub fn verify_apple_app_attest_anchored(
+    store: &TrustAnchorStore,
+    attestation_object_cbor: &[u8],
+    challenge: &[u8],
+    app_id: &str,
+    expected_key_id: &[u8],
+    inputs: &ChainInputs<'_>,
+) -> Result<Option<Anchored<AppAttestVerdict>>, AppAttestError> {
+    first_anchor(store, environments::APPLE_APP_ATTEST, inputs, |root| {
+        apple(
             attestation_object_cbor,
             challenge,
             app_id,
             expected_key_id,
             root,
-        ) {
-            Ok(v) => return Ok(Some(v)),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(last.unwrap_or(AppAttestError::ChainInvalid {
-        detail: "no admissible anchor validated the chain".to_string(),
-    }))
+            inputs,
+        )
+    })
 }
 
 // ===========================================================================
@@ -1069,37 +1146,33 @@ pub fn verify_tpm_ek_certificate(
     pinned_vendor_root_der: &[u8],
     expected_ek_pubkey: &[u8],
 ) -> Result<TpmEkVerdict, TpmEkError> {
-    let (_, ek) = X509Certificate::from_der(ek_cert_der)
-        .map_err(|_| TpmEkError::CertParse { which: "ek" })?;
-    let chain: Vec<X509Certificate> = intermediate_ders
-        .iter()
-        .map(|d| {
-            X509Certificate::from_der(d)
-                .map(|(_, c)| c)
-                .map_err(|_| TpmEkError::CertParse {
-                    which: "intermediate",
-                })
-        })
-        .collect::<Result<_, _>>()?;
-    let (_, root) = X509Certificate::from_der(pinned_vendor_root_der)
-        .map_err(|_| TpmEkError::CertParse { which: "root" })?;
+    tpm_ek(
+        ek_cert_der,
+        intermediate_ders,
+        pinned_vendor_root_der,
+        expected_ek_pubkey,
+        &ChainInputs::default(),
+    )
+}
 
-    check_issuers(&chain, IssuerRule::RequireCa).map_err(|e| TpmEkError::ChainInvalid {
-        detail: e.to_string(),
-    })?;
-    let first_parent = chain.first().map_or_else(|| &root, |c| c);
-    ek.verify_signature(Some(first_parent.public_key()))
-        .map_err(|e| TpmEkError::ChainInvalid {
-            detail: format!("EK cert not signed by its parent: {e:?}"),
-        })?;
-    for i in 0..chain.len() {
-        let parent = chain.get(i + 1).map_or_else(|| &root, |c| c);
-        chain[i]
-            .verify_signature(Some(parent.public_key()))
-            .map_err(|e| TpmEkError::ChainInvalid {
-                detail: format!("chain link {i} broken: {e:?}"),
-            })?;
-    }
+/// Every check of an EK certificate under one root.
+fn tpm_ek(
+    ek_cert_der: &[u8],
+    intermediate_ders: &[&[u8]],
+    pinned_vendor_root_der: &[u8],
+    expected_ek_pubkey: &[u8],
+    inputs: &ChainInputs<'_>,
+) -> Result<TpmEkVerdict, TpmEkError> {
+    const NAMES: Names = ["ek", "intermediate", "root"];
+    let ek = walk(
+        ek_cert_der,
+        intermediate_ders,
+        pinned_vendor_root_der,
+        NAMES,
+        IssuerRule::RequireCa,
+        inputs,
+    )?
+    .leaf;
 
     if ek.public_key().subject_public_key.data.as_ref() != expected_ek_pubkey {
         return Err(TpmEkError::EkKeyMismatch);
@@ -1114,7 +1187,7 @@ pub fn verify_tpm_ek_certificate(
 }
 
 /// Verify a TPM EK certificate against the **vendor set** held in a
-/// [`TrustAnchorStore`](crate::trust_anchor_store::TrustAnchorStore).
+/// [`TrustAnchorStore`].
 ///
 /// This is the case the store exists for: anchors resolve from
 /// `(Purpose::KeyAttestation, environments::TPM_EK)` and **every** admissible
@@ -1127,27 +1200,45 @@ pub fn verify_tpm_ek_certificate(
 /// # Errors
 /// A [`TpmEkError`] when anchors were available but none validated the chain.
 pub fn verify_tpm_ek_certificate_with_store(
-    store: &crate::trust_anchor_store::TrustAnchorStore,
+    store: &TrustAnchorStore,
     ek_cert_der: &[u8],
     intermediate_ders: &[&[u8]],
     expected_ek_pubkey: &[u8],
 ) -> Result<Option<TpmEkVerdict>, TpmEkError> {
-    use crate::trust_anchor_store::{environments, Purpose};
+    verify_tpm_ek_certificate_anchored(
+        store,
+        ek_cert_der,
+        intermediate_ders,
+        expected_ek_pubkey,
+        &ChainInputs::default(),
+    )
+    .map(|found| found.map(|found| found.verdict))
+}
 
-    let anchors = store.resolve_x509(Purpose::KeyAttestation, environments::TPM_EK);
-    if anchors.is_empty() {
-        return Ok(None);
-    }
-    let mut last = None;
-    for root in anchors {
-        match verify_tpm_ek_certificate(ek_cert_der, intermediate_ders, root, expected_ek_pubkey) {
-            Ok(v) => return Ok(Some(v)),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(last.unwrap_or(TpmEkError::ChainInvalid {
-        detail: "no admissible vendor anchor validated the chain".to_string(),
-    }))
+/// [`verify_tpm_ek_certificate_with_store`] with the caller's clock and a list
+/// of revoked certificates. The result names the root the chain ends at, and so
+/// how that root was come by: the vendor set is
+/// [`CommunityAggregated`](crate::trust_anchor_store::AnchorProvenance::CommunityAggregated).
+///
+/// # Errors
+/// As there; an expired or a revoked certificate is
+/// [`TpmEkError::ChainInvalid`].
+pub fn verify_tpm_ek_certificate_anchored(
+    store: &TrustAnchorStore,
+    ek_cert_der: &[u8],
+    intermediate_ders: &[&[u8]],
+    expected_ek_pubkey: &[u8],
+    inputs: &ChainInputs<'_>,
+) -> Result<Option<Anchored<TpmEkVerdict>>, TpmEkError> {
+    first_anchor(store, environments::TPM_EK, inputs, |root| {
+        tpm_ek(
+            ek_cert_der,
+            intermediate_ders,
+            root,
+            expected_ek_pubkey,
+            inputs,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -1853,6 +1944,21 @@ mod tests {
         assert!(!v.refutes("Apple_AppAttest_Development"));
     }
 
+    /// Only Apple's two values name an environment.
+    #[test]
+    fn app_attest_unknown_environment_is_refused() {
+        let app = "TEAMID1234.ai.ciris.agent";
+        for aaguid in [b"appattest\0\0\0\0\0\0\x01", b"appattestsandbox", &[0; 16]] {
+            let (cbor, root, key_id) = mock_app_attest(app, b"chal-1", aaguid, 0);
+            assert_eq!(
+                verify_apple_app_attest(&cbor, b"chal-1", app, &key_id, &root),
+                Err(AppAttestError::UnknownEnvironment {
+                    aaguid: hex::encode(aaguid)
+                })
+            );
+        }
+    }
+
     #[test]
     fn app_attest_nonzero_sign_count_is_refused() {
         let app = "TEAMID1234.ai.ciris.agent";
@@ -2013,6 +2119,134 @@ mod tests {
     }
 
     /// An empty TPM slot is "no hardware evidence", not a failure.
+    #[test]
+    fn the_result_names_the_root_and_what_was_asked() {
+        use crate::trust_anchor_store::{
+            AnchorProvenance, CasAndTas, ConciseTaStore, EnvironmentGroup, TrustAnchor,
+        };
+        use sha2::{Digest, Sha256};
+        let root = |byte: u8, provenance| TrustAnchor::x509_with_provenance(vec![byte], provenance);
+        let store = TrustAnchorStore::new().with_store(ConciseTaStore {
+            store_identity: None,
+            environments: vec![EnvironmentGroup::named("env")],
+            purposes: vec![Purpose::KeyAttestation],
+            keys: CasAndTas {
+                tas: vec![
+                    root(1, AnchorProvenance::VendorOfficial),
+                    root(2, AnchorProvenance::CommunityAggregated),
+                ],
+                cas: Vec::new(),
+            },
+        });
+        let second = |der: &[u8]| if der == [2] { Ok("seen") } else { Err(der[0]) };
+        let inputs = ChainInputs {
+            now_unix_secs: Some(1),
+            revoked: None,
+        };
+        let found = first_anchor(&store, "env", &inputs, second)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.verdict, "seen");
+        assert_eq!(found.root_provenance, AnchorProvenance::CommunityAggregated);
+        assert_eq!(found.root_sha256, <[u8; 32]>::from(Sha256::digest([2])));
+        assert!(found.dates_checked && !found.revocation_checked);
+
+        let none = |der: &[u8]| Err::<(), _>(der[0]);
+        assert_eq!(first_anchor(&store, "env", &inputs, none), Err(2));
+        assert_eq!(first_anchor(&store, "other", &inputs, none), Ok(None));
+    }
+
+    /// Each of the three names the root its chain ends at, and refuses by the
+    /// caller's clock and by its list.
+    #[test]
+    fn the_anchored_checks_read_the_clock_and_the_list() {
+        use crate::attestation_chain::RevokedSerials;
+        use crate::trust_anchor_store::{single, AnchorProvenance};
+
+        let app = "TEAMID1234.ai.ciris.agent";
+        let (android_kp, ek_kp) = (
+            KeyPair::generate_for(&PKCS_ED25519).unwrap(),
+            KeyPair::generate_for(&PKCS_ED25519).unwrap(),
+        );
+        let (android_leaf, android_root) = mock_chain(&android_kp, 2, b"c");
+        let (object, apple_root, key_id) = mock_app_attest(app, b"c", PROD_AAGUID, 0);
+        let (ek, tpm_root) = mock_ek("Infineon", &ek_kp);
+        let store = [
+            (environments::ANDROID_KEYSTORE, &android_root),
+            (environments::APPLE_APP_ATTEST, &apple_root),
+            (environments::TPM_EK, &tpm_root),
+        ]
+        .into_iter()
+        .fold(TrustAnchorStore::new(), |store, (env, root)| {
+            store.with_store(single(env, Purpose::KeyAttestation, vec![root.clone()]))
+        });
+        // The root and the two facts of each that passed; the text of each that did not.
+        type Seen = Result<([u8; 32], AnchorProvenance, bool, bool), String>;
+        fn seen<V, E: std::fmt::Display>(found: Result<Option<Anchored<V>>, E>) -> Seen {
+            found.map_err(|e| e.to_string()).map(|found| {
+                let f = found.expect("the store holds a root");
+                (
+                    f.root_sha256,
+                    f.root_provenance,
+                    f.dates_checked,
+                    f.revocation_checked,
+                )
+            })
+        }
+        let all = |inputs: &ChainInputs<'_>| {
+            [
+                seen(verify_android_key_attestation_anchored(
+                    &store,
+                    &android_leaf,
+                    &[],
+                    &raw_ed(&android_kp),
+                    AndroidChallengePolicy::Bound(b"c"),
+                    inputs,
+                )),
+                seen(verify_apple_app_attest_anchored(
+                    &store, &object, b"c", app, &key_id, inputs,
+                )),
+                seen(verify_tpm_ek_certificate_anchored(
+                    &store,
+                    &ek,
+                    &[],
+                    &raw_ed(&ek_kp),
+                    inputs,
+                )),
+            ]
+        };
+        let root_ids = [&android_root, &apple_root, &tpm_root].map(|root| {
+            use sha2::{Digest, Sha256};
+            <[u8; 32]>::from(Sha256::digest(root))
+        });
+        let passed = |dates, revocation| {
+            root_ids.map(|id| Ok((id, AnchorProvenance::CallerSupplied, dates, revocation)))
+        };
+        let none = RevokedSerials::default();
+        let at = |now, revoked| ChainInputs {
+            now_unix_secs: Some(now),
+            revoked,
+        };
+        assert_eq!(all(&ChainInputs::default()), passed(false, false));
+        // rcgen's certificates run from 1975 to 4096.
+        assert_eq!(all(&at(1_800_000_000, Some(&none))), passed(true, true));
+        for refused in all(&at(0, None)) {
+            assert!(refused
+                .unwrap_err()
+                .ends_with("certificate 0 is not valid yet"));
+        }
+        // rcgen draws a serial of its own for each certificate.
+        let serial = |der: &[u8]| {
+            let (_, cert) = X509Certificate::from_der(der).unwrap();
+            cert.serial.to_string()
+        };
+        let list = RevokedSerials::new([serial(&android_leaf), serial(&ek)]).unwrap();
+        let [android, apple, tpm] = all(&at(1_800_000_000, Some(&list)));
+        assert!(android.unwrap_err().ends_with("certificate 0 is revoked"));
+        assert!(apple.is_ok());
+        assert!(tpm.unwrap_err().ends_with("certificate 0 is revoked"));
+    }
+
     #[test]
     fn tpm_ek_empty_store_is_no_evidence() {
         use crate::trust_anchor_store::TrustAnchorStore;
