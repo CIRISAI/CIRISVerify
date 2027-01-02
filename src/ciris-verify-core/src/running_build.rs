@@ -62,7 +62,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::edition2::build_manifest::{self, BinaryManifest, FunctionLeaf};
-use crate::security::own_code::{own_code, self_code_address, Code, CodeUnread};
+use crate::security::own_code::{own_code, Code, CodeUnread};
 
 /// The comparison's answer (module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -476,7 +476,7 @@ fn compare_functions(table: &[FunctionLeaf], code: &Code) -> (Compared, u64) {
 fn own_module() -> Result<PathBuf, NotCheckedReason> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
-        let addr = self_code_address();
+        let addr = crate::security::own_code::self_code_address();
         if mapping_is_deleted(&maps, addr) {
             return Err(NotCheckedReason::ModuleFileReplaced);
         }
@@ -521,6 +521,8 @@ fn mapping_is_deleted(maps: &str, addr: usize) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    use crate::security::own_code::self_code_address;
 
     /// A manifest of this test binary listing one function: 16 bytes of this
     /// crate's own code.
