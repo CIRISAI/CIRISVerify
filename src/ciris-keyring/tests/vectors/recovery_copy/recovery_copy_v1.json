@@ -1,0 +1,146 @@
+{
+ "format": "ciris-agent-recovery-copy/1",
+ "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+ "opens": [
+  {
+   "name": "as_written",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 65536,\n  \"passes\": 3,\n  \"lanes\": 4,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"d674b5046be5045e9439bca9dee72b3158fa7dcc7f17e28422f5f5f290f6b3eca16925d62eefadbf8f535a3294fbcc7e\",\n  \"check\": \"90f088ea25d3b9267417031268b22a1b5643ecf060e2462bf34d2a7ba171cc8f\"\n}\n",
+   "password": "correct horse battery",
+   "salt": "000102030405060708090a0b0c0d0e0f",
+   "nonce": "000102030405060708090a0b"
+  },
+  {
+   "name": "accented_password",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 65536,\n  \"passes\": 3,\n  \"lanes\": 4,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"3432d10546ecc2e037a4490d97d0a13f365e99f60e56a679153d3a4b7f7267c5533aded1df03996f1623c54be87c1024\",\n  \"check\": \"675786cabfd38a8d5c27fb84e994886da2f21d1273a30eac6ed71e0fbcca3d76\"\n}\n",
+   "password": "caf\u00e9 au lait 12",
+   "salt": "000102030405060708090a0b0c0d0e0f",
+   "nonce": "000102030405060708090a0b"
+  },
+  {
+   "name": "another_cost",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery"
+  },
+  {
+   "name": "one_line",
+   "copy": "{\"format\": \"ciris-agent-recovery-copy/1\", \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\", \"kdf\": \"argon2id\", \"memory_kib\": 64, \"passes\": 1, \"lanes\": 1, \"salt\": \"000102030405060708090a0b0c0d0e0f\", \"cipher\": \"aes-256-gcm\", \"nonce\": \"000102030405060708090a0b\", \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\", \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"}",
+   "password": "correct horse battery"
+  }
+ ],
+ "refused": [
+  {
+   "name": "another_password",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery!",
+   "reason": "wrong_password"
+  },
+  {
+   "name": "empty_password",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "",
+   "reason": "wrong_password"
+  },
+  {
+   "name": "sealed_changed",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d50\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "public_key_changed",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "cost_changed",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 2,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "cut_off",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "member_missing",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "member_added",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\",\n  \"note\": \"x\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "no_check",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "sealed_shorter",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "two_seeds",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3dff32f11b9b7ccc3f931168d6e626f1b69c0ec4def0ce1dae425d430b1eed93be9ef480ffd5a8eaab8d1bca1c49c3dd60\",\n  \"check\": \"254df1b22b99c6ce4fa081c45ad04cbb93a0a5dc6026fef28d04fca9f8d577fe\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "public_key_of_another",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3de7356fae16daf21b9a80811fd80fc360\",\n  \"check\": \"a9125817156340ccf384b2760ffd6dd861b7de28da3111c93eb0911cc23702af\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "damaged"
+  },
+  {
+   "name": "cost_too_high",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 262145,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"110077012e72203020a8097fc3a21425e9e9a6b1296370b39f9f9c85be26c4543ee1423cc27541e3a19b472179ab531b\",\n  \"check\": \"3e75aedcf5463e1c3a1de7c992a859d5426d966702bfbfaee50f4672f5a37139\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "unknown_form"
+  },
+  {
+   "name": "another_kdf",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"scrypt\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "unknown_form"
+  },
+  {
+   "name": "another_cipher",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/1\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"chacha20-poly1305\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "unknown_form"
+  },
+  {
+   "name": "a_later_format",
+   "copy": "{\n  \"format\": \"ciris-agent-recovery-copy/2\",\n  \"public_key\": \"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n  \"kdf\": \"argon2id\",\n  \"memory_kib\": 64,\n  \"passes\": 1,\n  \"lanes\": 1,\n  \"salt\": \"000102030405060708090a0b0c0d0e0f\",\n  \"cipher\": \"aes-256-gcm\",\n  \"nonce\": \"000102030405060708090a0b\",\n  \"sealed\": \"7677c14f360846a4285b0aaf72bd0b73be13e4a40c2146b676c298eea57d1c3d85c5b44865382027b7adb5574ab16d58\",\n  \"check\": \"901013c0a0d3b536c311d5944b612125d92900cb2330b72dbf028255e84e1dab\"\n}\n",
+   "password": "correct horse battery",
+   "reason": "unknown_form"
+  },
+  {
+   "name": "another_file",
+   "copy": "{\"format\": \"x\"}",
+   "password": "correct horse battery",
+   "reason": "not_a_copy"
+  },
+  {
+   "name": "no_json",
+   "copy": "-----BEGIN PRIVATE KEY-----",
+   "password": "correct horse battery",
+   "reason": "not_a_copy"
+  },
+  {
+   "name": "empty",
+   "copy": "",
+   "password": "correct horse battery",
+   "reason": "not_a_copy"
+  }
+ ]
+}

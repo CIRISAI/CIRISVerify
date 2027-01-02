@@ -87,6 +87,8 @@ pub mod hw_token;
 
 #[cfg(feature = "fs")]
 mod agent_key;
+#[cfg(feature = "fs")]
+pub mod recovery_copy;
 #[cfg(feature = "software")]
 mod software;
 

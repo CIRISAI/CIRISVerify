@@ -121,6 +121,23 @@ int32_t ciris_verify_agent_key_status(CirisVerifyHandle handle, char **result_ou
 int32_t ciris_verify_remove_plain_key_file(
     CirisVerifyHandle handle, int32_t recovery_copy_saved);
 
+/// Make a recovery copy of the agent's key under a password of at least 12
+/// characters. Answers JSON (free with ciris_verify_free): {"copy"} or
+/// {"error", "detail"}.
+int32_t ciris_verify_recovery_copy_export(
+    CirisVerifyHandle handle,
+    const uint8_t *password, size_t password_len,
+    uint8_t **result_out, size_t *result_len_out);
+
+/// Take the agent's key back from a recovery copy. `replace` is 1 only on the
+/// person's word. Answers JSON: {"public_key"} or {"error", "detail"}.
+int32_t ciris_verify_recovery_copy_import(
+    CirisVerifyHandle handle,
+    const uint8_t *copy, size_t copy_len,
+    const uint8_t *password, size_t password_len,
+    int32_t replace,
+    uint8_t **result_out, size_t *result_len_out);
+
 /// Delete the loaded Ed25519 key (from memory and persistent storage).
 int32_t ciris_verify_delete_key(CirisVerifyHandle handle);
 

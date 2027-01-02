@@ -102,6 +102,7 @@ from .exceptions import (
     TimeoutError,
     CommunicationError,
     AttestationInProgressError,
+    RecoveryCopyError,
 )
 
 
@@ -208,4 +209,5 @@ __all__ = [
     "TimeoutError",
     "CommunicationError",
     "AttestationInProgressError",
+    "RecoveryCopyError",
 ]
