@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out. AV-5 also says how much of a host's answer is read, and that no redirect is followed.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out. AV-5 also says how much of a host's answer is read, and that no redirect is followed. AV-6 says what the debugger and hook checks ask, and that a tool that hides is not found.
 
 **Earlier:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -154,7 +154,7 @@ A host is not trusted with this process's memory either: an answer is read up to
 
 **Attack**: Run the agent in an emulator or attach a debugger to intercept and modify verification responses at runtime.
 
-**Primary mitigation**: Platform-specific integrity checks detect emulators (Android: goldfish, qemu; iOS: simulator; Desktop: hypervisor/DMI checks). Debugger detection (ptrace on Linux/Android, sysctl on macOS, IsDebuggerPresent on Windows). Hook detection for Frida/Xposed frameworks. Timing anomaly detection for breakpoint-induced delays.
+**Primary mitigation**: Platform-specific integrity checks detect emulators (Android: goldfish, qemu; iOS: simulator; Desktop: hypervisor/DMI checks). Debugger detection asks the system: the tracer the kernel names (Linux, Android), the traced mark of the process (macOS, iOS), `IsDebuggerPresent` and `CheckRemoteDebuggerPresent` (Windows). Hook detection looks for Frida, Xposed, Substrate and Substitute by the names of the files loaded into the process (not on Windows), and for a Frida server. Both are read once, when the engine is made. They find common tools used as they come; whoever controls the machine can hide from a check that runs in the process.
 
 **Secondary**: Emulator/rooted devices are degraded to COMMUNITY tier rather than blocked outright (open-source principle: never fully stop execution; restrict capability instead).
 
@@ -607,7 +607,7 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 | AV-3 | Endpoint spoofing / trust-root substitution | Edition-2 genesis baked in the binary, read under the baked holder thumbprints; each host read on its own; a second Valid first bundle = fork, no root; later bundles reported, not acted on (CC 5.3.4, 2.6.1.11) | TLS (availability/confidentiality only) | ✓ Mitigated; residual: every holder key can force a fork (denial); a later bundle needs a release |
 | AV-4 | Replay after revocation | Challenge nonce; quorum-signed `federation_revocations` rows; trust root not rollbackable; no licence honoured until CC 4.4.3.34 gate | Transparency log | ✓ Mitigated; residual: revocation propagation (R1) |
 | AV-5 | MITM attestation | Device-key signature over the caller's nonce, ML-DSA-65 (per-process key) bound over it; edition-2 data composite-only | Remote attestation proof export | 🟡 Partial — the signatures prove possession of the device key for the request; Level 1 / Level 4 inputs from the registry are unsigned |
-| AV-6 | Emulator/debugger interception | Platform integrity checks | Timing anomaly detection | ✓ Mitigated |
+| AV-6 | Emulator/debugger interception | Platform integrity checks (cap at COMMUNITY) | Debugger and hook detection at start | 🟡 Partial: finds common tools, not one that hides |
 | AV-7 | Ephemeral identity storage | `HardwareSigner::storage_descriptor()` + boot-time logging | `--strict-storage` consumer flag, ephemeral-path heuristics | ✓ Mitigated |
 | AV-8 | Cross-primitive identity confusion | Primitive discriminant inside hybrid-sig canonical bytes; per-primitive trusted-pubkey lookup; edition-2 grant names its `projects` | Key records read by `KeyRecordDirectory`, composite-only; what is not held waits | ✓ Mitigated |
 | AV-9 | BuildManifest write-without-read | The build is the pipeline's own signed edition-2 row (`register-edition2`, `register-builds.yml`) | Release artifact `signed-build-manifests.tar.gz` | 🟡 Partial — Level 1 without a `HostBuild` still reads the registry's unsigned manifest |
