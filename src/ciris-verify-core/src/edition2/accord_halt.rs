@@ -30,13 +30,23 @@
 //! The bundle in force is the one the row names: `accord_root` for an
 //! invocation ([`named_accord_root`]) and `refs.head` for a lifecycle row
 //! ([`named_head`], [`HaltRoster::find_by_head`]). A row naming another accord
-//! is refused (`other_accord`). The clock is the caller's. This reader reads
-//! each row alone and compares no `invocation_id` or `nonce` with another
-//! row's: a `constitutional` row that shares one is a halt of its own, known
-//! by its row id, and a store never drops, ranks or joins halts by one (CC
-//! 4.2.1.1, rc25 5d946ed1). A second `notify` or `drill` with an id or nonce
-//! already held within `valid_until` is kept and changes nothing, which is
-//! the store's to note.
+//! is refused (`other_accord`). The clock is the caller's.
+//!
+//! A host that holds sibling bundles no join names reads an invocation under
+//! the roster of each, and the halt latches where any of them answers Valid,
+//! with the longest of their fuses (CC 4.2.1.1, v1.0-rc26): also under a key
+//! that a recovery on one sibling retired and another still seats. This reader
+//! counts a lifecycle row over the one bundle it names. That the row must meet
+//! the majority at every sibling (CC 4.2.1.3) is the host's to read.
+//!
+//! This reader reads each row alone and compares no `invocation_id` or `nonce`
+//! with another row's: a `constitutional` row that shares one is a halt of its
+//! own, known by its row id, and a store never drops, ranks or joins halts by
+//! one (CC 4.2.1.1, v1.0-rc26). A second `notify` or `drill` is one that the
+//! same key signed beside one already held, with its id or nonce, within that
+//! row's `valid_until`; the later `asserted_at` is the second, and at a tie the
+//! greater row id. It is kept and changes nothing, which is the store's to
+//! note. Another holder's row with the same id is a row of its own.
 //!
 //! Every reader answers a [`HaltReading`]: Valid, **Waiting**, or Refused. A
 //! reading Waits, and is never refused, where what it lacks is something the

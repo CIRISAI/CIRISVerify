@@ -100,13 +100,13 @@
 //! (it is `Serialize`) and the roster. This module reads no clock.
 //!
 //! Handing the latch every `constitutional` row held, whatever it shares with
-//! another. A halt is known by its row id (CC 4.2.1.1, rc25 5d946ed1): a
+//! another. A halt is known by its row id (CC 4.2.1.1, v1.0-rc26): a
 //! `constitutional` row that shares an `invocation_id` or a `nonce` with
 //! another row is a halt of its own, and the latch reads neither member. A
 //! store never drops, ranks or joins halts by an id or nonce they share. Only
-//! a second `notify` or `drill` with an id or nonce already held is kept and
-//! changes nothing (`accord_invocation_replayed`), and that is the store's to
-//! note: neither kind reaches the latch.
+//! a second `notify` or `drill` of the same key, with an id or nonce of its
+//! first, is kept and changes nothing (`accord_invocation_replayed`), and that
+//! is the store's to note: neither kind reaches the latch.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -884,7 +884,7 @@ mod tests {
         assert!(!paused_at(&mut l, 30 * H, BOOT_A));
     }
 
-    /// A halt is known by its row id (CC 4.2.1.1, rc25 5d946ed1): two
+    /// A halt is known by its row id (CC 4.2.1.1, v1.0-rc26): two
     /// `constitutional` rows that share an `invocation_id` are two halts. Each
     /// latches at its own receipt, a lifecycle row names one of them by its
     /// row id, and the shared id neither joins them nor lets a resumption or

@@ -1,5 +1,5 @@
 //! Replay CIRISConstitution's `manifests/family_select_vectors.json`
-//! (rc25, 5d946ed) against verify's port of the reference selector evaluator
+//! (the tag v1.0-rc26) against verify's port of the reference selector evaluator
 //! (`edition2::family::select`, from `tools/cc_family_select.py`).
 //!
 //! For each vector: bind the leaf of `dimension` under `family` (null: the leaf
@@ -26,10 +26,10 @@ use std::collections::BTreeMap;
 const VECTORS: &str = include_str!("vectors/cc/family_select_vectors.json");
 const COUNT_CELLS: &str = include_str!("vectors/cc/family_count_cells.json");
 
-/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC rc25, 5d946ed).
-const VECTORS_SHA256: &str = "6db13a522c6d867509e0345be2a43b0389bd264d12a556eae0f5949c7207dda1";
-/// CC ships 288 vectors at rc25 (5d946ed).
-const VECTOR_COUNT: usize = 288;
+/// SHA-256 of `tests/vectors/cc/family_select_vectors.json` (CC v1.0-rc26).
+const VECTORS_SHA256: &str = "46f5ce07e3364c468c256ed0114724b75d591e84c1b6d1ad043d69f3d58a2556";
+/// CC ships 318 vectors at v1.0-rc26.
+const VECTOR_COUNT: usize = 318;
 
 fn lf(s: &str) -> String {
     s.replace("\r\n", "\n")
@@ -114,11 +114,11 @@ fn decided_json(d: Option<Decision>) -> Value {
 
 #[test]
 fn vendored_files_are_the_pinned_ones() {
-    assert_eq!(FAMILY_MODEL_CC_COMMIT, "5d946ed");
+    assert_eq!(FAMILY_MODEL_CC_COMMIT, "61b5854");
     assert_eq!(sha(FAMILY_AUTHORSHIP_JSON), FAMILY_AUTHORSHIP_SHA256);
     assert_eq!(
         FAMILY_AUTHORSHIP_SHA256,
-        "ef5a7f7ea9c153b542bee14521b0b5784c9dced540dd1a497c653222bc196fc6"
+        "f73e1f212fec964666426d430d927568ce715b66a2fd3dac67d3167eded5e77b"
     );
     assert_eq!(sha(VECTORS), VECTORS_SHA256);
     // One family model under all three files.
@@ -128,7 +128,7 @@ fn vendored_files_are_the_pinned_ones() {
     assert_eq!(extract["_meta"]["source_sha256"], FAMILY_MODEL_SHA256);
     assert_eq!(vectors["_meta"]["family_model_sha256"], FAMILY_MODEL_SHA256);
     assert_eq!(counts["_meta"]["source_sha256"], FAMILY_MODEL_SHA256);
-    assert_eq!(extract["_meta"]["cc_version"], "1.0-rc25");
+    assert_eq!(extract["_meta"]["cc_version"], "1.0-rc26");
 }
 
 #[test]
@@ -152,10 +152,10 @@ fn extract_shape() {
             assert_eq!(parse_cell(text).unwrap(), v.authorship.arms, "{prefix}");
         }
     }
-    // CC's split at v1.0-rc24: 172 generic cells (3.1.9.4 adds
-    // `observation:result:{kind}`), 30 cc-table cells as arms (4.5.13 adds
-    // `duty_seat:end` and `ballot:moderator_decline`), no gap.
-    assert_eq!((plain, arms, gap), (172, 30, 0));
+    // CC's split at v1.0-rc26: 169 generic cells, 33 cc-table cells as arms
+    // (the three `observation` families move there: each is signed by the key
+    // it is about, CC 3.1.9.4), no gap.
+    assert_eq!((plain, arms, gap), (169, 33, 0));
     for (prefix, c) in count_cells() {
         assert_eq!(
             parse_cell(c.value.as_deref().unwrap()).unwrap(),
