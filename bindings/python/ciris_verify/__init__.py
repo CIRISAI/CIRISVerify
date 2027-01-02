@@ -157,7 +157,7 @@ def get_library_version() -> str:
     return __version__
 
 
-__version__ = "27.5.0"
+__version__ = "27.6.0"
 __all__ = [
     "CIRISVerify",
     "MockCIRISVerify",

@@ -59,6 +59,12 @@
 //!   nonce = lane u8 ‖ 0x000000 ‖ counter u64_be
 //!   aad   = 0x02 ‖ lane u8 ‖ phase u8 ‖ link_id
 //!   ```
+//! - **The link-stream seal** ([`link_stream`]) seals a byte stream that
+//!   travels on a link beside the lanes: a key for each stream, derived from
+//!   the same direction keys and the carrier's number for the stream, and a
+//!   count of its records. A stream goes through no lane's counter or replay
+//!   window. [`link_stream::link_carrier_key`] is the key a host gives the
+//!   carrier to put under every packet the carrier sends on the link.
 //! - **The part framing** (`"CTKX" ‖ 0x02 ‖ kind ‖ …`) is here:
 //!   [`encode_parts`] and [`Reassembler`]. `CTKX` 0x01 is refused by name.
 //!
@@ -3194,6 +3200,12 @@ impl FrameOpener {
         }
     }
 }
+
+// --------------------------------------------------------------------------
+// The link-stream seal: a byte stream on a link, a key and a count per stream
+// --------------------------------------------------------------------------
+
+pub mod link_stream;
 
 #[cfg(test)]
 mod tests {

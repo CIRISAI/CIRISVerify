@@ -135,6 +135,127 @@ a frame on the wrong lane; a v1 frame, version 0x03, a truncated and an empty
 frame; a repeated counter, a too-old counter, a counter reused across the
 phase change; a second promotion.
 
+## The link-stream seal
+
+`transit_link_stream_v2.json` is the known-answer set for the CC 5.3.3.10 E1
+link-stream seal, version 0x01 (the doc's "The link-stream seal"): the seal of
+a byte stream that travels on a link beside the lanes, and the link's carrier
+key.
+
+```
+k_s    = HKDF-SHA256(ikm = k_dir(phase), salt = link_id[16],
+                     info = "CIRIS-E1-LINK-STREAM-V1" ‖ number u64_be)
+meta   = 0x01 ‖ phase u8 ‖ number u64_be ‖ AES-256-GCM(k_s, nonce(0, 0), aad, m) ‖ tag[16]
+record = head u32_be ‖ AES-256-GCM(k_s, nonce(last, n), aad, unit) ‖ tag[16]     n = 1, 2, …
+head   = last << 31 | len              len = the unit's length + 16
+nonce  = 0x06 ‖ 0x0000 ‖ last u8 ‖ n u64_be
+aad    = 0x01 ‖ 0x06 ‖ phase u8 ‖ link_id[16] ‖ number u64_be
+
+k_carrier = HKDF-SHA256(ikm = k_i2r(phase) ‖ k_r2i(phase), salt = link_id[16],
+                        info = "CIRIS-E1-LINK-CARRIER-V1")
+```
+
+`number` is the carrier's number for the stream. `gen_link_stream.py` writes
+the file. It was written from the doc, not from the Rust: pyca/cryptography's
+AES-GCM, its own HKDF (checked against RFC 5869 A.1 before anything is
+generated), and a sender that keeps every number it has sealed under in a
+plain set, where the Rust keeps a ring of 16,384 bits. It needs only
+`cryptography`:
+
+```
+python3 -I src/ciris-crypto/tests/vectors/transit/gen_link_stream.py
+```
+
+There is no `transit_link_stream_v1.json`: that was a draft's file, in which
+the seal counted streams itself and the receiver kept a window of numbers,
+and it was never released. The bytes sealed for a stream are the same:
+`stream_keys` and `streams` did not move.
+
+**Inputs chain to `transit_seal_frame_v2_v1.json`:** the `link_id` and the
+`k_i2r` / `k_r2i` of both phases are that file's, and so the handshake's and
+its promotion's. The Rust test checks the two files agree.
+
+**The file holds:**
+
+- `carrier_keys` (2): `k_carrier` of phase 0 and of phase 1, each from that
+  phase's two direction keys. `carrier_keys_other` (2): phase 0's keys in the
+  other order, and on another link id; each gives another key.
+- `stream_keys` (16): `k_s` for each phase and direction at the numbers 0, 1,
+  2^32 and 2^64 − 1.
+- `streams` (6): whole streams with their own meta, units and every sealed
+  byte. `tests/transit_link_stream_vectors.rs` seals each through
+  `LinkStreamSealer` and compares byte for byte.
+- `senders` (8, 71 steps): one sender each, of the `role` named, starting at
+  phase 0. Operations, in order: `open` (the carrier's `number` and an own
+  meta, as hex or as `meta_len` zero bytes) and `promote`. An `open` that
+  expects `sealed` records the phase, the sealed meta, and the record of
+  `unit` sealed as the stream's one and last; one that expects `error` gives
+  the `LinkStreamError::code`. The test drives `LinkStreamSender`, compares
+  every byte and refusal name, and reads each stream through a
+  `LinkStreamAcceptor` of the other role as the carrier's stream of that
+  number. 42 opens seal and 22 are refused as reused.
+- `sequences` (55, 163 steps): one receiver each (`responder` reads `k_i2r`
+  streams, `initiator` reads `k_r2i` streams), starting at phase 0.
+  Operations, in order: `accept` (`carrier_number`, the carrier's number of
+  the stream, and a sealed meta: the hex of `sealed_meta`, then `then_zeros`
+  zero bytes where that member is present; an accepted stream gets an `id`),
+  `record` (a stream's `id`, a `head` and the sealed bytes after it), `end`
+  (the carrier says the stream ended, `trailing` bytes after the last whole
+  record), `promote` and `retire_phase0`. Outcomes are `stream` (with its
+  number, phase and own meta), `dropped_stale`, `unit` (with the bytes and
+  the last mark), `whole`, or `error` with the `LinkStreamError::code`. A
+  node closes the link at a refusal that closes it (44 of the sequences hold
+  one); where a sequence goes on after one, it shows that the refusal
+  changed nothing. Each sequence records its final `stream_stale_phase`
+  count.
+
+**Sender rules the vectors fix:**
+
+- an own meta over 65,509 bytes is `link_stream_meta_too_long` before the
+  number is looked at, and spends none;
+- a number the sender has sealed under, or one 16,384 or more behind the
+  highest it has, is `link_stream_number_reused`: nothing is sealed and the
+  link stays open. 16,383 behind and never sealed under is sealed;
+- the numbers sealed under are kept across the promotion: one of phase 0 is
+  refused in phase 1. A second promotion is `link_stream_already_promoted`
+  and changes nothing.
+
+**Receiver rules the vectors fix:**
+
+- a sealed meta is classified by its clear header, in order: an empty one is
+  `link_stream_meta_truncated`; a version other than 0x01 is
+  `link_stream_version_unsupported`, whatever the length; shorter than
+  26 bytes is `link_stream_meta_truncated`; longer than 65,535 is
+  `link_stream_meta_too_long`, and nothing of it is opened; a header whose
+  number is not `carrier_number` is `link_stream_number_mismatch`, whatever
+  its phase and whatever follows the header; phase 0 after phase 0 is
+  retired is `dropped_stale`, unopened; phase 1 before promotion is
+  `link_stream_phase_before_promotion`; phase 2 or more is
+  `link_stream_unknown_phase`;
+- a held phase that fails AEAD is `link_stream_open_failed`, a header
+  rewritten to name the carrier's number among them;
+- phase 0 is retired by `retire_phase0` alone, which does nothing before a
+  promotion. A phase-1 stream retires nothing: streams overtake one another.
+  A second promotion is `link_stream_already_promoted` and changes nothing;
+- the receiver keeps no numbers. A stream any count of others has passed is
+  read, and the same number with the same sealed meta given twice opens
+  twice, each from its first record: that a number comes once on a link is
+  the carrier's to keep, under its packet seal;
+- a record after the last is `link_stream_after_last`, whatever it holds.
+  Otherwise its `head` is read first: a length under 16 or over 16,400, or
+  sealed bytes not as long as it says, is `link_stream_record_length`, and
+  no key is used. A record that fails AEAD (changed, out of order, repeated,
+  of another stream, or with its last mark changed) is
+  `link_stream_open_failed`;
+- at a stream's end: before the last record opened it is
+  `link_stream_cut_short`, with or without trailing bytes (a part of a record
+  is never opened), the stream is dropped and the link stays open; after the
+  last record, any trailing byte is `link_stream_after_last`.
+
+`link_stream_records_exhausted` (record 2^32 + 1) has no known answer: it
+takes 2^32 records to reach. The module's own tests reach it by setting the
+count.
+
 ## The hardened link (FSD-009 §4)
 
 `transit_ctkx_v2_link_v1.json` is the known-answer set for `CTKX` v2 bound to
