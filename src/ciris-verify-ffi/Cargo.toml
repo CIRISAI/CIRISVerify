@@ -66,6 +66,8 @@ ed25519-dalek = { workspace = true }
 # link on the Tier-3 x86_64-win7-windows-msvc target (CIRISVerify#67).
 dirs = "6"
 sha2.workspace = true
+# Seeds, named keys and unwrapped keys are wiped when the library is done.
+zeroize.workspace = true
 rand.workspace = true
 
 # Encryption API (v1.6.0)

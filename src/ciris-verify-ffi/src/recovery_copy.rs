@@ -62,8 +62,8 @@ pub unsafe extern "C" fn ciris_verify_recovery_copy_export(
     result_len_out: *mut usize,
 ) -> i32 {
     ffi_guard!("ciris_verify_recovery_copy_export", {
-        if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-            return CirisVerifyError::AttestationInProgress as i32;
+        if let Some(code) = abi::busy("recovery_copy_export") {
+            return code;
         }
         if handle.is_null() || result_out.is_null() || result_len_out.is_null() {
             return CirisVerifyError::InvalidArgument as i32;
@@ -72,8 +72,8 @@ pub unsafe extern "C" fn ciris_verify_recovery_copy_export(
             return CirisVerifyError::InvalidArgument as i32;
         };
         let made = (*handle).ed25519_signer.export_recovery_copy(password);
-        write_json_out(
-            &answer("recovery_copy_export", "copy", made),
+        abi::give_bytes(
+            answer("recovery_copy_export", "copy", made),
             result_out,
             result_len_out,
         )
@@ -117,8 +117,8 @@ pub unsafe extern "C" fn ciris_verify_recovery_copy_import(
     result_len_out: *mut usize,
 ) -> i32 {
     ffi_guard!("ciris_verify_recovery_copy_import", {
-        if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-            return CirisVerifyError::AttestationInProgress as i32;
+        if let Some(code) = abi::busy("recovery_copy_import") {
+            return code;
         }
         if handle.is_null() || result_out.is_null() || result_len_out.is_null() {
             return CirisVerifyError::InvalidArgument as i32;
@@ -131,8 +131,8 @@ pub unsafe extern "C" fn ciris_verify_recovery_copy_import(
             .ed25519_signer
             .import_recovery_copy(copy, password, replace == 1)
             .map(hex::encode);
-        write_json_out(
-            &answer("recovery_copy_import", "public_key", taken),
+        abi::give_bytes(
+            answer("recovery_copy_import", "public_key", taken),
             result_out,
             result_len_out,
         )

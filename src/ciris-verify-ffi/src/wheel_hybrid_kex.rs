@@ -31,55 +31,9 @@
 //! `MlKemOnlyRejected` ever return an error envelope; everything else
 //! returns a (possibly diverged) session key.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
 use ciris_crypto::hybrid_kex::{respond_hybrid_with_public, HybridHandshakeMsg, KexError};
 
-use crate::CirisVerifyError;
-
-// `ffi_guard!` from `lib.rs` is declared after the `mod ...;` lines so
-// it isn't visible inside submodules. Inline an equivalent local
-// macro here to preserve the panic-safety discipline.
-macro_rules! wheel_guard {
-    ($fn_name:expr, $body:expr) => {{
-        let result = catch_unwind(AssertUnwindSafe(|| $body));
-        match result {
-            Ok(code) => code,
-            Err(e) => {
-                let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                    s.to_string()
-                } else if let Some(s) = e.downcast_ref::<String>() {
-                    s.clone()
-                } else {
-                    "unknown panic".to_string()
-                };
-                tracing::error!("PANIC in {}: {}", $fn_name, msg);
-                CirisVerifyError::InternalError as i32
-            },
-        }
-    }};
-}
-
-/// Write `bytes` into a newly-malloced buffer; populate `result_out` /
-/// `result_len_out`. Returns `Success` on success, `InternalError` on
-/// allocation failure.
-///
-/// Caller is responsible for freeing the buffer with `ciris_verify_free`.
-unsafe fn write_out_bytes(
-    bytes: &[u8],
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    let len = bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-    *result_out = ptr;
-    *result_len_out = len;
-    CirisVerifyError::Success as i32
-}
+use crate::{abi, CirisVerifyError};
 
 /// Map a `KexError` to a typed `{"error": {"code", "message"}}` envelope.
 fn kex_error_envelope(e: &KexError) -> serde_json::Value {
@@ -134,7 +88,7 @@ pub unsafe extern "C" fn ciris_verify_kex_respond_hybrid_with_public(
     result_out: *mut *mut u8,
     result_len_out: *mut usize,
 ) -> i32 {
-    wheel_guard!("ciris_verify_kex_respond_hybrid_with_public", {
+    ffi_guard!("ciris_verify_kex_respond_hybrid_with_public", {
         kex_respond_hybrid_with_public_inner(
             recipient_x25519_priv,
             recipient_mlkem768_priv,
@@ -171,11 +125,8 @@ unsafe fn kex_respond_hybrid_with_public_inner(
         return CirisVerifyError::InvalidArgument as i32;
     }
 
-    let x_priv_slice = std::slice::from_raw_parts(recipient_x25519_priv, 32);
-    let x_priv: [u8; 32] = match <[u8; 32]>::try_from(x_priv_slice) {
-        Ok(a) => a,
-        Err(_) => return CirisVerifyError::InvalidArgument as i32,
-    };
+    let mut x_priv = zeroize::Zeroizing::new([0u8; 32]);
+    x_priv.copy_from_slice(std::slice::from_raw_parts(recipient_x25519_priv, 32));
     let mlkem_priv =
         std::slice::from_raw_parts(recipient_mlkem768_priv, recipient_mlkem768_priv_len);
     let mlkem_pub = std::slice::from_raw_parts(recipient_mlkem768_pub, recipient_mlkem768_pub_len);
@@ -186,15 +137,18 @@ unsafe fn kex_respond_hybrid_with_public_inner(
         Err(_) => return CirisVerifyError::SerializationError as i32,
     };
 
-    let envelope = match respond_hybrid_with_public(&x_priv, mlkem_priv, mlkem_pub, &msg) {
-        Ok(session_key) => serde_json::json!({"session_key": session_key.to_vec()}),
-        Err(e) => kex_error_envelope(&e),
-    };
-    let bytes = match serde_json::to_vec(&envelope) {
-        Ok(b) => b,
-        Err(_) => return CirisVerifyError::SerializationError as i32,
-    };
-    write_out_bytes(&bytes, result_out, result_len_out)
+    match respond_hybrid_with_public(&x_priv, mlkem_priv, mlkem_pub, &msg) {
+        Ok(session_key) => {
+            let session_key = zeroize::Zeroizing::new(session_key);
+            let json = abi::secret_array_json("session_key", session_key.as_ref());
+            abi::give_bytes(json.as_bytes(), result_out, result_len_out)
+        },
+        Err(e) => abi::give_bytes(
+            kex_error_envelope(&e).to_string(),
+            result_out,
+            result_len_out,
+        ),
+    }
 }
 
 // =============================================================================

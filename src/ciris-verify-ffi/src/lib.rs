@@ -45,14 +45,14 @@
 
 #![allow(clippy::missing_safety_doc)] // FFI functions are inherently unsafe
 
+#[macro_use]
+mod abi;
 mod conformance;
 
 // v4.7.0+ wheel-surface modules (CIRISVerify#50). Each one wraps a
 // Rust crate API that lacked Python wheel exposure pre-v4.7 — the
 // "if it ain't on the wheel, it doesn't exist" gap-closure for
-// v4.4 (key_grant) and v4.6 (hybrid_kex). Each module owns its own
-// `wheel_guard!` panic catch (sibling modules cannot see the
-// crate-root `ffi_guard!` macro without `#[macro_export]`).
+// v4.4 (key_grant) and v4.6 (hybrid_kex).
 mod wheel_hybrid_kex;
 mod wheel_key_grant;
 mod wheel_self_enc;
@@ -197,82 +197,9 @@ use std::ffi::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 
-// =============================================================================
-// Attestation Busy Flag
-// =============================================================================
-//
-// Attestation can take 2+ seconds (network calls to registry). During this time,
-// the Rust runtime may be blocked if called from FFI with block_on(). To prevent
-// race conditions where other FFI calls (has_key, sign, etc.) are made during
-// attestation, we use an atomic flag to track when attestation is running.
-//
-// Key operations check this flag and return CIRIS_ERROR_ATTESTATION_IN_PROGRESS
-// (-100) if attestation is running, allowing callers to retry after a delay.
-
-/// Global flag indicating attestation is currently running.
-/// When true, key operations should return ATTESTATION_IN_PROGRESS.
-static ATTESTATION_RUNNING: AtomicBool = AtomicBool::new(false);
-
-// =============================================================================
-// FFI Crash Guard Macro
-// =============================================================================
-//
-// All FFI functions exposed via `extern "C"` must NOT allow panics to unwind
-// across the FFI boundary. Per the Rustonomicon, unwinding into foreign code
-// is undefined behavior. This macro wraps function bodies in catch_unwind.
-//
-// Usage:
-//   ffi_guard!("function_name", { ... body returning i32 ... })
-//
-// Returns CirisVerifyError::InternalError on panic.
-
-/// Wraps an FFI function body in catch_unwind for panic safety.
-/// Logs panics with function name and returns InternalError code.
-macro_rules! ffi_guard {
-    ($fn_name:expr, $body:expr) => {{
-        let result = catch_unwind(AssertUnwindSafe(|| $body));
-        match result {
-            Ok(code) => code,
-            Err(e) => {
-                let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                    s.to_string()
-                } else if let Some(s) = e.downcast_ref::<String>() {
-                    s.clone()
-                } else {
-                    "unknown panic".to_string()
-                };
-                tracing::error!("PANIC in {}: {}", $fn_name, msg);
-                CirisVerifyError::InternalError as i32
-            },
-        }
-    }};
-}
-
-/// Wraps an FFI function that returns a raw pointer (returns null on panic).
-macro_rules! ffi_guard_ptr {
-    ($fn_name:expr, $body:expr) => {{
-        let result = catch_unwind(AssertUnwindSafe(|| $body));
-        match result {
-            Ok(ptr) => ptr,
-            Err(e) => {
-                let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                    s.to_string()
-                } else if let Some(s) = e.downcast_ref::<String>() {
-                    s.clone()
-                } else {
-                    "unknown panic".to_string()
-                };
-                tracing::error!("PANIC in {}: {}", $fn_name, msg);
-                std::ptr::null_mut()
-            },
-        }
-    }};
-}
-
-// After the guards it uses.
 mod recovery_copy;
 pub use recovery_copy::{ciris_verify_recovery_copy_export, ciris_verify_recovery_copy_import};
 
@@ -280,6 +207,9 @@ use ciris_keyring::storage::{create_platform_storage, SecureBlobStorage};
 use ciris_keyring::MutableEd25519Signer;
 use ciris_verify_core::config::VerifyConfig;
 use ciris_verify_core::level::HardwareEvidence;
+// The device checks ask this host and no other: a nonce is good once, at the
+// host that gave it.
+use ciris_verify_core::registry::DEFAULT_REGISTRY_URL;
 use ciris_verify_core::security::is_emulator;
 use ciris_verify_core::unified::{
     FullAttestationRequest, FullAttestationResult, UnifiedAttestationEngine,
@@ -556,47 +486,66 @@ impl CirisVerifyHandle {
         }
     }
 
+    /// Runs `f` over the store of named keys; `NoKey` where none is open.
+    fn named_store<R>(
+        &self,
+        f: impl FnOnce(&dyn SecureBlobStorage) -> Result<R, CirisVerifyError>,
+    ) -> Result<R, CirisVerifyError> {
+        let guard = self
+            .named_key_storage
+            .lock()
+            .map_err(|_| CirisVerifyError::InternalError)?;
+        f(guard.as_deref().ok_or(CirisVerifyError::NoKey)?)
+    }
+
+    /// The signer of a named key's stored seed.
+    fn named_key_signer(
+        &self,
+        key_id: &str,
+    ) -> Result<ed25519_dalek::SigningKey, CirisVerifyError> {
+        self.named_store(|storage| {
+            let stored = storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?;
+            let seed = abi::key32(stored).ok_or(CirisVerifyError::InvalidArgument)?;
+            Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
+        })
+    }
+
+    /// The AES-256-GCM cipher of a named key: HKDF-SHA256 over its stored bytes.
+    fn named_key_cipher(&self, key_id: &str) -> Result<aes_gcm::Aes256Gcm, CirisVerifyError> {
+        use aes_gcm::KeyInit;
+        const SALT: &[u8] = b"CIRIS-named-key-encrypt-v1";
+        self.named_store(|storage| {
+            let stored =
+                zeroize::Zeroizing::new(storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?);
+            let mut key = zeroize::Zeroizing::new([0u8; 32]);
+            hkdf::Hkdf::<sha2::Sha256>::new(Some(SALT), &stored)
+                .expand(b"aes-gcm-key", key.as_mut())
+                .map_err(|_| CirisVerifyError::InternalError)?;
+            aes_gcm::Aes256Gcm::new_from_slice(key.as_ref())
+                .map_err(|_| CirisVerifyError::InternalError)
+        })
+    }
+
     /// Store a named key (32-byte Ed25519 seed).
     pub fn store_named_key(&self, key_id: &str, seed: &[u8]) -> Result<(), CirisVerifyError> {
         if seed.len() != 32 {
             return Err(CirisVerifyError::InvalidArgument);
         }
-
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        ciris_keyring::storage::store_lasting(storage.as_ref(), key_id, seed)
-            .map_err(|_| CirisVerifyError::IoError)
+        self.named_store(|storage| {
+            ciris_keyring::storage::store_lasting(storage, key_id, seed)
+                .map_err(|_| CirisVerifyError::IoError)
+        })
     }
 
     /// Check if a named key exists.
     pub fn has_named_key(&self, key_id: &str) -> Result<bool, CirisVerifyError> {
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        Ok(storage.exists(key_id))
+        self.named_store(|storage| Ok(storage.exists(key_id)))
     }
 
     /// Get the public key for a named key.
     pub fn get_named_key_public(&self, key_id: &str) -> Result<Vec<u8>, CirisVerifyError> {
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        let seed = storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?;
-        let seed_arr: [u8; 32] = seed
-            .try_into()
-            .map_err(|_| CirisVerifyError::InvalidArgument)?;
-        let signing_key = ed25519_dalek::SigningKey::from_bytes(&seed_arr);
-        Ok(signing_key.verifying_key().to_bytes().to_vec())
+        let signer = self.named_key_signer(key_id)?;
+        Ok(signer.verifying_key().to_bytes().to_vec())
     }
 
     /// Sign data with a named key.
@@ -605,82 +554,45 @@ impl CirisVerifyHandle {
         key_id: &str,
         data: &[u8],
     ) -> Result<Vec<u8>, CirisVerifyError> {
-        use ed25519_dalek::Signer;
-
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        let seed = storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?;
-        let seed_arr: [u8; 32] = seed
-            .try_into()
-            .map_err(|_| CirisVerifyError::InvalidArgument)?;
-        let signing_key = ed25519_dalek::SigningKey::from_bytes(&seed_arr);
-        let signature = signing_key.sign(data);
-        Ok(signature.to_bytes().to_vec())
+        use ed25519_dalek::Signer as _;
+        Ok(self
+            .named_key_signer(key_id)?
+            .sign(data)
+            .to_bytes()
+            .to_vec())
     }
 
     /// Delete a named key.
     pub fn delete_named_key(&self, key_id: &str) -> Result<(), CirisVerifyError> {
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        storage
-            .delete(key_id)
-            .map_err(|_| CirisVerifyError::IoError)
+        self.named_store(|storage| {
+            storage
+                .delete(key_id)
+                .map_err(|_| CirisVerifyError::IoError)
+        })
     }
 
-    /// Encrypt data with a named key using AES-256-GCM.
+    /// Encrypt data with a named key using AES-256-GCM: `nonce || ciphertext`.
     pub fn encrypt_with_named_key(
         &self,
         key_id: &str,
         plaintext: &[u8],
         aad: &[u8],
     ) -> Result<Vec<u8>, CirisVerifyError> {
-        use aes_gcm::aead::Payload;
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-        use hkdf::Hkdf;
+        use aes_gcm::aead::{Aead, Payload};
         use rand::RngCore;
-        use sha2::Sha256;
 
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        let seed = storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?;
-
-        // Derive AES key from seed using HKDF
-        const SALT: &[u8] = b"CIRIS-named-key-encrypt-v1";
-        let hkdf = Hkdf::<Sha256>::new(Some(SALT), &seed);
-        let mut aes_key = [0u8; 32];
-        hkdf.expand(b"aes-gcm-key", &mut aes_key)
-            .map_err(|_| CirisVerifyError::InternalError)?;
-
-        // Generate random nonce
-        let mut nonce_bytes = [0u8; 12];
-        rand::thread_rng().fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-
-        // Create cipher and encrypt
-        let cipher =
-            Aes256Gcm::new_from_slice(&aes_key).map_err(|_| CirisVerifyError::InternalError)?;
-        let payload = Payload {
-            msg: plaintext,
-            aad,
-        };
+        let cipher = self.named_key_cipher(key_id)?;
+        let mut output = vec![0u8; 12];
+        rand::thread_rng().fill_bytes(&mut output);
         let ciphertext = cipher
-            .encrypt(nonce, payload)
+            .encrypt(
+                aes_gcm::Nonce::from_slice(&output),
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .map_err(|_| CirisVerifyError::InternalError)?;
-
-        // Return nonce || ciphertext
-        let mut output = nonce_bytes.to_vec();
         output.extend(ciphertext);
         Ok(output)
     }
@@ -692,43 +604,18 @@ impl CirisVerifyHandle {
         ciphertext: &[u8],
         aad: &[u8],
     ) -> Result<Vec<u8>, CirisVerifyError> {
-        use aes_gcm::aead::Payload;
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-        use hkdf::Hkdf;
-        use sha2::Sha256;
+        use aes_gcm::aead::{Aead, Payload};
 
         if ciphertext.len() < 12 + 16 {
             return Err(CirisVerifyError::InvalidArgument);
         }
-
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        let seed = storage.load(key_id).map_err(|_| CirisVerifyError::NoKey)?;
-
-        // Derive AES key from seed using HKDF
-        const SALT: &[u8] = b"CIRIS-named-key-encrypt-v1";
-        let hkdf = Hkdf::<Sha256>::new(Some(SALT), &seed);
-        let mut aes_key = [0u8; 32];
-        hkdf.expand(b"aes-gcm-key", &mut aes_key)
-            .map_err(|_| CirisVerifyError::InternalError)?;
-
-        // Extract nonce from ciphertext
-        let nonce = Nonce::from_slice(&ciphertext[..12]);
-        let ct = &ciphertext[12..];
-
-        // Create cipher and decrypt
-        let cipher =
-            Aes256Gcm::new_from_slice(&aes_key).map_err(|_| CirisVerifyError::InternalError)?;
-        let payload = Payload { msg: ct, aad };
-        let plaintext = cipher
-            .decrypt(nonce, payload)
-            .map_err(|_| CirisVerifyError::DecryptionFailed)?;
-
-        Ok(plaintext)
+        let (nonce, sealed) = ciphertext.split_at(12);
+        self.named_key_cipher(key_id)?
+            .decrypt(
+                aes_gcm::Nonce::from_slice(nonce),
+                Payload { msg: sealed, aad },
+            )
+            .map_err(|_| CirisVerifyError::DecryptionFailed)
     }
 
     /// Derive a symmetric key using HKDF-SHA256.
@@ -744,18 +631,16 @@ impl CirisVerifyHandle {
         key_id: &str,
         context: &str,
     ) -> Result<Vec<u8>, CirisVerifyError> {
-        let storage_guard = self
-            .named_key_storage
-            .lock()
-            .map_err(|_| CirisVerifyError::InternalError)?;
-        let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
-
-        ciris_verify_core::keys::derive_symmetric_key(storage.as_ref(), key_id, context).map_err(
-            |e| match e {
-                ciris_verify_core::error::VerifyError::KeyringError(_) => CirisVerifyError::NoKey,
-                _ => CirisVerifyError::InternalError,
-            },
-        )
+        self.named_store(|storage| {
+            ciris_verify_core::keys::derive_symmetric_key(storage, key_id, context).map_err(|e| {
+                match e {
+                    ciris_verify_core::error::VerifyError::KeyringError(_) => {
+                        CirisVerifyError::NoKey
+                    },
+                    _ => CirisVerifyError::InternalError,
+                }
+            })
+        })
     }
 }
 
@@ -1243,6 +1128,64 @@ fn get_or_init_named_storage(
     Ok(storage_guard)
 }
 
+/// The part every call on a named key shares: it waits for no attestation, reads
+/// the name, opens the store, and hands `use_key` the store, the name and the
+/// name the key is stored under (`named.` keeps it apart from other blobs).
+///
+/// # Safety
+/// `handle` is null or a live handle; `key_id` is null or a C string.
+unsafe fn with_named_key(
+    call: &str,
+    handle: *mut CirisVerifyHandle,
+    key_id: *const c_char,
+    use_key: impl FnOnce(&dyn SecureBlobStorage, &str, &str) -> i32,
+) -> i32 {
+    if let Some(code) = abi::busy(call) {
+        return code;
+    }
+    if handle.is_null() || key_id.is_null() {
+        tracing::error!("{call}: null arguments");
+        return CirisVerifyError::InvalidArgument as i32;
+    }
+    let Ok(name) = std::ffi::CStr::from_ptr(key_id).to_str() else {
+        tracing::error!("{call}: key_id is not UTF-8");
+        return CirisVerifyError::InvalidArgument as i32;
+    };
+    let guard = match get_or_init_named_storage(&*handle) {
+        Ok(guard) => guard,
+        Err(code) => return code,
+    };
+    match guard.as_deref() {
+        Some(storage) => use_key(storage, name, &format!("named.{name}")),
+        None => {
+            tracing::error!("{call}: storage not initialized");
+            CirisVerifyError::InternalError as i32
+        },
+    }
+}
+
+/// The signer of a stored Ed25519 seed. `NoKey` says that no such key is here;
+/// a key that is here and does not open is `IoError`, so that a caller never
+/// makes a new one in its place.
+fn named_signer(
+    storage: &dyn SecureBlobStorage,
+    stored_as: &str,
+) -> Result<ed25519_dalek::SigningKey, i32> {
+    let stored = storage.load(stored_as).map_err(|e| {
+        tracing::error!("the named key does not load: {e}");
+        match e {
+            ciris_keyring::KeyringError::KeyNotFound { .. } => CirisVerifyError::NoKey as i32,
+            _ => CirisVerifyError::IoError as i32,
+        }
+    })?;
+    let length = stored.len();
+    let seed = abi::key32(stored).ok_or_else(|| {
+        tracing::error!("the named key is {length} bytes and no Ed25519 seed");
+        CirisVerifyError::InternalError as i32
+    })?;
+    Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
+}
+
 /// Build a timeout response when the hard timeout fires.
 ///
 /// Returns a valid LicenseStatusResponse with error details so the client
@@ -1470,19 +1413,7 @@ unsafe fn get_status_inner(
         },
     };
 
-    // Allocate and copy response
-    let len = response_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(response_bytes.as_ptr(), ptr, len);
-
-    *response_data = ptr;
-    *response_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(response_bytes, response_data, response_len)
 }
 
 /// Check if a specific capability is allowed.
@@ -1557,10 +1488,16 @@ unsafe fn check_capability_inner(
         Err(_) => return CirisVerifyError::InvalidArgument as i32,
     };
 
+    // 256 and -1 are no tiers, and cut to a byte they would ask for another.
+    let Ok(required_tier) = u8::try_from(required_tier) else {
+        tracing::error!("ciris_verify_check_capability: {required_tier} is no tier");
+        return CirisVerifyError::InvalidArgument as i32;
+    };
+
     let result = match handle.runtime.block_on(handle.engine.check_capability(
         capability_str,
         action_str,
-        required_tier as u8,
+        required_tier,
     )) {
         Ok(r) => r,
         Err(e) => {
@@ -1741,19 +1678,7 @@ unsafe fn check_agent_integrity_inner(
         },
     };
 
-    // Allocate and copy response
-    let len = response_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(response_bytes.as_ptr(), ptr, len);
-
-    *response_data = ptr;
-    *response_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(response_bytes, response_data, response_len)
 }
 
 /// Sign data using the hardware-bound private key.
@@ -1802,10 +1727,8 @@ unsafe fn sign_inner(
 ) -> i32 {
     tracing::debug!("ciris_verify_sign called (data_len={})", data_len);
 
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("sign: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("sign") {
+        return code;
     }
 
     if handle.is_null() || data.is_null() || signature_data.is_null() || signature_len.is_null() {
@@ -1825,19 +1748,7 @@ unsafe fn sign_inner(
         },
     };
 
-    // Allocate and copy signature
-    let len = sig.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(sig.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(sig, signature_data, signature_len)
 }
 
 /// Get the public key from the hardware-bound keypair.
@@ -1884,12 +1795,8 @@ unsafe fn get_public_key_inner(
 ) -> i32 {
     tracing::debug!("ciris_verify_get_public_key called");
 
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "get_public_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("get_public_key") {
+        return code;
     }
 
     if handle.is_null()
@@ -1913,33 +1820,17 @@ unsafe fn get_public_key_inner(
         },
     };
 
-    // Get algorithm name
-    let algo_str = handle.engine.algorithm_name();
-    let algo_bytes = algo_str.as_bytes();
-
-    // Allocate and copy public key
-    let pk_len = pubkey.len();
-    let pk_ptr = libc::malloc(pk_len) as *mut u8;
-    if pk_ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
+    let code = abi::give_bytes(&pubkey, key_data, key_len);
+    if code != CirisVerifyError::Success as i32 {
+        return code;
     }
-    std::ptr::copy_nonoverlapping(pubkey.as_ptr(), pk_ptr, pk_len);
-
-    // Allocate and copy algorithm name
-    let al_len = algo_bytes.len();
-    let al_ptr = libc::malloc(al_len) as *mut u8;
-    if al_ptr.is_null() {
-        libc::free(pk_ptr as *mut libc::c_void);
-        return CirisVerifyError::InternalError as i32;
+    let code = abi::give_bytes(handle.engine.algorithm_name(), algorithm, algorithm_len);
+    if code != CirisVerifyError::Success as i32 {
+        libc::free((*key_data).cast());
+        *key_data = std::ptr::null_mut();
+        *key_len = 0;
     }
-    std::ptr::copy_nonoverlapping(algo_bytes.as_ptr(), al_ptr, al_len);
-
-    *key_data = pk_ptr;
-    *key_len = pk_len;
-    *algorithm = al_ptr;
-    *algorithm_len = al_len;
-
-    CirisVerifyError::Success as i32
+    code
 }
 
 /// Get the storage descriptor of the signer's identity material as
@@ -2031,17 +1922,7 @@ unsafe fn signer_storage_descriptor_inner(
         "ciris_verify_signer_storage_descriptor: returning descriptor"
     );
 
-    let len = json.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-
-    *descriptor_data = ptr;
-    *descriptor_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(json, descriptor_data, descriptor_len)
 }
 
 /// Export a remote attestation proof for third-party verification.
@@ -2248,19 +2129,7 @@ unsafe fn export_attestation_inner(
         },
     };
 
-    // Allocate and copy
-    let len = proof_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(proof_bytes.as_ptr(), ptr, len);
-
-    *proof_data = ptr;
-    *proof_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(proof_bytes, proof_data, proof_len)
 }
 
 /// Import an Ed25519 signing key from Portal.
@@ -2289,58 +2158,37 @@ pub unsafe extern "C" fn ciris_verify_import_key(
     key_data: *const u8,
     key_len: usize,
 ) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "import_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
+    ffi_guard!("ciris_verify_import_key", {
+        if let Some(code) = abi::busy("import_key") {
+            return code;
+        }
+        if handle.is_null() || key_data.is_null() {
+            tracing::error!("import_key: null handle or key_data");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        if key_len != 32 {
+            tracing::error!("import_key: invalid key length {key_len} (expected 32)");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
 
-    if handle.is_null() || key_data.is_null() {
-        tracing::error!("import_key: null handle or key_data");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    if key_len != 32 {
-        tracing::error!("import_key: invalid key length {} (expected 32)", key_len);
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-    let key_bytes = std::slice::from_raw_parts(key_data, key_len);
-
-    tracing::info!("Importing Ed25519 key ({} bytes)", key_len);
-
-    match catch_unwind(AssertUnwindSafe(|| {
-        handle_ref.ed25519_signer.import_key(key_bytes)
-    })) {
-        Ok(Ok(())) => {
-            tracing::info!("Ed25519 key imported successfully");
-            CirisVerifyError::Success as i32
-        },
-        Ok(Err(e)) => {
-            tracing::error!("Failed to import Ed25519 key: {}", e);
-            match e {
-                ciris_keyring::KeyringError::InvalidKey { .. } => {
-                    CirisVerifyError::InvalidArgument as i32
-                },
-                // A sealed key is here and the new one could not be sealed.
-                _ => CirisVerifyError::RequestFailed as i32,
-            }
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("import_key: panic caught: {}", msg);
-            CirisVerifyError::InternalError as i32
-        },
-    }
+        let key_bytes = std::slice::from_raw_parts(key_data, key_len);
+        match (*handle).ed25519_signer.import_key(key_bytes) {
+            Ok(()) => {
+                tracing::info!("Ed25519 key imported successfully");
+                CirisVerifyError::Success as i32
+            },
+            Err(e) => {
+                tracing::error!("Failed to import Ed25519 key: {e}");
+                match e {
+                    ciris_keyring::KeyringError::InvalidKey { .. } => {
+                        CirisVerifyError::InvalidArgument as i32
+                    },
+                    // A sealed key is here and the new one could not be sealed.
+                    _ => CirisVerifyError::RequestFailed as i32,
+                }
+            },
+        }
+    })
 }
 
 /// Wait for key registration in registry after portal import.
@@ -2381,10 +2229,8 @@ unsafe fn ciris_verify_await_key_registration_inner(
     handle: *mut CirisVerifyHandle,
     result_out: *mut *mut c_char,
 ) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("await_key_registration: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("await_key_registration") {
+        return code;
     }
 
     if handle.is_null() || result_out.is_null() {
@@ -2431,9 +2277,9 @@ unsafe fn ciris_verify_await_key_registration_inner(
 
     // Poll registry once per second for up to 5 seconds
     let result = rt.block_on(async {
-        use ciris_verify_core::registry::{ResilientRegistryClient, FALLBACK_REGISTRY_URLS};
+        use ciris_verify_core::registry::ResilientRegistryClient;
 
-        let client = match ResilientRegistryClient::new("https://api.registry.ciris-services-1.ai", FALLBACK_REGISTRY_URLS, std::time::Duration::from_secs(5)) {
+        let client = match ResilientRegistryClient::with_defaults(std::time::Duration::from_secs(5)) {
             Ok(c) => c,
             Err(e) => {
                 tracing::error!("Failed to create registry client: {}", e);
@@ -2528,41 +2374,16 @@ unsafe fn ciris_verify_await_key_registration_inner(
 /// - `handle` must be a valid handle from `ciris_verify_init`
 #[no_mangle]
 pub unsafe extern "C" fn ciris_verify_has_key(handle: *mut CirisVerifyHandle) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "has_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() {
-        tracing::error!("has_key: null handle");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-    match catch_unwind(AssertUnwindSafe(|| handle_ref.ed25519_signer.has_key())) {
-        Ok(has_key) => {
-            tracing::debug!("has_key check: {}", has_key);
-            if has_key {
-                1
-            } else {
-                0
-            }
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("has_key: panic caught: {}", msg);
-            CirisVerifyError::InternalError as i32
-        },
-    }
+    ffi_guard!("ciris_verify_has_key", {
+        if let Some(code) = abi::busy("has_key") {
+            return code;
+        }
+        if handle.is_null() {
+            tracing::error!("has_key: null handle");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        i32::from((*handle).ed25519_signer.has_key())
+    })
 }
 
 /// Delete the Ed25519 signing key.
@@ -2580,44 +2401,25 @@ pub unsafe extern "C" fn ciris_verify_has_key(handle: *mut CirisVerifyHandle) ->
 /// - `handle` must be a valid handle from `ciris_verify_init`
 #[no_mangle]
 pub unsafe extern "C" fn ciris_verify_delete_key(handle: *mut CirisVerifyHandle) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "delete_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() {
-        tracing::error!("delete_key: null handle");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-
-    tracing::info!("Deleting Ed25519 key");
-
-    match catch_unwind(AssertUnwindSafe(|| handle_ref.ed25519_signer.clear_key())) {
-        Ok(Ok(())) => {
-            tracing::info!("Ed25519 key deleted successfully");
-            CirisVerifyError::Success as i32
-        },
-        Ok(Err(e)) => {
-            tracing::error!("Failed to delete Ed25519 key: {}", e);
-            CirisVerifyError::InternalError as i32
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("delete_key: panic caught: {}", msg);
-            CirisVerifyError::InternalError as i32
-        },
-    }
+    ffi_guard!("ciris_verify_delete_key", {
+        if let Some(code) = abi::busy("delete_key") {
+            return code;
+        }
+        if handle.is_null() {
+            tracing::error!("delete_key: null handle");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        match (*handle).ed25519_signer.clear_key() {
+            Ok(()) => {
+                tracing::info!("Ed25519 key deleted");
+                CirisVerifyError::Success as i32
+            },
+            Err(e) => {
+                tracing::error!("Failed to delete Ed25519 key: {e}");
+                CirisVerifyError::InternalError as i32
+            },
+        }
+    })
 }
 
 /// Generate a new Ed25519 signing key.
@@ -2647,75 +2449,40 @@ pub unsafe extern "C" fn ciris_verify_delete_key(handle: *mut CirisVerifyHandle)
 /// - `handle` must be a valid handle from `ciris_verify_init`
 #[no_mangle]
 pub unsafe extern "C" fn ciris_verify_generate_key(handle: *mut CirisVerifyHandle) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "generate_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
+    ffi_guard!("ciris_verify_generate_key", {
+        if let Some(code) = abi::busy("generate_key") {
+            return code;
+        }
+        if handle.is_null() {
+            tracing::error!("generate_key: null handle");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        let signer = &(*handle).ed25519_signer;
 
-    if handle.is_null() {
-        tracing::error!("generate_key: null handle");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
+        // The home is asked first. `generate_key` itself keeps a key that is
+        // here and refuses where one is here and does not open.
+        if signer.has_key() && signer.status().usable {
+            tracing::warn!("generate_key: this home holds a key and keeps it");
+            return CirisVerifyError::Success as i32;
+        }
 
-    let handle_ref = &*handle;
-
-    // The home is asked first. `generate_key` itself keeps a key that is here
-    // and refuses where one is here and does not open.
-    let key_exists = match catch_unwind(AssertUnwindSafe(|| handle_ref.ed25519_signer.has_key())) {
-        Ok(exists) => exists && handle_ref.ed25519_signer.status().usable,
-        Err(_) => {
-            tracing::error!("generate_key: has_key() panicked; no key is made");
+        if let Err(e) = signer.generate_key() {
+            tracing::error!("Failed to generate Ed25519 key: {e}");
             return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    if key_exists {
-        tracing::warn!("generate_key: key already exists, delete first if you want a new one");
-        // Return success - key exists, which is the goal
-        return CirisVerifyError::Success as i32;
-    }
-
-    tracing::info!("Generating new Ed25519 key (ephemeral)");
-
-    match catch_unwind(AssertUnwindSafe(|| {
-        handle_ref.ed25519_signer.generate_key()
-    })) {
-        Ok(Ok(())) => {
-            // Log the fingerprint for debugging - wrap in catch_unwind since
-            // get_public_key() on Android involves JNI which could panic
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                if let Some(pk) = handle_ref.ed25519_signer.get_public_key() {
-                    let fingerprint = ciris_verify_core::registry::compute_ed25519_fingerprint(&pk);
-                    let hw_backed = handle_ref.ed25519_signer.is_hardware_backed();
-                    tracing::info!(
-                        fingerprint = %fingerprint,
-                        hardware_backed = hw_backed,
-                        "Ed25519 key generated successfully"
-                    );
-                }
-            }));
-            // Return success regardless - key was generated
-            CirisVerifyError::Success as i32
-        },
-        Ok(Err(e)) => {
-            tracing::error!("Failed to generate Ed25519 key: {}", e);
-            CirisVerifyError::InternalError as i32
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("generate_key: panic caught: {}", msg);
-            CirisVerifyError::InternalError as i32
-        },
-    }
+        }
+        // The key is made. What is left is a line in the log, and a fault in
+        // reading the key back (JNI on Android) must not answer that none was.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            if let Some(pk) = signer.get_public_key() {
+                tracing::info!(
+                    fingerprint = %ciris_verify_core::registry::compute_ed25519_fingerprint(&pk),
+                    hardware_backed = signer.is_hardware_backed(),
+                    "Ed25519 key generated successfully"
+                );
+            }
+        }));
+        CirisVerifyError::Success as i32
+    })
 }
 
 /// Sign data using the imported Ed25519 key.
@@ -2748,60 +2515,24 @@ pub unsafe extern "C" fn ciris_verify_sign_ed25519(
     signature_data: *mut *mut u8,
     signature_len: *mut usize,
 ) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!(
-            "sign_ed25519: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)"
-        );
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() || data.is_null() || signature_data.is_null() || signature_len.is_null() {
-        tracing::error!("sign_ed25519: null arguments");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-    let data_bytes = std::slice::from_raw_parts(data, data_len);
-
-    tracing::debug!("Signing {} bytes with Ed25519 key", data_len);
-
-    let sig = match catch_unwind(AssertUnwindSafe(|| {
-        handle_ref.ed25519_signer.sign(data_bytes)
-    })) {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            tracing::error!("Ed25519 signing failed: {}", e);
-            return CirisVerifyError::RequestFailed as i32;
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("sign_ed25519: panic caught: {}", msg);
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    // Allocate and copy signature
-    let len = sig.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("sign_ed25519: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(sig.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    tracing::debug!("Ed25519 signature generated ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    ffi_guard!("ciris_verify_sign_ed25519", {
+        if let Some(code) = abi::busy("sign_ed25519") {
+            return code;
+        }
+        if handle.is_null() || data.is_null() || signature_data.is_null() || signature_len.is_null()
+        {
+            tracing::error!("sign_ed25519: null arguments");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        let data = std::slice::from_raw_parts(data, data_len);
+        match (*handle).ed25519_signer.sign(data) {
+            Ok(signature) => abi::give_bytes(signature, signature_data, signature_len),
+            Err(e) => {
+                tracing::error!("Ed25519 signing failed: {e}");
+                CirisVerifyError::RequestFailed as i32
+            },
+        }
+    })
 }
 
 /// Get the Ed25519 public key.
@@ -2826,55 +2557,22 @@ pub unsafe extern "C" fn ciris_verify_get_ed25519_public_key(
     key_data: *mut *mut u8,
     key_len: *mut usize,
 ) -> i32 {
-    // Check if attestation is running - if so, return busy status
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("get_ed25519_public_key: attestation in progress, returning ATTESTATION_IN_PROGRESS (-100)");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() || key_data.is_null() || key_len.is_null() {
-        tracing::error!("get_ed25519_public_key: null arguments");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-
-    let pubkey = match catch_unwind(AssertUnwindSafe(|| {
-        handle_ref.ed25519_signer.get_public_key()
-    })) {
-        Ok(Some(pk)) => pk,
-        Ok(None) => {
-            tracing::error!("get_ed25519_public_key: no key loaded");
-            return CirisVerifyError::RequestFailed as i32;
-        },
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("get_ed25519_public_key: panic caught: {}", msg);
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    // Allocate and copy public key
-    let len = pubkey.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("get_ed25519_public_key: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(pubkey.as_ptr(), ptr, len);
-
-    *key_data = ptr;
-    *key_len = len;
-
-    tracing::debug!("Ed25519 public key returned ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    ffi_guard!("ciris_verify_get_ed25519_public_key", {
+        if let Some(code) = abi::busy("get_ed25519_public_key") {
+            return code;
+        }
+        if handle.is_null() || key_data.is_null() || key_len.is_null() {
+            tracing::error!("get_ed25519_public_key: null arguments");
+            return CirisVerifyError::InvalidArgument as i32;
+        }
+        match (*handle).ed25519_signer.get_public_key() {
+            Some(public_key) => abi::give_bytes(public_key, key_data, key_len),
+            None => {
+                tracing::error!("get_ed25519_public_key: no key loaded");
+                CirisVerifyError::RequestFailed as i32
+            },
+        }
+    })
 }
 
 /// Get the library version.
@@ -2899,21 +2597,6 @@ pub extern "C" fn ciris_verify_version() -> *const libc::c_char {
 #[no_mangle]
 pub extern "C" fn ciris_verify_test_anchor_compiled_in() -> libc::c_int {
     libc::c_int::from(ciris_verify_core::test_anchor::test_anchor_compiled_in())
-}
-
-fn write_json_out(json: &str, result_out: *mut *mut u8, result_len_out: *mut usize) -> i32 {
-    let len = json.len();
-    // SAFETY: caller-validated non-null out-pointers; malloc'd buffer of `len`.
-    unsafe {
-        let ptr = libc::malloc(len.max(1)) as *mut u8;
-        if ptr.is_null() {
-            return CirisVerifyError::InternalError as i32;
-        }
-        std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-        *result_out = ptr;
-        *result_len_out = len;
-    }
-    CirisVerifyError::Success as i32
 }
 
 /// The halt latch advanced to `reading`, and its view, as JSON.
@@ -3002,7 +2685,7 @@ pub unsafe extern "C" fn ciris_verify_accord_latch_status(
         };
         let fuse = req.halt_fuse_secs.unwrap_or(DEFAULT_HALT_FUSE_SECS);
         let out = latch_status(req.latch.unwrap_or_default(), FuseMeter::new().read(), fuse);
-        write_json_out(&out.to_string(), result_out, result_len_out)
+        abi::give_bytes(out.to_string(), result_out, result_len_out)
     })
 }
 
@@ -3034,7 +2717,7 @@ pub unsafe extern "C" fn ciris_verify_keychain_wait(
             return CirisVerifyError::InvalidArgument as i32;
         }
         let out = keychain_wait_json(ciris_keyring::keychain_wait());
-        write_json_out(&out.to_string(), result_out, result_len_out)
+        abi::give_bytes(out.to_string(), result_out, result_len_out)
     })
 }
 
@@ -3139,8 +2822,8 @@ pub unsafe extern "C" fn ciris_verify_remove_plain_key_file(
     recovery_copy_saved: i32,
 ) -> i32 {
     ffi_guard!("ciris_verify_remove_plain_key_file", {
-        if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-            return CirisVerifyError::AttestationInProgress as i32;
+        if let Some(code) = abi::busy("remove_plain_key_file") {
+            return code;
         }
         if handle.is_null() || recovery_copy_saved != 1 {
             tracing::error!("remove_plain_key_file: null handle, or no recovery copy confirmed");
@@ -3205,21 +2888,7 @@ unsafe fn ciris_verify_get_diagnostics_inner(
     let diagnostics = handle.ed25519_signer.diagnostics();
     let bytes = diagnostics.as_bytes();
 
-    // Allocate and copy diagnostics string
-    let len = bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("get_diagnostics: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-
-    *diag_data = ptr;
-    *diag_len = len;
-
-    tracing::debug!("Diagnostics returned ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(bytes, diag_data, diag_len)
 }
 
 /// Run unified attestation combining all verification checks.
@@ -3337,20 +3006,8 @@ unsafe fn run_attestation_inner(
         return CirisVerifyError::InvalidArgument as i32;
     }
 
-    // Set attestation running flag to block concurrent key operations
-    // This prevents race conditions when audit service calls has_key during attestation
-    ATTESTATION_RUNNING.store(true, Ordering::SeqCst);
-    tracing::info!("ATTESTATION_RUNNING flag set to true");
-
-    // Use a guard to ensure the flag is cleared on all exit paths
-    struct AttestationGuard;
-    impl Drop for AttestationGuard {
-        fn drop(&mut self) {
-            ATTESTATION_RUNNING.store(false, Ordering::SeqCst);
-            tracing::info!("ATTESTATION_RUNNING flag cleared");
-        }
-    }
-    let _guard = AttestationGuard;
+    // Key calls answer "in progress" until this is dropped, on every way out.
+    let _attesting = abi::Attesting::begin();
 
     let handle = &*handle;
     let request_bytes = std::slice::from_raw_parts(request_json, request_len);
@@ -3682,20 +3339,7 @@ unsafe fn run_attestation_inner(
         },
     };
 
-    // Allocate and copy
-    let len = result_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("ciris_verify_run_attestation: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(result_bytes.as_ptr(), ptr, len);
-
-    *result_json = ptr;
-    *result_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(result_bytes, result_json, result_len)
 }
 
 // =============================================================================
@@ -4010,20 +3654,7 @@ unsafe fn load_manifest_cache_inner(
                 },
             };
 
-            // Allocate and copy
-            let bytes = json.as_bytes();
-            let len = bytes.len();
-            let ptr = libc::malloc(len) as *mut u8;
-            if ptr.is_null() {
-                tracing::error!("ciris_verify_load_manifest_cache: malloc failed");
-                return CirisVerifyError::InternalError as i32;
-            }
-
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-            *result_json = ptr;
-            *result_len = len;
-
-            CirisVerifyError::Success as i32
+            abi::give_bytes(json, result_json, result_len)
         },
         CacheLoadResult::NotFound => {
             tracing::info!("ciris_verify_load_manifest_cache: no cache found");
@@ -4198,19 +3829,7 @@ unsafe fn get_hardware_info_inner(result_json: *mut *mut u8, result_len: *mut us
         },
     };
 
-    // Allocate and copy
-    let len = json.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("ciris_verify_get_hardware_info: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-    *result_json = ptr;
-    *result_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(json, result_json, result_len)
 }
 
 /// Update hardware info with Android-specific properties.
@@ -4395,19 +4014,7 @@ unsafe fn get_hardware_info_android_inner(
         },
     };
 
-    // Allocate and copy
-    let len = json.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("ciris_verify_get_hardware_info_android: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, len);
-    *result_json = ptr;
-    *result_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(json, result_json, result_len)
 }
 
 /// Verify audit trail from SQLite database and/or JSONL file.
@@ -4593,26 +4200,12 @@ unsafe fn audit_trail_inner(
         },
     };
 
-    // Allocate and copy result
-    let len = result_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("ciris_verify_audit_trail: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(result_bytes.as_ptr(), ptr, len);
-
-    *result_json = ptr;
-    *result_len = len;
-
     tracing::info!(
         "Audit verification complete: valid={}, entries={}",
         verification_result.valid,
         verification_result.total_entries
     );
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(result_bytes, result_json, result_len)
 }
 
 // =============================================================================
@@ -4677,7 +4270,7 @@ unsafe fn ciris_verify_get_integrity_nonce_inner(
     // Create registry client and fetch nonce
     let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
-            "https://api.registry.ciris-services-1.ai",
+            DEFAULT_REGISTRY_URL,
             std::time::Duration::from_secs(10),
         )?;
         client.get_integrity_nonce().await
@@ -4700,20 +4293,8 @@ unsafe fn ciris_verify_get_integrity_nonce_inner(
         },
     };
 
-    // Allocate and copy
-    let len = nonce_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(nonce_bytes.as_ptr(), ptr, len);
-
-    *nonce_json = ptr;
-    *nonce_len = len;
-
     tracing::info!("Play Integrity nonce retrieved successfully");
-    CirisVerifyError::Success as i32
+    abi::give_bytes(nonce_bytes, nonce_json, nonce_len)
 }
 
 /// Verify a Play Integrity token with the registry.
@@ -4755,7 +4336,9 @@ unsafe fn ciris_verify_get_integrity_nonce_inner(
 ///
 /// # Returns
 ///
-/// 0 on success, negative error code on failure.
+/// 0 when the call was made, negative error code when it was not. A device that
+/// did not pass, and a registry host that did not answer, are 0 as well: read
+/// `verified`, and `error` for the reason.
 ///
 /// # Safety
 ///
@@ -4770,28 +4353,9 @@ pub unsafe extern "C" fn ciris_verify_verify_integrity_token(
     result_json: *mut *mut u8,
     result_len: *mut usize,
 ) -> i32 {
-    use std::panic::{catch_unwind, AssertUnwindSafe};
-
-    // Wrap entire function in catch_unwind to prevent panics from crashing FFI
-    let result = catch_unwind(AssertUnwindSafe(|| {
+    ffi_guard!("ciris_verify_verify_integrity_token", {
         verify_integrity_token_inner(handle, token, nonce, result_json, result_len)
-    }));
-
-    match result {
-        Ok(code) => code,
-        Err(e) => {
-            // Extract panic message if possible
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("PANIC in verify_integrity_token: {}", msg);
-            CirisVerifyError::InternalError as i32
-        },
-    }
+    })
 }
 
 /// Inner implementation with all the actual logic (can panic safely).
@@ -4907,7 +4471,7 @@ unsafe fn verify_integrity_token_inner(
         handle_ref.runtime.block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(20), async {
                 let client = ciris_verify_core::RegistryClient::new(
-                    "https://api.registry.ciris-services-1.ai",
+                    DEFAULT_REGISTRY_URL,
                     std::time::Duration::from_secs(15),
                 )?;
                 client.verify_integrity_token(token_str, nonce_str).await
@@ -4978,25 +4542,7 @@ unsafe fn verify_integrity_token_inner(
         },
     };
 
-    // Allocate and copy with null check
-    let len = result_bytes.len();
-    if len == 0 {
-        tracing::error!("verify_integrity_token: empty result");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("verify_integrity_token: malloc failed for {} bytes", len);
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(result_bytes.as_ptr(), ptr, len);
-
-    *result_json = ptr;
-    *result_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(result_bytes, result_json, result_len)
 }
 
 /// Mobile blocking implementation using ureq (avoids tokio async I/O issues on JNI/iOS).
@@ -5015,8 +4561,8 @@ fn verify_integrity_token_blocking(
         nonce: nonce.to_string(),
     };
     let agent = mobile_http::create_tls_agent(std::time::Duration::from_secs(15))?;
-    let url = "https://api.registry.ciris-services-1.ai/v1/integrity/verify";
-    let result = mobile_http::post_json(&agent, url, &request)?;
+    let url = format!("{DEFAULT_REGISTRY_URL}/v1/integrity/verify");
+    let result = mobile_http::post_json(&agent, &url, &request)?;
     tracing::info!("Mobile Play Integrity verify: success");
     Ok(result)
 }
@@ -5117,7 +4663,7 @@ unsafe fn ciris_verify_get_app_attest_nonce_inner(
     // Create registry client and fetch nonce
     let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
-            "https://api.registry.ciris-services-1.ai",
+            DEFAULT_REGISTRY_URL,
             std::time::Duration::from_secs(10),
         )?;
         client.get_app_attest_nonce().await
@@ -5140,20 +4686,8 @@ unsafe fn ciris_verify_get_app_attest_nonce_inner(
         },
     };
 
-    // Allocate and copy
-    let len = nonce_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(nonce_bytes.as_ptr(), ptr, len);
-
-    *nonce_json = ptr;
-    *nonce_len = len;
-
     tracing::info!("App Attest nonce retrieved successfully");
-    CirisVerifyError::Success as i32
+    abi::give_bytes(nonce_bytes, nonce_json, nonce_len)
 }
 
 /// Verify an App Attest attestation object from iOS.
@@ -5201,7 +4735,9 @@ unsafe fn ciris_verify_get_app_attest_nonce_inner(
 ///
 /// # Returns
 ///
-/// 0 on success (check result JSON for verification status), negative error code on failure.
+/// 0 when the call was made, negative error code when it was not. A device that
+/// did not pass, and a registry host that did not answer, are 0 as well: read
+/// `verified`, and `error` for the reason.
 ///
 /// # Safety
 ///
@@ -5256,14 +4792,7 @@ unsafe fn ciris_verify_app_attest_inner(
                     error: None,
                 };
                 if let Ok(bytes) = serde_json::to_vec(&cached_response) {
-                    let len = bytes.len();
-                    let ptr = libc::malloc(len) as *mut u8;
-                    if !ptr.is_null() {
-                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-                        *result_json = ptr;
-                        *result_len = len;
-                        return CirisVerifyError::Success as i32;
-                    }
+                    return abi::give_bytes(bytes, result_json, result_len);
                 }
             }
         }
@@ -5297,7 +4826,7 @@ unsafe fn ciris_verify_app_attest_inner(
     // Call registry to verify attestation
     let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
-            "https://api.registry.ciris-services-1.ai",
+            DEFAULT_REGISTRY_URL,
             std::time::Duration::from_secs(30),
         )?;
         client
@@ -5351,19 +4880,7 @@ unsafe fn ciris_verify_app_attest_inner(
         },
     };
 
-    // Allocate and copy
-    let len = result_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(result_bytes.as_ptr(), ptr, len);
-
-    *result_json = ptr;
-    *result_len = len;
-
-    CirisVerifyError::Success as i32
+    abi::give_bytes(result_bytes, result_json, result_len)
 }
 
 /// Report a device attestation failure (Play Integrity or App Attest).
@@ -6727,9 +6244,8 @@ unsafe fn derive_secp256k1_pubkey_inner(
     tracing::debug!("ciris_verify_derive_secp256k1_pubkey called");
 
     // Check if attestation is running
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("derive_secp256k1_pubkey: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("derive_secp256k1_pubkey") {
+        return code;
     }
 
     if handle.is_null() || pubkey_data.is_null() || pubkey_len.is_null() {
@@ -6741,7 +6257,7 @@ unsafe fn derive_secp256k1_pubkey_inner(
 
     // Get the wallet seed (stored separately, works with hardware-backed keys)
     let seed = match handle_ref.ed25519_signer.get_wallet_seed() {
-        Some(s) => s,
+        Some(s) => zeroize::Zeroizing::new(s),
         None => {
             tracing::error!("derive_secp256k1_pubkey: failed to get wallet seed");
             return CirisVerifyError::RequestFailed as i32;
@@ -6751,20 +6267,7 @@ unsafe fn derive_secp256k1_pubkey_inner(
     // Derive secp256k1 public key
     let pubkey = ciris_crypto::secp256k1::derive_secp256k1_public_key(&seed);
 
-    // Allocate and copy
-    let len = pubkey.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(pubkey.as_ptr(), ptr, len);
-
-    *pubkey_data = ptr;
-    *pubkey_len = len;
-
-    tracing::debug!("secp256k1 public key derived ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(pubkey, pubkey_data, pubkey_len)
 }
 
 /// Get the EVM address from a secp256k1 public key.
@@ -6828,20 +6331,7 @@ unsafe fn get_evm_address_inner(
 
     let address = ciris_crypto::secp256k1::get_evm_address(&pubkey_array);
 
-    // Allocate and copy
-    let len = address.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(address.as_ptr(), ptr, len);
-
-    *address_data = ptr;
-    *address_len = len;
-
-    tracing::debug!("EVM address derived ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(address, address_data, address_len)
 }
 
 /// Get the checksummed EVM address string from a secp256k1 public key.
@@ -6904,21 +6394,9 @@ unsafe fn get_evm_address_checksummed_inner(
 
     let address = ciris_crypto::secp256k1::get_evm_address_checksummed(&pubkey_array);
 
-    // Allocate and copy with null terminator
-    let len = address.len() + 1;
-    let ptr = libc::malloc(len) as *mut c_char;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(address.as_ptr() as *const c_char, ptr, address.len());
-    *ptr.add(address.len()) = 0; // null terminator
-
-    *address_str = ptr;
-    *address_str_len = len;
-
     tracing::debug!("Checksummed EVM address: {}", address);
-    CirisVerifyError::Success as i32
+    // With its closing zero, which the length counts.
+    abi::give_bytes(format!("{address}\0"), address_str.cast(), address_str_len)
 }
 
 /// Sign a 32-byte message hash with the derived secp256k1 key.
@@ -6973,9 +6451,8 @@ unsafe fn sign_secp256k1_inner(
     tracing::debug!("ciris_verify_sign_secp256k1 called (hash_len={})", hash_len);
 
     // Check if attestation is running
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("sign_secp256k1: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("sign_secp256k1") {
+        return code;
     }
 
     if handle.is_null()
@@ -6996,7 +6473,7 @@ unsafe fn sign_secp256k1_inner(
 
     // Get the wallet seed (stored separately, works with hardware-backed keys)
     let seed = match handle_ref.ed25519_signer.get_wallet_seed() {
-        Some(s) => s,
+        Some(s) => zeroize::Zeroizing::new(s),
         None => {
             tracing::error!("sign_secp256k1: failed to get wallet seed");
             return CirisVerifyError::RequestFailed as i32;
@@ -7014,20 +6491,7 @@ unsafe fn sign_secp256k1_inner(
     // Sign
     let signature = ciris_crypto::secp256k1::sign_message(&signing_key, &hash_array);
 
-    // Allocate and copy
-    let len = signature.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(signature.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    tracing::debug!("secp256k1 signature generated ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(signature, signature_data, signature_len)
 }
 
 /// Sign a legacy EVM transaction **from its fields** — RLP + keccak inside the
@@ -7063,8 +6527,8 @@ pub unsafe extern "C" fn ciris_verify_sign_evm_transaction_fields(
         if handle.is_null() {
             return CirisVerifyError::InvalidArgument as i32;
         }
-        if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-            return CirisVerifyError::AttestationInProgress as i32;
+        if let Some(code) = abi::busy("sign_evm_transaction_fields") {
+            return code;
         }
         if config_json.is_null() || result_out.is_null() {
             return CirisVerifyError::InvalidArgument as i32;
@@ -7144,7 +6608,7 @@ pub unsafe extern "C" fn ciris_verify_sign_evm_transaction_fields(
             },
         };
         let seed = match (*handle).ed25519_signer.get_wallet_seed() {
-            Some(s) => s,
+            Some(s) => zeroize::Zeroizing::new(s),
             None => return emit(err("wallet seed unavailable".into())),
         };
         let (signing_key, _) = ciris_crypto::secp256k1::derive_wallet_keypair(&seed);
@@ -7230,9 +6694,8 @@ unsafe fn sign_evm_transaction_inner(
     );
 
     // Check if attestation is running
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("sign_evm_transaction: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("sign_evm_transaction") {
+        return code;
     }
 
     if handle.is_null() || tx_hash.is_null() || signature_data.is_null() || signature_len.is_null()
@@ -7253,7 +6716,7 @@ unsafe fn sign_evm_transaction_inner(
 
     // Get the wallet seed (stored separately, works with hardware-backed keys)
     let seed = match handle_ref.ed25519_signer.get_wallet_seed() {
-        Some(s) => s,
+        Some(s) => zeroize::Zeroizing::new(s),
         None => {
             tracing::error!("sign_evm_transaction: failed to get wallet seed");
             return CirisVerifyError::RequestFailed as i32;
@@ -7272,20 +6735,7 @@ unsafe fn sign_evm_transaction_inner(
     let signature =
         ciris_crypto::secp256k1::sign_evm_transaction(&signing_key, &hash_array, chain_id);
 
-    // Allocate and copy
-    let len = signature.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(signature.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    tracing::debug!("EVM transaction signature generated ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(signature, signature_data, signature_len)
 }
 
 /// Sign EIP-712 typed data.
@@ -7346,9 +6796,8 @@ unsafe fn sign_typed_data_inner(
     tracing::debug!("ciris_verify_sign_typed_data called");
 
     // Check if attestation is running
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("sign_typed_data: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("sign_typed_data") {
+        return code;
     }
 
     if handle.is_null()
@@ -7381,7 +6830,7 @@ unsafe fn sign_typed_data_inner(
 
     // Get the wallet seed (stored separately, works with hardware-backed keys)
     let seed = match handle_ref.ed25519_signer.get_wallet_seed() {
-        Some(s) => s,
+        Some(s) => zeroize::Zeroizing::new(s),
         None => {
             tracing::error!("sign_typed_data: failed to get wallet seed");
             return CirisVerifyError::RequestFailed as i32;
@@ -7404,20 +6853,7 @@ unsafe fn sign_typed_data_inner(
     let signature =
         ciris_crypto::secp256k1::sign_typed_data(&signing_key, &domain_array, &message_array);
 
-    // Allocate and copy
-    let len = signature.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(signature.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    tracing::debug!("EIP-712 typed data signature generated ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(signature, signature_data, signature_len)
 }
 
 /// Recover the signer's EVM address from a signature.
@@ -7516,20 +6952,7 @@ unsafe fn recover_evm_address_inner(
         },
     };
 
-    // Allocate and copy
-    let len = address.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(address.as_ptr(), ptr, len);
-
-    *address_data = ptr;
-    *address_len = len;
-
-    tracing::debug!("EVM address recovered ({} bytes)", len);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(address, address_data, address_len)
 }
 
 /// Get wallet info JSON including derived secp256k1 public key and EVM address.
@@ -7581,9 +7004,8 @@ unsafe fn get_wallet_info_inner(
     tracing::debug!("ciris_verify_get_wallet_info called");
 
     // Check if attestation is running
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("get_wallet_info: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("get_wallet_info") {
+        return code;
     }
 
     if handle.is_null() || result_json.is_null() || result_len.is_null() {
@@ -7595,7 +7017,7 @@ unsafe fn get_wallet_info_inner(
 
     // Get the wallet seed (stored separately, works with hardware-backed keys)
     let seed = match handle_ref.ed25519_signer.get_wallet_seed() {
-        Some(s) => s,
+        Some(s) => zeroize::Zeroizing::new(s),
         None => {
             tracing::error!("get_wallet_info: failed to get wallet seed");
             return CirisVerifyError::RequestFailed as i32;
@@ -7621,20 +7043,8 @@ unsafe fn get_wallet_info_inner(
         },
     };
 
-    // Allocate and copy
-    let len = json_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(json_bytes.as_ptr(), ptr, len);
-
-    *result_json = ptr;
-    *result_len = len;
-
     tracing::info!("Wallet info: {}", evm_address);
-    CirisVerifyError::Success as i32
+    abi::give_bytes(json_bytes, result_json, result_len)
 }
 
 // =============================================================================
@@ -7689,73 +7099,32 @@ unsafe fn store_named_key_inner(
     seed: *const u8,
     seed_len: usize,
 ) -> i32 {
-    tracing::debug!("ciris_verify_store_named_key called");
-
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("store_named_key: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    // Validate arguments
-    if handle.is_null() || key_id.is_null() || seed.is_null() {
-        tracing::error!("store_named_key: null arguments");
+    if seed.is_null() || seed_len != 32 {
+        tracing::error!("store_named_key: the seed must be 32 bytes");
         return CirisVerifyError::InvalidArgument as i32;
     }
-
-    if seed_len != 32 {
-        tracing::error!("store_named_key: seed must be 32 bytes, got {}", seed_len);
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-
-    // Parse key_id
-    let key_id_str = match std::ffi::CStr::from_ptr(key_id).to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!("store_named_key: invalid key_id string");
-            return CirisVerifyError::InvalidArgument as i32;
+    let seed = std::slice::from_raw_parts(seed, seed_len);
+    with_named_key(
+        "store_named_key",
+        handle,
+        key_id,
+        |storage, name, stored_as| {
+            if name.is_empty() || name.len() > 256 {
+                tracing::error!("store_named_key: key_id length invalid");
+                return CirisVerifyError::InvalidArgument as i32;
+            }
+            if let Err(e) = ciris_keyring::storage::store_lasting(storage, stored_as, seed) {
+                tracing::error!("store_named_key: storage failed: {e}");
+                return CirisVerifyError::InternalError as i32;
+            }
+            tracing::info!(
+                key_id = %name,
+                hw_backed = storage.is_hardware_backed(),
+                "Named key stored successfully"
+            );
+            CirisVerifyError::Success as i32
         },
-    };
-
-    // Validate key_id (non-empty, reasonable length)
-    if key_id_str.is_empty() || key_id_str.len() > 256 {
-        tracing::error!("store_named_key: key_id length invalid");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let seed_bytes = std::slice::from_raw_parts(seed, seed_len);
-
-    // Get or init storage
-    let storage_guard = match get_or_init_named_storage(handle_ref) {
-        Ok(g) => g,
-        Err(code) => return code,
-    };
-
-    let storage = match storage_guard.as_ref() {
-        Some(s) => s,
-        None => {
-            tracing::error!("store_named_key: storage not initialized");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    // Store with "named." prefix to avoid collisions
-    let storage_key = format!("named.{}", key_id_str);
-    if let Err(e) =
-        ciris_keyring::storage::store_lasting(storage.as_ref(), &storage_key, seed_bytes)
-    {
-        tracing::error!("store_named_key: storage failed: {}", e);
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    tracing::info!(
-        key_id = %key_id_str,
-        hw_backed = storage.is_hardware_backed(),
-        "Named key stored successfully"
-    );
-    CirisVerifyError::Success as i32
+    )
 }
 
 /// Sign data using a named Ed25519 key.
@@ -7811,102 +7180,25 @@ unsafe fn sign_with_named_key_inner(
     signature_data: *mut *mut u8,
     signature_len: *mut usize,
 ) -> i32 {
-    tracing::debug!("ciris_verify_sign_with_named_key called");
-
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("sign_with_named_key: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    // Validate arguments
-    if handle.is_null()
-        || key_id.is_null()
-        || data.is_null()
-        || signature_data.is_null()
-        || signature_len.is_null()
-    {
+    if data.is_null() || signature_data.is_null() || signature_len.is_null() {
         tracing::error!("sign_with_named_key: null arguments");
         return CirisVerifyError::InvalidArgument as i32;
     }
-
-    let handle_ref = &*handle;
-
-    // Parse key_id
-    let key_id_str = match std::ffi::CStr::from_ptr(key_id).to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!("sign_with_named_key: invalid key_id string");
-            return CirisVerifyError::InvalidArgument as i32;
+    let data = std::slice::from_raw_parts(data, data_len);
+    with_named_key(
+        "sign_with_named_key",
+        handle,
+        key_id,
+        |storage, _, stored_as| {
+            use ed25519_dalek::Signer as _;
+            match named_signer(storage, stored_as) {
+                Ok(signer) => {
+                    abi::give_bytes(signer.sign(data).to_bytes(), signature_data, signature_len)
+                },
+                Err(code) => code,
+            }
         },
-    };
-
-    let data_bytes = std::slice::from_raw_parts(data, data_len);
-
-    // Get storage
-    let storage_guard = match get_or_init_named_storage(handle_ref) {
-        Ok(g) => g,
-        Err(code) => return code,
-    };
-
-    let storage = match storage_guard.as_ref() {
-        Some(s) => s,
-        None => {
-            tracing::error!("sign_with_named_key: storage not initialized");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    // Load seed
-    let storage_key = format!("named.{}", key_id_str);
-    let seed = match storage.load(&storage_key) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!("sign_with_named_key: key not found: {}", e);
-            return CirisVerifyError::NoKey as i32;
-        },
-    };
-
-    if seed.len() != 32 {
-        tracing::error!(
-            "sign_with_named_key: stored seed has wrong length: {}",
-            seed.len()
-        );
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    // Create ephemeral signer and sign
-    use ed25519_dalek::{Signer, SigningKey};
-    let seed_array: [u8; 32] = match seed.as_slice().try_into() {
-        Ok(arr) => arr,
-        Err(_) => {
-            tracing::error!("sign_with_named_key: seed conversion failed");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-    let signing_key = SigningKey::from_bytes(&seed_array);
-    let signature = signing_key.sign(data_bytes);
-    let sig_bytes = signature.to_bytes();
-
-    // Allocate and copy
-    let len = sig_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("sign_with_named_key: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(sig_bytes.as_ptr(), ptr, len);
-
-    *signature_data = ptr;
-    *signature_len = len;
-
-    tracing::debug!(
-        key_id = %key_id_str,
-        data_len = data_len,
-        "Named key signed successfully"
-    );
-    CirisVerifyError::Success as i32
+    )
 }
 
 /// Check if a named key exists.
@@ -7935,52 +7227,9 @@ pub unsafe extern "C" fn ciris_verify_has_named_key(
 }
 
 unsafe fn has_named_key_inner(handle: *mut CirisVerifyHandle, key_id: *const c_char) -> i32 {
-    tracing::debug!("ciris_verify_has_named_key called");
-
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("has_named_key: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() || key_id.is_null() {
-        tracing::error!("has_named_key: null arguments");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-
-    // Parse key_id
-    let key_id_str = match std::ffi::CStr::from_ptr(key_id).to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!("has_named_key: invalid key_id string");
-            return CirisVerifyError::InvalidArgument as i32;
-        },
-    };
-
-    // Get storage
-    let storage_guard = match get_or_init_named_storage(handle_ref) {
-        Ok(g) => g,
-        Err(code) => return code,
-    };
-
-    let storage = match storage_guard.as_ref() {
-        Some(s) => s,
-        None => {
-            tracing::error!("has_named_key: storage not initialized");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    let storage_key = format!("named.{}", key_id_str);
-    if storage.exists(&storage_key) {
-        tracing::debug!(key_id = %key_id_str, "Named key exists");
-        1
-    } else {
-        tracing::debug!(key_id = %key_id_str, "Named key not found");
-        0
-    }
+    with_named_key("has_named_key", handle, key_id, |storage, _, stored_as| {
+        i32::from(storage.exists(stored_as))
+    })
 }
 
 /// Delete a named key.
@@ -8011,52 +7260,19 @@ pub unsafe extern "C" fn ciris_verify_delete_named_key(
 }
 
 unsafe fn delete_named_key_inner(handle: *mut CirisVerifyHandle, key_id: *const c_char) -> i32 {
-    tracing::debug!("ciris_verify_delete_named_key called");
-
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("delete_named_key: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() || key_id.is_null() {
-        tracing::error!("delete_named_key: null arguments");
-        return CirisVerifyError::InvalidArgument as i32;
-    }
-
-    let handle_ref = &*handle;
-
-    // Parse key_id
-    let key_id_str = match std::ffi::CStr::from_ptr(key_id).to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!("delete_named_key: invalid key_id string");
-            return CirisVerifyError::InvalidArgument as i32;
+    with_named_key(
+        "delete_named_key",
+        handle,
+        key_id,
+        |storage, name, stored_as| {
+            if let Err(e) = storage.delete(stored_as) {
+                tracing::error!("delete_named_key: delete failed: {e}");
+                return CirisVerifyError::InternalError as i32;
+            }
+            tracing::info!(key_id = %name, "Named key deleted");
+            CirisVerifyError::Success as i32
         },
-    };
-
-    // Get storage
-    let storage_guard = match get_or_init_named_storage(handle_ref) {
-        Ok(g) => g,
-        Err(code) => return code,
-    };
-
-    let storage = match storage_guard.as_ref() {
-        Some(s) => s,
-        None => {
-            tracing::error!("delete_named_key: storage not initialized");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    let storage_key = format!("named.{}", key_id_str);
-    if let Err(e) = storage.delete(&storage_key) {
-        tracing::error!("delete_named_key: delete failed: {}", e);
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    tracing::info!(key_id = %key_id_str, "Named key deleted");
-    CirisVerifyError::Success as i32
+    )
 }
 
 /// Get the public key for a named Ed25519 key.
@@ -8095,90 +7311,21 @@ unsafe fn get_named_key_public_inner(
     pubkey_data: *mut *mut u8,
     pubkey_len: *mut usize,
 ) -> i32 {
-    tracing::debug!("ciris_verify_get_named_key_public called");
-
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("get_named_key_public: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
-    }
-
-    if handle.is_null() || key_id.is_null() || pubkey_data.is_null() || pubkey_len.is_null() {
+    if pubkey_data.is_null() || pubkey_len.is_null() {
         tracing::error!("get_named_key_public: null arguments");
         return CirisVerifyError::InvalidArgument as i32;
     }
-
-    let handle_ref = &*handle;
-
-    // Parse key_id
-    let key_id_str = match std::ffi::CStr::from_ptr(key_id).to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            tracing::error!("get_named_key_public: invalid key_id string");
-            return CirisVerifyError::InvalidArgument as i32;
+    with_named_key(
+        "get_named_key_public",
+        handle,
+        key_id,
+        |storage, _, stored_as| match named_signer(storage, stored_as) {
+            Ok(signer) => {
+                abi::give_bytes(signer.verifying_key().to_bytes(), pubkey_data, pubkey_len)
+            },
+            Err(code) => code,
         },
-    };
-
-    // Get storage
-    let storage_guard = match get_or_init_named_storage(handle_ref) {
-        Ok(g) => g,
-        Err(code) => return code,
-    };
-
-    let storage = match storage_guard.as_ref() {
-        Some(s) => s,
-        None => {
-            tracing::error!("get_named_key_public: storage not initialized");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-
-    // Load seed
-    let storage_key = format!("named.{}", key_id_str);
-    let seed = match storage.load(&storage_key) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!("get_named_key_public: key not found: {}", e);
-            return CirisVerifyError::NoKey as i32;
-        },
-    };
-
-    if seed.len() != 32 {
-        tracing::error!(
-            "get_named_key_public: stored seed has wrong length: {}",
-            seed.len()
-        );
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    // Create signing key and get public key
-    use ed25519_dalek::SigningKey;
-    let seed_array: [u8; 32] = match seed.as_slice().try_into() {
-        Ok(arr) => arr,
-        Err(_) => {
-            tracing::error!("get_named_key_public: seed conversion failed");
-            return CirisVerifyError::InternalError as i32;
-        },
-    };
-    let signing_key = SigningKey::from_bytes(&seed_array);
-    let public_key = signing_key.verifying_key();
-    let pk_bytes = public_key.to_bytes();
-
-    // Allocate and copy
-    let len = pk_bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        tracing::error!("get_named_key_public: malloc failed");
-        return CirisVerifyError::InternalError as i32;
-    }
-
-    std::ptr::copy_nonoverlapping(pk_bytes.as_ptr(), ptr, len);
-
-    *pubkey_data = ptr;
-    *pubkey_len = len;
-
-    tracing::debug!(key_id = %key_id_str, "Named key public key returned");
-    CirisVerifyError::Success as i32
+    )
 }
 
 /// List all named keys.
@@ -8217,10 +7364,8 @@ pub unsafe extern "C" fn ciris_verify_list_named_keys(
 unsafe fn list_named_keys_inner(handle: *mut CirisVerifyHandle, json_out: *mut *mut c_char) -> i32 {
     tracing::debug!("ciris_verify_list_named_keys called");
 
-    // Check attestation flag
-    if ATTESTATION_RUNNING.load(Ordering::SeqCst) {
-        tracing::warn!("list_named_keys: attestation in progress");
-        return CirisVerifyError::AttestationInProgress as i32;
+    if let Some(code) = abi::busy("list_named_keys") {
+        return code;
     }
 
     if handle.is_null() || json_out.is_null() {
@@ -8518,9 +7663,6 @@ mod tests {
         assert_eq!(network_budget_ms(Some(u64::MAX)), NETWORK_BUDGET_MS);
     }
 
-    /// The act gate through the FFI: a persisted latch holding a lone halt is
-    /// paused until receipt + fuse, a confirmed one past it, and a clear latch
-    /// is not paused.
     #[test]
     fn keychain_wait_is_reported_as_json() {
         let mut out = std::ptr::null_mut();
@@ -8549,6 +7691,9 @@ mod tests {
         );
     }
 
+    /// The act gate through the FFI: a persisted latch holding a lone halt is
+    /// paused until receipt + fuse, a confirmed one past it, and a clear latch
+    /// is not paused.
     #[test]
     fn accord_latch_status_reads_a_persisted_latch() {
         use ciris_verify_core::accord_halt_latch::{HaltLatch, MonotonicReading};
@@ -8657,6 +7802,87 @@ mod tests {
                 "Platform conformance tests failed: {} failures (check logs above)",
                 failures
             );
+        }
+    }
+
+    /// A tier outside one byte is refused and never cut to another tier.
+    #[test]
+    fn a_tier_that_is_none_is_refused() {
+        // SAFETY: the handle is made and destroyed here, and every pointer is
+        // to a live value.
+        unsafe {
+            let handle = ciris_verify_init();
+            assert!(!handle.is_null());
+            let (capability, action) = (c"standard_operation", c"read");
+            let ask = |tier: i32| {
+                let mut allowed = -1;
+                let code = ciris_verify_check_capability(
+                    handle,
+                    capability.as_ptr(),
+                    action.as_ptr(),
+                    tier,
+                    &mut allowed,
+                );
+                (code, allowed)
+            };
+            for tier in [-1, 256, 257, i32::MIN, i32::MAX] {
+                let refused = (CirisVerifyError::InvalidArgument as i32, -1);
+                assert_eq!(ask(tier), refused, "{tier}");
+            }
+            assert_eq!(ask(0).0, CirisVerifyError::Success as i32);
+            ciris_verify_destroy(handle);
+        }
+    }
+
+    /// A store of one key under the name `here`, which opens or does not.
+    struct OneKey(Option<Vec<u8>>);
+
+    impl SecureBlobStorage for OneKey {
+        fn store(&self, _: &str, _: &[u8]) -> Result<(), ciris_keyring::KeyringError> {
+            unreachable!("nothing is stored")
+        }
+        fn load(&self, key_id: &str) -> Result<Vec<u8>, ciris_keyring::KeyringError> {
+            if key_id != "here" {
+                return Err(ciris_keyring::KeyringError::KeyNotFound {
+                    alias: key_id.to_string(),
+                });
+            }
+            self.0
+                .clone()
+                .ok_or_else(|| ciris_keyring::KeyringError::StorageFailed {
+                    reason: "does not open".to_string(),
+                })
+        }
+        fn exists(&self, key_id: &str) -> bool {
+            key_id == "here"
+        }
+        fn delete(&self, _: &str) -> Result<(), ciris_keyring::KeyringError> {
+            unreachable!("nothing is deleted")
+        }
+        fn list_keys(&self) -> Result<Vec<String>, ciris_keyring::KeyringError> {
+            Ok(vec!["here".to_string()])
+        }
+        fn is_hardware_backed(&self) -> bool {
+            false
+        }
+        fn diagnostics(&self) -> String {
+            String::new()
+        }
+    }
+
+    /// Only an absent key is `NoKey`: a caller makes a new one on that answer.
+    #[test]
+    fn a_named_key_that_does_not_open_is_not_an_absent_one() {
+        let answer = |key: Option<Vec<u8>>, name: &str| {
+            named_signer(&OneKey(key), name).map(|signer| signer.to_bytes())
+        };
+        assert_eq!(answer(Some(vec![7; 32]), "here"), Ok([7; 32]));
+        for (key, name, code) in [
+            (Some(vec![7; 32]), "elsewhere", CirisVerifyError::NoKey),
+            (None, "here", CirisVerifyError::IoError),
+            (Some(vec![7; 31]), "here", CirisVerifyError::InternalError),
+        ] {
+            assert_eq!(answer(key, name), Err(code as i32), "{name}");
         }
     }
 
