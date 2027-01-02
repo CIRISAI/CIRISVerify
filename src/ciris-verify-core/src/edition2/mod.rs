@@ -97,6 +97,21 @@ pub const ROW_TYPES: [&str; 5] = [
 /// statement of its own, `dimension` included, and is read by its own leaf.
 pub const COMPOSER_ROW_TYPES: [&str; 2] = ["withdraws", "recants"];
 
+/// The verb of a row of this type, as the family model names it (CC 2.4: a
+/// row's verb is read from its type and from nothing else). `None` for a type
+/// that is none of the five.
+#[must_use]
+pub fn row_verb(row_type: &str) -> Option<&'static str> {
+    Some(match row_type {
+        "scores" => "attest",
+        "delegates_to" => "authorize",
+        "supersedes" => "replace",
+        "withdraws" => "withdraw",
+        "recants" => "recant",
+        _ => return None,
+    })
+}
+
 /// Whether `row_type` is a composer ([`COMPOSER_ROW_TYPES`]).
 #[must_use]
 pub fn is_composer(row_type: &str) -> bool {

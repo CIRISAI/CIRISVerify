@@ -848,7 +848,7 @@ struct LifecycleVoice {
 fn read_lifecycle_statement(
     bytes: &[u8],
     roster: &HaltRoster,
-    halt: &InvocationRow,
+    halt: Option<&InvocationRow>,
 ) -> HaltReading<LifecycleVoice> {
     match read_statement(bytes, roster) {
         HaltReading::Valid(row) => lifecycle_members(row, roster, halt),
@@ -870,7 +870,7 @@ fn read_lifecycle_statement(
 fn lifecycle_members(
     row: VerifiedRow,
     roster: &HaltRoster,
-    halt: &InvocationRow,
+    halt: Option<&InvocationRow>,
 ) -> HaltReading<LifecycleVoice> {
     let checked = (|| {
         if row.family != FAMILY_LIFECYCLE {
@@ -901,11 +901,13 @@ fn lifecycle_members(
             .get_text("target")
             .and_then(row_ref)
             .ok_or(member("target"))?;
-        if target != halt.row_id {
-            return Err(HaltRefusal::OtherHalt);
-        }
-        if halt.kind != InvokeKind::Constitutional {
-            return Err(HaltRefusal::TargetNotAHalt);
+        if let Some(halt) = halt {
+            if target != halt.row_id {
+                return Err(HaltRefusal::OtherHalt);
+            }
+            if halt.kind != InvokeKind::Constitutional {
+                return Err(HaltRefusal::TargetNotAHalt);
+            }
         }
         Ok((kind, head, target, nonce, valid_until))
     })();
@@ -955,10 +957,40 @@ fn lifecycle_members(
 ///   none, the first statement's own refusal where every statement is
 ///   refused, and [`HaltRefusal::CountUnmet`] else. A refused statement never
 ///   makes a row wait.
+///
+/// A row whose halt is not held is counted by [`count_lifecycle_row`].
 pub fn verify_lifecycle_row(
     statements: &[Vec<u8>],
     roster: &HaltRoster,
     halt: &InvocationRow,
+) -> HaltReading<LifecycleRow> {
+    count_lifecycle(statements, roster, Some(halt))
+}
+
+/// Count a lifecycle row whose halt this node may not hold yet (CC 4.2.1.3: a
+/// row is counted over the bundle in force when it is admitted, and once
+/// counted it stays counted). Read it so when it arrives, and give the answer
+/// to [`HaltLatch::apply_forward`], which keeps a confirmation or a resumption
+/// until the halt it names is applied: a bundle that arrives in between
+/// changes nothing.
+///
+/// Everything is read as [`verify_lifecycle_row`] reads it but the two checks
+/// that need the halt. [`LifecycleRow::target`] is the row id the voices
+/// signed, and the latch matches it to a halt: a row that names an invocation
+/// of another kind, or no invocation at all, moves nothing there.
+///
+/// [`HaltLatch::apply_forward`]: crate::accord_halt_latch::HaltLatch::apply_forward
+pub fn count_lifecycle_row(
+    statements: &[Vec<u8>],
+    roster: &HaltRoster,
+) -> HaltReading<LifecycleRow> {
+    count_lifecycle(statements, roster, None)
+}
+
+fn count_lifecycle(
+    statements: &[Vec<u8>],
+    roster: &HaltRoster,
+    halt: Option<&InvocationRow>,
 ) -> HaltReading<LifecycleRow> {
     let mut refused = Vec::new();
     let mut waiting = HaltWaiting::default();

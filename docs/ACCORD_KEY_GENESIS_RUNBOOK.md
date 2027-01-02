@@ -246,7 +246,8 @@ and published outside this repository. Verify reads them:
 - `edition2::accord_halt::verify_invocation_row` reads a holder's
   `accord:invoke:{kind}` row; `verify_lifecycle_row` counts a
   `lifecycle:confirmed` or `lifecycle:active` row at a strict majority
-  (`edition2::count::strict_majority`).
+  (`edition2::count::strict_majority`), and `count_lifecycle_row` counts one
+  whose halt is not held yet, when it arrives (CC 4.2.1.3).
 
 ### 5.1 Spares are pre-attested + vaulted — **never live roster seats**
 

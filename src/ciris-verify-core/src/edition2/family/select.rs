@@ -14,7 +14,9 @@
 //!   ([`crate::namespace_match::bind_leaf`]); a `{name}` segment of a selector
 //!   value matches any one leaf segment, and the leaf and the value have the
 //!   same number of segments;
-//! - `verb`, `identity`, `group`, `seats` and `act` are supplied by the caller
+//! - `verb` is the row's type (CC 2.4, [`crate::edition2::row_verb`]): the
+//!   family check reads it from the row, and a caller of this module supplies it;
+//! - `identity`, `group`, `seats` and `act` are supplied by the caller
 //!   ([`SelectContext`]); no sentence of CC maps a row's members to them;
 //! - a test on a key that is not supplied is unknown. An arm is false when any
 //!   test is false, else unknown when any is unknown, else it holds. An unknown
@@ -33,7 +35,7 @@ use crate::prelude::*;
 pub enum Key {
     /// Bound from the dimension under the cell's family.
     Leaf,
-    /// The row's verb (caller-supplied).
+    /// The row's verb, read from its type (CC 2.4).
     Verb,
     /// The `identity_type` set of the identity the row concerns (caller-supplied).
     Identity,
@@ -142,7 +144,8 @@ pub const SEATS_TOKENS: &[(&str, u64)] = &[("one", 1)];
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SelectContext {
     /// The row's verb, one of the family model's verbs (`attest`, `authorize`,
-    /// `replace`, `withdraw`, `recant`).
+    /// `replace`, `withdraw`, `recant`). The family check sets it from the
+    /// row's type, whatever is given here (CC 2.4).
     pub verb: Option<String>,
     /// The `identity_type` set of the identity the row concerns (CC 3.1.3), read
     /// from a held key record; a test holds when the set contains a value.

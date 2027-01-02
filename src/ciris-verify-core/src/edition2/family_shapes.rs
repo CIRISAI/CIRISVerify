@@ -64,9 +64,13 @@
 //!   the opener it holds in `refs.target` and no head, and may name rows
 //!   under `prev` (and `further_prev` beside it); a landing
 //!   (`window:landed`, `window:refused`) names its signer's held row in
-//!   `refs.prev` and what it counted under `also.cites`, and nothing else
-//!   (CC 3.3.6.4; a held row's `prev`: rc24 f4b36c48). Neither carries
-//!   a score. Which rows a held row may name under `prev`, whether the row
+//!   `refs.prev` and what it counted under `also.cites`, in a private room
+//!   its voice's head under `also.voice` (CC 3.1.3.2), and nothing else
+//!   (CC 3.3.6.4; a held row's `prev`: rc24 f4b36c48). A window of an
+//!   election has no opener: its held row states `election_id`, and for a
+//!   candidate's grace `candidate`, and names the rows that id is the digest
+//!   of under `also.cites`; neither it nor its landing names a target
+//!   (CC 3.1.3, CC 4.5.13). No window row carries a score. Which rows a held row may name under `prev`, whether the row
 //!   under a landing's `prev` is that signer's held row of the same opener,
 //!   and whether the window has elapsed, need rows held and are the fold's.
 //!
@@ -567,10 +571,22 @@ pub fn check_leaf_vouch(sub: &str, payload: &Value) -> Result<(), Invalid> {
 /// # Errors
 ///
 /// [`Invalid::Malformed`] naming `dimension` (a leaf outside the three),
-/// `author`, `score` (carried), or `refs`: no `refs.target`, a `refs.head`,
-/// a landing without `refs.prev`, or a landing with any role beside `target`,
-/// `prev` and `also.cites`. A held row may carry `refs.prev`; `further_prev`
-/// only beside it is [`super::check_refs`]'s rule.
+/// `author`, `score` (carried), `election_id` or `candidate` (not a digest,
+/// not an identity reference), or `refs`: a `refs.head`, a held row that names
+/// neither an opener nor an election or that names both, an election's held
+/// row without `also.cites`, a landing without `refs.prev`, or a landing with
+/// any role beside `target`, `prev`, `also.cites` and `also.voice`. A held row
+/// may carry `refs.prev`; `further_prev` only beside it is
+/// [`super::check_refs`]'s rule.
+///
+/// Every row of a private room names its signer's voice head under
+/// `also.voice` or is refused at the room's door (CC 3.1.3.2), so a landing may
+/// name it. Whether the row is a private room's is that door's to read.
+///
+/// A landing without `refs.target` closes a window of an election. Whether
+/// the held row it names is one of an election, and with a target whether it
+/// holds the same opener, needs that row and is the fold's, as is whether the
+/// rows under `also.cites` give the election's id.
 ///
 /// Which rows a held row may name under `prev` and `further_prev` hangs on
 /// its proposal (CC 3.3.6.4, rc24): rows of the key roster a proposal that
@@ -595,19 +611,38 @@ pub fn check_window_step(leaf: Option<&str>, payload: &Value) -> Result<(), Inva
         return Err(bad("score"));
     }
     let refs = payload.get_text("refs").ok_or(bad("refs"))?;
-    if refs.get_text("target").is_none() || refs.get_text("head").is_some() {
+    if refs.get_text("head").is_some() {
         return Err(bad("refs"));
     }
-    if landing {
+    if !landing {
+        let opener = refs.get_text("target").is_some();
+        let Some(election) = payload.get_text("election_id") else {
+            return if opener { Ok(()) } else { Err(bad("refs")) };
+        };
+        super::check_hash_digest(election, "election_id")?;
+        if let Some(candidate) = payload.get_text("candidate") {
+            if !candidate.as_text().is_some_and(is_identity_ref) {
+                return Err(bad("candidate"));
+            }
+        }
+        let names_its_rows = refs
+            .get_text("also")
+            .is_some_and(|also| also.get_text("cites").is_some());
+        if opener || !names_its_rows {
+            return Err(bad("refs"));
+        }
+    } else {
         if refs.get_text("prev").is_none() {
             return Err(bad("refs"));
         }
         let closed = refs.as_map().is_some_and(|m| {
             m.iter().all(|(k, v)| match k.as_text() {
                 Some("target" | "prev") => true,
-                Some("also") => v
-                    .as_map()
-                    .is_some_and(|r| matches!(r, [(role, _)] if role.as_text() == Some("cites"))),
+                Some("also") => v.as_map().is_some_and(|roles| {
+                    roles
+                        .iter()
+                        .all(|(role, _)| matches!(role.as_text(), Some("cites" | "voice")))
+                }),
                 _ => false,
             })
         });

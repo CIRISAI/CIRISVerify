@@ -350,8 +350,9 @@ All **fail-closed**:
    regimes differ give what they share, and contested joins or recoveries stand for neither side.
 3. `edition2::accord_halt::verify_invocation_row` — a `constitutional` / `notify` / `drill` row is
    one holder's composite statement; `verify_lifecycle_row` counts a `confirmed` / `active` row at a
-   strict majority of the roster its `refs.head` names. A key or bundle the reader does not yet
-   hold makes the row wait, never refused.
+   strict majority of the roster its `refs.head` names, and `count_lifecycle_row` does so for a row
+   whose halt is not held yet, so a bundle that arrives between the two changes nothing. A key or
+   bundle the reader does not yet hold makes the row wait, never refused.
 4. `accord_halt_latch::HaltLatch::apply_forward` — the halt state machine (each halt its own
    latch and fuse, a node paused while any stands, a row held twice changes nothing,
    confirm-before-lapse, a confirmation or a resumption held before its halt, resume-by-row-id,

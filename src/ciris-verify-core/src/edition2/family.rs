@@ -485,8 +485,9 @@ pub fn statement_act(row: &VerifiedRow) -> Option<Act> {
 
 /// Read a row statement and apply its family's rules for this row: the
 /// model's [`FamilyModel::rule_for`] with the row's leaf ([`row_leaf`]) and
-/// the caller's `ctx` (`verb`, `identity`, `group`, `seats`, `act`; a key
-/// left `None` reads unknown). When `ctx.act` is `None` the act is derived
+/// the caller's `ctx` (`identity`, `group`, `seats`, `act`; a key left `None`
+/// reads unknown). The verb is the row's type and nothing else (CC 2.4), so a
+/// `ctx.verb` is not read. When `ctx.act` is `None` the act is derived
 /// from the statement ([`statement_act`]); a supplied `ctx.act` is used as
 /// given.
 ///
@@ -502,7 +503,7 @@ pub fn verify_row_in_family_with(
     read_in_family(bytes, keys, model, ctx, true)
 }
 
-/// [`verify_row_in_family_with`] with `ctx` read exactly as given: no act is
+/// [`verify_row_in_family_with`] with `ctx`'s act read as given: none is
 /// derived, so a `ctx.act` left `None` reads unknown. A reader always has the
 /// act (CC 2.6.1.9); this is for a harness that withholds it, where a cell
 /// that reads `act` is [`FamilyFault::AuthorshipUndetermined`].
@@ -527,15 +528,12 @@ fn read_in_family(
         Verdict::Invalid(i) => FamilyVerdict::Invalid(i),
         Verdict::Waiting { missing } => FamilyVerdict::Waiting(missing),
         Verdict::Valid(row) => {
-            let derived;
-            let ctx = if derive_act && ctx.act.is_none() {
-                derived = SelectContext {
-                    act: statement_act(&row),
-                    ..ctx.clone()
-                };
-                &derived
-            } else {
-                ctx
+            let ctx = &SelectContext {
+                verb: super::row_verb(&row.row_type).map(str::to_owned),
+                act: ctx
+                    .act
+                    .or_else(|| derive_act.then(|| statement_act(&row)).flatten()),
+                ..ctx.clone()
             };
             // A composer's leaf is its target's (CC 2.4.1).
             let composer_target =
@@ -726,6 +724,77 @@ mod tests {
             .map(|k| (thumbprint(k.public_key()), k.public_key().clone()))
             .collect();
         verify_row_in_family(&st, &d, &model())
+    }
+
+    /// The verb is the row's type and nothing else (CC 2.4): a model is asked
+    /// with it, whatever the caller says. No cell of the vendored edition reads
+    /// the verb, so the model here is the test's own: a withdrawal is authored
+    /// and every other row counted.
+    #[test]
+    fn a_rows_verb_is_its_type() {
+        for (row_type, verb) in super::super::ROW_TYPES.into_iter().zip([
+            "attest",
+            "authorize",
+            "replace",
+            "withdraw",
+            "recant",
+        ]) {
+            assert_eq!(super::super::row_verb(row_type), Some(verb));
+        }
+        assert_eq!(super::super::row_verb("attest"), None);
+
+        struct ByVerb;
+        impl FamilyModel for ByVerb {
+            fn rule(&self, _: &str) -> Option<FamilyRule> {
+                None
+            }
+            fn rule_for(&self, _: &str, _: Option<&str>, ctx: &SelectContext) -> RuleAnswer {
+                RuleAnswer::Rule(FamilyRule {
+                    authored: ctx.verb.as_deref() == Some("withdraw"),
+                    roles: vec![],
+                    scores_dimension: false,
+                })
+            }
+        }
+
+        let k = key(1);
+        let keys: BTreeMap<_, CompositePublicKey> =
+            [(thumbprint(k.public_key()), k.public_key().clone())].into();
+        let target = TargetRow {
+            row_id: [9; 32],
+            family_id: "group:roster".into(),
+            payload: Value::Map(vec![]),
+        };
+        let withdrawal = Value::Map(vec![
+            (t("author"), t(&idr(&k))),
+            (
+                t("refs"),
+                Value::Map(vec![(t("target"), super::super::row_ref(&[9; 32]))]),
+            ),
+            (t("asserted_at"), Value::Uint(1_763_200_000_000)),
+        ]);
+        let st = sign_placed(
+            &k,
+            &idr(&k),
+            "s",
+            "withdraws",
+            "group:roster",
+            &withdrawal,
+            vec![],
+        )
+        .unwrap();
+        for said in [None, Some("attest")] {
+            let ctx = SelectContext {
+                verb: said.map(str::to_owned),
+                target: Some(target.clone()),
+                ..SelectContext::default()
+            };
+            let got = verify_row_in_family_with(&st, &keys, &ByVerb, &ctx);
+            assert!(
+                matches!(got, FamilyVerdict::Valid { .. }),
+                "{said:?}: {got:?}"
+            );
+        }
     }
 
     #[test]
