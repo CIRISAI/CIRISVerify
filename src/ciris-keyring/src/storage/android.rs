@@ -840,8 +840,10 @@ impl SecureBlobStorage for AndroidKeystoreSecureBlobStorage {
             let encrypted = crate::rt::keyring_block_on(self.encrypt(data))?;
             let path = self.blob_path(key_id);
 
-            std::fs::write(&path, &encrypted).map_err(|e| KeyringError::StorageFailed {
-                reason: format!("Failed to write encrypted blob: {}", e),
+            crate::storage::durable::write_private(&path, &encrypted).map_err(|e| {
+                KeyringError::StorageFailed {
+                    reason: format!("Failed to write encrypted blob: {e}"),
+                }
             })?;
 
             info!(
@@ -946,7 +948,6 @@ impl SecureBlobStorage for AndroidKeystoreSecureBlobStorage {
 
     /// This tier's Keystore sealing, written durably (FSD-009 §5.2): a new
     /// file beside the old one, `fsync`, rename, `fsync` of the directory.
-    /// [`Self::store`] still writes in place.
     fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
         #[cfg(target_os = "android")]
         {

@@ -83,7 +83,7 @@ fn loads_real_plugin_and_completes_abi_handshake() {
 ///
 /// ```text
 /// cargo build -p ciris-tpm-plugin --features real
-/// CIRIS_TPM_PLUGIN=target/debug/libciris_tpm_plugin.so \
+/// CIRIS_TPM_PLUGIN=$PWD/target/debug/libciris_tpm_plugin.so \
 ///   cargo test -p ciris-keyring --features tpm-plugin \
 ///   --test tpm_plugin_load -- --ignored --nocapture
 /// ```

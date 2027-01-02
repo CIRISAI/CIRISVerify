@@ -2408,13 +2408,15 @@ class CIRISVerify:
         """Import an Ed25519 signing key from Portal.
 
         This imports a 32-byte Ed25519 seed/private key issued by CIRISPortal.
-        The key is stored in memory and used for agent identity signing.
+        It becomes the agent's key, in place of any other: sealed by the
+        platform's key store where there is one, else in the key file.
 
         Args:
             key_bytes: 32-byte Ed25519 seed/private key
 
         Returns:
-            True if key was imported successfully, False otherwise.
+            True if the key was sealed or written. False otherwise: the key is
+            then not taken, and the one in use stays.
 
         Raises:
             ValueError: If key_bytes is not 32 bytes.

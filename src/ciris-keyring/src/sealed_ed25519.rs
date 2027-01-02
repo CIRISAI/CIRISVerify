@@ -114,7 +114,7 @@ impl SealedEd25519Signer {
                         })?;
                     },
                 }
-                storage.store(SEED_KEY_ID, &s)?;
+                crate::storage::store_lasting(storage.as_ref(), SEED_KEY_ID, &s)?;
                 let inner = Ed25519SoftwareSigner::from_bytes(&s, alias.clone())?;
                 s.iter_mut().for_each(|b| *b = 0);
                 core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);

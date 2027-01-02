@@ -47,7 +47,7 @@ use std::path::PathBuf;
 use crate::error::KeyringError;
 #[cfg(feature = "fs")]
 use crate::storage::create_platform_storage;
-use crate::storage::SecureBlobStorage;
+use crate::storage::{store_lasting, SecureBlobStorage};
 
 /// Length of an RNS transport identity: `x25519_priv (32) ‖ ed25519_priv (32)`.
 pub const TRANSPORT_IDENTITY_LEN: usize = 64;
@@ -132,7 +132,7 @@ impl TransportIdentityKeystore for BlobTransportKeystore {
         key_id: &str,
         bytes: &[u8; TRANSPORT_IDENTITY_LEN],
     ) -> Result<(), KeyringError> {
-        self.storage.store(key_id, &bytes[..])
+        store_lasting(self.storage.as_ref(), key_id, &bytes[..])
     }
 
     fn load(&self, key_id: &str) -> Result<Option<[u8; TRANSPORT_IDENTITY_LEN]>, KeyringError> {
@@ -165,7 +165,7 @@ impl TransportIdentityKeystore for BlobTransportKeystore {
         ciris_crypto::random::fill(&mut bytes).map_err(|e| KeyringError::KeyGenerationFailed {
             reason: format!("RNG health check failed; refusing to mint: {e}"),
         })?;
-        let result = self.storage.store(key_id, &bytes[..]);
+        let result = store_lasting(self.storage.as_ref(), key_id, &bytes[..]);
         // Best-effort scrub of the transient buffer. The threat model this
         // closes is at-rest exfil (the AV-17 carve-out concedes transient
         // in-memory exposure), so this is hygiene, not a load-bearing barrier.

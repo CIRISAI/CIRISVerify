@@ -130,8 +130,9 @@ key already lives in and never falls back. `SealedEd25519Signer` and
 **Status**: Not in Veilid
 
 TPM 2.0 is reached only through `libciris_tpm_plugin`, loaded at run time over a
-versioned C ABI (`ciris_keyring::tpm_plugin`; the path comes from `CIRIS_TPM_PLUGIN`
-when set). The keyring links no TPM library on any target.
+versioned C ABI (`ciris_keyring::tpm_plugin`). `CIRIS_TPM_PLUGIN` names it by an
+absolute path; without it, Linux asks the loader for the library's name and Windows looks
+beside the executable. It is not looked for in the working directory. The keyring links no TPM library on any target.
 
 **Upstream contribution potential**: Low - specific to this deployment's packaging.
 

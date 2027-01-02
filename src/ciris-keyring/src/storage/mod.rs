@@ -129,7 +129,8 @@ pub(crate) fn mint_turn(
 /// Implementations provide hardware-backed protection where available
 /// (TPM, Secure Enclave, Android Keystore) with software fallback.
 pub trait SecureBlobStorage: Send + Sync {
-    /// Store a secret blob with the given key ID.
+    /// Store a secret blob with the given key ID. A secret that is made once
+    /// and cannot be made again goes through [`store_lasting`].
     ///
     /// Overwrites any existing data for this key ID.
     ///
@@ -211,6 +212,24 @@ pub trait SecureBlobStorage: Send + Sync {
             operation: "durable store (FSD-009 §5.2)".to_string(),
         })
     }
+}
+
+/// Store a secret that is made once and cannot be made again: durably where
+/// the storage and the medium can ([`SecureBlobStorage::store_durable`]), so
+/// that a power cut just after leaves it whole, and as
+/// [`SecureBlobStorage::store`] does where they refuse the flush.
+///
+/// # Errors
+/// That of `store`, where neither wrote the secret.
+pub fn store_lasting(
+    storage: &dyn SecureBlobStorage,
+    key_id: &str,
+    data: &[u8],
+) -> Result<(), KeyringError> {
+    storage.store_durable(key_id, data).or_else(|e| {
+        tracing::debug!(key_id = %key_id, error = %e, "no durable store here; stored without one");
+        storage.store(key_id, data)
+    })
 }
 
 /// The error of a durable write of `key_id`.
@@ -727,10 +746,6 @@ pub fn archive_superseded_legacy_keys(
     // (the new plugin tier writes `{alias}.tpmplugin_seal` / `{alias}.*.tpmp_blob`,
     //  which are NOT matched here.)
     let is_legacy = |name: &str| -> bool {
-        let p = format!("{alias}.");
-        if !name.starts_with(&p) {
-            return false;
-        }
         name == format!("{alias}.master.key")
             || name == format!("{alias}.tpm_seal")
             || name == format!("{alias}.tpm_softfallback")
@@ -739,17 +754,11 @@ pub fn archive_superseded_legacy_keys(
     };
 
     let mut archived = Vec::new();
-    let Ok(entries) = std::fs::read_dir(storage_dir) else {
-        return archived;
-    };
-    for entry in entries.flatten() {
-        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-            continue;
-        };
+    for name in alias_files(alias, storage_dir).unwrap_or_default() {
         if name.ends_with(SUPERSEDED_SUFFIX) || !is_legacy(&name) {
             continue;
         }
-        let original = entry.path();
+        let original = storage_dir.join(&name);
         let dest = storage_dir.join(format!("{name}.{SUPERSEDED_SUFFIX}"));
         match std::fs::rename(&original, &dest) {
             Ok(()) => {
@@ -804,18 +813,69 @@ pub enum ExistingTier {
     None,
 }
 
+/// The names of `alias`'s files in `storage_dir`; none where there is no such
+/// directory.
+///
+/// An alias may be the beginning of another: `a.b.seed.blob` is blob `b.seed`
+/// of `a` or blob `seed` of `a.b`. It is taken for the other's where the
+/// other's master key or seal lies beside it.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] where the directory cannot be listed. What
+/// it holds is then not known, which is not the same as nothing.
 #[cfg(feature = "fs")]
-fn alias_files(alias: &str, storage_dir: &std::path::Path) -> Vec<String> {
-    let prefix = format!("{alias}.");
-    std::fs::read_dir(storage_dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter_map(|e| e.file_name().to_str().map(str::to_string))
-                .filter(|n| n.starts_with(&prefix))
-                .collect()
+fn alias_files(alias: &str, storage_dir: &std::path::Path) -> Result<Vec<String>, KeyringError> {
+    let unread = |e: std::io::Error| KeyringError::StorageFailed {
+        reason: format!(
+            "cannot list {}, so whether {alias} has keys there is not known: {e}",
+            storage_dir.display()
+        ),
+    };
+    let entries = match std::fs::read_dir(storage_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(unread(e)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        if let Some(name) = entry.map_err(unread)?.file_name().to_str() {
+            if is_file_of(alias, name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    let others: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            [".master.key", ".tpmplugin_seal", ".tpm_seal"]
+                .iter()
+                .find_map(|end| before_archive(name).strip_suffix(end))
         })
-        .unwrap_or_default()
+        .filter(|other| other.len() > alias.len())
+        .map(str::to_string)
+        .collect();
+    names.retain(|name| !others.iter().any(|other| is_file_of(other, name)));
+    Ok(names)
+}
+
+/// Whether `name` has the form of a file of `alias`: the alias, a dot and a
+/// name of its own. `a.b.blob` has it for `a` (blob `b`) and not for `a.b`,
+/// where the blob would have no name.
+#[cfg(feature = "fs")]
+fn is_file_of(alias: &str, name: &str) -> bool {
+    name.strip_prefix(alias)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|rest| {
+            !["blob", "enc", "tpmp_blob", "tpm_blob"].contains(&before_archive(rest))
+        })
+}
+
+/// A file's name before [`archive_superseded_legacy_keys`] renamed it.
+#[cfg(feature = "fs")]
+fn before_archive(name: &str) -> &str {
+    name.strip_suffix(SUPERSEDED_SUFFIX)
+        .and_then(|name| name.strip_suffix('.'))
+        .unwrap_or(name)
 }
 
 /// The file the TPM tier keeps the sealed master of `alias` in.
@@ -856,24 +916,40 @@ pub(crate) fn tpm_blob_file(storage_dir: &std::path::Path, alias: &str, key_id: 
 /// - secure-element blobs (`.blob` / `.enc`) with no software master → the
 ///   platform secure element;
 /// - otherwise nothing.
+///
+/// # Errors
+/// [`KeyringError::StorageFailed`] where the directory is there and cannot be
+/// listed. A home that cannot be read is not a fresh one.
+#[cfg(feature = "fs")]
+pub fn tier_in_use(
+    alias: &str,
+    storage_dir: &std::path::Path,
+) -> Result<ExistingTier, KeyringError> {
+    let files = alias_files(alias, storage_dir)?;
+    let has = |pred: &dyn Fn(&str) -> bool| files.iter().any(|n| pred(n));
+    Ok(if has(&|n| n.ends_with(".tpmp_blob")) {
+        ExistingTier::PluginTpm
+    } else if has(&|n| n == format!("{alias}.master.key")) {
+        ExistingTier::Software
+    } else if has(&|n| n == format!("{alias}.tpmplugin_seal")) {
+        ExistingTier::PluginTpm
+    } else if has(&|n| n.ends_with(".blob") || n.ends_with(".enc")) {
+        ExistingTier::PlatformSecureElement
+    } else {
+        ExistingTier::None
+    })
+}
+
+/// [`tier_in_use`], with [`ExistingTier::None`] for a directory that cannot be
+/// listed.
 #[must_use]
 #[cfg(feature = "fs")]
+#[deprecated(
+    since = "27.7.0",
+    note = "reads a directory that cannot be listed as an empty one; use `tier_in_use`. Goes in 28.0.0"
+)]
 pub fn existing_tier(alias: &str, storage_dir: &std::path::Path) -> ExistingTier {
-    let files = alias_files(alias, storage_dir);
-    let has = |pred: &dyn Fn(&str) -> bool| files.iter().any(|n| pred(n));
-    if has(&|n| n.ends_with(".tpmp_blob")) {
-        return ExistingTier::PluginTpm;
-    }
-    if has(&|n| n == format!("{alias}.master.key")) {
-        return ExistingTier::Software;
-    }
-    if has(&|n| n == format!("{alias}.tpmplugin_seal")) {
-        return ExistingTier::PluginTpm;
-    }
-    if has(&|n| n.ends_with(".blob") || n.ends_with(".enc")) {
-        return ExistingTier::PlatformSecureElement;
-    }
-    ExistingTier::None
+    tier_in_use(alias, storage_dir).unwrap_or(ExistingTier::None)
 }
 
 /// Undo a pre-#311 supersession that stranded the key (CIRISVerify#311 ask 3).
@@ -888,7 +964,10 @@ pub fn existing_tier(alias: &str, storage_dir: &std::path::Path) -> ExistingTier
 /// choosing between them is the host's decision, not this function's.
 #[cfg(feature = "fs")]
 pub fn restore_stranded_software_key(alias: &str, storage_dir: &std::path::Path) -> Vec<PathBuf> {
-    let files = alias_files(alias, storage_dir);
+    // A directory that cannot be listed is left as it is.
+    let Ok(files) = alias_files(alias, storage_dir) else {
+        return Vec::new();
+    };
     let superseded_master = format!("{alias}.master.key.{SUPERSEDED_SUFFIX}");
     let live_blob = |n: &String| {
         !n.ends_with(SUPERSEDED_SUFFIX)
@@ -978,7 +1057,8 @@ pub fn create_platform_storage(
     let storage_dir = storage_dir.into();
 
     restore_stranded_software_key(&alias, &storage_dir);
-    match existing_tier(&alias, &storage_dir) {
+    let existing = tier_in_use(&alias, &storage_dir)?;
+    match existing {
         ExistingTier::Software => {
             tracing::debug!(alias = %alias, "reopening the software tier this alias lives in");
             return Ok(Box::new(SoftwareSecureBlobStorage::new(
@@ -1010,7 +1090,6 @@ pub fn create_platform_storage(
         },
         ExistingTier::PlatformSecureElement | ExistingTier::None => {},
     }
-    let existing = existing_tier(&alias, &storage_dir);
     #[cfg(feature = "tpm-plugin")]
     let skip_plugin = existing == ExistingTier::PlatformSecureElement;
 
@@ -1341,7 +1420,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         software_home(dir.path(), "a");
         let before = names(dir.path());
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::Software);
+        assert_eq!(
+            tier_in_use("a", dir.path()).unwrap(),
+            ExistingTier::Software
+        );
         let storage = create_platform_storage("a", dir.path()).unwrap();
         assert_eq!(storage.load("ed25519.seed").unwrap(), vec![7u8; 32]);
         assert_eq!(
@@ -1365,11 +1447,17 @@ mod tests {
             .unwrap();
         }
         std::fs::write(dir.path().join("a.tpmplugin_seal"), b"sealed-master").unwrap();
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::PluginTpm);
+        assert_eq!(
+            tier_in_use("a", dir.path()).unwrap(),
+            ExistingTier::PluginTpm
+        );
 
         let storage = create_platform_storage("a", dir.path()).unwrap();
         assert_eq!(storage.load("ed25519.seed").unwrap(), vec![7u8; 32]);
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::Software);
+        assert_eq!(
+            tier_in_use("a", dir.path()).unwrap(),
+            ExistingTier::Software
+        );
         assert!(names(dir.path())
             .iter()
             .all(|n| !n.ends_with(SUPERSEDED_SUFFIX)));
@@ -1395,18 +1483,151 @@ mod tests {
     #[test]
     fn existing_tier_reads_the_artifacts() {
         let dir = TempDir::new().unwrap();
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::None);
+        assert_eq!(tier_in_use("a", dir.path()).unwrap(), ExistingTier::None);
         std::fs::write(dir.path().join("a.x.enc"), b"").unwrap();
         assert_eq!(
-            existing_tier("a", dir.path()),
+            tier_in_use("a", dir.path()).unwrap(),
             ExistingTier::PlatformSecureElement
         );
         std::fs::write(dir.path().join("a.master.key"), b"").unwrap();
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::Software);
+        assert_eq!(
+            tier_in_use("a", dir.path()).unwrap(),
+            ExistingTier::Software
+        );
         std::fs::write(dir.path().join("a.x.tpmp_blob"), b"").unwrap();
-        assert_eq!(existing_tier("a", dir.path()), ExistingTier::PluginTpm);
+        assert_eq!(
+            tier_in_use("a", dir.path()).unwrap(),
+            ExistingTier::PluginTpm
+        );
         // Another alias's files never count.
-        assert_eq!(existing_tier("b", dir.path()), ExistingTier::None);
+        assert_eq!(tier_in_use("b", dir.path()).unwrap(), ExistingTier::None);
+    }
+
+    /// An alias that begins with another's name keeps its files to itself, and
+    /// so does the other.
+    #[test]
+    fn an_alias_that_begins_another_is_told_from_it() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path();
+        let tier = |alias| tier_in_use(alias, p).unwrap();
+        // A whole home of `a.b`, and nothing of `a`.
+        software_home(p, "a.b");
+        assert_eq!(tier("a"), ExistingTier::None);
+        assert_eq!(tier("a.b"), ExistingTier::Software);
+        let mint = HigherTierMint::witness("ciris-tpm-plugin", true).unwrap();
+        assert!(archive_superseded_legacy_keys("a", p, &mint).is_empty());
+
+        // `a`'s blobs, one of them named as the other alias ends.
+        for blob in ["a.ed25519.seed.blob", "a.b.blob", "a.blob.blob"] {
+            std::fs::write(p.join(blob), b"x").unwrap();
+        }
+        assert_eq!(tier("a"), ExistingTier::PlatformSecureElement);
+        let mut own = alias_files("a", p).unwrap();
+        own.sort();
+        assert_eq!(own, ["a.b.blob", "a.blob.blob", "a.ed25519.seed.blob"]);
+        assert!(!alias_files("a.b", p).unwrap().contains(&"a.b.blob".into()));
+
+        // Also once the other's files are archived.
+        assert_eq!(archive_superseded_legacy_keys("a.b", p, &mint).len(), 2);
+        assert_eq!(alias_files("a", p).unwrap().len(), 3);
+        assert_eq!(restore_stranded_software_key("a", p), Vec::<PathBuf>::new());
+        assert_eq!(restore_stranded_software_key("a.b", p).len(), 2);
+        let storage = create_platform_storage("a.b", p).unwrap();
+        assert_eq!(storage.load("ed25519.seed").unwrap(), vec![7u8; 32]);
+    }
+
+    /// A directory that cannot be listed is not a new home: nothing is made in
+    /// it, and the keys are there again once it can be read.
+    #[cfg(unix)]
+    #[test]
+    fn a_home_that_cannot_be_listed_is_not_taken_for_a_new_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        software_home(dir.path(), "a");
+        let before = names(dir.path());
+        let set = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode).unwrap();
+        };
+        set(0o300);
+        if std::fs::read_dir(dir.path()).is_ok() {
+            set(0o700);
+            return; // this user may read anything
+        }
+        let tier = tier_in_use("a", dir.path());
+        let opened = create_platform_storage("a", dir.path()).map(|_| ());
+        let minted = crate::SealedEd25519Signer::open_or_create("a", dir.path(), None).map(|_| ());
+        set(0o700);
+        for refused in [tier.map(|_| ()), opened, minted] {
+            assert!(
+                matches!(&refused, Err(KeyringError::StorageFailed { reason })
+                    if reason.contains("cannot list")),
+                "{refused:?}"
+            );
+        }
+        let after: Vec<_> = names(dir.path())
+            .into_iter()
+            .filter(|name| !name.ends_with(durable::MINT_SUFFIX))
+            .collect();
+        assert_eq!(after, before);
+        let storage = create_platform_storage("a", dir.path()).unwrap();
+        assert_eq!(storage.load("ed25519.seed").unwrap(), vec![7u8; 32]);
+
+        // A directory that is not there yet is a new home.
+        let absent = dir.path().join("not/yet");
+        assert_eq!(tier_in_use("a", &absent).unwrap(), ExistingTier::None);
+    }
+
+    /// A secret that is made once is written durably, and still written where
+    /// the storage has no durable store.
+    #[test]
+    fn a_lasting_store_falls_back_to_a_plain_one() {
+        use std::sync::Mutex;
+        struct Recording {
+            durable: bool,
+            calls: Mutex<Vec<&'static str>>,
+        }
+        impl SecureBlobStorage for Recording {
+            fn store(&self, _: &str, _: &[u8]) -> Result<(), KeyringError> {
+                self.calls.lock().unwrap().push("store");
+                Ok(())
+            }
+            fn store_durable(&self, _: &str, _: &[u8]) -> Result<(), KeyringError> {
+                self.calls.lock().unwrap().push("durable");
+                if self.durable {
+                    return Ok(());
+                }
+                Err(KeyringError::StorageFailed {
+                    reason: "the flush was refused".into(),
+                })
+            }
+            fn load(&self, id: &str) -> Result<Vec<u8>, KeyringError> {
+                Err(KeyringError::KeyNotFound { alias: id.into() })
+            }
+            fn exists(&self, _: &str) -> bool {
+                false
+            }
+            fn delete(&self, _: &str) -> Result<(), KeyringError> {
+                Ok(())
+            }
+            fn list_keys(&self) -> Result<Vec<String>, KeyringError> {
+                Ok(Vec::new())
+            }
+            fn is_hardware_backed(&self) -> bool {
+                false
+            }
+            fn diagnostics(&self) -> String {
+                String::new()
+            }
+        }
+        for (durable, expected) in [(true, vec!["durable"]), (false, vec!["durable", "store"])] {
+            let storage = Recording {
+                durable,
+                calls: Mutex::default(),
+            };
+            store_lasting(&storage, "seed", b"v").unwrap();
+            assert_eq!(*storage.calls.lock().unwrap(), expected);
+        }
     }
 
     #[test]
@@ -1422,7 +1643,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         std::fs::write(dir.path().join("a.blob_ecies_wrapper_id"), b"x").unwrap();
         std::fs::write(dir.path().join("a.ed25519_wrapper_id"), b"x").unwrap();
-        assert_eq!(existing_tier("a", dir.path()), None);
+        assert_eq!(tier_in_use("a", dir.path()).unwrap(), None);
     }
 
     #[test]

@@ -109,9 +109,7 @@ impl TpmKeyHome {
         // This opening unseals the master from its file, so what is sealed
         // under it opens at the next start too.
         let store = self.store()?;
-        store
-            .store_durable(SEED_BLOB, &seed[..])
-            .or_else(|_| store.store(SEED_BLOB, &seed[..]))?;
+        crate::storage::store_lasting(&store, SEED_BLOB, &seed[..])?;
         if self.unseal()?[..] != seed[..] {
             return Err(KeyringError::HardwareError {
                 reason: "the sealed key reads back as another key".into(),
