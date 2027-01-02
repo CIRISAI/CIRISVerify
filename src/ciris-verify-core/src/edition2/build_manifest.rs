@@ -76,13 +76,8 @@
 //!
 //! - **ELF** (Linux, Android): `st_value − p_vaddr`, the symbol's virtual
 //!   address less the virtual address of the executable (`PF_X`) `PT_LOAD`
-//!   segment that contains `.text`. The Linux runtime resolves that base as
-//!   `dlpi_addr + p_vaddr` of the object holding verify's code. The Android
-//!   runtime today resolves `exec mapping start + (text_section_offset −
-//!   maps_file_offset)`, which is `load bias + .text vaddr`: the same base
-//!   only when `.text` begins its segment (the layout lld emits). Without
-//!   `text_section_offset` the Android runtime has to resolve the segment
-//!   base as Linux does; that change goes with `verify_functions`, not here.
+//!   segment that contains `.text`. The runtime resolves that base as
+//!   `dlpi_addr + p_vaddr` of the executable segment that holds verify's code.
 //! - **Mach-O** (macOS, iOS): `n_value − vmaddr` of the `__TEXT` segment. The
 //!   runtime base is the image's Mach-O header (`dladdr`'s `dli_fbase`), which
 //!   is where `__TEXT` (file offset 0) is mapped. For a fat file the tool

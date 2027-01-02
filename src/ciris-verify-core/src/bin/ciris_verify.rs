@@ -34,6 +34,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[command(version = VERSION)]
 #[command(about = "Hardware-rooted license verification for CIRIS agents")]
 #[command(long_about = None)]
+#[command(
+    after_help = "Exit codes of the check commands (attest, self-check, sources, \
+function-check, agent-files, audit-trail): 0 passed, 1 failed, 2 the check could not be made."
+)]
 struct Cli {
     /// Enable verbose output
     #[arg(short, long)]
@@ -413,7 +417,49 @@ RESEARCH CONTEXT
     );
 }
 
-async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
+/// What a check command found, as its exit code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    /// The check was made and passed: 0.
+    Passed,
+    /// The check was made and failed: 1.
+    Failed,
+    /// The check could not be made: 2.
+    NotMade,
+}
+
+impl Outcome {
+    fn of(passed: bool) -> Self {
+        if passed {
+            Self::Passed
+        } else {
+            Self::Failed
+        }
+    }
+
+    fn code(self) -> i32 {
+        match self {
+            Self::Passed => 0,
+            Self::Failed => 1,
+            Self::NotMade => 2,
+        }
+    }
+}
+
+/// Say why a check could not be made.
+fn not_made(json: bool, why: &str) -> Outcome {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({ "status": "error", "message": why })
+        );
+    } else {
+        println!("\x1b[31m[ERROR]\x1b[0m {why}");
+    }
+    Outcome::NotMade
+}
+
+async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) -> Outcome {
     let hosts = if hosts.is_empty() {
         VerifyConfig::default().trust_root_endpoints()
     } else {
@@ -437,6 +483,7 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
 
     let validator = TrustRootValidator::new(hosts, Duration::from_secs(timeout_secs));
     let result = validator.validate_trust_root().await;
+    let outcome = Outcome::of(result.has_trust_root() && !result.is_security_alert());
 
     if json {
         let sources: Vec<_> = result
@@ -466,7 +513,7 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
             "{}",
             serde_json::to_string_pretty(&output).unwrap_or_default()
         );
-        return;
+        return outcome;
     }
 
     for s in &result.sources {
@@ -508,9 +555,10 @@ async fn run_source_check(hosts: Vec<String>, timeout_secs: u64, json: bool) {
         println!("  Fork: {fingerprint}");
     }
     println!("Status: {:?}", result.status);
+    outcome
 }
 
-async fn run_self_check(registry_url: &str, project: &str, json: bool) {
+async fn run_self_check(registry_url: &str, project: &str, json: bool) -> Outcome {
     if !json {
         println!("\nIS THIS INSPECTION STATION CERTIFIED? (Level 1)");
         println!("================================================\n");
@@ -521,17 +569,7 @@ async fn run_self_check(registry_url: &str, project: &str, json: bool) {
     // Compute self hash
     let self_hash = match compute_self_hash() {
         Ok(hash) => hash,
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!(
-                    "\x1b[31m[ERROR]\x1b[0m Failed to compute binary hash: {}",
-                    e
-                );
-            }
-            return;
-        },
+        Err(e) => return not_made(json, &format!("Failed to compute binary hash: {e}")),
     };
 
     let target = current_target();
@@ -546,30 +584,12 @@ async fn run_self_check(registry_url: &str, project: &str, json: bool) {
     }
 
     // Try to fetch manifest from registry
-    println!("Fetching manifest from registry...");
+    if !json {
+        println!("Fetching manifest from registry...");
+    }
     let client = match RegistryClient::new(registry_url, Duration::from_secs(10)) {
         Ok(c) => c,
-        Err(e) => {
-            if json {
-                println!(
-                    r#"{{"status":"error","message":"Registry client error: {}"}}"#,
-                    e
-                );
-            } else {
-                println!("\x1b[31m[ERROR]\x1b[0m Registry client error: {}", e);
-                println!();
-                println!("IMPORTANT: Binary self-verification requires the registry to");
-                println!("implement: GET /v1/verify/binary-manifest/{{version}}");
-                println!();
-                println!("TRUST BOUNDARY NOTE:");
-                println!("  Self-verification protects against tampered binaries but NOT");
-                println!("  against a compromised registry. Initial provisioning via a");
-                println!("  trusted distribution channel (Google Play, Apple App Store,");
-                println!("  PyPI, package managers) is crucial for establishing the");
-                println!("  initial trust chain.");
-            }
-            return;
-        },
+        Err(e) => return not_made(json, &format!("Registry client error: {e}")),
     };
 
     match client.get_binary_manifest(project, VERSION).await {
@@ -605,37 +625,26 @@ async fn run_self_check(registry_url: &str, project: &str, json: bool) {
                     println!("WARNING: This binary may have been tampered with.");
                     println!("All inspection results from this station are SUSPECT.");
                 }
+                Outcome::of(matches)
             },
             None => {
-                if json {
-                    println!(
-                        r#"{{"status":"error","message":"No hash for target '{}' in manifest"}}"#,
-                        target
-                    );
-                } else {
-                    println!(
-                        "\x1b[33m[WARN]\x1b[0m No binary hash for target '{}' in manifest",
-                        target
-                    );
+                let outcome = not_made(
+                    json,
+                    &format!("No hash for target '{target}' in the manifest"),
+                );
+                if !json {
                     println!();
                     println!("Available targets in manifest:");
                     for t in manifest.binaries.keys() {
                         println!("  - {}", t);
                     }
                 }
+                outcome
             },
         },
         Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!(
-                    "\x1b[33m[WARN]\x1b[0m Could not fetch binary manifest: {}",
-                    e
-                );
-                println!();
-                println!("The registry may not have implemented the binary manifest route yet.");
-                println!("Route required: GET /v1/verify/binary-manifest/{}", VERSION);
+            let outcome = not_made(json, &format!("Could not fetch binary manifest: {e}"));
+            if !json {
                 println!();
                 println!("Your binary hash (for manual verification):");
                 println!("  {}", self_hash);
@@ -654,6 +663,7 @@ async fn run_self_check(registry_url: &str, project: &str, json: bool) {
                 println!("  - Python: PyPI (pip install ciris-verify)");
                 println!("  - Linux: Official package repositories");
             }
+            outcome
         },
     }
 }
@@ -722,7 +732,12 @@ fn show_system_info() {
     println!("  - FFI function integrity (runtime)");
 }
 
-async fn run_function_check(registry_url: &str, project: &str, show_details: bool, json: bool) {
+async fn run_function_check(
+    registry_url: &str,
+    project: &str,
+    show_details: bool,
+    json: bool,
+) -> Outcome {
     if !json {
         println!("\nFUNCTION INTEGRITY CHECK");
         println!("========================\n");
@@ -744,14 +759,7 @@ async fn run_function_check(registry_url: &str, project: &str, show_details: boo
     // Fetch function manifest
     let client = match RegistryClient::new(registry_url, Duration::from_secs(10)) {
         Ok(c) => c,
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!("\x1b[31m[ERROR]\x1b[0m Registry client error: {}", e);
-            }
-            return;
-        },
+        Err(e) => return not_made(json, &format!("Registry client error: {e}")),
     };
 
     match client.get_function_manifest(project, version, target).await {
@@ -777,7 +785,13 @@ async fn run_function_check(registry_url: &str, project: &str, show_details: boo
                 println!("  Version: {}", manifest.binary_version);
                 println!("  Target: {}", manifest.target);
                 println!("  Functions: {}", manifest.functions.len());
-                println!("  Binary Hash: {}...", &manifest.binary_hash[..20]);
+                println!(
+                    "  Binary Hash: {}...",
+                    manifest
+                        .binary_hash
+                        .get(..20)
+                        .unwrap_or(&manifest.binary_hash)
+                );
                 println!("  Generated: {}", manifest.generated_at);
                 println!();
                 println!("Signature:");
@@ -813,22 +827,18 @@ async fn run_function_check(registry_url: &str, project: &str, show_details: boo
                 println!("NOTE: Full runtime verification requires the FFI library context.");
                 println!("Use the Python SDK or FFI for actual integrity verification.");
             }
+            Outcome::Passed
         },
         Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!(
-                    "\x1b[33m[WARN]\x1b[0m Could not fetch function manifest: {}",
-                    e
-                );
-                println!();
+            let outcome = not_made(json, &format!("Could not fetch function manifest: {e}"));
+            if !json {
                 println!("The registry may not have a function manifest for this version/target.");
                 println!(
                     "Route required: GET /v1/verify/function-manifest/{}/{}",
                     version, target
                 );
             }
+            outcome
         },
     }
 }
@@ -841,7 +851,7 @@ async fn run_agent_files_check(
     spot_check: bool,
     sample_size: usize,
     json: bool,
-) {
+) -> Outcome {
     if !json {
         println!("\nFULL VEHICLE INSPECTION (Level 4)");
         println!("==================================\n");
@@ -851,18 +861,7 @@ async fn run_agent_files_check(
 
     let root_path = Path::new(agent_root);
     if !root_path.exists() {
-        if json {
-            println!(
-                r#"{{"status":"error","message":"Agent root not found: {}"}}"#,
-                agent_root
-            );
-        } else {
-            println!(
-                "\x1b[31m[ERROR]\x1b[0m Agent root not found: {}",
-                agent_root
-            );
-        }
-        return;
+        return not_made(json, &format!("Agent root not found: {agent_root}"));
     }
 
     if !json {
@@ -884,17 +883,17 @@ async fn run_agent_files_check(
     // Fetch file manifest from registry
     let client = match RegistryClient::new(registry_url, Duration::from_secs(30)) {
         Ok(c) => c,
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!("\x1b[31m[ERROR]\x1b[0m Registry client error: {}", e);
-            }
-            return;
-        },
+        Err(e) => return not_made(json, &format!("Registry client error: {e}")),
     };
 
     match client.get_build_by_version(project, version).await {
+        Ok(build) if !build.is_reference() => not_made(
+            json,
+            &format!(
+                "The registered build of {version} is {}: nothing to compare with",
+                build.status
+            ),
+        ),
         Ok(build) => {
             if !json {
                 println!("\x1b[32m[OK]\x1b[0m Build manifest fetched");
@@ -955,19 +954,9 @@ async fn run_agent_files_check(
                     println!("Failure reason: {}", result.failure_reason);
                 }
             }
+            Outcome::of(result.integrity_valid)
         },
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!(
-                    "\x1b[31m[ERROR]\x1b[0m Could not fetch build manifest: {}",
-                    e
-                );
-                println!();
-                println!("Route required: GET /v1/builds/{}", version);
-            }
-        },
+        Err(e) => not_made(json, &format!("Could not fetch build manifest: {e}")),
     }
 }
 
@@ -978,20 +967,12 @@ fn run_audit_trail_check(
     spot_check: bool,
     sample_size: usize,
     json: bool,
-) {
+) -> Outcome {
     if db_path.is_none() && jsonl_path.is_none() {
-        if json {
-            println!(
-                r#"{{"status":"error","message":"No audit source provided. Use --db-path or --jsonl-path"}}"#
-            );
-        } else {
-            println!("\x1b[31m[ERROR]\x1b[0m No audit source provided.");
-            println!();
-            println!("Usage:");
-            println!("  ciris-verify audit-trail --db-path /path/to/ciris_audit.db");
-            println!("  ciris-verify audit-trail --jsonl-path /path/to/audit_logs.jsonl");
-        }
-        return;
+        return not_made(
+            json,
+            "No audit source provided. Use --db-path or --jsonl-path",
+        );
     }
 
     if !json {
@@ -1007,14 +988,7 @@ fn run_audit_trail_check(
         }
         match read_audit_from_sqlite(db) {
             Ok(e) => e,
-            Err(e) => {
-                if json {
-                    println!(r#"{{"status":"error","message":"{}"}}"#, e);
-                } else {
-                    println!("\x1b[31m[ERROR]\x1b[0m {}", e);
-                }
-                return;
-            },
+            Err(e) => return not_made(json, &e.to_string()),
         }
     } else if let Some(jsonl) = jsonl_path {
         if !json {
@@ -1022,17 +996,10 @@ fn run_audit_trail_check(
         }
         match read_audit_from_jsonl(jsonl) {
             Ok(e) => e,
-            Err(e) => {
-                if json {
-                    println!(r#"{{"status":"error","message":"{}"}}"#, e);
-                } else {
-                    println!("\x1b[31m[ERROR]\x1b[0m {}", e);
-                }
-                return;
-            },
+            Err(e) => return not_made(json, &e.to_string()),
         }
     } else {
-        return;
+        return Outcome::NotMade;
     };
 
     if !json {
@@ -1131,6 +1098,7 @@ fn run_audit_trail_check(
             }
         }
     }
+    Outcome::of(result.valid)
 }
 
 /// Run a full unified attestation through `UnifiedAttestationEngine`.
@@ -1148,7 +1116,7 @@ async fn run_attest(
     project: &str,
     registry_url: &str,
     json: bool,
-) {
+) -> Outcome {
     if !json {
         println!("\nFULL ATTESTATION (Levels 1-5)");
         println!("=============================\n");
@@ -1174,14 +1142,7 @@ async fn run_attest(
 
     let engine = match UnifiedAttestationEngine::new(config) {
         Ok(e) => e,
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!("\x1b[31m[ERROR]\x1b[0m Failed to initialize engine: {}", e);
-            }
-            return;
-        },
+        Err(e) => return not_made(json, &format!("Failed to initialize engine: {e}")),
     };
 
     // Generate a 32-byte challenge nonce — required by FullAttestationRequest.
@@ -1239,14 +1200,9 @@ async fn run_attest(
                 println!();
                 println!("Diagnostics:\n{}", result.diagnostics);
             }
+            Outcome::of(result.valid)
         },
-        Err(e) => {
-            if json {
-                println!(r#"{{"status":"error","message":"{}"}}"#, e);
-            } else {
-                println!("\x1b[31m[ERROR]\x1b[0m Attestation failed: {}", e);
-            }
-        },
+        Err(e) => not_made(json, &format!("Attestation failed: {e}")),
     }
 }
 
@@ -2054,16 +2010,17 @@ async fn main() {
             .init();
     }
 
-    match cli.command {
+    let outcome = match cli.command {
         Some(Commands::Sources { hosts, timeout }) => {
             if !json_output {
                 print_banner();
             }
-            run_source_check(hosts, timeout, json_output).await;
+            run_source_check(hosts, timeout, json_output).await
         },
         Some(Commands::Info) => {
             print_banner();
             show_system_info();
+            Outcome::Passed
         },
         Some(Commands::Attest {
             version,
@@ -2083,11 +2040,13 @@ async fn main() {
                 &registry,
                 json_output,
             )
-            .await;
+            .await
         },
         Some(Commands::SelfCheck { registry, project }) => {
-            print_banner();
-            run_self_check(&registry, &project, json_output).await;
+            if !json_output {
+                print_banner();
+            }
+            run_self_check(&registry, &project, json_output).await
         },
         Some(Commands::FunctionCheck {
             registry,
@@ -2097,7 +2056,7 @@ async fn main() {
             if !json_output {
                 print_banner();
             }
-            run_function_check(&registry, &project, show_details, json_output).await;
+            run_function_check(&registry, &project, show_details, json_output).await
         },
         Some(Commands::AgentFiles {
             version,
@@ -2119,7 +2078,7 @@ async fn main() {
                 sample_size,
                 json_output,
             )
-            .await;
+            .await
         },
         Some(Commands::AuditTrail {
             db_path,
@@ -2138,7 +2097,7 @@ async fn main() {
                 spot_check,
                 sample_size,
                 json_output,
-            );
+            )
         },
         Some(Commands::ListManifests {
             version,
@@ -2149,27 +2108,49 @@ async fn main() {
                 print_banner();
             }
             run_list_manifests(&version, &registry, &project, json_output).await;
+            Outcome::Passed
         },
         Some(Commands::Token { action }) => {
             if !json_output {
                 print_banner();
             }
             run_token(action, json_output).await;
+            Outcome::Passed
         },
         Some(Commands::Fedcode { action }) => {
             run_fedcode(action, json_output);
+            Outcome::Passed
         },
         None => {
             // No command - show help
             print_banner();
             print_explanation();
+            Outcome::Passed
         },
+    };
+    if outcome != Outcome::Passed {
+        std::process::exit(outcome.code());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed check and one that could not be made are told apart, and
+    /// neither exits 0.
+    #[test]
+    fn a_check_command_exits_by_what_it_found() {
+        assert_eq!(Outcome::of(true).code(), 0);
+        assert_eq!(Outcome::of(false).code(), 1);
+        assert_eq!(not_made(true, "a \"quoted\" reason").code(), 2);
+        let here = |spot| run_audit_trail_check(None, Some("/no/such/file"), None, spot, 1, true);
+        assert_eq!(here(false), Outcome::NotMade);
+        assert_eq!(
+            run_audit_trail_check(None, None, None, false, 1, true),
+            Outcome::NotMade
+        );
+    }
 
     #[test]
     fn parse_hex_round_trips() {

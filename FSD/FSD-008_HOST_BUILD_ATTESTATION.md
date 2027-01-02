@@ -318,9 +318,10 @@ not needed on this path. What each half measures:
   page-aligned `__TEXT` region on Mach-O, compared with the blob's `binary_hash`.
 - **Functions.** Each entry of the blob's table, hashed as mapped at its base-relative offset (§6),
   read only inside the module's own mapped image (on ELF the executable segment holding verify's
-  code, on Windows the module's committed readable pages, on macOS the image). Every entry must
-  match; the opaque-failure rule of FSD-001 holds. This path does not call
-  `function_integrity::verify_functions` and reads no `text_section_offset`.
+  code, on Windows the module's committed readable pages, on macOS the image's `__TEXT`). Every
+  entry must match; the opaque-failure rule of FSD-001 holds. The bounds and the read are
+  `security::own_code`'s, which the registry path (`function_integrity::verify_functions`) reads
+  through as well; neither reads `text_section_offset`.
 - **iOS.** The code is `not_checked:code_moved_by_platform`, so `functions_valid` is false on the
   host-build path; nothing stands in for it there.
 
