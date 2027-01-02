@@ -205,7 +205,7 @@ one reading per check, and a `level` field computed from them:
 | Reading | The Check | Car Analogy | CLI Command |
 |---------|-----------|-------------|-------------|
 | `self_verification` | The running module's file and code in memory against its build manifest (Level 1) | Is this a real inspection station? | `self-check`, `function-check` |
-| `key_attestation`, `device_attestation` | Hardware-rooted key; Play Integrity / App Attest | Genuine VIN-locked tools | (in attest flow) |
+| `key_attestation`, `device_attestation` | Hardware-rooted key; App Attest, read by Verify and the registry host, or Play Integrity, the registry host's word (`checked_here` says which) | Genuine VIN-locked tools | (in attest flow) |
 | `sources` | A trust root was selected (the baked genesis reads Valid under the baked holder thumbprints, and no source showed a fork) | The DMV's charter is genuine | `sources` |
 | (licence) | A licensure row is honoured (not evaluated yet, so every deployment is community) | Current driver's licence on file | (in attest flow) |
 | `module_integrity` | Agent files against the registered manifest | Vehicle hasn't been modified since manufacture | `agent-files` |

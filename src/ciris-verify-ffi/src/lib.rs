@@ -4498,6 +4498,7 @@ unsafe fn verify_integrity_token_inner(
                 *cache = Some(ciris_verify_core::unified::DeviceAttestationCheckResult {
                     platform: "android".to_string(),
                     verified: false,
+                    checked_here: false,
                     summary: "Play Integrity verification failed".to_string(),
                     error: Some(error_msg),
                 });
@@ -4520,6 +4521,7 @@ unsafe fn verify_integrity_token_inner(
             let cache_entry = ciris_verify_core::unified::DeviceAttestationCheckResult {
                 platform: "android".to_string(),
                 verified: response.verified,
+                checked_here: false,
                 summary: response.summary(),
                 error: response.error.clone(),
             };
@@ -4693,7 +4695,11 @@ unsafe fn ciris_verify_get_app_attest_nonce_inner(
 /// Verify an App Attest attestation object from iOS.
 ///
 /// The attestation object is the CBOR data returned by DCAppAttestService.attestKey().
-/// This verifies the attestation against Apple's certificate chain.
+/// Verify checks it here against Apple's root, the nonce, the key and the CIRIS
+/// app, and then asks the registry host that gave the nonce. Both must pass.
+///
+/// An attestation that does not pass, and a registry that does not answer, are
+/// a successful call: 0, with `verified` false and the reason in `error`.
 ///
 /// # Arguments
 ///
@@ -4766,6 +4772,8 @@ unsafe fn ciris_verify_app_attest_inner(
     result_json: *mut *mut u8,
     result_len: *mut usize,
 ) -> i32 {
+    use ciris_verify_core::app_attest;
+
     tracing::debug!("ciris_verify_app_attest called");
 
     if handle.is_null() || request_json.is_null() || result_json.is_null() || result_len.is_null() {
@@ -4823,41 +4831,23 @@ unsafe fn ciris_verify_app_attest_inner(
         request.key_id.chars().take(16).collect::<String>()
     );
 
-    // Call registry to verify attestation
-    let result = handle.runtime.block_on(async {
-        let client = ciris_verify_core::RegistryClient::new(
-            DEFAULT_REGISTRY_URL,
-            std::time::Duration::from_secs(30),
-        )?;
-        client
-            .verify_app_attest(&request.attestation, &request.key_id, &request.nonce)
-            .await
-    });
-
-    let response = match result {
-        Ok(r) => r,
-        Err(e) => {
-            let err_msg = format!("{}", e);
-            tracing::error!("App Attest verification failed: {}", err_msg);
-            // Return error response rather than error code
-            ciris_verify_core::app_attest::AppAttestVerifyResponse {
-                verified: false,
-                device_environment: None,
-                app_identity: None,
-                receipt: None,
-                error: Some(
-                    if err_msg.contains("409")
-                        || err_msg.contains("consumed")
-                        || err_msg.contains("expired")
-                    {
-                        "nonce_expired: Nonce already consumed or expired. Get a fresh nonce and re-attest.".to_string()
-                    } else {
-                        format!("Verification failed: {}", err_msg)
-                    },
-                ),
-            }
+    let response = app_attest::judge(
+        app_attest::check_here(
+            &request,
+            ciris_verify_core::trust_root::custody_roots(),
+            app_attest::CIRIS_APP_IDS,
+        ),
+        || {
+            handle.runtime.block_on(async {
+                ciris_verify_core::RegistryClient::new(
+                    DEFAULT_REGISTRY_URL,
+                    std::time::Duration::from_secs(30),
+                )?
+                .verify_app_attest(&request.attestation, &request.key_id, &request.nonce)
+                .await
+            })
         },
-    };
+    );
 
     tracing::info!("App Attest verification result: {}", response.summary());
 
@@ -4866,6 +4856,7 @@ unsafe fn ciris_verify_app_attest_inner(
         *cache = Some(ciris_verify_core::unified::DeviceAttestationCheckResult {
             platform: "ios".to_string(),
             verified: response.verified,
+            checked_here: true,
             summary: response.summary(),
             error: response.error.clone(),
         });
@@ -4975,6 +4966,7 @@ unsafe fn ciris_verify_device_attestation_failed_inner(
             *cache = Some(ciris_verify_core::unified::DeviceAttestationCheckResult {
                 platform: platform_str.to_string(),
                 verified: false,
+                checked_here: false,
                 summary: format!("Token acquisition failed (error {})", error_code),
                 error: Some(error_msg),
             });

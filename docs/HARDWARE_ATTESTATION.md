@@ -297,10 +297,15 @@ Each validator checks that every certificate above the leaf may issue
 on every issuer for Android, App Attest and TPM EK, and on each issuer
 that states its constraints for the YubiKey chain; a `pathLenConstraint`
 is enforced, and a `keyUsage`, where present, must have `keyCertSign`.
-No validator checks revocation. The `play_integrity` /
-`app_attest` modules are request/response types for the registry's
-attestation endpoints; their verdicts are an online third party's and are
-advisory, not an admission gate.
+No validator checks revocation.
+
+The phone's device check uses two of the vendors' services. An App Attest
+object is read by Verify itself (`app_attest::check_here`: Apple's root, the
+nonce, the key, the CIRIS app) and only then put to the registry host, which
+knows whether the nonce was its own and unused; both must pass. A Play
+Integrity token can be read only by Google's service, so `play_integrity`
+carries the registry host's unsigned word. `device_attestation.checked_here`
+in the attestation answer says which of the two it was.
 
 ## Refs
 
