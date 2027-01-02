@@ -147,3 +147,52 @@ strip = true
 # tight-feedback-loop case faster than `cargo build` ever did.
 [profile.dev]
 incremental = false
+
+# The signature, hash and cipher code is compiled with optimisation in dev and
+# test builds: our suites spend nearly all their time in it, and a slow CI
+# runner was cut off at the job's limit. `ciris-crypto` is in the list because
+# the generic ML-DSA and X-Wing code is compiled where it is used. Debug
+# assertions and overflow checks stay on (they follow the profile, not the
+# level), and every test runs as before.
+[profile.dev.package.ciris-crypto]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.aes-gcm]
+opt-level = 3
+[profile.dev.package.ghash]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.p256]
+opt-level = 3
+[profile.dev.package.k256]
+opt-level = 3
+[profile.dev.package.primeorder]
+opt-level = 3
+[profile.dev.package.elliptic-curve]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
