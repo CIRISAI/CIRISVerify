@@ -26,34 +26,17 @@ jobs:
     # Benches are long; don't let a hung run burn the hour budget.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block for the full rationale.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # v2.1.4+ active heal — see ci.yml for the full story. macOS
-        # runners cache a poisoned `cargo` shim; this job is Linux-only
-        # so it's belt-and-suspenders, kept for consistency.
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       # Default-feature benches: build_manifest, transparency_merkle,
       # key_derivation (ciris-verify-core); storage_descriptor (ciris-keyring).
@@ -69,14 +52,14 @@ jobs:
             --features aes-gcm,kdf,hmac,pqc-ml-dsa,ml-kem,x25519,hybrid-kex,key-grant 2>&1 | tee -a bench-results.txt
 
       - name: Upload criterion report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: criterion-report
           path: target/criterion/
           if-no-files-found: warn
 
       - name: Upload results summary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bench-results-txt
           path: bench-results.txt
