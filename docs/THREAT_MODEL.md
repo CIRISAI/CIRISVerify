@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-9 says how a release's files are checked before a build is registered: each must carry the signature of the release workflow at the version's tag and commit. AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out. AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-9 says how a release's files are checked before a build is registered: each must carry the signature of the release workflow at the version's tag and commit. AV-2 and AV-5 say what the local comparisons read: this module's code and file are found once for both Level 1 paths, and the agent-file comparison looks on disk for what the manifest leaves out. AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from. AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from. On Android a failed Keystore call leaves no Java exception behind that could end the app, and the agent key's bytes are overwritten in Java's memory after use.
 
 **Before that:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -567,7 +567,7 @@ The directory keeps only the signed part of a statement. The unprotected header 
 
 **Residual**:
 
-- **The key is in memory while the process runs.** Sealing protects the key at rest. Whoever reads the process's memory has it, and whoever may use the TPM as this user can have it unseal the key: the seal carries no password and no boot-state policy.
+- **The key is in memory while the process runs.** Sealing protects the key at rest. On Android the Java array a key passes through on its way into or out of the Keystore's cipher is overwritten after use; the cipher's own buffers are not reached. Whoever reads the process's memory has it, and whoever may use the TPM as this user can have it unseal the key: the seal carries no password and no boot-state policy.
 - **A sealed key is bound to its machine.** It is lost when the TPM is cleared, the machine dies or the home moves, unless a recovery copy exists. A key made on a machine with a TPM never was in a file, and Verify offers no export of it.
 - **The plain file stays until it is removed on request**, and removing it does not overwrite its bytes on the medium.
 - **The two files can hold different keys**: after an import, or where an earlier release imported or deleted a key in the plain file alone. The sealed one counts, the log says so, and `plain_key_file_matches` is false.
