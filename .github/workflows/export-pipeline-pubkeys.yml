@@ -26,13 +26,15 @@ jobs:
       CIRIS_BUILD_ED25519_SECRET: ${{ secrets.CIRIS_BUILD_ED25519_SECRET }}
       CIRIS_BUILD_MLDSA_SECRET: ${{ secrets.CIRIS_BUILD_MLDSA_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
       - name: Build ciris-build-sign
         run: cargo build --release -p ciris-build-tool --bin ciris-build-sign
 
       - name: Derive + surface the pipeline pubkeys (no secret ever printed)
+        env:
+          KEY_ID: ${{ inputs.key_id }}
         run: |
           set -euo pipefail
           if [ -z "${CIRIS_BUILD_ED25519_SECRET:-}" ] || [ -z "${CIRIS_BUILD_MLDSA_SECRET:-}" ]; then
@@ -58,7 +60,7 @@ jobs:
           ./target/release/ciris-build-sign pubkey \
             --ed25519-seed /tmp/pk/ed25519.seed \
             --mldsa-secret /tmp/pk/mldsa65.secret \
-            --key-id "${{ inputs.key_id }}" \
+            --key-id "$KEY_ID" \
             > pipeline-pubkeys.json
 
           # Immediately destroy the seed material.
@@ -72,7 +74,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload pipeline-pubkeys.json (public material only)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pipeline-pubkeys
           path: pipeline-pubkeys.json

@@ -13,10 +13,11 @@
 # across the centipede. **All four repos must carry the same exact channel; bump
 # in lockstep.** dtolnay/rust-toolchain does NOT read this file — it installs the
 # ref'd toolchain and adds cross-targets to IT — so the CI workflow steps pin the
-# SAME exact version (`dtolnay/rust-toolchain@1.97.0` in ci.yml/release.yml). If the
+# SAME exact version: the commit of that action's `1.97.0` branch, with `# 1.97.0`
+# beside it. If the
 # action ref and this channel diverge, cargo runs this channel while the target was
 # added to the action's → `E0463: can't find crate for core` on cross builds. Bump
-# BOTH (this file + every `@1.97.0` workflow ref) together.
+# BOTH (this file + every workflow ref marked `# 1.97.0`) together.
 # Every lane builds on this stable channel (no nightly, no build-std);
 # MSRV (1.89) is enforced separately in CI.
 [toolchain]

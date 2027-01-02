@@ -121,36 +121,10 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           # Include git tag in cache key to bust cache on version bumps
           key: release-${{ matrix.target }}-${{ github.ref_name }}
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       # Install TPM development libraries (Linux native only, not cross-compile)
       # Retried: apt mirrors flake (archive.ubuntu.com resets/503s) and a
@@ -270,35 +244,9 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: release-musl-aarch64
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Install zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
@@ -372,35 +320,9 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: release-android-${{ matrix.abi }}
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
@@ -467,35 +389,9 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: release-ios-${{ matrix.target }}
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build for iOS
         run: |
@@ -626,33 +522,8 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Install cbindgen (retried)
         uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
@@ -691,36 +562,11 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           # IMPORTANT: Include tag to bust cache on version bumps
           # Without this, stale manifest-tool binary may be used (missing metadata field)
           key: manifest-tool-${{ github.ref_name }}
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build manifest tool
         run: cargo build --release -p ciris-manifest-tool
@@ -760,35 +606,9 @@ jobs:
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: build-tool-${{ matrix.target }}-${{ github.ref_name }}
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Install cross (retried)
         if: matrix.cross
