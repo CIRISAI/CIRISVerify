@@ -58,9 +58,7 @@ use crate::rng_health;
 ///
 /// - `CryptoError::RngHealthCheckFailed` if the startup health-check
 ///   failed (fail-secure; no bytes drawn).
-/// - `CryptoError::SerializationError` (re-purposed for "couldn't fill
-///   from OS entropy source") on the rare platforms where `OsRng` can
-///   fail. On Linux/macOS/Windows this is effectively infallible.
+/// - `CryptoError::RandomnessUnavailable` if the operating system gives none.
 pub fn fill(buf: &mut [u8]) -> Result<(), CryptoError> {
     if rng_health::is_rng_failed() {
         return Err(CryptoError::RngHealthCheckFailed(
@@ -69,7 +67,7 @@ pub fn fill(buf: &mut [u8]) -> Result<(), CryptoError> {
     }
     let mut rng = OsRng;
     rng.try_fill_bytes(buf)
-        .map_err(|e| CryptoError::SerializationError(format!("OsRng fill: {e}")))
+        .map_err(|e| CryptoError::RandomnessUnavailable(e.to_string()))
 }
 
 /// Allocate and fill `n` bytes from the OS entropy source.

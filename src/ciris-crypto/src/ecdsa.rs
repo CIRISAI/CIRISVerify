@@ -71,11 +71,9 @@ impl P256Signer {
         // gates the bytes themselves, not just a probe before an unchecked
         // draw) and reject the ~2^-128 chance of an out-of-range scalar.
         loop {
-            let mut bytes = [0u8; 32];
-            fill_key_bytes(&mut bytes)?;
-            let key = SigningKey::from_slice(&bytes);
-            bytes.fill(0);
-            if let Ok(signing_key) = key {
+            let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+            fill_key_bytes(bytes.as_mut())?;
+            if let Ok(signing_key) = SigningKey::from_slice(bytes.as_ref()) {
                 return Ok(Self { signing_key });
             }
         }

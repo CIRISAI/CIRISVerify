@@ -9,7 +9,9 @@
 //! nextest` already isolates each test; this makes `cargo test` safe too.
 #![cfg(feature = "software")]
 
-use ciris_crypto::rng_health::{__force_health_for_test, RngHealth, TEST_REPETITION_COUNT};
+use ciris_crypto::rng_health::{
+    __force_health_for_test, run_startup_health_check, RngHealth, TEST_REPETITION_COUNT,
+};
 
 #[test]
 fn minting_refuses_on_a_tripped_rng_latch() {
@@ -33,6 +35,9 @@ fn minting_refuses_on_a_tripped_rng_latch() {
         "a keyring mint MUST refuse when the RNG health latch has tripped"
     );
 
+    // Outside the crypto crate's own tests the switch can only trip the latch:
+    // `Healthy` puts back what the startup check found, here a working source.
     __force_health_for_test(RngHealth::Healthy);
+    assert_eq!(run_startup_health_check(), RngHealth::Healthy);
     assert!(ciris_keyring::mint_p256_signing_key().is_ok());
 }

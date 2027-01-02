@@ -21,6 +21,7 @@ use ml_kem::{
 };
 
 use crate::error::CryptoError;
+use zeroize::Zeroizing;
 
 /// ML-KEM-768 encapsulation-key (public-key) length in bytes.
 pub const ML_KEM_768_PUBKEY_LEN: usize = 1184;
@@ -44,20 +45,15 @@ pub const ML_KEM_768_SHARED_SECRET_LEN: usize = 32;
 /// The `ml-kem` backend draws from the OS CSPRNG internally (its
 /// `getrandom` feature), so we cannot route the draw through
 /// `random::fill`; instead we consult the latch BEFORE the backend
-/// draws. When the `random` feature is not compiled (ML-KEM can be
-/// enabled standalone) there is no latch and the gate is a no-op. The
-/// deterministic KAT paths (`*_deterministic`) draw nothing and are
+/// draws. The deterministic KAT paths (`*_deterministic`) draw nothing and are
 /// intentionally NOT gated.
 #[inline]
 fn rng_health_gate() -> Result<(), CryptoError> {
-    #[cfg(feature = "random")]
-    {
-        if crate::rng_health::is_rng_failed() {
-            return Err(CryptoError::RngHealthCheckFailed(
-                "OS RNG failed the SP 800-90B startup health-check; refusing ML-KEM keygen/encaps"
-                    .to_string(),
-            ));
-        }
+    if crate::rng_health::is_rng_failed() {
+        return Err(CryptoError::RngHealthCheckFailed(
+            "OS RNG failed the SP 800-90B startup health-check; refusing ML-KEM keygen/encaps"
+                .to_string(),
+        ));
     }
     Ok(())
 }
@@ -71,7 +67,8 @@ fn rng_health_gate() -> Result<(), CryptoError> {
 pub fn generate_keypair() -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
     rng_health_gate()?;
     let (dk, ek) = MlKem768::generate_keypair();
-    Ok((dk.to_bytes().to_vec(), ek.to_bytes().to_vec()))
+    let seed = Zeroizing::new(dk.to_bytes());
+    Ok((seed.to_vec(), ek.to_bytes().to_vec()))
 }
 
 /// Encapsulate a fresh shared secret under `recipient_public_key`.
@@ -104,6 +101,7 @@ pub fn encapsulate(recipient_public_key: &[u8]) -> Result<(Vec<u8>, [u8; 32]), C
         }
     })?;
     let (ct, ss) = ek.encapsulate();
+    let ss = Zeroizing::new(ss);
     let mut ss_out = [0u8; 32];
     ss_out.copy_from_slice(&ss);
     Ok((ct.to_vec(), ss_out))
@@ -132,9 +130,9 @@ pub fn generate_keypair_deterministic(seed: &[u8]) -> Result<(Vec<u8>, Vec<u8>),
             reason: "ML-KEM-768 keygen seed array conversion failed".into(),
         })?;
     let dk = ml_kem::ml_kem_768::DecapsulationKey::from_seed(*seed_arr);
-    let dk_seed = dk.to_seed().ok_or_else(|| CryptoError::InvalidPrivateKey {
+    let dk_seed = Zeroizing::new(dk.to_seed().ok_or_else(|| CryptoError::InvalidPrivateKey {
         reason: "ML-KEM-768 dk not seed-backed".into(),
-    })?;
+    })?);
     let ek = dk.encapsulation_key();
     Ok((dk_seed.to_vec(), ek.to_bytes().to_vec()))
 }
@@ -179,6 +177,7 @@ pub fn encapsulate_deterministic(
         CryptoError::SerializationError("ML-KEM-768 m array conversion failed".into())
     })?;
     let (ct, ss) = ek.encapsulate_deterministic(m_arr);
+    let ss = Zeroizing::new(ss);
     let mut ss_out = [0u8; 32];
     ss_out.copy_from_slice(&ss);
     Ok((ct.to_vec(), ss_out))
@@ -214,7 +213,7 @@ pub fn decapsulate(
     let ct_array: &ml_kem::kem::Ciphertext<MlKem768> = ciphertext.try_into().map_err(|_| {
         CryptoError::SerializationError("ML-KEM-768 ciphertext array conversion failed".into())
     })?;
-    let ss = dk.decapsulate(ct_array);
+    let ss = Zeroizing::new(dk.decapsulate(ct_array));
     let mut ss_out = [0u8; 32];
     ss_out.copy_from_slice(&ss);
     Ok(ss_out)

@@ -85,6 +85,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::error::CryptoError;
 use crate::{aes_gcm, kdf, random, x25519};
@@ -243,14 +244,11 @@ fn derive_wrap_key(
     shared_secret: &[u8; 32],
     ephemeral_pub: &[u8; 32],
     recipient_pub: &[u8; 32],
-) -> Result<[u8; 32], CryptoError> {
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
     let mut salt = [0u8; 64];
     salt[..32].copy_from_slice(ephemeral_pub);
     salt[32..].copy_from_slice(recipient_pub);
-    let derived = kdf::hkdf_sha256(shared_secret, &salt, KEY_GRANT_V1_INFO, 32)?;
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&derived);
-    Ok(out)
+    kdf::hkdf_sha256_key(shared_secret, &salt, KEY_GRANT_V1_INFO)
 }
 
 /// Wrap a 32-byte DEK for a recipient identified by their X25519
@@ -271,6 +269,7 @@ pub fn wrap_dek_for_recipient(
 ) -> Result<KeyGrantWrap, KeyGrantError> {
     // Ephemeral DH: returns (ephemeral_pub, shared_secret).
     let (ephemeral_public_key, shared_secret) = x25519::ephemeral_dh(recipient_x25519_pubkey)?;
+    let shared_secret = Zeroizing::new(shared_secret);
 
     // HKDF-derive the wrap key, salt-bound to both ephemeral_pub
     // and recipient_pub (closes UKS).
@@ -291,6 +290,23 @@ pub fn wrap_dek_for_recipient(
         ephemeral_public_key,
         nonce,
         ciphertext,
+    })
+}
+
+/// Open the wrapped DEK. A tag that does not match is the opaque
+/// [`KeyGrantError::WrapUnverified`].
+fn open_dek(
+    wrap_key: &[u8; 32],
+    nonce: &[u8; KEY_GRANT_NONCE_LEN],
+    ciphertext: &[u8],
+) -> Result<[u8; 32], KeyGrantError> {
+    let plaintext = Zeroizing::new(
+        aes_gcm::decrypt(wrap_key, nonce, ciphertext).map_err(|_| KeyGrantError::WrapUnverified)?,
+    );
+    <[u8; 32]>::try_from(plaintext.as_slice()).map_err(|_| {
+        KeyGrantError::UnexpectedPlaintextLength {
+            actual: plaintext.len(),
+        }
     })
 }
 
@@ -322,23 +338,15 @@ pub fn unwrap_dek(
 
     // ECDH: recipient_sk × ephemeral_pk = same shared_secret the
     // sender computed via ephemeral_sk × recipient_pk.
-    let shared_secret = x25519::dh(recipient_x25519_privkey, &wrap.ephemeral_public_key)?;
+    let shared_secret = Zeroizing::new(x25519::dh(
+        recipient_x25519_privkey,
+        &wrap.ephemeral_public_key,
+    )?);
 
     // Re-derive the wrap key identically to the sender.
     let wrap_key = derive_wrap_key(&shared_secret, &wrap.ephemeral_public_key, &recipient_pub)?;
 
-    // AES-256-GCM open. Tag-mismatch → opaque WrapUnverified.
-    let plaintext = aes_gcm::decrypt(&wrap_key, &wrap.nonce, &wrap.ciphertext)
-        .map_err(|_| KeyGrantError::WrapUnverified)?;
-
-    if plaintext.len() != 32 {
-        return Err(KeyGrantError::UnexpectedPlaintextLength {
-            actual: plaintext.len(),
-        });
-    }
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&plaintext);
-    Ok(out)
+    open_dek(&wrap_key, &wrap.nonce, &wrap.ciphertext)
 }
 
 // =============================================================================
@@ -361,8 +369,8 @@ fn derive_wrap_key_v2(
     recipient_x_pub: &[u8; 32],
     mlkem_ciphertext: &[u8],
     recipient_mlkem_pub: &[u8],
-) -> Result<[u8; 32], CryptoError> {
-    let mut ikm = [0u8; 64];
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let mut ikm = Zeroizing::new([0u8; 64]);
     ikm[..32].copy_from_slice(shared_x);
     ikm[32..].copy_from_slice(shared_mlkem);
 
@@ -372,10 +380,7 @@ fn derive_wrap_key_v2(
     salt.extend_from_slice(mlkem_ciphertext);
     salt.extend_from_slice(recipient_mlkem_pub);
 
-    let derived = kdf::hkdf_sha256(&ikm, &salt, KEY_GRANT_V2_INFO, 32)?;
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&derived);
-    Ok(out)
+    kdf::hkdf_sha256_key(ikm.as_ref(), &salt, KEY_GRANT_V2_INFO)
 }
 
 /// Wrap a 32-byte DEK for a recipient under `wrap_algorithm: v2`
@@ -403,10 +408,12 @@ pub fn wrap_dek_for_recipient_v2(
     // Classical half: ephemeral X25519 DH.
     let (ephemeral_x25519_public_key, shared_x) =
         crate::x25519::ephemeral_dh(recipient_x25519_pubkey)?;
+    let shared_x = Zeroizing::new(shared_x);
 
     // PQC half: ML-KEM-768 encapsulate against the recipient's ML-KEM
     // public key.
     let (ml_kem_ciphertext, shared_mlkem) = crate::ml_kem::encapsulate(recipient_ml_kem_pubkey)?;
+    let shared_mlkem = Zeroizing::new(shared_mlkem);
 
     // Bind both halves + all public material into the wrap key.
     let wrap_key = derive_wrap_key_v2(
@@ -460,11 +467,16 @@ pub fn unwrap_dek_v2(
 ) -> Result<[u8; 32], KeyGrantError> {
     // Classical half: recipient reconstructs the shared X secret.
     let recipient_x_pub = crate::x25519::public_from_secret(recipient_x25519_privkey);
-    let shared_x = crate::x25519::dh(recipient_x25519_privkey, &wrap.ephemeral_x25519_public_key)?;
+    let shared_x = Zeroizing::new(crate::x25519::dh(
+        recipient_x25519_privkey,
+        &wrap.ephemeral_x25519_public_key,
+    )?);
 
     // PQC half: decapsulate the ML-KEM ciphertext.
-    let shared_mlkem =
-        crate::ml_kem::decapsulate(recipient_ml_kem_privkey, &wrap.ml_kem_ciphertext)?;
+    let shared_mlkem = Zeroizing::new(crate::ml_kem::decapsulate(
+        recipient_ml_kem_privkey,
+        &wrap.ml_kem_ciphertext,
+    )?);
 
     // Re-derive the wrap key identically to the sender.
     let wrap_key = derive_wrap_key_v2(
@@ -476,18 +488,7 @@ pub fn unwrap_dek_v2(
         recipient_ml_kem_pubkey,
     )?;
 
-    // AES-256-GCM open. Tag-mismatch → opaque WrapUnverified.
-    let plaintext = aes_gcm::decrypt(&wrap_key, &wrap.nonce, &wrap.ciphertext)
-        .map_err(|_| KeyGrantError::WrapUnverified)?;
-
-    if plaintext.len() != 32 {
-        return Err(KeyGrantError::UnexpectedPlaintextLength {
-            actual: plaintext.len(),
-        });
-    }
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&plaintext);
-    Ok(out)
+    open_dek(&wrap_key, &wrap.nonce, &wrap.ciphertext)
 }
 
 #[cfg(test)]

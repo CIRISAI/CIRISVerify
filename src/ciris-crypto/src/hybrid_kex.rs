@@ -67,6 +67,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::error::CryptoError;
 use crate::{kdf, ml_kem, x25519};
@@ -165,9 +166,11 @@ pub fn initiate_hybrid(
 ) -> Result<(HybridHandshakeMsg, [u8; 32]), KexError> {
     // 1. X25519 ephemeral DH.
     let (x25519_ephemeral_pub, shared_x) = x25519::ephemeral_dh(recipient_x25519_pub)?;
+    let shared_x = Zeroizing::new(shared_x);
 
     // 2. ML-KEM-768 encapsulate.
     let (mlkem_ct, shared_mlkem) = ml_kem::encapsulate(recipient_mlkem768_pub)?;
+    let shared_mlkem = Zeroizing::new(shared_mlkem);
 
     // 3. HKDF binding — IKM = shared_x || shared_mlkem; salt = full
     //    public material (ephemeral X pub, recipient X pub, ML-KEM
@@ -188,7 +191,7 @@ pub fn initiate_hybrid(
             x25519_ephemeral_pub,
             mlkem768_ciphertext: mlkem_ct,
         },
-        session_key,
+        *session_key,
     ))
 }
 
@@ -209,8 +212,14 @@ pub fn respond_hybrid_with_public(
         });
     }
     let recipient_x_pub = x25519::public_from_secret(recipient_x25519_priv);
-    let shared_x = x25519::dh(recipient_x25519_priv, &msg.x25519_ephemeral_pub)?;
-    let shared_mlkem = ml_kem::decapsulate(recipient_mlkem768_priv, &msg.mlkem768_ciphertext)?;
+    let shared_x = Zeroizing::new(x25519::dh(
+        recipient_x25519_priv,
+        &msg.x25519_ephemeral_pub,
+    )?);
+    let shared_mlkem = Zeroizing::new(ml_kem::decapsulate(
+        recipient_mlkem768_priv,
+        &msg.mlkem768_ciphertext,
+    )?);
     derive_session_key_hybrid(
         &shared_x,
         &shared_mlkem,
@@ -219,6 +228,7 @@ pub fn respond_hybrid_with_public(
         &msg.mlkem768_ciphertext,
         recipient_mlkem768_pub,
     )
+    .map(|key| *key)
     .map_err(KexError::Crypto)
 }
 
@@ -227,6 +237,7 @@ pub fn initiate_classical(
     recipient_x25519_pub: &[u8; 32],
 ) -> Result<(ClassicalHandshakeMsg, [u8; 32]), KexError> {
     let (x25519_ephemeral_pub, shared_x) = x25519::ephemeral_dh(recipient_x25519_pub)?;
+    let shared_x = Zeroizing::new(shared_x);
     let session_key =
         derive_session_key_classical(&shared_x, &x25519_ephemeral_pub, recipient_x25519_pub)?;
     Ok((
@@ -234,7 +245,7 @@ pub fn initiate_classical(
             algorithm: KEX_ALGORITHM_CLASSICAL_V1.to_string(),
             x25519_ephemeral_pub,
         },
-        session_key,
+        *session_key,
     ))
 }
 
@@ -250,8 +261,12 @@ pub fn respond_classical(
         });
     }
     let recipient_x_pub = x25519::public_from_secret(recipient_x25519_priv);
-    let shared_x = x25519::dh(recipient_x25519_priv, &msg.x25519_ephemeral_pub)?;
+    let shared_x = Zeroizing::new(x25519::dh(
+        recipient_x25519_priv,
+        &msg.x25519_ephemeral_pub,
+    )?);
     derive_session_key_classical(&shared_x, &msg.x25519_ephemeral_pub, &recipient_x_pub)
+        .map(|key| *key)
         .map_err(KexError::Crypto)
 }
 
@@ -263,10 +278,10 @@ fn derive_session_key_hybrid(
     recipient_x_pub: &[u8; 32],
     mlkem_ct: &[u8],
     recipient_mlkem_pub: &[u8],
-) -> Result<[u8; 32], CryptoError> {
-    let mut ikm = Vec::with_capacity(64);
-    ikm.extend_from_slice(shared_x);
-    ikm.extend_from_slice(shared_mlkem);
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let mut ikm = Zeroizing::new([0u8; 64]);
+    ikm[..32].copy_from_slice(shared_x);
+    ikm[32..].copy_from_slice(shared_mlkem);
 
     let mut salt = Vec::with_capacity(32 + 32 + mlkem_ct.len() + recipient_mlkem_pub.len());
     salt.extend_from_slice(ephemeral_x_pub);
@@ -274,10 +289,7 @@ fn derive_session_key_hybrid(
     salt.extend_from_slice(mlkem_ct);
     salt.extend_from_slice(recipient_mlkem_pub);
 
-    let derived = kdf::hkdf_sha256(&ikm, &salt, KEX_HYBRID_INFO_V1, SESSION_KEY_LEN)?;
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&derived);
-    Ok(out)
+    kdf::hkdf_sha256_key(ikm.as_ref(), &salt, KEX_HYBRID_INFO_V1)
 }
 
 /// HKDF binding for classical fallback mode.
@@ -285,14 +297,11 @@ fn derive_session_key_classical(
     shared_x: &[u8; 32],
     ephemeral_x_pub: &[u8; 32],
     recipient_x_pub: &[u8; 32],
-) -> Result<[u8; 32], CryptoError> {
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
     let mut salt = [0u8; 64];
     salt[..32].copy_from_slice(ephemeral_x_pub);
     salt[32..].copy_from_slice(recipient_x_pub);
-    let derived = kdf::hkdf_sha256(shared_x, &salt, KEX_CLASSICAL_INFO_V1, SESSION_KEY_LEN)?;
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&derived);
-    Ok(out)
+    kdf::hkdf_sha256_key(shared_x, &salt, KEX_CLASSICAL_INFO_V1)
 }
 
 #[cfg(test)]
