@@ -1,7 +1,9 @@
 # CIRIS Federation Threat Model
 
 **Version**: 1.7
-**Last updated:** 2026-12-31 (CIRISVerify 27.4.1): F-AV-11 says where a key's own word that it is a machine's is read: in the row that gives the key its place and in that row's past, so a removed device's later word takes nothing from what its person signed (`THREAT_MODEL.md` AV-84). No F-AV changes status.
+**Last updated:** 2027-01-02 (CIRISVerify, after 27.6.0): §6.3 says that Verify's own Level 3 stays on the baked first bundle until a release, and that a host follows the lineage.
+
+**Earlier:** 2026-12-31 (CIRISVerify 27.4.1): F-AV-11 says where a key's own word that it is a machine's is read: in the row that gives the key its place and in that row's past, so a removed device's later word takes nothing from what its person signed (`THREAT_MODEL.md` AV-84). No F-AV changes status.
 
 **Before that:** 2026-12-27 (CIRISVerify 27.4.0, CIRISConstitution rc25): F-AV-11 and §8 say how a key added to an agent is read at Verify's door: only its owner's row adds one, a row of class `agent` that a key of the agent authors adds none, a row refutes only what the key itself signed, and a key is typed by its own word alone. What is the Kernel's is named: rows of another class that a key of the agent authors, and whether the owner's binding is in force. F-AV-18 says the halt latch keeps every halt with its own fuse, where it kept one and could lose a second halt behind a first, and names what a host does when it takes the new latch. It also says a halt is known by its row id, so a store never drops, ranks or joins halts by an `invocation_id` or a `nonce` they share (it read "dedup of `invocation_id` / `nonce`" as the store's, which for a halt could lose one). No F-AV changes status.
 
@@ -808,7 +810,7 @@ Attacks where the adversary captures privileged actor positions in the trust gra
 
 **Mitigation surface**. Defense lives in steward operational practice:
 - Hardware-rooted holder keys: the accord holders' Ed25519 keys are on FIPS YubiKeys (PIV slot 9c, touch=always), with custody attestations that chain to the pinned Yubico root.
-- Multi-party trust-root authority: the baked genesis reads Valid only with every holder's composite statement over it; a trust-root host can neither forge nor withhold it; a second Valid first bundle is a fork and selects nothing; a later bundle (a strict majority of the seated holders) is reported and not acted on; this reader reads no owner acknowledgement, so moving to a later bundle needs a release.
+- Multi-party trust-root authority: the baked genesis reads Valid only with every holder's composite statement over it; a trust-root host can neither forge nor withhold it; a second Valid first bundle is a fork and selects nothing; a later bundle (a strict majority of the seated holders) is reported and not acted on by Verify's own Level 3, which moves with a release; a host's trust root follows the lineage (CC 3.2).
 - Public steward-action ledger (every steward write visible in S2; rogue actions detectable post-hoc).
 - **External bootstrap anchoring** (Sigstore/Rekor or CT log; see §8.1, specified, not implemented) so a single root-key compromise doesn't silently rewrite history.
 
