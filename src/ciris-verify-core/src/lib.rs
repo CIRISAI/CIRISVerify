@@ -113,6 +113,8 @@ pub mod http_client;
 pub mod https;
 #[cfg(feature = "host")]
 pub mod keys;
+#[cfg(feature = "host")]
+pub mod level;
 pub mod license;
 #[cfg(feature = "host")]
 pub mod manifest_cache;
