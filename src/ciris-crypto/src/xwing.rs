@@ -139,7 +139,7 @@ impl XWingSecretKey {
                 ),
             }
         })?;
-        let ss = self.inner().decapsulate(&ct);
+        let ss = Zeroizing::new(self.inner().decapsulate(&ct));
         let mut out = Zeroizing::new([0u8; XWING_SHARED_SECRET_LEN]);
         out.copy_from_slice(&ss);
         Ok(out)
@@ -225,7 +225,8 @@ impl XWingPublicKey {
     }
 
     /// `Encapsulate(pk)` (§5.4) with randomness from `rng`. Returns the
-    /// 1120-byte ciphertext and the shared secret.
+    /// 1120-byte ciphertext and the shared secret. `rng` must not give the same
+    /// bytes twice: two encapsulations to one key would share their secret.
     pub fn encapsulate_with_rng(
         &self,
         rng: &mut impl CryptoRngCore,
@@ -258,9 +259,10 @@ impl XWingPublicKey {
         Ok(self.encapsulate_derand(&eseed))
     }
 
-    /// `EncapsulateDerand(pk, eseed)`: the known-answer form. Crate-internal,
-    /// so no caller can reuse randomness (CC ruling on #324: derand only for
-    /// known answers).
+    /// `EncapsulateDerand(pk, eseed)`: the known-answer form, internal to the
+    /// crate (CC ruling on #324: derand only for known answers). A caller that
+    /// hands a repeating generator to [`Self::encapsulate_with_rng`] can still
+    /// reuse randomness; [`Self::encapsulate`] draws its own.
     pub(crate) fn encapsulate_derand(
         &self,
         eseed: &[u8; XWING_ENCAPSULATION_RANDOMNESS_LEN],
@@ -268,8 +270,9 @@ impl XWingPublicKey {
         [u8; XWING_CIPHERTEXT_LEN],
         Zeroizing<[u8; XWING_SHARED_SECRET_LEN]>,
     ) {
-        let randomness = x_wing::kem::common::array::Array::from(*eseed);
+        let randomness = Zeroizing::new(x_wing::kem::common::array::Array::from(*eseed));
         let (ct, ss) = self.ek.encapsulate_deterministic(&randomness);
+        let ss = Zeroizing::new(ss);
         let mut ct_out = [0u8; XWING_CIPHERTEXT_LEN];
         ct_out.copy_from_slice(&ct);
         let mut ss_out = Zeroizing::new([0u8; XWING_SHARED_SECRET_LEN]);

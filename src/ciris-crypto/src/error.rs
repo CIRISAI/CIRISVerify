@@ -97,6 +97,10 @@ pub enum CryptoError {
     #[error("Serialization error: {0}")]
     SerializationError(String),
 
+    /// The operating system gave no random bytes.
+    #[error("no random bytes from the operating system: {0}")]
+    RandomnessUnavailable(String),
+
     // v2.0+ — federation symmetric / KDF errors. Kept distinct from
     // signature variants so callers can match on tampering vs.
     // operational failure cleanly.

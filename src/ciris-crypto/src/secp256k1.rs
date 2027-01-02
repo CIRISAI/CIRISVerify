@@ -36,6 +36,7 @@ use crate::prelude::*;
 use hkdf::Hkdf;
 use sha2::Sha256;
 use sha3::{Digest, Keccak256};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "secp256k1")]
 use k256::ecdsa::{RecoveryId, Signature as K256Signature, SigningKey, VerifyingKey};
@@ -65,20 +66,17 @@ const SECP256K1_HKDF_INFO: &[u8] = b"secp256k1-evm-signing-key";
 #[cfg(feature = "secp256k1")]
 pub fn derive_wallet_keypair(ed25519_seed: &[u8; 32]) -> (SigningKey, VerifyingKey) {
     let hkdf = Hkdf::<Sha256>::new(Some(WALLET_HKDF_SALT), ed25519_seed);
-    let mut secp_seed = [0u8; 32];
-    hkdf.expand(SECP256K1_HKDF_INFO, &mut secp_seed)
+    let mut secp_seed = Zeroizing::new([0u8; 32]);
+    hkdf.expand(SECP256K1_HKDF_INFO, secp_seed.as_mut())
         .expect("HKDF expansion should not fail for 32 bytes");
 
     // Create signing key from derived seed
     // Note: k256 will reject invalid scalars, but HKDF output is essentially random
     // so the probability of hitting an invalid scalar is negligible (~2^-128)
     let signing_key =
-        SigningKey::from_bytes((&secp_seed).into()).expect("HKDF output should be valid scalar");
+        SigningKey::from_bytes((&*secp_seed).into()).expect("HKDF output should be valid scalar");
 
     let verifying_key = *signing_key.verifying_key();
-
-    // Zero out the seed
-    secp_seed.iter_mut().for_each(|b| *b = 0);
 
     (signing_key, verifying_key)
 }

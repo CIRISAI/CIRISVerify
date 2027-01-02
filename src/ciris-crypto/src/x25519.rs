@@ -42,19 +42,13 @@ pub const X25519_KEY_LEN: usize = 32;
 ///
 /// `x25519-dalek` draws its secret scalar from `OsRng` internally, so we
 /// cannot route the draw through `random::fill`; instead we consult the
-/// latch BEFORE letting dalek draw. When the `random` feature is not
-/// compiled (X25519 can be enabled standalone) there is no latch and the
-/// gate is a no-op.
+/// latch BEFORE letting dalek draw.
 #[inline]
 fn rng_health_gate() -> Result<(), CryptoError> {
-    #[cfg(feature = "random")]
-    {
-        if crate::rng_health::is_rng_failed() {
-            return Err(CryptoError::RngHealthCheckFailed(
-                "OS RNG failed the SP 800-90B startup health-check; refusing X25519 keygen"
-                    .to_string(),
-            ));
-        }
+    if crate::rng_health::is_rng_failed() {
+        return Err(CryptoError::RngHealthCheckFailed(
+            "OS RNG failed the SP 800-90B startup health-check; refusing X25519 keygen".to_string(),
+        ));
     }
     Ok(())
 }

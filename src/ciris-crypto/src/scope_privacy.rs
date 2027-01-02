@@ -96,6 +96,7 @@
 use crate::prelude::*;
 use hkdf::Hkdf;
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::hmac;
 use crate::kdf::hkdf_sha3_256;
@@ -333,8 +334,10 @@ pub fn derive_symbol_key(k_symbol: &[u8; 32], record_id: &[u8; 32], symbol_index
     let mut info = Vec::with_capacity(LABEL_SYMBOL.len() + 2);
     info.extend_from_slice(LABEL_SYMBOL.as_bytes());
     info.extend_from_slice(&symbol_index.to_be_bytes());
-    let out = hkdf_sha3_256(k_symbol, record_id, &info, 32)
-        .expect("32-byte HKDF-SHA3-256 expand is within the RFC 5869 cap");
+    let out = Zeroizing::new(
+        hkdf_sha3_256(k_symbol, record_id, &info, 32)
+            .expect("32-byte HKDF-SHA3-256 expand is within the RFC 5869 cap"),
+    );
     let mut key = [0u8; 32];
     key.copy_from_slice(&out);
     key

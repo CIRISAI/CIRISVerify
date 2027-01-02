@@ -33,7 +33,7 @@ std = [
     "ed25519-dalek?/std",
     "p256?/std",
     "p256?/pem",
-    "zeroize?/std",
+    "zeroize/std",
     "ml-dsa?/getrandom",
     "ml-dsa?/pkcs8",
 ]
@@ -41,7 +41,7 @@ ecdsa-p256 = ["p256"]
 ed25519 = ["ed25519-dalek"]
 secp256k1 = ["std", "k256"]
 # PQC feature (ML-DSA-65 / FIPS 204)
-pqc-ml-dsa = ["ml-dsa", "dep:zeroize"]
+pqc-ml-dsa = ["ml-dsa"]
 
 # v2.0+ — federation symmetric / KDF / MAC / RNG primitives. Each is
 # its own feature so consumers (CIRISPersist#19's federated SecretsService,
@@ -56,27 +56,27 @@ random = ["std"]  # uses rand_core::OsRng — already pulled in by rand_core dep
 # X25519 ECDH primitive + HPKE-RFC-9180-base-mode-shaped key-grant
 # wrap/unwrap (`x25519-aes256-gcm-hkdf-sha256`). Multimedia tier
 # crypto surface for restricted-group + subscription-routed content.
-x25519 = ["dep:x25519-dalek"]
+# `x25519` and `ml-kem` draw keys, so each brings the health-checked RNG.
+x25519 = ["dep:x25519-dalek", "random"]
 key-grant = ["x25519", "aes-gcm", "kdf", "random"]
 # v4.6.0+ (CIRISVerify#47): Gap C closure — hybrid X25519 + ML-KEM-768
 # KEX with HKDF-SHA256 binding. Closes Fed TM §3.3 Gap C (harvest-now-
 # decrypt-later vulnerability).
-ml-kem = ["std", "dep:ml-kem"]
+ml-kem = ["random", "dep:ml-kem"]
 hybrid-kex = ["x25519", "ml-kem", "kdf", "random"]
 # v23.1.0+ (CIRISEdge#1007, CC 5.3.3.10): the mutual X-Wing link handshake,
 # CTKX v2 (docs/TRANSIT_HANDSHAKE_V2.md), replacing v20.2.0's `transit-kex` as a
 # hard cut. no_std: HKDF and HMAC directly, and RustCrypto AES-256-GCM (the
 # `aes-gcm` feature is `ring`, which needs std).
-transit = ["xwing", "dep:hmac", "dep:aes-gcm-soft", "dep:zeroize"]
+transit = ["xwing", "dep:hmac", "dep:aes-gcm-soft"]
 # FSD-009 §3: the session part of the hardened link (`link`): the trade,
 # offer / answer / open / accept / finish, the step, save and load. no_std;
 # HMAC-SHA256 only. `random` adds the `*_random` wrappers over the
 # health-latched RNG.
-link = ["dep:hmac", "dep:zeroize"]
+link = ["dep:hmac"]
 # v23.0.0+ (CIRISVerify#308, CC 5.1): the per-stream call DEK under the MLS
-# group exporter. HKDF is non-optional; the feature pulls in `zeroize` for the
-# returned `Zeroizing` DEK.
-stream-dek = ["dep:zeroize"]
+# group exporter. HKDF is non-optional.
+stream-dek = []
 # v8.x+ (CIRISVerify#151): deterministic self content-encryption keypair
 # derivation (X25519 + ML-KEM-768) from the Ed25519 base seed, mirroring the
 # secp256k1 wallet pattern. HKDF is already a non-optional dep. `random` mirrors
@@ -103,7 +103,7 @@ bench-liboqs = ["dep:oqs"]
 # v23.0.0+ (CIRISVerify#324): X-Wing, draft-connolly-cfrg-xwing-kem-11 (the
 # SHA3-256 combiner), via RustCrypto `x-wing`. no_std; `random` adds
 # `encapsulate()` / `generate()` over the health-latched RNG.
-xwing = ["dep:x-wing", "dep:zeroize"]
+xwing = ["dep:x-wing"]
 xchacha = ["std", "dep:chacha20poly1305"]
 hpke = ["xwing", "aes-gcm", "random"]
 # v23.0.0+ (CIRISVerify#326, CC 2.6.1.7): composite ML-DSA-65 with Ed25519
@@ -122,11 +122,11 @@ subtle = { version = "2.6", default-features = false }
 p256 = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 # v4.4.0+: X25519 ECDH for the key-grant wrap surface (CIRISVerify#44).
-x25519-dalek = { version = "2", optional = true, default-features = false, features = ["static_secrets"] }
+x25519-dalek = { version = "2", optional = true, default-features = false, features = ["static_secrets", "zeroize"] }
 # v4.6.0+: ML-KEM-768 (FIPS 203 final) for the hybrid KEX surface (CIRISVerify#47).
 # `getrandom` feature pulls in the convenience generate_keypair/encapsulate
 # shortcuts that use OS RNG internally.
-ml-kem = { version = "0.3", optional = true, default-features = false, features = ["getrandom"] }
+ml-kem = { version = "0.3", optional = true, default-features = false, features = ["getrandom", "zeroize"] }
 signature.workspace = true
 
 # secp256k1 for EVM wallet signing
@@ -144,9 +144,9 @@ hex = { version = "0.4", default-features = false, features = ["alloc"] }    # H
 # `SigningKey<P>` `ZeroizeOnDrop`: its `Drop` now scrubs the raw 32-byte
 # `seed` field, which rc.8 left un-zeroized for the signer's lifetime.
 ml-dsa = { version = "=0.1.1", optional = true, default-features = false, features = ["zeroize", "alloc"] }
-# Zeroes the transient `Seed` in `from_seed`; with 0.1.1 the outer
-# `SigningKey.seed` is also `ZeroizeOnDrop` (CIRISVerify#87 closed).
-zeroize = { version = "1", optional = true, default-features = false, features = ["alloc"] }
+# Every secret this crate holds for a moment is wiped through it: a plain write
+# of zeros to a value about to go may be dropped by the compiler.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 # NB (CIRISVerify#164): the direct `pkcs8 =0.11.0` pin + the aspirational
 # `aws-lc-rs`/`pqc-aws-lc` backend were dropped as provably-unused — ml-dsa 0.1.1

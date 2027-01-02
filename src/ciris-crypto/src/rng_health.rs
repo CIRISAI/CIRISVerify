@@ -303,23 +303,29 @@ fn store_state(h: &RngHealth) {
 /// forcing `Failed` on this thread cannot make a concurrently-running
 /// test on another thread see a failed RNG — the override is thread-
 /// scoped, which is what makes the fail-secure test non-flaky under
-/// parallel execution. In non-test builds it falls back to the global
-/// `AtomicU8` latch (the `OnceLock` startup verdict is left untouched).
+/// parallel execution.
+///
+/// In any other build it writes the global latch, and only one way:
+/// `Failed` trips it, and `Healthy` puts back what the startup check found.
+/// A check that failed cannot be cleared.
 ///
 /// Not part of the stable API; hidden from docs.
 #[doc(hidden)]
 pub fn __force_health_for_test(h: RngHealth) {
-    let s = match h {
-        RngHealth::Healthy => STATE_HEALTHY,
-        RngHealth::Failed { .. } => STATE_FAILED,
-    };
     #[cfg(test)]
     {
+        let s = match h {
+            RngHealth::Healthy => STATE_HEALTHY,
+            RngHealth::Failed { .. } => STATE_FAILED,
+        };
         TEST_OVERRIDE.with(|c| c.set(Some(s)));
     }
     #[cfg(not(test))]
     {
-        RNG_STATE.store(s, Ordering::Release);
+        store_state(&match h {
+            RngHealth::Healthy => run_startup_health_check(),
+            failed => failed,
+        });
     }
 }
 

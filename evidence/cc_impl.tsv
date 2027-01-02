@@ -23,7 +23,7 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 5.3.1	CLM-witness	CIRISVerify	src/ciris-verify-core/src/transparency.rs#SignedTreeHead::cosign	ciris-verify-core@v12.5.0	50aa3cffb3b93d8850fb371a3f096c9b2e27f872f27444584b29d9c0470e56a9
 5.3.1.1	CLM-consistency-proof	CIRISVerify	src/ciris-verify-core/src/transparency.rs#verify_consistency	ciris-verify-core@v12.5.0	bf21ef6c3d33963dffc39217e1187479a71441f8bc021072bb4ea2197e70316b
 5.4.1	CLM-record-id	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_record_id	ciris-crypto@v12.5.0	3fa9cdc7957fc94a006b395b5317463337229d55436add277ff1b89bc36685fb
-5.4.2	CLM-symbol	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_symbol_key	ciris-crypto@v12.5.0	6b9e538980950f0ee317fb32254cbebaaed0a56e85999acca5d7f56586bee9ab
+5.4.2	CLM-symbol	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#derive_symbol_key	ciris-crypto@v12.5.0	fd4b1a6aac93311210f8a067de9ea490a0031d78c195fb1308427b8c4b2ec4c9
 5.4.5	CLM-witness-content	CIRISVerify	src/ciris-crypto/src/scope_privacy.rs#witness_cover_leaf	ciris-crypto@v12.5.0	9707a9c3dc759677f2265a20ef19a6ede664fe372ab2b0bcee186c0ae45689a1
 6.1.2	CLM-noise-descent	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#ejection_verdict	ciris-verify-core@v12.5.0	0da857c06e3ed51bc4844c987d88d92872c95d8b6a05488fc67085990afe09ad
 6.1.2.1	CLM-aggregationmetav1	CIRISVerify	src/ciris-verify-core/src/substrate/aggregation.rs#AggregationMetaV1	ciris-verify-core@v12.5.0	a3e36425747af65ae4f5ee4d5779dfaf98ab824f24337be86eda44a1ec72b16a

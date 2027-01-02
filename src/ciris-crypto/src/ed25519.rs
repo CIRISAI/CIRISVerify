@@ -44,19 +44,19 @@ impl Ed25519Signer {
     /// Absent without `std`: there the caller supplies the seed (`from_seed`).
     #[cfg(feature = "std")]
     pub fn random() -> Result<Self, CryptoError> {
-        let mut seed = [0u8; 32];
+        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         #[cfg(feature = "random")]
         {
-            crate::random::fill(&mut seed)?;
+            crate::random::fill(seed.as_mut())?;
         }
         #[cfg(not(feature = "random"))]
         {
             use rand_core::RngCore;
             OsRng
-                .try_fill_bytes(&mut seed)
+                .try_fill_bytes(seed.as_mut())
                 .map_err(|e| CryptoError::invalid_private_key(format!("OsRng seed draw: {e}")))?;
         }
-        Self::from_seed(&seed)
+        Self::from_seed(seed.as_ref())
     }
 
     /// Create a signer from seed bytes (32 bytes).
