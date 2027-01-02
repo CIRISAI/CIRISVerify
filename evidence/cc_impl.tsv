@@ -17,7 +17,7 @@ decimal_id	claim_id	repo	path#symbol	crate@version	span_sha256
 3.3.6.2	CLM-transport-authenticated	CIRISVerify	src/ciris-verify-core/src/edition2/genesis.rs#check_seat_binding	ciris-verify-core@v23.3.3	6e6b3bb091183563568eb1bb90f8b1312ee320eb0a9d9b63abad1bd2cb0ae51f
 3.3.6.3	CLM-rns	CIRISVerify	src/ciris-verify-core/src/transport_binding.rs#compute_destination_hash	ciris-verify-core@v12.5.0	e52da34983d43cb2d3905da3013bcaa1c450d232a3b512bd3b8c764831e0cfac
 4.2.1.1	CLM-invocation	CIRISVerify	src/ciris-verify-core/src/edition2/accord_halt.rs#verify_invocation_row	ciris-verify-core@v23.3.3	47a5cea65213e54261b32c584cddad93c35d7539d70e6ff4dd34abfe2a55a153
-4.2.2	CLM-hardware-class	CIRISVerify	src/ciris-keyring/src/hw_token.rs#hardware_class_table	ciris-keyring@v10.1.1	bfcad5af15db3c637c7e98a55f906c5882685b155fffbe377b7e58471fc65dc7
+4.2.2	CLM-hardware-class	CIRISVerify	src/ciris-keyring/src/hw_token.rs#hardware_class_table	ciris-keyring@v10.1.1	3f57739a3497ae0b129ae7955ea656530b854f08142f5b9623ffa9e0b8b9638a
 4.2.6	CLM-accord-livequorum	CIRISVerify	src/ciris-verify-core/src/edition2/genesis.rs#read_genesis_bundles	ciris-verify-core@v23.3.3	b079a46f4555a38de11e7f21322b9151a9a79a8b413ab1dfcad6b27d602a1775
 4.2.6	CLM-accord-livequorum	CIRISVerify	src/ciris-verify-core/src/edition2/recovery.rs#recovery_commitment	ciris-verify-core@v23.3.3	0aad3a828789900749d7f34f1bff22a6218dfb233948149c34e54b4c29542d8f
 5.3.1	CLM-witness	CIRISVerify	src/ciris-verify-core/src/transparency.rs#SignedTreeHead::cosign	ciris-verify-core@v12.5.0	50aa3cffb3b93d8850fb371a3f096c9b2e27f872f27444584b29d9c0470e56a9
