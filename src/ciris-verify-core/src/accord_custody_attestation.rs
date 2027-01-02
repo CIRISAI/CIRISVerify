@@ -60,9 +60,9 @@
 //! ["std", "pqc"]` verifies custody. `test_support` needs only `std` (plus its
 //! own `test-support` feature).
 
-use crate::trust_anchor_store::{check_issuers, IssuerRule};
+use crate::attestation_chain::{from_chain_fault, walk, Chain, ChainInputs};
+use crate::trust_anchor_store::IssuerRule;
 use x509_parser::der_parser::asn1_rs::FromDer;
-use x509_parser::prelude::*;
 
 // Yubico PIV attestation extension OIDs (arc 1.3.6.1.4.1.41482.3.*).
 const OID_YUBICO_FIRMWARE: &str = "1.3.6.1.4.1.41482.3.3";
@@ -118,6 +118,8 @@ pub enum CustodyError {
     /// fails its type is refused, never read as absent (CC 4.2.3).
     SerialMalformed,
 }
+
+from_chain_fault!(CustodyError);
 
 impl std::fmt::Display for CustodyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -189,45 +191,21 @@ pub fn verify_yubikey_piv_attestation(
             detail: "empty attestation chain (need at least the f9 device cert)".to_string(),
         });
     }
-    let (_, cert_9c) = X509Certificate::from_der(attest_9c_der)
-        .map_err(|_| CustodyError::CertParse { which: "9c" })?;
-    let chain: Vec<X509Certificate> = attestation_chain_ders
-        .iter()
-        .map(|der| {
-            X509Certificate::from_der(der)
-                .map(|(_, c)| c)
-                .map_err(|_| CustodyError::CertParse { which: "chain" })
-        })
-        .collect::<Result<_, _>>()?;
-    let (_, cert_root) = X509Certificate::from_der(pinned_root_der)
-        .map_err(|_| CustodyError::CertParse { which: "root" })?;
-
     // A certificate above the 9c leaf that states its constraints must be a CA
     // within its path length. A YubiKey's f9 certificate says `cA = TRUE,
     // pathLen 0`, so a key attested in a slot cannot issue a 9c certificate
     // for another key under a genuine chain.
-    check_issuers(&chain, IssuerRule::WhereStated).map_err(|e| CustodyError::ChainInvalid {
-        detail: e.to_string(),
-    })?;
-
-    // 9c signed by chain[0] (f9); chain[i] signed by chain[i+1]; chain.last by root.
-    cert_9c
-        .verify_signature(Some(chain[0].public_key()))
-        .map_err(|e| CustodyError::ChainInvalid {
-            detail: format!("9c not signed by f9: {e:?}"),
-        })?;
-    for i in 0..chain.len() - 1 {
-        chain[i]
-            .verify_signature(Some(chain[i + 1].public_key()))
-            .map_err(|e| CustodyError::ChainInvalid {
-                detail: format!("attestation chain link {i}→{} broken: {e:?}", i + 1),
-            })?;
-    }
-    chain[chain.len() - 1]
-        .verify_signature(Some(cert_root.public_key()))
-        .map_err(|e| CustodyError::ChainInvalid {
-            detail: format!("top of chain not signed by the pinned Yubico root: {e:?}"),
-        })?;
+    let Chain {
+        leaf: cert_9c,
+        issuers: chain,
+    } = walk(
+        attest_9c_der,
+        attestation_chain_ders,
+        pinned_root_der,
+        ["9c", "chain", "root"],
+        IssuerRule::WhereStated,
+        &ChainInputs::default(),
+    )?;
 
     // The attested key == the holder's federation Ed25519 key.
     let spki = cert_9c.public_key();

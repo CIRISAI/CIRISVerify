@@ -72,6 +72,9 @@ pub mod announce_policy;
 pub mod app_attest;
 #[cfg(feature = "host")]
 pub mod attest_heartbeat;
+// One walk over an attestation certificate chain, for every vendor (#438).
+#[cfg(feature = "std")]
+pub mod attestation_chain;
 #[cfg(feature = "host")]
 pub mod audit;
 #[cfg(feature = "host")]
@@ -87,8 +90,8 @@ pub mod cde;
 pub mod classification;
 #[cfg(feature = "host")]
 pub mod config;
-/// Device-attestation chain validation (#199) — Android Key Attestation to a
-/// pinned vendor root. Hardware is a trust signal, never a requirement.
+// Device-attestation chain validation (#199) — Android Key Attestation to a
+// pinned vendor root. Hardware is a trust signal, never a requirement.
 #[cfg(feature = "host")]
 pub mod device_attestation;
 /// The edition-2 signed row: COSE_Sign1 over deterministic CBOR, composite signature (CC 2.6.1, #326).

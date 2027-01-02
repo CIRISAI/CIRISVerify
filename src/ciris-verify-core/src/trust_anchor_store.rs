@@ -1168,9 +1168,10 @@ impl core::fmt::Display for IssuerFault {
 /// extension is present), a `pathLenConstraint` is at least the number of
 /// issuers below it, and a `keyUsage`, where present, has `keyCertSign`.
 ///
-/// Not checked here: signatures (the caller's walk), validity periods (the
-/// verifiers take no clock), names, and revocation. The pinned root is a trust
-/// anchor and is not read.
+/// Not checked here: signatures, dates and revocation, which the walk of
+/// [`attestation_chain`](crate::attestation_chain) checks, and names: a link is
+/// a signature under the key above, whatever the two certificates are called.
+/// The pinned root is a trust anchor and is not read.
 ///
 /// # Errors
 ///
