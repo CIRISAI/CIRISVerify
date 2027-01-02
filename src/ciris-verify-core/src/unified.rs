@@ -525,6 +525,11 @@ pub struct DeviceAttestationCheckResult {
     pub platform: String,
     /// Whether the device attestation passed.
     pub verified: bool,
+    /// Verify read the vendor's evidence itself (Apple App Attest). `false`:
+    /// `verified` is the word of the registry host, which is not signed (Google
+    /// Play Integrity, which only Google's service can read).
+    #[serde(default)]
+    pub checked_here: bool,
     /// Summary of the verification result.
     #[serde(default)]
     pub summary: String,

@@ -227,6 +227,7 @@ mod tests {
         Some(DeviceAttestationCheckResult {
             platform: "android".into(),
             verified,
+            checked_here: false,
             summary: String::new(),
             error: None,
         })

@@ -1242,7 +1242,7 @@ pub fn verify_tpm_ek_certificate_anchored(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1820,7 +1820,7 @@ mod tests {
     }
 
     /// Build a mock App Attest object. Returns `(cbor, root_der, key_id)`.
-    fn mock_app_attest(
+    pub(crate) fn mock_app_attest(
         app_id: &str,
         challenge: &[u8],
         aaguid: &[u8; 16],
@@ -1877,8 +1877,8 @@ mod tests {
         (cbor, root.der().to_vec(), key_id)
     }
 
-    const PROD_AAGUID: &[u8; 16] = b"appattest\0\0\0\0\0\0\0";
-    const DEV_AAGUID: &[u8; 16] = b"appattestdevelop";
+    pub(crate) const PROD_AAGUID: &[u8; 16] = b"appattest\0\0\0\0\0\0\0";
+    pub(crate) const DEV_AAGUID: &[u8; 16] = b"appattestdevelop";
 
     #[test]
     fn app_attest_production_object_verifies() {
