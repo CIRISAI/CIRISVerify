@@ -11,13 +11,15 @@
 //! - its digest opens exactly one place of its own kind that the payload, or a
 //!   disclosure already opened, carries (a disclosed value may itself carry
 //!   blinded members);
-//! - a disclosed key is not already present in the map it opens into;
+//! - a disclosed key is not already present in the map it opens into, and no
+//!   two disclosures put one key into one map: two digests of one member are
+//!   two readings of one row;
 //! - no digest appears twice, and no place is opened twice.
 //!
 //! An undisclosed digest is fine: withholding is the point.
 
 use super::{
-    check_ceg_value, digest32, malformed, Digest32, Invalid, SIMPLE_REDACTED_KEYS,
+    ceg_value_fault, check_ceg_value, digest32, malformed, Digest32, Invalid, SIMPLE_REDACTED_KEYS,
     TAG_REDACTED_ELEMENT,
 };
 use crate::cde::{self, Value};
@@ -35,28 +37,39 @@ pub struct Disclosed {
     pub value: Value,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 enum Place {
-    /// A simple(59) entry in a map holding these text keys.
-    Member(Vec<String>),
+    /// A simple(59) entry in the map whose text keys are [`Places::keys`] at
+    /// this index.
+    Member(usize),
     /// A tag-60 array element.
     Element,
 }
 
-fn collect(v: &Value, out: &mut Vec<(Digest32, Place)>) -> Result<(), Invalid> {
+/// The blinded places of a payload and of what is opened into it.
+#[derive(Default)]
+struct Places {
+    /// Each digest not opened yet, and where it stands.
+    open: Vec<(Digest32, Place)>,
+    /// The text keys of each map that carries a blinded member, those
+    /// disclosed into it included.
+    keys: Vec<Vec<String>>,
+}
+
+fn collect(v: &Value, out: &mut Places) -> Result<(), Invalid> {
     match v {
         Value::Map(m) => {
-            let keys: Vec<String> = m
-                .iter()
-                .filter_map(|(k, _)| k.as_text().map(str::to_owned))
-                .collect();
             for (k, x) in m {
                 if *k == Value::Simple(SIMPLE_REDACTED_KEYS) {
+                    let map = out.keys.len();
+                    out.keys.push(
+                        m.iter()
+                            .filter_map(|(k, _)| k.as_text().map(str::to_owned))
+                            .collect(),
+                    );
                     for d in x.as_array().ok_or(malformed("redacted_claim_keys"))? {
-                        out.push((
-                            digest32(d, "redacted_claim_keys")?,
-                            Place::Member(keys.clone()),
-                        ));
+                        out.open
+                            .push((digest32(d, "redacted_claim_keys")?, Place::Member(map)));
                     }
                 } else {
                     collect(x, out)?;
@@ -67,7 +80,8 @@ fn collect(v: &Value, out: &mut Vec<(Digest32, Place)>) -> Result<(), Invalid> {
             for x in a {
                 match x {
                     Value::Tag(t, d) if *t == TAG_REDACTED_ELEMENT => {
-                        out.push((digest32(d, "redacted-element")?, Place::Element));
+                        out.open
+                            .push((digest32(d, "redacted-element")?, Place::Element));
                     },
                     _ => collect(x, out)?,
                 }
@@ -83,16 +97,13 @@ fn collect(v: &Value, out: &mut Vec<(Digest32, Place)>) -> Result<(), Invalid> {
 /// # Errors
 /// The [`Invalid`] reason of the first fault.
 pub fn open(payload: &Value, sd_claims: &[Value]) -> Result<Vec<Disclosed>, Invalid> {
-    let mut places = Vec::new();
+    let mut places = Places::default();
     collect(payload, &mut places)?;
 
     let mut pending = Vec::with_capacity(sd_claims.len());
     for b in sd_claims {
         let bytes = b.as_bytes().ok_or(malformed("sd_claims"))?;
-        let d = cde::decode(bytes).map_err(|error| Invalid::NotDeterministic {
-            part: "sd_claims",
-            error,
-        })?;
+        let d = cde::decode(bytes).map_err(|e| ceg_value_fault("sd_claims", e))?;
         let (value, key) = match d {
             Value::Array(mut a)
                 if (a.len() == 2 || a.len() == 3)
@@ -119,7 +130,7 @@ pub fn open(payload: &Value, sd_claims: &[Value]) -> Result<Vec<Disclosed>, Inva
     // Each round opens every pending disclosure whose place is now known; a
     // disclosed value may carry further places. Bounded by the set's size.
     loop {
-        let mut digests: Vec<&Digest32> = places.iter().map(|(d, _)| d).collect();
+        let mut digests: Vec<&Digest32> = places.open.iter().map(|(d, _)| d).collect();
         digests.sort_unstable();
         if digests.windows(2).any(|w| w[0] == w[1]) {
             return Err(Invalid::DuplicateDigest);
@@ -127,14 +138,20 @@ pub fn open(payload: &Value, sd_claims: &[Value]) -> Result<Vec<Disclosed>, Inva
         let before = pending.len();
         let mut i = 0;
         while i < pending.len() {
-            let Some(pos) = places.iter().position(|(d, _)| *d == pending[i].digest) else {
+            let found = places
+                .open
+                .iter()
+                .position(|(d, _)| *d == pending[i].digest);
+            let Some(pos) = found else {
                 i += 1;
                 continue;
             };
-            let (_, place) = places.swap_remove(pos);
+            let (_, place) = places.open.swap_remove(pos);
             let d = pending.swap_remove(i);
-            match (&place, &d.key) {
-                (Place::Member(keys), Some(k)) if !keys.contains(k) => {},
+            match (place, &d.key) {
+                (Place::Member(map), Some(k)) if !places.keys[map].contains(k) => {
+                    places.keys[map].push(k.clone());
+                },
                 (Place::Element, None) => {},
                 _ => return Err(Invalid::DisclosureUnmatched),
             }
@@ -248,6 +265,27 @@ mod tests {
         assert_eq!(
             open(&p(vec![redacted(&[a_d, a_d])]), &[]),
             Err(Invalid::DuplicateDigest)
+        );
+        // Two disclosures of one member of one map: two readings of one row,
+        // refused in either order. Each alone opens; a digest of it stands
+        // in the row either way.
+        let (b_b, b_d) = claim(5, "a", Value::Uint(9));
+        let twice = p(vec![redacted(&[a_d, b_d])]);
+        for pair in [[&a_b, &b_b], [&b_b, &a_b]] {
+            assert_eq!(open(&twice, &bs(&pair)), Err(Invalid::DisclosureUnmatched));
+        }
+        assert_eq!(open(&twice, &bs(&[&a_b])).unwrap().len(), 1);
+        // One name in two maps is two members.
+        let apart = p(vec![
+            redacted(&[a_d]),
+            (t("m"), Value::Map(vec![redacted(&[b_d])])),
+        ]);
+        assert_eq!(open(&apart, &bs(&[&a_b, &b_b])).unwrap().len(), 2);
+        // Also where the map was itself disclosed.
+        let (m_b, m_d) = claim(6, "m", Value::Map(vec![redacted(&[a_d, b_d])]));
+        assert_eq!(
+            open(&p(vec![redacted(&[m_d])]), &bs(&[&a_b, &m_b, &b_b])),
+            Err(Invalid::DisclosureUnmatched)
         );
         // A short salt, a non-text key.
         let short = cde::encode(&Value::Array(vec![

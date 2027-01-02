@@ -20,6 +20,8 @@ it; its successor is the replayed one. Tests are under
 | `row_statements_v8.json`, `row_statements_v8_refusals.json` | `gen_row_statements_v8.py` | `edition2_row_vectors_v8.rs` |
 | `row_statements_v1.json` … `_v7.json`, `_v5_refusals.json`, `_v7_refusals.json` | `gen_row_statements.py`, `_v2.py` … `_v7.py` | not replayed |
 | `key_of_iss_v6.json`, `key_of_iss_v6_pool_0.json`, `key_of_iss_v6_pool_1.json` (the cases, and each statement once) | `gen_key_of_iss_v6.py` | `edition2_key_of_iss_v6_vectors.rs` |
+| `key_of_iss_v7.json`, `key_of_iss_v8.json` and their `_pool_*.json` | `gen_key_of_iss_v7.py`, `_v8.py` | `edition2_key_of_iss_v6_vectors.rs` |
+| `disclosures_v1.json` | `gen_disclosures_v1.py` | `edition2_disclosure_vectors.rs` |
 | `key_of_iss_v5.json`, `key_of_iss_v5_1.json`, `key_of_iss_v5_2.json` (three parts of one set) | `gen_key_of_iss_v5.py` | `edition2_key_of_iss_vectors.rs` |
 | `key_of_iss_v1.json` … `_v4.json` | `gen_key_of_iss.py`, `_v2.py` … `_v4.py` | not replayed |
 | `key_of_iss_model.tsv` | CIRISConstitution's KeyOfIss model (`formal/key_of_iss`) | `edition2_key_of_iss_model.rs` |
