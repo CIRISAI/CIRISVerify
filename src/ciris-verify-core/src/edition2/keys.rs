@@ -1733,8 +1733,10 @@ impl KeyRecordDirectory {
         // Of this issuer, and covering the rotation's instant: fixed by the
         // named record's own bytes (a later record of the predecessor never
         // puts the instant inside this one).
-        if !self.prev_record_covers(&prev, &target, Some(iss), at, depth) {
-            return fails(&prev_own, &prev, &target);
+        match self.prev_record_covers(&prev, &target, Some(iss), at, depth) {
+            Ok(true) => {},
+            Ok(false) => return fails(&prev_own, &prev, &target),
+            Err(missing) => return KeyOf::Waiting(missing),
         }
         // The predecessor revoked itself at or before the rotation: the link
         // fails by that alone if every other rule holds (CC 2.6.1.7).
@@ -1807,7 +1809,9 @@ impl KeyRecordDirectory {
     /// `iss`, where one is asked for), covering the instant `at` (CC 2.4.1.1:
     /// the old key's signature is made at an instant inside that record)? The
     /// one test of a predecessor's record, for a rotation and for a rival
-    /// alike.
+    /// alike. `Err` names what that statement itself waits on (a first
+    /// bundle's record that states no placement, whose bundle is not held):
+    /// it says neither yes nor no.
     fn prev_record_covers(
         &self,
         prev: &Digest32,
@@ -1815,20 +1819,36 @@ impl KeyRecordDirectory {
         iss: Option<&Digest32>,
         at: u64,
         depth: usize,
-    ) -> bool {
-        self.statements
+    ) -> Result<bool, Vec<MissingKey>> {
+        let own = self
+            .statements
             .get(prev)
             .map_or(&[][..], Vec::as_slice)
             .iter()
-            .any(|p| {
+            .filter(|p| {
                 peek(p).is_some_and(|pk| {
                     ct_eq(&pk.kid, prev)
                         && ct_eq(&pk.row_id, target)
                         && iss.is_none_or(|i| pk.iss.is_some_and(|x| ct_eq(&x, i)))
-                }) && valid_record(p, &self.scoped(prev, p, depth), prev).is_some_and(
-                    |(_, prec)| prec.asserted_at <= at && prec.valid_until.is_none_or(|u| at < u),
-                )
-            })
+                })
+            });
+        let mut waiting = None;
+        for p in own {
+            match verify_row_statement(p, &self.scoped(prev, p, depth)) {
+                Verdict::Valid(row) => {
+                    if record_in(&row, prev).is_some_and(|prec| {
+                        prec.asserted_at <= at && prec.valid_until.is_none_or(|u| at < u)
+                    }) {
+                        return Ok(true);
+                    }
+                },
+                Verdict::Waiting { missing } => {
+                    waiting.get_or_insert(missing);
+                },
+                Verdict::Invalid(_) => {},
+            }
+        }
+        waiting.map_or(Ok(false), Err)
     }
 
     /// Does `prev` have a held, valid rotation to a key other than `next`:
@@ -1850,7 +1870,7 @@ impl KeyRecordDirectory {
                 // The rival must name a record of `prev` the chain itself
                 // would accept: valid, and covering the rival's instant.
                 if !target_of(&row).is_some_and(|t| {
-                    self.prev_record_covers(prev, &t, None, rec.asserted_at, depth)
+                    self.prev_record_covers(prev, &t, None, rec.asserted_at, depth) == Ok(true)
                 }) {
                     return false;
                 }
@@ -1976,11 +1996,17 @@ fn valid_record(
     let Verdict::Valid(row) = verify_row_statement(st, dir) else {
         return None;
     };
+    let rec = record_in(&row, kid)?;
+    Some((*row, rec))
+}
+
+/// The key record of `kid` a verified row carries, if it is one.
+fn record_in(row: &VerifiedRow, kid: &Digest32) -> Option<KeyRecord> {
     if row.family != KEY_RECORD_FAMILY {
         return None;
     }
     let rec = check_key_record(&row.payload).ok()?;
-    ct_eq(&rec.kid, kid).then_some((*row, rec))
+    ct_eq(&rec.kid, kid).then_some(rec)
 }
 
 /// The row id a record's `refs.target` names (`[2, [-16, digest]]`).
@@ -2817,6 +2843,52 @@ mod tests {
             verify_row_statement(&stmt(&a, &ia, T0 - 1), &d),
             Verdict::Invalid(Invalid::StatementAfterRevocation)
         );
+    }
+
+    /// A rotation whose predecessor's record is one a first bundle places, and
+    /// that bundle is not held: the new key waits on the placement, and is not
+    /// refused for it.
+    #[test]
+    fn a_rotation_waits_on_its_predecessors_placement() {
+        let (a, b) = (key(1), key(2));
+        let ia = identity_ref(&thumbprint(a.public_key()));
+        let ib = identity_ref(&thumbprint(b.public_key()));
+        let a_rec = crate::edition2::sign_row_statement(
+            &a,
+            &ia,
+            &ia,
+            "scores",
+            KEY_RECORD_FAMILY,
+            &rec(&a, &["user"], None),
+            vec![],
+        )
+        .unwrap();
+        let a_row = peek(&a_rec).unwrap().row_id;
+        let Value::Map(mut m) = rec(&b, &["user"], None) else {
+            panic!()
+        };
+        let target = Value::Array(vec![
+            Value::Uint(2),
+            Value::Array(vec![Value::int(-16), Value::Bytes(a_row.to_vec())]),
+        ]);
+        m.push((t("refs"), Value::Map(vec![(t("target"), target)])));
+        let p = Value::Map(m);
+        let mut d = KeyRecordDirectory::new();
+        d.insert(a_rec);
+        for k in [&a, &b] {
+            d.insert(sign_placed(k, &ia, &ib, "scores", KEY_RECORD_FAMILY, &p, vec![]).unwrap());
+        }
+        let q = Value::Map(vec![(t("asserted_at"), Value::Uint(T0 + 400))]);
+        let fam = "evidence:.suite:.kind:.cell:.prefix";
+        let st = sign_placed(&b, &ia, "s", "scores", fam, &q, vec![]).unwrap();
+        assert_eq!(
+            verify_row_statement(&st, &d),
+            Verdict::Waiting {
+                missing: vec![MissingKey::Placement(a_row)]
+            }
+        );
+        d.hold_genesis_placed_rows([a_row]);
+        assert!(matches!(verify_row_statement(&st, &d), Verdict::Valid(_)));
     }
 
     #[test]
