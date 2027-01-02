@@ -26,6 +26,7 @@ use ciris_verify_core::security::function_integrity::{
     FunctionManifest, ManifestSignature, StewardPublicKey,
 };
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 /// Parse a `BuildPrimitive` from the CLI string form (snake_case).
 ///
@@ -51,8 +52,10 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 /// Read raw key bytes from a file. The format is intentionally raw (not
 /// PEM) — these CLIs run inside CI pipelines where the key is already
 /// in raw form. Anything more elaborate is the calling pipeline's job.
-pub fn read_key(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).with_context(|| format!("read key at {}", path.display()))
+pub fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
+    fs::read(path)
+        .map(Zeroizing::new)
+        .with_context(|| format!("read key at {}", path.display()))
 }
 
 /// Compose a `BuildManifest` and sign it with the given Ed25519 + ML-DSA-65
@@ -250,49 +253,41 @@ pub fn verify_build_manifest_with_keys(
 }
 
 /// Sanity helpers for the CLIs to load typed keys from raw bytes.
-pub fn load_ed25519_pubkey(bytes: Vec<u8>) -> Result<[u8; 32]> {
-    if bytes.len() != 32 {
-        return Err(anyhow!(
-            "Ed25519 public key must be 32 bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut arr = [0u8; 32];
-    arr.copy_from_slice(&bytes);
-    Ok(arr)
+pub fn load_ed25519_pubkey(bytes: &[u8]) -> Result<[u8; 32]> {
+    bytes
+        .try_into()
+        .map_err(|_| anyhow!("Ed25519 public key must be 32 bytes, got {}", bytes.len()))
 }
 
-/// Generate a fresh Ed25519 keypair (seed + public key). The seed is drawn
-/// through `ciris_crypto::random::fill`, which refuses to draw when the
-/// OS RNG failed its startup health check.
-/// Returns `(seed, pubkey)` so callers can persist the seed.
-pub fn generate_ed25519_keypair() -> Result<([u8; 32], [u8; 32])> {
-    let mut seed = [0u8; 32];
-    ciris_crypto::random::fill(&mut seed).map_err(|e| anyhow!("Ed25519 seed: {e}"))?;
+/// 32 bytes for a new seed, drawn through `ciris_crypto::random::fill`, which
+/// refuses to draw when the OS RNG failed its startup health check.
+fn new_seed(what: &str) -> Result<Zeroizing<[u8; 32]>> {
+    let mut seed = Zeroizing::new([0u8; 32]);
+    ciris_crypto::random::fill(seed.as_mut()).map_err(|e| anyhow!("{what} seed: {e}"))?;
+    Ok(seed)
+}
 
-    let signer = Ed25519Signer::from_seed(&seed).map_err(|e| anyhow!("Ed25519 from_seed: {e}"))?;
-    let pub_vec = signer
+/// Generate a fresh Ed25519 keypair.
+/// Returns `(seed, pubkey)` so callers can persist the seed.
+pub fn generate_ed25519_keypair() -> Result<(Zeroizing<[u8; 32]>, [u8; 32])> {
+    let seed = new_seed("Ed25519")?;
+    let signer = Ed25519Signer::from_seed(&*seed).map_err(|e| anyhow!("Ed25519 from_seed: {e}"))?;
+    let public = signer
         .public_key()
         .map_err(|e| anyhow!("Ed25519 pubkey: {e}"))?;
-    let mut pub_arr = [0u8; 32];
-    pub_arr.copy_from_slice(&pub_vec);
-
-    Ok((seed, pub_arr))
+    Ok((seed, load_ed25519_pubkey(&public)?))
 }
 
-/// Generate a fresh ML-DSA-65 keypair (seed + public key). The seed is
-/// drawn through `ciris_crypto::random::fill`, as the Ed25519 seed is.
-/// Returns `(seed_bytes, public_bytes)`.
-pub fn generate_mldsa65_keypair() -> Result<(Vec<u8>, Vec<u8>)> {
-    let mut seed = [0u8; 32];
-    ciris_crypto::random::fill(&mut seed).map_err(|e| anyhow!("ML-DSA-65 seed: {e}"))?;
-
+/// Generate a fresh ML-DSA-65 keypair.
+/// Returns `(seed, pubkey)`.
+pub fn generate_mldsa65_keypair() -> Result<(Zeroizing<[u8; 32]>, Vec<u8>)> {
+    let seed = new_seed("ML-DSA-65")?;
     let signer =
-        MlDsa65Signer::from_seed(&seed).map_err(|e| anyhow!("ML-DSA-65 from_seed: {e}"))?;
-    let pub_bytes = signer
+        MlDsa65Signer::from_seed(&*seed).map_err(|e| anyhow!("ML-DSA-65 from_seed: {e}"))?;
+    let public = signer
         .public_key()
         .map_err(|e| anyhow!("ML-DSA-65 pubkey: {e}"))?;
-    Ok((seed.to_vec(), pub_bytes))
+    Ok((seed, public))
 }
 
 /// Quick sanity check: do the registered Ed25519 + ML-DSA-65 verifiers
@@ -383,8 +378,8 @@ mod tests {
             "sha256:cafebabe".into(),
             "0.1.0".into(),
             Some(extras.clone()),
-            &ed_seed,
-            &mldsa_secret,
+            &*ed_seed,
+            &*mldsa_secret,
             "test-steward",
         )
         .unwrap();
@@ -417,8 +412,8 @@ mod tests {
             "sha256:abc".into(),
             "0.1".into(),
             None,
-            &ed_seed,
-            &mldsa_secret,
+            &*ed_seed,
+            &*mldsa_secret,
             "test",
         )
         .unwrap();
@@ -448,8 +443,8 @@ mod tests {
             "sha256:abc".into(),
             "0.1".into(),
             Some(json!({"k": "original"})),
-            &ed_seed,
-            &mldsa_secret,
+            &*ed_seed,
+            &*mldsa_secret,
             "test",
         )
         .unwrap();
@@ -504,8 +499,8 @@ mod tests {
             extras.file_tree_hash.clone(), // binary_hash = tree_hash for this shape
             "0.0.1".into(),
             Some(extras_value),
-            &ed_seed,
-            &mldsa_secret,
+            &*ed_seed,
+            &*mldsa_secret,
             "tree-test",
         )
         .unwrap();

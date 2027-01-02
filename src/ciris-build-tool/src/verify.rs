@@ -66,6 +66,7 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_max_level(level)
         .with_target(false)
+        .with_writer(std::io::stderr)
         .init();
 
     let primitive = parse_primitive(&cli.primitive);
@@ -74,7 +75,7 @@ fn main() -> Result<()> {
         .with_context(|| format!("read manifest at {}", manifest_path.display()))?;
 
     let ed_pub_bytes = read_key(&cli.ed25519_pub)?;
-    let ed_pub = load_ed25519_pubkey(ed_pub_bytes)?;
+    let ed_pub = load_ed25519_pubkey(&ed_pub_bytes)?;
 
     let mldsa_pub_bytes = read_key(&cli.mldsa_pub)?;
 

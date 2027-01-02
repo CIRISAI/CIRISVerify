@@ -12,7 +12,11 @@
 //! 3. App Attest returns CBOR attestation object
 //! 4. CIRISVerify calls `RegistryClient::verify_app_attest()` with
 //!    attestation + key_id + nonce
-//! 5. Registry verifies attestation format (Apple certificate chain + receipt)
+//! 5. Verify reads the attestation itself ([`check_here`]): Apple's chain to the
+//!    root it carries, the nonce, the key and the app. One that fails goes no
+//!    further.
+//! 6. The registry answers for what only it knows: that the nonce was its own
+//!    and is used once. Both must pass ([`judge`]).
 //!
 //! ## Trust Model
 //!
@@ -164,6 +168,118 @@ impl AppAttestVerifyResponse {
     }
 }
 
+/// The App IDs (team, bundle) of the CIRIS apps.
+pub const CIRIS_APP_IDS: &[&str] = &["MHX9MGJ62V.ai.ciris.mobile"];
+
+/// What Verify reads in an attestation itself, with Apple's root from `store`:
+/// the chain, that it was made for this nonce and this key, and that the app is
+/// one of `app_ids`. The environment is reported and not judged.
+///
+/// The app hands `attestKey` the SHA-256 of the nonce's text, so that text is
+/// the challenge.
+///
+/// # Errors
+/// Why the attestation does not pass, in words.
+#[cfg(feature = "host")]
+pub fn check_here(
+    request: &AppAttestVerifyRequest,
+    store: &crate::trust_anchor_store::TrustAnchorStore,
+    app_ids: &[&str],
+) -> core::result::Result<AppAttestVerifyResponse, String> {
+    use crate::device_attestation::{
+        verify_apple_app_attest_with_store, AppAttestEnvironment, AppAttestError as Fault,
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    let bytes = |what: &str, text: &str| {
+        STANDARD
+            .decode(text)
+            .map_err(|e| format!("the {what} is not base64: {e}"))
+    };
+    let object = bytes("attestation", &request.attestation)?;
+    let key_id = bytes("key id", &request.key_id)?;
+    for app_id in app_ids {
+        let verdict = match verify_apple_app_attest_with_store(
+            store,
+            &object,
+            request.nonce.as_bytes(),
+            app_id,
+            &key_id,
+        ) {
+            Ok(Some(verdict)) => verdict,
+            Ok(None) => return Err("no Apple root to check against".to_string()),
+            Err(Fault::AppIdMismatch) => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let environment = match verdict.environment {
+            AppAttestEnvironment::Production => "production",
+            AppAttestEnvironment::Development => "development",
+        };
+        let (team, bundle) = app_id.split_once('.').unwrap_or(("", app_id));
+        return Ok(AppAttestVerifyResponse {
+            verified: true,
+            device_environment: Some(DeviceEnvironment {
+                environment: environment.to_string(),
+                is_genuine_device: true,
+                is_unmodified_app: true,
+            }),
+            app_identity: Some(AppIdentity {
+                app_id: Some((*app_id).to_string()),
+                team_id: Some(team.to_string()),
+                bundle_id: Some(bundle.to_string()),
+            }),
+            receipt: None,
+            error: None,
+        });
+    }
+    Err(Fault::AppIdMismatch.to_string())
+}
+
+/// The answer on an attestation: it passes only where Verify's own reading and
+/// the registry both pass it. The registry is asked only after Verify's own
+/// reading passed, and what the answer says of the device and the app is
+/// Verify's reading.
+pub fn judge<E: core::fmt::Display>(
+    here: core::result::Result<AppAttestVerifyResponse, String>,
+    ask_registry: impl FnOnce() -> core::result::Result<AppAttestVerifyResponse, E>,
+) -> AppAttestVerifyResponse {
+    let refused = |error: String| AppAttestVerifyResponse {
+        verified: false,
+        device_environment: None,
+        app_identity: None,
+        receipt: None,
+        error: Some(error),
+    };
+    let here = match here {
+        Ok(here) => here,
+        Err(why) => return refused(format!("attestation_refused: {why}")),
+    };
+    match ask_registry() {
+        Ok(registry) if registry.verified => AppAttestVerifyResponse {
+            receipt: registry.receipt,
+            ..here
+        },
+        Ok(registry) => AppAttestVerifyResponse {
+            verified: false,
+            ..registry
+        },
+        Err(e) => {
+            let said = e.to_string();
+            if ["409", "consumed", "expired"]
+                .iter()
+                .any(|w| said.contains(w))
+            {
+                refused(
+                    "nonce_expired: Nonce already consumed or expired. Get a fresh nonce and re-attest."
+                        .to_string(),
+                )
+            } else {
+                refused(format!("Verification failed: {said}"))
+            }
+        },
+    }
+}
+
 /// Result type for App Attest operations.
 pub type Result<T> = core::result::Result<T, AppAttestError>;
 
@@ -309,5 +425,118 @@ mod tests {
             AppAttestError::AttestationFailed("bad cert".into()).to_string(),
             "attestation failed: bad cert"
         );
+    }
+}
+
+#[cfg(all(test, feature = "host"))]
+mod own_reading {
+    use super::*;
+    use crate::device_attestation::tests::{mock_app_attest, DEV_AAGUID, PROD_AAGUID};
+    use crate::trust_anchor_store::{
+        environments, CasAndTas, ConciseTaStore, EnvironmentGroup, Purpose, TrustAnchor,
+        TrustAnchorStore,
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    const APP: &str = CIRIS_APP_IDS[0];
+    const NONCE: &str = "the-hosts-nonce_7";
+
+    /// An attestation of `app` for `NONCE`, and a store holding its mock root.
+    fn attested(app: &str, aaguid: &[u8; 16]) -> (AppAttestVerifyRequest, TrustAnchorStore) {
+        let (object, root, key_id) = mock_app_attest(app, NONCE.as_bytes(), aaguid, 0);
+        let store = TrustAnchorStore::new().with_store(ConciseTaStore {
+            store_identity: None,
+            environments: vec![EnvironmentGroup::named(environments::APPLE_APP_ATTEST)],
+            purposes: vec![Purpose::KeyAttestation],
+            keys: CasAndTas {
+                tas: vec![TrustAnchor::x509(root)],
+                cas: vec![],
+            },
+        });
+        let request = AppAttestVerifyRequest {
+            attestation: STANDARD.encode(object),
+            key_id: STANDARD.encode(key_id),
+            nonce: NONCE.to_string(),
+        };
+        (request, store)
+    }
+
+    fn registry(verified: bool) -> AppAttestVerifyResponse {
+        AppAttestVerifyResponse {
+            verified,
+            device_environment: Some(DeviceEnvironment {
+                environment: "production".to_string(),
+                is_genuine_device: true,
+                is_unmodified_app: true,
+            }),
+            app_identity: None,
+            receipt: None,
+            error: (!verified).then(|| "no".to_string()),
+        }
+    }
+
+    #[test]
+    fn verify_reads_the_attestation_itself() {
+        for (aaguid, environment) in [(PROD_AAGUID, "production"), (DEV_AAGUID, "development")] {
+            let (request, store) = attested(APP, aaguid);
+            let here = check_here(&request, &store, CIRIS_APP_IDS).unwrap();
+            assert_eq!(here.device_environment.unwrap().environment, environment);
+            assert_eq!(here.app_identity.unwrap().app_id.as_deref(), Some(APP));
+        }
+    }
+
+    /// The registry's word alone passes nothing: it is not even asked about an
+    /// attestation that Verify refuses.
+    #[test]
+    fn an_attestation_verify_refuses_goes_no_further() {
+        let (good, store) = attested(APP, PROD_AAGUID);
+        let (other_app, other_store) = attested("TEAMID1234.another.app", PROD_AAGUID);
+        let changed = |change: fn(&mut AppAttestVerifyRequest)| {
+            let mut request = good.clone();
+            change(&mut request);
+            request
+        };
+        for (what, request, store) in [
+            ("another nonce", changed(|r| r.nonce.push('x')), &store),
+            (
+                "another key",
+                changed(|r| r.key_id = STANDARD.encode([0; 32])),
+                &store,
+            ),
+            ("no base64", changed(|r| r.attestation = "%".into()), &store),
+            ("another app", other_app, &other_store),
+            ("another root", good.clone(), &other_store),
+            (
+                "Apple's own root",
+                good.clone(),
+                crate::trust_root::custody_roots(),
+            ),
+        ] {
+            let here = check_here(&request, store, CIRIS_APP_IDS);
+            assert!(here.is_err(), "{what}");
+            let answer = judge(here, || -> Result<AppAttestVerifyResponse> {
+                panic!("{what}: the registry was asked")
+            });
+            assert!(!answer.verified, "{what}");
+            assert!(answer.error.unwrap().starts_with("attestation_refused: "));
+        }
+    }
+
+    #[test]
+    fn both_must_pass() {
+        let here = || {
+            let (request, store) = attested(APP, DEV_AAGUID);
+            check_here(&request, &store, CIRIS_APP_IDS)
+        };
+        let answer = judge(here(), || Ok::<_, String>(registry(true)));
+        assert!(answer.verified);
+        // What is said of the device is what Verify read, not what it was told.
+        assert!(!answer.is_production());
+
+        assert!(!judge(here(), || Ok::<_, String>(registry(false))).verified);
+        let used = judge(here(), || Err("HTTP error: 409 (nonce)"));
+        assert!(!used.verified && used.error.unwrap().starts_with("nonce_expired"));
+        let down = judge(here(), || Err("connection refused"));
+        assert!(!down.verified && down.error.unwrap().contains("connection refused"));
     }
 }

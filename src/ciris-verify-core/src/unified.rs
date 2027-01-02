@@ -37,19 +37,41 @@ struct ManifestCache {
     binary: Option<Kept<BinaryManifest>>,
     function: Option<Kept<FunctionManifest>>,
     build: Option<Kept<BuildRecord>>,
-    /// Baseline integrity snapshot from first successful attestation.
-    /// Used to detect degradation: if a check was passing and now fails,
-    /// something was tampered with (not a network issue).
+    /// What the first attestation of this process found. A comparison that
+    /// matched then and does not now means that something changed on this
+    /// machine.
     baseline: Option<IntegrityBaseline>,
 }
 
-/// Snapshot of integrity check results from first successful attestation.
+/// How this machine's own files and code compared with their reference.
+/// `None`: there was nothing to compare with.
 #[derive(Debug, Clone)]
 struct IntegrityBaseline {
-    binary_valid: bool,
-    functions_valid: bool,
-    file_integrity_valid: bool,
-    python_integrity_valid: bool,
+    binary: Option<bool>,
+    functions: Option<bool>,
+    agent_files: Option<bool>,
+    python: Option<bool>,
+}
+
+impl IntegrityBaseline {
+    /// What matched in `self` and does not in `now`. A reference that is gone,
+    /// or a build whose standing ended, changes no file and is not named.
+    fn lost(&self, now: &Self) -> Vec<&'static str> {
+        [
+            ("this module's file", self.binary, now.binary),
+            (
+                "this module's code in memory",
+                self.functions,
+                now.functions,
+            ),
+            ("the agent's files", self.agent_files, now.agent_files),
+            ("the agent's Python modules", self.python, now.python),
+        ]
+        .into_iter()
+        .filter(|(_, was, is)| *was == Some(true) && *is == Some(false))
+        .map(|(what, ..)| what)
+        .collect()
+    }
 }
 
 /// An answer of an earlier fetch, and what was asked for.
@@ -187,10 +209,11 @@ pub struct FullAttestationRequest {
 pub struct FullAttestationResult {
     /// Overall attestation valid.
     pub valid: bool,
-    /// Attestation level (0-5 scale).
+    /// Attestation level, 0 to 5 ([`crate::level`]).
     pub level: u8,
-    /// Whether level calculation is pending async checks (Play Integrity / App Attest).
-    /// When true, the level may increase once platform-required checks complete.
+    /// Level 2 was not decided, so the level may still rise: the hardware was
+    /// not measured (the engine on its own), or a phone's device check (Play
+    /// Integrity, App Attest) has not been reported.
     #[serde(default)]
     pub level_pending: bool,
     /// Self-verification result (Level 1: binary + function integrity).
@@ -225,6 +248,37 @@ pub struct FullAttestationResult {
     pub errors: Vec<String>,
     /// Verification timestamp.
     pub timestamp: i64,
+}
+
+impl FullAttestationResult {
+    /// A result that carries no check, and why.
+    #[must_use]
+    pub fn without_checks(
+        registry_key_status: &str,
+        sources: SourceCheckResult,
+        diagnostics: String,
+        error: String,
+    ) -> Self {
+        Self {
+            valid: false,
+            level: 0,
+            level_pending: true,
+            self_verification: None,
+            key_attestation: None,
+            registry_key_status: registry_key_status.to_string(),
+            device_attestation: None,
+            file_integrity: None,
+            python_integrity: None,
+            module_integrity: None,
+            sources,
+            audit_trail: None,
+            checks_passed: 0,
+            checks_total: 0,
+            diagnostics,
+            errors: vec![error],
+            timestamp: crate::utc::UtcDateTime::now().timestamp(),
+        }
+    }
 }
 
 /// What the registry hosts said in this run about the manifests of the running
@@ -334,6 +388,24 @@ async fn read_host_build(build: crate::running_build::HostBuild) -> SelfVerifica
 }
 
 impl SelfVerificationResult {
+    /// Whether this module's file is the reference build's. `None`: there was
+    /// nothing to compare it with. Apart from whether that build stands.
+    pub(crate) fn file_compared(&self) -> Option<bool> {
+        match &self.host_build {
+            Some(host) => host.running.as_ref().and_then(|r| r.file.matched()),
+            None => self.expected_hash.as_ref().map(|_| self.binary_valid),
+        }
+    }
+
+    /// Whether this module's code in memory is the reference build's, as
+    /// [`Self::file_compared`].
+    pub(crate) fn code_compared(&self) -> Option<bool> {
+        match &self.host_build {
+            Some(host) => host.running.as_ref().and_then(|r| r.code.matched()),
+            None => (self.functions_checked > 0).then_some(self.functions_valid),
+        }
+    }
+
     /// Level 1 as the host's own build manifest gives it.
     fn from_host_build(reading: crate::running_build::HostBuildReading) -> Self {
         let (binary_valid, functions_valid) = (reading.binary_valid(), reading.functions_valid());
@@ -453,6 +525,11 @@ pub struct DeviceAttestationCheckResult {
     pub platform: String,
     /// Whether the device attestation passed.
     pub verified: bool,
+    /// Verify read the vendor's evidence itself (Apple App Attest). `false`:
+    /// `verified` is the word of the registry host, which is not signed (Google
+    /// Play Integrity, which only Google's service can read).
+    #[serde(default)]
+    pub checked_here: bool,
     /// Summary of the verification result.
     #[serde(default)]
     pub summary: String,
@@ -529,6 +606,13 @@ pub struct PythonIntegrityResult {
     /// Error message if verification failed.
     #[serde(default)]
     pub error: Option<String>,
+}
+
+impl PythonIntegrityResult {
+    /// The hashes were compared with a reference, and not only recorded.
+    pub(crate) fn was_compared(&self) -> bool {
+        self.verification_mode != "record_only"
+    }
 }
 
 /// Unified module integrity result combining disk and agent hash verification.
@@ -951,33 +1035,35 @@ impl UnifiedAttestationEngine {
         &self,
         request: FullAttestationRequest,
     ) -> Result<FullAttestationResult, VerifyError> {
+        let start = std::time::Instant::now();
         // Wrap entire attestation in 15-second timeout to guarantee return
-        match tokio::time::timeout(ATTESTATION_TIMEOUT, self.run_attestation_inner(request)).await {
-            Ok(result) => result,
-            Err(_) => {
-                warn!("Attestation timed out after {:?}", ATTESTATION_TIMEOUT);
-                // Return partial result on timeout
-                Ok(FullAttestationResult {
-                    valid: false,
-                    level: 0,
-                    level_pending: true,
-                    self_verification: None,
-                    key_attestation: None,
-                    registry_key_status: "timeout".to_string(),
-                    device_attestation: None,
-                    file_integrity: None,
-                    python_integrity: None,
-                    module_integrity: None,
-                    sources: SourceCheckResult::not_run("Timeout"),
-                    audit_trail: None,
-                    checks_passed: 0,
-                    checks_total: 0,
-                    diagnostics: format!("Attestation timed out after {:?}", ATTESTATION_TIMEOUT),
-                    errors: vec![format!("Timeout after {:?}", ATTESTATION_TIMEOUT)],
-                    timestamp: crate::utc::UtcDateTime::now().timestamp(),
-                })
-            },
-        }
+        let mut result =
+            match tokio::time::timeout(ATTESTATION_TIMEOUT, self.run_attestation_inner(request))
+                .await
+            {
+                Ok(result) => result?,
+                Err(_) => {
+                    warn!("Attestation timed out after {:?}", ATTESTATION_TIMEOUT);
+                    FullAttestationResult::without_checks(
+                        "timeout",
+                        SourceCheckResult::not_run("Timeout"),
+                        format!("Attestation timed out after {ATTESTATION_TIMEOUT:?}"),
+                        format!("Timeout after {ATTESTATION_TIMEOUT:?}"),
+                    )
+                },
+            };
+        // The engine holds no agent key, so nothing is known here of the
+        // hardware it is in.
+        result.settle_level(None);
+        info!(
+            "VERIFY ATTESTATION COMPLETE: level={}, valid={}, checks={}/{}, time={}ms",
+            result.level,
+            result.valid,
+            result.checks_passed,
+            result.checks_total,
+            start.elapsed().as_millis()
+        );
+        Ok(result)
     }
 
     /// Race a fast HEAD-probe across primary + all fallback registry
@@ -1056,26 +1142,13 @@ impl UnifiedAttestationEngine {
         self_verification: Option<SelfVerificationResult>,
     ) -> FullAttestationResult {
         FullAttestationResult {
-            valid: false,
-            level: 0,
-            level_pending: true,
             self_verification,
-            key_attestation: None,
-            registry_key_status: "network_unavailable".to_string(),
-            device_attestation: None,
-            file_integrity: None,
-            python_integrity: None,
-            module_integrity: None,
-            sources: SourceCheckResult::no_host_asked("NetworkUnavailable"),
-            audit_trail: None,
-            checks_passed: 0,
-            checks_total: 0,
-            diagnostics: format!(
-                "Network unavailable - probe failed within {:?}",
-                NETWORK_PROBE_TIMEOUT
-            ),
-            errors: vec![format!("Network unreachable (probe elapsed {:?})", elapsed)],
-            timestamp: crate::utc::UtcDateTime::now().timestamp(),
+            ..FullAttestationResult::without_checks(
+                "network_unavailable",
+                SourceCheckResult::no_host_asked("NetworkUnavailable"),
+                format!("Network unavailable - probe failed within {NETWORK_PROBE_TIMEOUT:?}"),
+                format!("Network unreachable (probe elapsed {elapsed:?})"),
+            )
         }
     }
 
@@ -2298,164 +2371,51 @@ impl UnifiedAttestationEngine {
         }
         diagnostics.push('\n');
 
-        // Calculate level as cascading tiers (any failure caps at prior level)
-        // L1: Binary hash + function integrity
-        // On iOS, function integrity always fails (Xcode code signing relocates addresses).
-        // L1 stays yellow here; the FFI layer compensates when App Attest (L2) passes,
-        // allowing L1 to pass with binary_valid alone (device attestation as trust signal).
-        let l1_pass = self_verification.binary_valid && self_verification.functions_valid;
-        // L2: Device attestation is injected by FFI layer from cached results
-        // (Play Integrity / App Attest verified via separate FFI calls before run_attestation).
-        // At the engine level, L2 does NOT pass - it requires explicit device attestation.
-        // The FFI layer will set l2_pass = l1_pass && da.verified when device attestation exists.
-        let l2_pass = false;
-        // L3: a trust root was selected — a genesis bundle that reads Valid
-        // under the baked accord holders' thumbprints (CC 5.3.4).
-        let l3_pass = l2_pass && sources.trust_root_verified();
-        // L4: File integrity (MUST be checked and valid - if not checked, level caps at L3)
-        // Use module_integrity (unified) which properly handles server-only files.
-        // Falls back to legacy file_integrity if module_integrity not available.
-        let module_integrity_valid = module_integrity
-            .as_ref()
-            .map(|mi| mi.valid)
-            .unwrap_or(false);
-        let legacy_file_integrity_valid = file_integrity
-            .as_ref()
-            .map(|fi| fi.full.as_ref().map(|f| f.valid).unwrap_or(false))
-            .unwrap_or(false);
-        // Prefer module_integrity (handles server-only exclusions), fall back to legacy.
-        // When module_integrity is available, it replaces BOTH file_integrity AND python_integrity
-        // because it already cross-validates agent Python files against disk and registry.
-        let l4_pass = if module_integrity.is_some() {
-            // Unified check: module_integrity covers everything
-            l3_pass && module_integrity_valid
-        } else {
-            // Legacy fallback: require both file_integrity AND python_integrity
-            let python_valid = python_integrity
-                .as_ref()
-                .map(|pi| pi.valid)
-                .unwrap_or(false);
-            l3_pass && legacy_file_integrity_valid && python_valid
-        };
-        // L5: Audit trail (MUST be checked and valid) + registry key (must be active)
-        let audit_valid = audit_trail.as_ref().map(|a| a.valid).unwrap_or(false);
-        let key_active = key_verification_result == "active";
-        info!(
-            "L5 calculation: l4_pass={}, audit_valid={}, audit_present={}, key_status='{}', key_active={}",
-            l4_pass, audit_valid, audit_trail.is_some(), key_verification_result, key_active
-        );
-        let l5_pass = l4_pass && audit_valid && key_active;
-
-        let level = if l5_pass {
-            5
-        } else if l4_pass {
-            4
-        } else if l3_pass {
-            3
-        } else if l2_pass {
-            2
-        } else if l1_pass {
-            1
-        } else {
-            0
-        };
-
-        let valid = checks_passed == checks_total && errors.is_empty();
-
         diagnostics.push_str(&format!(
-            "\nSummary: {}/{} checks passed, level={}/5\n",
-            checks_passed, checks_total, level
+            "\nSummary: {checks_passed}/{checks_total} checks passed\n"
         ));
         diagnostics.push_str(&format!("Time: {}ms\n", start.elapsed().as_millis()));
 
         info!("VERIFY PHASE 2/2 COMPLETE: All local checks done");
 
-        // =======================================================================
-        // DEGRADATION DETECTION: Compare current results against startup baseline.
-        // Only flags LOCAL integrity changes (binary tampered, HSM tampered,
-        // agent files modified). Network fields are intentionally ignored.
-        // =======================================================================
-        // Prefer module_integrity (handles server-only exclusions properly)
-        let file_integrity_valid = module_integrity
-            .as_ref()
-            .map(|mi| mi.valid)
-            .or_else(|| {
-                file_integrity
-                    .as_ref()
-                    .map(|fi| fi.full.as_ref().map(|f| f.valid).unwrap_or(false))
-            })
-            .unwrap_or(true); // true if not checked (no degradation)
-                              // True if not checked: absent, or recorded with nothing to compare with.
-        let python_integrity_valid = python_integrity
-            .as_ref()
-            .filter(|pi| pi.verification_mode != "record_only")
-            .is_none_or(|pi| pi.valid);
-
+        // What matched at this process's first attestation and does not now.
         let current = IntegrityBaseline {
-            binary_valid: self_verification.binary_valid,
-            functions_valid: self_verification.functions_valid,
-            file_integrity_valid,
-            python_integrity_valid,
+            binary: self_verification.file_compared(),
+            functions: self_verification.code_compared(),
+            agent_files: module_integrity.as_ref().map(|m| m.valid).or_else(|| {
+                let full = file_integrity.as_ref().and_then(|f| f.full.as_ref());
+                full.map(|f| f.valid)
+            }),
+            python: python_integrity
+                .as_ref()
+                .filter(|p| p.was_compared())
+                .map(|p| p.valid),
         };
-
         {
             let mut cache = manifest_cache().write().await;
-            if let Some(ref baseline) = cache.baseline {
-                // Compare against baseline — only flag if something was passing and now fails
-                if baseline.binary_valid && !current.binary_valid {
+            if let Some(baseline) = &cache.baseline {
+                for what in baseline.lost(&current) {
                     error!(
-                        "VERIFY DEGRADATION DETECTED: binary_valid was PASSING at startup, \
-                         now FAILING — CIRISVerify binary may have been tampered with"
-                    );
-                }
-                if baseline.functions_valid && !current.functions_valid {
-                    error!(
-                        "VERIFY DEGRADATION DETECTED: functions_valid was PASSING at startup, \
-                         now FAILING — CIRISVerify FFI functions may have been tampered with"
-                    );
-                }
-                if baseline.file_integrity_valid && !current.file_integrity_valid {
-                    error!(
-                        "VERIFY DEGRADATION DETECTED: file_integrity was PASSING at startup, \
-                         now FAILING — agent Python files may have been modified"
-                    );
-                }
-                if baseline.python_integrity_valid && !current.python_integrity_valid {
-                    error!(
-                        "VERIFY DEGRADATION DETECTED: python_integrity was PASSING at startup, \
-                         now FAILING — agent Python modules may have been modified"
+                        "VERIFY DEGRADATION DETECTED: {what} matched the reference at the first \
+                         attestation of this process and does not now: it may have been \
+                         tampered with"
                     );
                 }
             } else {
-                // First attestation — store as baseline
-                info!(
-                    "VERIFY BASELINE SET: binary={}, functions={}, file_integrity={}, python={}",
-                    current.binary_valid,
-                    current.functions_valid,
-                    current.file_integrity_valid,
-                    current.python_integrity_valid,
-                );
+                info!("VERIFY BASELINE SET: {current:?}");
                 cache.baseline = Some(current);
             }
         }
 
-        info!(
-            "VERIFY ATTESTATION COMPLETE: level={}, valid={}, checks={}/{}, time={}ms",
-            level,
-            valid,
-            checks_passed,
-            checks_total,
-            start.elapsed().as_millis()
-        );
-
+        // `run_attestation` reads the level from the checks.
         Ok(FullAttestationResult {
-            valid,
-            level,
-            level_pending: true, // FFI layer will set to false when platform checks complete
+            valid: false,
+            level: 0,
+            level_pending: true,
             self_verification: Some(self_verification),
             key_attestation: None, // Filled by caller with HW signer
             registry_key_status: key_verification_result,
-            device_attestation: None, // Injected by FFI layer from cached Play Integrity / App Attest results
+            device_attestation: None, // Filled by the holder of its cached answer
             file_integrity,
             python_integrity,
             module_integrity,
@@ -3095,6 +3055,49 @@ mod tests {
             embedded_in_host: true,
             host_build: None,
         }
+    }
+
+    /// Only what matched and does not now is named. A reference that is gone,
+    /// or a build whose row no longer stands, changed no file.
+    #[test]
+    fn a_change_on_this_machine_is_told_from_a_standing_that_ended() {
+        let reading = |stands: bool, file: &str, code: &str| {
+            let host = serde_json::from_value(serde_json::json!({
+                "stands": stands, "standing": null, "row_id": null, "refused": null,
+                "running": {
+                    "verdict": "equal", "file": file, "code": code, "project": "p",
+                    "version": "1", "target": "t", "running_target": "t",
+                    "module_path": null, "embedded_in_host": null, "measured_hash": null,
+                    "expected_hash": "", "functions_listed": 1, "functions_matched": 1,
+                },
+            }))
+            .unwrap();
+            let sv = SelfVerificationResult::from_host_build(host);
+            IntegrityBaseline {
+                binary: sv.file_compared(),
+                functions: sv.code_compared(),
+                agent_files: Some(true),
+                python: None,
+            }
+        };
+        let first = reading(true, "matched", "matched");
+        assert!(first.lost(&first).is_empty());
+        assert!(first.lost(&reading(false, "matched", "matched")).is_empty());
+        assert_eq!(
+            first.lost(&reading(true, "mismatched", "matched")),
+            ["this module's file"]
+        );
+        assert_eq!(
+            first.lost(&reading(false, "matched", "mismatched")),
+            ["this module's code in memory"]
+        );
+        let now = IntegrityBaseline {
+            binary: None,
+            functions: None,
+            agent_files: Some(false),
+            python: Some(false),
+        };
+        assert_eq!(first.lost(&now), ["the agent's files"]);
     }
 
     fn request(host_build: Option<crate::running_build::HostBuild>) -> FullAttestationRequest {

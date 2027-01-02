@@ -177,24 +177,17 @@ fn is_android_rooted() -> bool {
         }
     }
 
-    // Method 4: Check build tags
-    if let Ok(tags) = std::env::var("ro.build.tags") {
-        if tags.contains("test-keys") {
-            return true;
-        }
-    }
-
-    // Method 5: Check if we can execute su
-    if std::process::Command::new("su")
-        .arg("-c")
-        .arg("id")
-        .output()
-        .is_ok()
-    {
+    // Method 4: a system signed with the public test keys, which anybody can
+    // sign a changed system with
+    let tags = android_system_properties::AndroidSystemProperties::new().get("ro.build.tags");
+    if tags.is_some_and(|t| t.contains("test-keys")) {
         return true;
     }
 
-    false
+    // Method 5: a `su` on the path. It is looked for and not started: starting
+    // it asks the person for root.
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("su").exists()))
 }
 
 /// Check if running on Android emulator.

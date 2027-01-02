@@ -97,6 +97,21 @@ pub const ROW_TYPES: [&str; 5] = [
 /// statement of its own, `dimension` included, and is read by its own leaf.
 pub const COMPOSER_ROW_TYPES: [&str; 2] = ["withdraws", "recants"];
 
+/// The verb of a row of this type, as the family model names it (CC 2.4: a
+/// row's verb is read from its type and from nothing else). `None` for a type
+/// that is none of the five.
+#[must_use]
+pub fn row_verb(row_type: &str) -> Option<&'static str> {
+    Some(match row_type {
+        "scores" => "attest",
+        "delegates_to" => "authorize",
+        "supersedes" => "replace",
+        "withdraws" => "withdraw",
+        "recants" => "recant",
+        _ => return None,
+    })
+}
+
 /// Whether `row_type` is a composer ([`COMPOSER_ROW_TYPES`]).
 #[must_use]
 pub fn is_composer(row_type: &str) -> bool {
@@ -778,13 +793,23 @@ fn check_labels(
     Ok(())
 }
 
+/// The refusal of a `ceg-value` that did not decode. A bignum CBOR has an
+/// integer for reads as the tag it is, one no `ceg-value` carries
+/// (`malformed:ceg-value`, CC 2.6.1.4); every other fault is the encoding's.
+fn ceg_value_fault(part: &'static str, error: cde::CdeError) -> Invalid {
+    match error {
+        cde::CdeError::BignumNotShortest => malformed("ceg-value"),
+        error => Invalid::NotDeterministic { part, error },
+    }
+}
+
 /// `ceg-value`: no null; no tag except 60 over a 32-byte digest as an array
 /// element and 4, a `body-decimal` `[exponent: nint, mantissa: int]` with a
 /// mantissa not divisible by 10 (CC 2.6.1.4); simple(59) only as a map key
 /// over a non-empty array of digests. A bignum (tag 2 or 3) beyond eight
 /// bytes, alone or as a decimal's mantissa, is a number outside CBOR's
 /// integer range: `body_number_unrepresentable`; a smaller one is refused as
-/// any other tag. A tag 4 that is not normalised never
+/// any other tag ([`ceg_value_fault`]). A tag 4 that is not normalised never
 /// reaches here: it is a second encoding, refused at decode (step 3).
 fn check_ceg_value(v: &Value, in_array: bool) -> Result<(), Invalid> {
     match v {
@@ -1188,7 +1213,7 @@ fn read_row_statement(bytes: &[u8], keys: &dyn KeyDirectory) -> Result<Verdict, 
     }
 
     // Payload.
-    let payload = cde::decode(payload_bytes).map_err(nd("payload"))?;
+    let payload = cde::decode(payload_bytes).map_err(|e| ceg_value_fault("payload", e))?;
     let (author, asserted_at) = check_envelope(&payload)?;
     if iat != asserted_at / 1000 {
         return Err(Invalid::TimeDisagreement { claim: "iat" });

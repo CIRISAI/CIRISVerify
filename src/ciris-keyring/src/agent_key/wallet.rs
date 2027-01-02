@@ -169,7 +169,7 @@ impl MutableEd25519Signer {
         };
 
         // Store it
-        if let Err(e) = storage.store(WALLET_SEED_KEY, &seed) {
+        if let Err(e) = crate::storage::store_lasting(storage.as_ref(), WALLET_SEED_KEY, &seed) {
             tracing::error!(error = %e, "get_wallet_seed: failed to store wallet seed");
             // Zero the seed before returning
             let mut seed_copy = seed;

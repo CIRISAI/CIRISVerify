@@ -15,9 +15,10 @@
 //! and a fork selects nothing (CC 3.2 T8(ii); [`select`]).
 //!
 //! A later bundle of the lineage is read and reported and never acted on
-//! here. A reader moves to a later bundle by its owner's acknowledgement (CC
-//! 3.2), and this reader holds none, so it acts on the first bundle its
-//! anchor names.
+//! here: this module acts on the first bundle its anchor names. That is a
+//! limit of this reader and no rule (CC 3.2: a later bundle that is counted
+//! needs no acknowledgement of its own). A host that follows the lineage does
+//! so with its own trust root.
 //!
 //! No clock, no randomness, no I/O: the caller fetches.
 

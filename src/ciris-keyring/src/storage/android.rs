@@ -6,13 +6,15 @@
 use crate::error::KeyringError;
 use crate::storage::SecureBlobStorage;
 use std::path::PathBuf;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info};
 
 #[cfg(target_os = "android")]
 use jni::objects::{JByteArray, JObject, JValue};
 
 #[cfg(target_os = "android")]
-use crate::platform::android::{get_java_vm, AndroidKeystoreSigner};
+use crate::platform::android::{
+    ask_for_strongbox, wipe_java_bytes, with_java, AndroidKeystoreSigner,
+};
 
 /// AES-GCM nonce size (96 bits = 12 bytes)
 const AES_GCM_NONCE_SIZE: usize = 12;
@@ -116,110 +118,49 @@ impl AndroidKeystoreSecureBlobStorage {
     fn check_strongbox_available() -> bool {
         #[cfg(target_os = "android")]
         {
-            use jni::objects::JString;
-
-            let vm = match get_java_vm() {
-                Some(vm) => vm,
-                None => {
-                    debug!("StrongBox check: JNI not initialized");
-                    return false;
-                },
-            };
-
-            let mut env = match vm.attach_current_thread() {
-                Ok(env) => env,
-                Err(e) => {
-                    debug!("StrongBox check: JNI attach failed: {}", e);
-                    return false;
-                },
-            };
-
-            // Get the ActivityThread to access the application context
-            let activity_thread_class = match env.find_class("android/app/ActivityThread") {
-                Ok(c) => c,
-                Err(_) => {
-                    debug!("StrongBox check: ActivityThread class not found");
-                    return false;
-                },
-            };
-
-            let current_app = match env.call_static_method(
-                activity_thread_class,
-                "currentApplication",
-                "()Landroid/app/Application;",
-                &[],
-            ) {
-                Ok(app) => app,
-                Err(_) => {
-                    debug!("StrongBox check: currentApplication failed");
-                    return false;
-                },
-            };
-
-            let context = match current_app.l() {
-                Ok(c) => c,
-                Err(_) => {
-                    debug!("StrongBox check: context conversion failed");
-                    return false;
-                },
-            };
-
-            if context.is_null() {
-                debug!("StrongBox check: context is null");
-                return false;
-            }
-
-            // Get PackageManager from context
-            let package_manager = match env.call_method(
-                &context,
-                "getPackageManager",
-                "()Landroid/content/pm/PackageManager;",
-                &[],
-            ) {
-                Ok(pm) => pm,
-                Err(_) => {
-                    debug!("StrongBox check: getPackageManager failed");
-                    return false;
-                },
-            };
-
-            let pm = match package_manager.l() {
-                Ok(p) => p,
-                Err(_) => {
-                    debug!("StrongBox check: PackageManager conversion failed");
-                    return false;
-                },
-            };
-
-            if pm.is_null() {
-                debug!("StrongBox check: PackageManager is null");
-                return false;
-            }
-
-            // Check for FEATURE_STRONGBOX_KEYSTORE
-            let feature_name: JString = match env.new_string("android.hardware.strongbox_keystore")
-            {
-                Ok(s) => s,
-                Err(_) => {
-                    debug!("StrongBox check: string creation failed");
-                    return false;
-                },
-            };
-
-            let has_feature = match env.call_method(
-                &pm,
-                "hasSystemFeature",
-                "(Ljava/lang/String;)Z",
-                &[JValue::Object(&feature_name.into())],
-            ) {
-                Ok(result) => result,
-                Err(_) => {
-                    debug!("StrongBox check: hasSystemFeature failed");
-                    return false;
-                },
-            };
-
-            match has_feature.z() {
+            let asked = with_java(|env| {
+                let failed = |what: &'static str| {
+                    move |e: jni::errors::Error| KeyringError::HardwareNotAvailable {
+                        reason: format!("{what} failed: {e}"),
+                    }
+                };
+                let context = env
+                    .call_static_method(
+                        "android/app/ActivityThread",
+                        "currentApplication",
+                        "()Landroid/app/Application;",
+                        &[],
+                    )
+                    .and_then(|app| app.l())
+                    .map_err(failed("currentApplication"))?;
+                if context.is_null() {
+                    return Ok(false);
+                }
+                let packages = env
+                    .call_method(
+                        &context,
+                        "getPackageManager",
+                        "()Landroid/content/pm/PackageManager;",
+                        &[],
+                    )
+                    .and_then(|pm| pm.l())
+                    .map_err(failed("getPackageManager"))?;
+                if packages.is_null() {
+                    return Ok(false);
+                }
+                let feature = env
+                    .new_string("android.hardware.strongbox_keystore")
+                    .map_err(failed("JNI string creation"))?;
+                env.call_method(
+                    &packages,
+                    "hasSystemFeature",
+                    "(Ljava/lang/String;)Z",
+                    &[JValue::Object(&feature.into())],
+                )
+                .and_then(|has| has.z())
+                .map_err(failed("hasSystemFeature"))
+            });
+            match asked {
                 Ok(has) => {
                     info!(
                         strongbox_available = has,
@@ -227,8 +168,8 @@ impl AndroidKeystoreSecureBlobStorage {
                     );
                     has
                 },
-                Err(_) => {
-                    debug!("StrongBox check: boolean conversion failed");
+                Err(e) => {
+                    debug!("StrongBox check: {e}");
                     false
                 },
             }
@@ -250,259 +191,229 @@ impl AndroidKeystoreSecureBlobStorage {
     /// Check if wrapper key exists in Android Keystore.
     #[cfg(target_os = "android")]
     async fn wrapper_key_exists(&self) -> Result<bool, KeyringError> {
-        let vm = get_java_vm().ok_or_else(|| KeyringError::HardwareNotAvailable {
-            reason: "JNI not initialized".into(),
-        })?;
+        with_java(|env| {
+            let keystore = AndroidKeystoreSigner::get_keystore(env)?;
 
-        let mut env =
-            vm.attach_current_thread()
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI attach failed: {}", e),
-                })?;
-
-        let keystore = AndroidKeystoreSigner::get_keystore(&mut env)?;
-
-        let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string creation failed: {}", e),
-            }
-        })?;
-
-        let contains = env
-            .call_method(
-                &keystore,
-                "containsAlias",
-                "(Ljava/lang/String;)Z",
-                &[JValue::Object(&alias_str.into())],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("containsAlias failed: {}", e),
+            let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string creation failed: {}", e),
+                }
             })?;
 
-        contains
-            .z()
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Boolean conversion failed: {}", e),
-            })
+            let contains = env
+                .call_method(
+                    &keystore,
+                    "containsAlias",
+                    "(Ljava/lang/String;)Z",
+                    &[JValue::Object(&alias_str.into())],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("containsAlias failed: {}", e),
+                })?;
+
+            contains
+                .z()
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Boolean conversion failed: {}", e),
+                })
+        })
     }
 
     /// Create the AES wrapper key in Android Keystore.
     #[cfg(target_os = "android")]
     async fn create_wrapper_key(&self) -> Result<(), KeyringError> {
-        let vm = get_java_vm().ok_or_else(|| KeyringError::HardwareNotAvailable {
-            reason: "JNI not initialized".into(),
-        })?;
+        with_java(|env| {
+            // Get KeyGenerator for AES
+            let algorithm =
+                env.new_string("AES")
+                    .map_err(|e| KeyringError::HardwareNotAvailable {
+                        reason: format!("JNI string failed: {}", e),
+                    })?;
 
-        let mut env =
-            vm.attach_current_thread()
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI attach failed: {}", e),
-                })?;
-
-        // Get KeyGenerator for AES
-        let algorithm = env
-            .new_string("AES")
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string failed: {}", e),
-            })?;
-
-        let provider =
-            env.new_string("AndroidKeyStore")
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI string failed: {}", e),
-                })?;
-
-        let key_gen_class = env.find_class("javax/crypto/KeyGenerator").map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("KeyGenerator class not found: {}", e),
-            }
-        })?;
-
-        let key_gen = env
-            .call_static_method(
-                &key_gen_class,
-                "getInstance",
-                "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;",
-                &[
-                    JValue::Object(&algorithm.into()),
-                    JValue::Object(&provider.into()),
-                ],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("KeyGenerator.getInstance failed: {}", e),
-            })?;
-
-        let key_gen = key_gen
-            .l()
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("KeyGenerator conversion failed: {}", e),
-            })?;
-
-        // Build KeyGenParameterSpec
-        let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string failed: {}", e),
-            }
-        })?;
-
-        let purposes = 3; // PURPOSE_ENCRYPT | PURPOSE_DECRYPT
-
-        let builder_class = env
-            .find_class("android/security/keystore/KeyGenParameterSpec$Builder")
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Builder class not found: {}", e),
-            })?;
-
-        let builder = env
-            .new_object(
-                &builder_class,
-                "(Ljava/lang/String;I)V",
-                &[JValue::Object(&alias_str.into()), JValue::Int(purposes)],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Builder constructor failed: {}", e),
-            })?;
-
-        // Set key size (256 bits)
-        env.call_method(
-            &builder,
-            "setKeySize",
-            "(I)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
-            &[JValue::Int(256)],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("setKeySize failed: {}", e),
-        })?;
-
-        // Set block modes (GCM)
-        let gcm_mode = env
-            .new_string("GCM")
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string failed: {}", e),
-            })?;
-
-        let string_class =
-            env.find_class("java/lang/String")
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("String class not found: {}", e),
-                })?;
-
-        let modes_array = env
-            .new_object_array(1, &string_class, &gcm_mode)
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Array creation failed: {}", e),
-            })?;
-
-        env.call_method(
-            &builder,
-            "setBlockModes",
-            "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
-            &[JValue::Object(&modes_array.into())],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("setBlockModes failed: {}", e),
-        })?;
-
-        // Set encryption paddings (NoPadding for GCM)
-        let no_padding =
-            env.new_string("NoPadding")
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI string failed: {}", e),
-                })?;
-
-        let paddings_array = env
-            .new_object_array(1, &string_class, &no_padding)
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Array creation failed: {}", e),
-            })?;
-
-        env.call_method(
-            &builder,
-            "setEncryptionPaddings",
-            "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
-            &[JValue::Object(&paddings_array.into())],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("setEncryptionPaddings failed: {}", e),
-        })?;
-
-        // Try to use StrongBox if available
-        if self.use_strongbox {
-            let _ = env.call_method(
-                &builder,
-                "setIsStrongBoxBacked",
-                "(Z)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
-                &[JValue::Bool(1)],
-            );
-        }
-
-        // Build the spec
-        let spec = env
-            .call_method(
-                &builder,
-                "build",
-                "()Landroid/security/keystore/KeyGenParameterSpec;",
-                &[],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("build failed: {}", e),
-            })?;
-
-        let spec = spec.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Spec conversion failed: {}", e),
-        })?;
-
-        // Initialize and generate key
-        env.call_method(
-            &key_gen,
-            "init",
-            "(Ljava/security/spec/AlgorithmParameterSpec;)V",
-            &[JValue::Object(&spec)],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("init failed: {}", e),
-        })?;
-
-        env.call_method(&key_gen, "generateKey", "()Ljavax/crypto/SecretKey;", &[])
-            .map_err(|e| {
-                error!(alias = %self.wrapper_key_alias, "generateKey failed: {}", e);
+            let provider = env.new_string("AndroidKeyStore").map_err(|e| {
                 KeyringError::HardwareNotAvailable {
-                    reason: format!("generateKey failed: {}", e),
+                    reason: format!("JNI string failed: {}", e),
                 }
             })?;
 
-        info!(
-            wrapper_alias = %self.wrapper_key_alias,
-            use_strongbox = self.use_strongbox,
-            "AES-256-GCM wrapper key generated for blob storage"
-        );
+            let key_gen_class = env.find_class("javax/crypto/KeyGenerator").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("KeyGenerator class not found: {}", e),
+                }
+            })?;
 
-        Ok(())
+            let key_gen = env
+                .call_static_method(
+                    &key_gen_class,
+                    "getInstance",
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;",
+                    &[
+                        JValue::Object(&algorithm.into()),
+                        JValue::Object(&provider.into()),
+                    ],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("KeyGenerator.getInstance failed: {}", e),
+                })?;
+
+            let key_gen = key_gen
+                .l()
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("KeyGenerator conversion failed: {}", e),
+                })?;
+
+            // Build KeyGenParameterSpec
+            let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string failed: {}", e),
+                }
+            })?;
+
+            let purposes = 3; // PURPOSE_ENCRYPT | PURPOSE_DECRYPT
+
+            let builder_class = env
+                .find_class("android/security/keystore/KeyGenParameterSpec$Builder")
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Builder class not found: {}", e),
+                })?;
+
+            let builder = env
+                .new_object(
+                    &builder_class,
+                    "(Ljava/lang/String;I)V",
+                    &[JValue::Object(&alias_str.into()), JValue::Int(purposes)],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Builder constructor failed: {}", e),
+                })?;
+
+            // Set key size (256 bits)
+            env.call_method(
+                &builder,
+                "setKeySize",
+                "(I)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                &[JValue::Int(256)],
+            )
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("setKeySize failed: {}", e),
+            })?;
+
+            // Set block modes (GCM)
+            let gcm_mode =
+                env.new_string("GCM")
+                    .map_err(|e| KeyringError::HardwareNotAvailable {
+                        reason: format!("JNI string failed: {}", e),
+                    })?;
+
+            let string_class = env.find_class("java/lang/String").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("String class not found: {}", e),
+                }
+            })?;
+
+            let modes_array = env
+                .new_object_array(1, &string_class, &gcm_mode)
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Array creation failed: {}", e),
+                })?;
+
+            env.call_method(
+                &builder,
+                "setBlockModes",
+                "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                &[JValue::Object(&modes_array.into())],
+            )
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("setBlockModes failed: {}", e),
+            })?;
+
+            // Set encryption paddings (NoPadding for GCM)
+            let no_padding =
+                env.new_string("NoPadding")
+                    .map_err(|e| KeyringError::HardwareNotAvailable {
+                        reason: format!("JNI string failed: {}", e),
+                    })?;
+
+            let paddings_array = env
+                .new_object_array(1, &string_class, &no_padding)
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Array creation failed: {}", e),
+                })?;
+
+            env.call_method(
+                &builder,
+                "setEncryptionPaddings",
+                "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                &[JValue::Object(&paddings_array.into())],
+            )
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("setEncryptionPaddings failed: {}", e),
+            })?;
+
+            // Try to use StrongBox if available
+            if self.use_strongbox {
+                ask_for_strongbox(env, &builder);
+            }
+
+            // Build the spec
+            let spec = env
+                .call_method(
+                    &builder,
+                    "build",
+                    "()Landroid/security/keystore/KeyGenParameterSpec;",
+                    &[],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("build failed: {}", e),
+                })?;
+
+            let spec = spec.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Spec conversion failed: {}", e),
+            })?;
+
+            // Initialize and generate key
+            env.call_method(
+                &key_gen,
+                "init",
+                "(Ljava/security/spec/AlgorithmParameterSpec;)V",
+                &[JValue::Object(&spec)],
+            )
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("init failed: {}", e),
+            })?;
+
+            env.call_method(&key_gen, "generateKey", "()Ljavax/crypto/SecretKey;", &[])
+                .map_err(|e| {
+                    error!(alias = %self.wrapper_key_alias, "generateKey failed: {}", e);
+                    KeyringError::HardwareNotAvailable {
+                        reason: format!("generateKey failed: {}", e),
+                    }
+                })?;
+
+            info!(
+                wrapper_alias = %self.wrapper_key_alias,
+                use_strongbox = self.use_strongbox,
+                "AES-256-GCM wrapper key generated for blob storage"
+            );
+
+            Ok(())
+        })
     }
 
     /// Encrypt data using the AES wrapper key.
     #[cfg(target_os = "android")]
     async fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
-        let vm = get_java_vm().ok_or_else(|| KeyringError::HardwareNotAvailable {
-            reason: "JNI not initialized".into(),
-        })?;
+        with_java(|env| {
+            // Get the AES key from Keystore
+            let keystore = AndroidKeystoreSigner::get_keystore(env)?;
 
-        let mut env =
-            vm.attach_current_thread()
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI attach failed: {}", e),
-                })?;
+            let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string creation failed: {}", e),
+                }
+            })?;
 
-        // Get the AES key from Keystore
-        let keystore = AndroidKeystoreSigner::get_keystore(&mut env)?;
-
-        let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string creation failed: {}", e),
-            }
-        })?;
-
-        let entry = env
+            let entry = env
             .call_method(
                 &keystore,
                 "getEntry",
@@ -513,132 +424,133 @@ impl AndroidKeystoreSecureBlobStorage {
                 reason: format!("getEntry failed: {}", e),
             })?;
 
-        let entry = entry.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Entry conversion failed: {}", e),
-        })?;
-
-        if entry.is_null() {
-            return Err(KeyringError::HardwareNotAvailable {
-                reason: format!("AES wrapper key '{}' not found", self.wrapper_key_alias),
-            });
-        }
-
-        let secret_key = env
-            .call_method(&entry, "getSecretKey", "()Ljavax/crypto/SecretKey;", &[])
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("getSecretKey failed: {}", e),
+            let entry = entry.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Entry conversion failed: {}", e),
             })?;
 
-        let secret_key = secret_key
-            .l()
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("SecretKey conversion failed: {}", e),
-            })?;
-
-        // Get Cipher instance
-        let transformation = env.new_string("AES/GCM/NoPadding").map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string failed: {}", e),
+            if entry.is_null() {
+                return Err(KeyringError::HardwareNotAvailable {
+                    reason: format!("AES wrapper key '{}' not found", self.wrapper_key_alias),
+                });
             }
-        })?;
 
-        let cipher_class = env.find_class("javax/crypto/Cipher").map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("Cipher class not found: {}", e),
-            }
-        })?;
-
-        let cipher = env
-            .call_static_method(
-                &cipher_class,
-                "getInstance",
-                "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
-                &[JValue::Object(&transformation.into())],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Cipher.getInstance failed: {}", e),
-            })?;
-
-        let cipher = cipher.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Cipher conversion failed: {}", e),
-        })?;
-
-        // Initialize for encryption (ENCRYPT_MODE = 1)
-        env.call_method(
-            &cipher,
-            "init",
-            "(ILjava/security/Key;)V",
-            &[JValue::Int(1), JValue::Object(&secret_key)],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Cipher.init failed: {}", e),
-        })?;
-
-        // Get the IV (nonce)
-        let iv = env
-            .call_method(&cipher, "getIV", "()[B", &[])
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("getIV failed: {}", e),
-            })?;
-
-        let iv = iv.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("IV conversion failed: {}", e),
-        })?;
-
-        // Safety: getIV returns a byte[], which is a JByteArray in JNI
-        let iv_array = unsafe { JByteArray::from_raw(iv.into_raw()) };
-        let iv_bytes =
-            env.convert_byte_array(&iv_array)
+            let secret_key = env
+                .call_method(&entry, "getSecretKey", "()Ljavax/crypto/SecretKey;", &[])
                 .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("IV byte array conversion failed: {}", e),
+                    reason: format!("getSecretKey failed: {}", e),
                 })?;
 
-        // Convert plaintext to Java byte array
-        let plaintext_array = env.byte_array_from_slice(plaintext).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("Plaintext array creation failed: {}", e),
-            }
-        })?;
+            let secret_key = secret_key
+                .l()
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("SecretKey conversion failed: {}", e),
+                })?;
 
-        // Encrypt
-        let ciphertext = env.call_method(
-            &cipher,
-            "doFinal",
-            "([B)[B",
-            &[JValue::Object(&plaintext_array)],
-        );
-        wipe_java_bytes(&env, &plaintext_array);
-        let ciphertext = ciphertext.map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("doFinal failed: {}", e),
-        })?;
-
-        let ciphertext = ciphertext
-            .l()
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Ciphertext conversion failed: {}", e),
+            // Get Cipher instance
+            let transformation = env.new_string("AES/GCM/NoPadding").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string failed: {}", e),
+                }
             })?;
 
-        // Safety: doFinal returns a byte[], which is a JByteArray in JNI
-        let ciphertext_array = unsafe { JByteArray::from_raw(ciphertext.into_raw()) };
-        let ciphertext_bytes = env.convert_byte_array(&ciphertext_array).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("Ciphertext byte array conversion failed: {}", e),
-            }
-        })?;
+            let cipher_class = env.find_class("javax/crypto/Cipher").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("Cipher class not found: {}", e),
+                }
+            })?;
 
-        // Combine IV + ciphertext
-        let mut result = Vec::with_capacity(iv_bytes.len() + ciphertext_bytes.len());
-        result.extend_from_slice(&iv_bytes);
-        result.extend_from_slice(&ciphertext_bytes);
+            let cipher = env
+                .call_static_method(
+                    &cipher_class,
+                    "getInstance",
+                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    &[JValue::Object(&transformation.into())],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Cipher.getInstance failed: {}", e),
+                })?;
 
-        debug!(
-            iv_len = iv_bytes.len(),
-            ciphertext_len = ciphertext_bytes.len(),
-            total_len = result.len(),
-            "Blob encrypted"
-        );
+            let cipher = cipher.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Cipher conversion failed: {}", e),
+            })?;
 
-        Ok(result)
+            // Initialize for encryption (ENCRYPT_MODE = 1)
+            env.call_method(
+                &cipher,
+                "init",
+                "(ILjava/security/Key;)V",
+                &[JValue::Int(1), JValue::Object(&secret_key)],
+            )
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Cipher.init failed: {}", e),
+            })?;
+
+            // Get the IV (nonce)
+            let iv = env
+                .call_method(&cipher, "getIV", "()[B", &[])
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("getIV failed: {}", e),
+                })?;
+
+            let iv = iv.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("IV conversion failed: {}", e),
+            })?;
+
+            // Safety: getIV returns a byte[], which is a JByteArray in JNI
+            let iv_array = unsafe { JByteArray::from_raw(iv.into_raw()) };
+            let iv_bytes = env.convert_byte_array(&iv_array).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("IV byte array conversion failed: {}", e),
+                }
+            })?;
+
+            // Convert plaintext to Java byte array
+            let plaintext_array = env.byte_array_from_slice(plaintext).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("Plaintext array creation failed: {}", e),
+                }
+            })?;
+
+            // Encrypt
+            let ciphertext = env.call_method(
+                &cipher,
+                "doFinal",
+                "([B)[B",
+                &[JValue::Object(&plaintext_array)],
+            );
+            wipe_java_bytes(env, &plaintext_array);
+            let ciphertext = ciphertext.map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("doFinal failed: {}", e),
+            })?;
+
+            let ciphertext = ciphertext
+                .l()
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Ciphertext conversion failed: {}", e),
+                })?;
+
+            // Safety: doFinal returns a byte[], which is a JByteArray in JNI
+            let ciphertext_array = unsafe { JByteArray::from_raw(ciphertext.into_raw()) };
+            let ciphertext_bytes = env.convert_byte_array(&ciphertext_array).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("Ciphertext byte array conversion failed: {}", e),
+                }
+            })?;
+
+            // Combine IV + ciphertext
+            let mut result = Vec::with_capacity(iv_bytes.len() + ciphertext_bytes.len());
+            result.extend_from_slice(&iv_bytes);
+            result.extend_from_slice(&ciphertext_bytes);
+
+            debug!(
+                iv_len = iv_bytes.len(),
+                ciphertext_len = ciphertext_bytes.len(),
+                total_len = result.len(),
+                "Blob encrypted"
+            );
+
+            Ok(result)
+        })
     }
 
     /// Decrypt data using the AES wrapper key.
@@ -652,26 +564,17 @@ impl AndroidKeystoreSecureBlobStorage {
 
         let (iv, ciphertext) = encrypted.split_at(AES_GCM_NONCE_SIZE);
 
-        let vm = get_java_vm().ok_or_else(|| KeyringError::HardwareNotAvailable {
-            reason: "JNI not initialized".into(),
-        })?;
+        with_java(|env| {
+            // Get the AES key from Keystore
+            let keystore = AndroidKeystoreSigner::get_keystore(env)?;
 
-        let mut env =
-            vm.attach_current_thread()
-                .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("JNI attach failed: {}", e),
-                })?;
+            let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string creation failed: {}", e),
+                }
+            })?;
 
-        // Get the AES key from Keystore
-        let keystore = AndroidKeystoreSigner::get_keystore(&mut env)?;
-
-        let alias_str = env.new_string(&self.wrapper_key_alias).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string creation failed: {}", e),
-            }
-        })?;
-
-        let entry = env
+            let entry = env
             .call_method(
                 &keystore,
                 "getEntry",
@@ -682,151 +585,129 @@ impl AndroidKeystoreSecureBlobStorage {
                 reason: format!("getEntry failed: {}", e),
             })?;
 
-        let entry = entry.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Entry conversion failed: {}", e),
-        })?;
-
-        if entry.is_null() {
-            return Err(KeyringError::HardwareNotAvailable {
-                reason: format!("AES wrapper key '{}' not found", self.wrapper_key_alias),
-            });
-        }
-
-        let secret_key = env
-            .call_method(&entry, "getSecretKey", "()Ljavax/crypto/SecretKey;", &[])
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("getSecretKey failed: {}", e),
+            let entry = entry.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Entry conversion failed: {}", e),
             })?;
 
-        let secret_key = secret_key
-            .l()
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("SecretKey conversion failed: {}", e),
-            })?;
-
-        // Get Cipher instance
-        let transformation = env.new_string("AES/GCM/NoPadding").map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("JNI string failed: {}", e),
+            if entry.is_null() {
+                return Err(KeyringError::HardwareNotAvailable {
+                    reason: format!("AES wrapper key '{}' not found", self.wrapper_key_alias),
+                });
             }
-        })?;
 
-        let cipher_class = env.find_class("javax/crypto/Cipher").map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("Cipher class not found: {}", e),
-            }
-        })?;
-
-        let cipher = env
-            .call_static_method(
-                &cipher_class,
-                "getInstance",
-                "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
-                &[JValue::Object(&transformation.into())],
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("Cipher.getInstance failed: {}", e),
-            })?;
-
-        let cipher = cipher.l().map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Cipher conversion failed: {}", e),
-        })?;
-
-        // Create GCMParameterSpec with IV
-        let iv_array =
-            env.byte_array_from_slice(iv)
+            let secret_key = env
+                .call_method(&entry, "getSecretKey", "()Ljavax/crypto/SecretKey;", &[])
                 .map_err(|e| KeyringError::HardwareNotAvailable {
-                    reason: format!("IV array creation failed: {}", e),
+                    reason: format!("getSecretKey failed: {}", e),
                 })?;
 
-        let gcm_spec_class = env
-            .find_class("javax/crypto/spec/GCMParameterSpec")
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("GCMParameterSpec class not found: {}", e),
+            let secret_key = secret_key
+                .l()
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("SecretKey conversion failed: {}", e),
+                })?;
+
+            // Get Cipher instance
+            let transformation = env.new_string("AES/GCM/NoPadding").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("JNI string failed: {}", e),
+                }
             })?;
 
-        let gcm_spec = env
-            .new_object(
-                &gcm_spec_class,
-                "(I[B)V",
-                &[JValue::Int(128), JValue::Object(&iv_array.into())], // 128-bit tag
-            )
-            .map_err(|e| KeyringError::HardwareNotAvailable {
-                reason: format!("GCMParameterSpec constructor failed: {}", e),
+            let cipher_class = env.find_class("javax/crypto/Cipher").map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("Cipher class not found: {}", e),
+                }
             })?;
 
-        // Initialize for decryption (DECRYPT_MODE = 2)
-        env.call_method(
-            &cipher,
-            "init",
-            "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
-            &[
-                JValue::Int(2),
-                JValue::Object(&secret_key),
-                JValue::Object(&gcm_spec),
-            ],
-        )
-        .map_err(|e| KeyringError::HardwareNotAvailable {
-            reason: format!("Cipher.init failed: {}", e),
-        })?;
+            let cipher = env
+                .call_static_method(
+                    &cipher_class,
+                    "getInstance",
+                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    &[JValue::Object(&transformation.into())],
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("Cipher.getInstance failed: {}", e),
+                })?;
 
-        // Convert ciphertext to Java byte array
-        let ciphertext_array = env.byte_array_from_slice(ciphertext).map_err(|e| {
-            KeyringError::HardwareNotAvailable {
-                reason: format!("Ciphertext array creation failed: {}", e),
-            }
-        })?;
+            let cipher = cipher.l().map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Cipher conversion failed: {}", e),
+            })?;
 
-        // Decrypt
-        let plaintext = env
-            .call_method(
+            // Create GCMParameterSpec with IV
+            let iv_array =
+                env.byte_array_from_slice(iv)
+                    .map_err(|e| KeyringError::HardwareNotAvailable {
+                        reason: format!("IV array creation failed: {}", e),
+                    })?;
+
+            let gcm_spec_class = env
+                .find_class("javax/crypto/spec/GCMParameterSpec")
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("GCMParameterSpec class not found: {}", e),
+                })?;
+
+            let gcm_spec = env
+                .new_object(
+                    &gcm_spec_class,
+                    "(I[B)V",
+                    &[JValue::Int(128), JValue::Object(&iv_array.into())], // 128-bit tag
+                )
+                .map_err(|e| KeyringError::HardwareNotAvailable {
+                    reason: format!("GCMParameterSpec constructor failed: {}", e),
+                })?;
+
+            // Initialize for decryption (DECRYPT_MODE = 2)
+            env.call_method(
                 &cipher,
-                "doFinal",
-                "([B)[B",
-                &[JValue::Object(&ciphertext_array.into())],
+                "init",
+                "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
+                &[
+                    JValue::Int(2),
+                    JValue::Object(&secret_key),
+                    JValue::Object(&gcm_spec),
+                ],
             )
-            .map_err(|e| KeyringError::StorageFailed {
-                reason: format!("Decryption failed (wrong key or corrupted data): {}", e),
+            .map_err(|e| KeyringError::HardwareNotAvailable {
+                reason: format!("Cipher.init failed: {}", e),
             })?;
 
-        let plaintext = plaintext.l().map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Plaintext conversion failed: {}", e),
-        })?;
+            // Convert ciphertext to Java byte array
+            let ciphertext_array = env.byte_array_from_slice(ciphertext).map_err(|e| {
+                KeyringError::HardwareNotAvailable {
+                    reason: format!("Ciphertext array creation failed: {}", e),
+                }
+            })?;
 
-        // Safety: doFinal returns a byte[], which is a JByteArray in JNI
-        let plaintext_array = unsafe { JByteArray::from_raw(plaintext.into_raw()) };
-        let plaintext_bytes = env.convert_byte_array(&plaintext_array);
-        wipe_java_bytes(&env, &plaintext_array);
-        let plaintext_bytes = plaintext_bytes.map_err(|e| KeyringError::StorageFailed {
-            reason: format!("Plaintext byte array conversion failed: {}", e),
-        })?;
+            // Decrypt
+            let plaintext = env
+                .call_method(
+                    &cipher,
+                    "doFinal",
+                    "([B)[B",
+                    &[JValue::Object(&ciphertext_array.into())],
+                )
+                .map_err(|e| KeyringError::StorageFailed {
+                    reason: format!("Decryption failed (wrong key or corrupted data): {}", e),
+                })?;
 
-        debug!(plaintext_len = plaintext_bytes.len(), "Blob decrypted");
+            let plaintext = plaintext.l().map_err(|e| KeyringError::StorageFailed {
+                reason: format!("Plaintext conversion failed: {}", e),
+            })?;
 
-        Ok(plaintext_bytes)
-    }
-}
+            // Safety: doFinal returns a byte[], which is a JByteArray in JNI
+            let plaintext_array = unsafe { JByteArray::from_raw(plaintext.into_raw()) };
+            let plaintext_bytes = env.convert_byte_array(&plaintext_array);
+            wipe_java_bytes(env, &plaintext_array);
+            let plaintext_bytes = plaintext_bytes.map_err(|e| KeyringError::StorageFailed {
+                reason: format!("Plaintext byte array conversion failed: {}", e),
+            })?;
 
-/// Overwrite a Java `byte[]` that held plaintext with zeros, so the array the
-/// garbage collector later frees holds none of it. A pending Java exception
-/// is cleared first, since no other JNI call may run while one is pending;
-/// the caller's error is returned as before. A refusal is logged, and the
-/// bytes then stay until the collector reuses the memory. The cipher's own
-/// buffers are the Keystore's, and are not reached.
-#[cfg(target_os = "android")]
-fn wipe_java_bytes(env: &jni::JNIEnv<'_>, array: &JByteArray<'_>) {
-    if env.exception_check().unwrap_or(true) {
-        let _ = env.exception_clear();
-    }
-    let wiped = env.get_array_length(array).and_then(|len| {
-        let zeros = vec![0_i8; usize::try_from(len).unwrap_or(0)];
-        env.set_byte_array_region(array, 0, &zeros)
-    });
-    if let Err(e) = wiped {
-        warn!(
-            error = %e,
-            "Android blob storage: a plaintext Java array could not be overwritten"
-        );
+            debug!(plaintext_len = plaintext_bytes.len(), "Blob decrypted");
+
+            Ok(plaintext_bytes)
+        })
     }
 }
 
@@ -840,8 +721,10 @@ impl SecureBlobStorage for AndroidKeystoreSecureBlobStorage {
             let encrypted = crate::rt::keyring_block_on(self.encrypt(data))?;
             let path = self.blob_path(key_id);
 
-            std::fs::write(&path, &encrypted).map_err(|e| KeyringError::StorageFailed {
-                reason: format!("Failed to write encrypted blob: {}", e),
+            crate::storage::durable::write_private(&path, &encrypted).map_err(|e| {
+                KeyringError::StorageFailed {
+                    reason: format!("Failed to write encrypted blob: {e}"),
+                }
             })?;
 
             info!(
@@ -946,7 +829,6 @@ impl SecureBlobStorage for AndroidKeystoreSecureBlobStorage {
 
     /// This tier's Keystore sealing, written durably (FSD-009 §5.2): a new
     /// file beside the old one, `fsync`, rename, `fsync` of the directory.
-    /// [`Self::store`] still writes in place.
     fn store_durable(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
         #[cfg(target_os = "android")]
         {

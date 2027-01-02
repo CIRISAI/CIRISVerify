@@ -60,6 +60,14 @@ public enum CIRISVerifyError: Error, CustomStringConvertible {
     }
 }
 
+/// A recovery copy was not made, not read or not taken. `reason` is one of the
+/// words listed at `ciris_verify_recovery_copy_export` (`wrong_password`, say).
+public struct CIRISRecoveryCopyError: Error, CustomStringConvertible {
+    public let reason: String
+    public let detail: String
+    public var description: String { detail }
+}
+
 // MARK: - CIRISVerify
 
 /// Hardware-rooted license verification for the CIRIS ecosystem.
@@ -285,6 +293,50 @@ public final class CIRISVerify {
         }
 
         guard result == 0 else { throw CIRISVerifyError.from(code: result) }
+    }
+
+    // MARK: - 6b. Recovery copy (mirrors nativeExportRecoveryCopy / nativeImportRecoveryCopy)
+
+    /// Make a password-protected copy of the agent's key, for the person to
+    /// keep off this device.
+    ///
+    /// - Parameter password: At least 12 characters.
+    /// - Returns: The text of a file.
+    /// - Throws: `CIRISRecoveryCopyError` with the reason, or `CIRISVerifyError`.
+    public func exportRecoveryCopy(password: String) throws -> String {
+        let password = Data(password.utf8)
+        return try Self.recoveryAnswer("copy", callFFIWithDataResult(password) {
+            ciris_verify_recovery_copy_export($0, $1, $2, $3, $4)
+        })
+    }
+
+    /// Take the agent's key back from a recovery copy.
+    ///
+    /// - Parameters:
+    ///   - replace: `true` only on the person's word: another key on this
+    ///     device is then gone unless they have a copy of it.
+    /// - Returns: The public key now in use, in hex.
+    /// - Throws: `CIRISRecoveryCopyError` with the reason, or `CIRISVerifyError`.
+    public func importRecoveryCopy(
+        _ copy: String, password: String, replace: Bool = false
+    ) throws -> String {
+        let password = Data(password.utf8)
+        return try password.withUnsafeBytes { word in
+            let word = word.bindMemory(to: UInt8.self)
+            return try Self.recoveryAnswer("public_key", callFFIWithDataResult(Data(copy.utf8)) {
+                ciris_verify_recovery_copy_import(
+                    $0, $1, $2, word.baseAddress, word.count, replace ? 1 : 0, $3, $4)
+            })
+        }
+    }
+
+    private static func recoveryAnswer(_ member: String, _ json: Data) throws -> String {
+        let answer = try JSONSerialization.jsonObject(with: json) as? [String: String] ?? [:]
+        if let reason = answer["error"] {
+            throw CIRISRecoveryCopyError(reason: reason, detail: answer["detail"] ?? "")
+        }
+        guard let value = answer[member] else { throw CIRISVerifyError.serializationError }
+        return value
     }
 
     // MARK: - 7. hasKey (mirrors nativeHasKey)

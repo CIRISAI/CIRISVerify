@@ -13,12 +13,14 @@
 //! Sealing is the default: a new key is sealed where that is possible, and a
 //! key found in a plain file is sealed as the same key. The plain file stays
 //! until [`MutableEd25519Signer::remove_plain_key_file`] is called, which the
-//! host does once the person has saved a recovery copy.
+//! host does once the person has saved a recovery copy
+//! ([`MutableEd25519Signer::export_recovery_copy`]).
 //!
 //! # Rules
 //!
 //! 1. A key that is here is never deleted or replaced on a guess. Only
-//!    [`MutableEd25519Signer::import_key`] replaces one and only
+//!    [`MutableEd25519Signer::import_key`] and, where it is asked to,
+//!    [`MutableEd25519Signer::import_recovery_copy`] replace one, and only
 //!    [`MutableEd25519Signer::clear_key`] deletes one. A sealed file gives way
 //!    only to one that was sealed, opened again and written, and where it did
 //!    not open a copy of it is kept (`{name}.unreadable`).
@@ -35,6 +37,7 @@
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
 mod tpm;
 
+mod recovery;
 #[cfg(test)]
 mod tests;
 mod wallet;
@@ -678,11 +681,12 @@ impl MutableEd25519Signer {
         }
     }
 
-    /// Write the plain key file, whole or not at all, for its owner alone. A
+    /// Write the plain key file for its owner alone, whole or not at all where
+    /// the system lets another file take its place (`replace_private`). A
     /// key that is made (`why`) is written only where no file is, and the
     /// answer is then whether it was.
     fn write_plain(&self, seed: &Seed, why: Why) -> Result<bool, KeyringError> {
-        use crate::storage::durable::{create_private, write_private, Created};
+        use crate::storage::durable::{create_private, replace_private, Created};
         // Through a link to the file it names, as an ordinary write would go.
         let path = match std::fs::canonicalize(&self.plain) {
             Ok(path) => path,
@@ -698,7 +702,7 @@ impl MutableEd25519Signer {
             _ => Ok(()),
         }
         .and_then(|()| match why {
-            Why::Import => write_private(&path, &seed[..]).map(|()| true),
+            Why::Import => replace_private(&path, &seed[..]).map(|()| true),
             Why::New => create_private(&path, &seed[..]).map(|created| created == Created::New),
         });
         written.map_err(|e| KeyringError::StorageFailed {
@@ -707,7 +711,9 @@ impl MutableEd25519Signer {
     }
 
     /// Keep `seed` as this home's key: sealed where that is possible, else in
-    /// the plain file, else in memory. The caller has the turn.
+    /// the plain file. A key that was made or found elsewhere is held in memory
+    /// where neither is possible; one that was given is then not taken, and
+    /// the key in use stays. The caller has the turn.
     fn keep(&self, seed: &Seed, why: Why) -> Result<(), KeyringError> {
         let public_key = public_of(seed);
         let ready = |custody| State::Ready {
@@ -769,6 +775,7 @@ impl MutableEd25519Signer {
                     }),
                 }
             },
+            Err(e) if why == Why::Import => return Err(e),
             Err(e) => {
                 tracing::error!(
                     error = %e,
@@ -1057,9 +1064,9 @@ impl MutableEd25519Signer {
     /// # Errors
     /// [`KeyringError::InvalidKey`] for another length;
     /// [`KeyringError::HardwareError`] where a sealed key is here and the new
-    /// one could not be sealed in its place. The earlier key is then still
-    /// here. A key that could not be written at all is no error: it is used
-    /// until the process ends, and [`Self::custody`] says so.
+    /// one could not be sealed in its place; [`KeyringError::StorageFailed`]
+    /// where it could be neither sealed nor written. The key given is then not
+    /// taken, and the earlier key is still here.
     pub fn import_key(&self, key_bytes: &[u8]) -> Result<(), KeyringError> {
         let seed = Seed::new(<[u8; SEED_LEN]>::try_from(key_bytes).map_err(|_| {
             KeyringError::InvalidKey {

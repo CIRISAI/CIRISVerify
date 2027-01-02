@@ -26,7 +26,9 @@
 //!
 //! The window rows' shape is also replayed from `../window_rows_v1.json`
 //! (`gen_window_rows_v1.py`; CC 3.3.6.4, rc24 f4b36c48): a held row
-//! may name rows under `prev`.
+//! may name rows under `prev`; and from `../window_rows_v2.json`
+//! (`gen_window_rows_v2.py`; CC 3.1.3, CC 4.5.13): an election's held row
+//! states the election's id in place of an opener, and its landing names none.
 #![cfg(all(feature = "pqc", feature = "std"))]
 
 use std::collections::BTreeMap;
@@ -51,8 +53,13 @@ use serde_json::Value as J;
 const VALUES: &str = include_str!("vectors/edition2/room/private_room_v1.json");
 const ROWS: &str = include_str!("vectors/edition2/room/private_room_rows_v3.json");
 const WINDOW_ROWS: &str = include_str!("vectors/edition2/window_rows_v1.json");
+const ELECTION_ROWS: &str = include_str!("vectors/edition2/window_rows_v2.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
-const PINS: [(&str, &str); 3] = [
+const PINS: [(&str, &str); 4] = [
+    (
+        ELECTION_ROWS,
+        "0812b5839e40347b6cba700740fa66d724bc5b097c5b64f03ef28c7aac71d030",
+    ),
     (
         WINDOW_ROWS,
         "e0c1e2f7219712908d18ec79bc3d03002df6fee57c2b72f7b9aa9908feb5213e",
@@ -353,9 +360,17 @@ fn row_statements() {
     // CC ruling M10 (2026-12-04): `voice` on a leaf vouch no longer says a
     // room key signs it, so a room key's one entry is the leaf door's
     // (`LeafDoor::signer_is_room_key`), not the shape's. CC 3.3.6.4 (rc24
-    // f4b36c48): a held window row may name rows under `prev`. This file
-    // stays byte-identical; the two answers that move are recorded here.
-    let moved = |id: &str| matches!(id, "vouch_room_key_8" | "held_with_prev").then_some("valid");
+    // f4b36c48): a held window row may name rows under `prev`. CC 3.1.3 (rc25):
+    // a landing of an election's window names no opener, so one that names
+    // none is the fold's to read against its held row. This file stays
+    // byte-identical; the three answers that move are recorded here.
+    let moved = |id: &str| {
+        matches!(
+            id,
+            "vouch_room_key_8" | "held_with_prev" | "landed_no_target"
+        )
+        .then_some("valid")
+    };
     for c in list(&f, "row_statements", 57) {
         let id = c["id"].as_str().unwrap();
         assert_eq!(read(c), moved(id).unwrap_or(s(&c["expect"])), "{id}");
@@ -372,9 +387,11 @@ fn read(c: &J) -> String {
 
 #[test]
 fn window_rows() {
-    let f: J = serde_json::from_str(WINDOW_ROWS).unwrap();
-    for c in list(&f, "row_statements", 20) {
-        assert_eq!(read(c), s(&c["expect"]), "{}", c["id"]);
+    for (file, n) in [(WINDOW_ROWS, 20), (ELECTION_ROWS, 33)] {
+        let f: J = serde_json::from_str(file).unwrap();
+        for c in list(&f, "row_statements", n) {
+            assert_eq!(read(c), s(&c["expect"]), "{}", c["id"]);
+        }
     }
 }
 

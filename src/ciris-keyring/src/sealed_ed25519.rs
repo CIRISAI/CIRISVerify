@@ -39,15 +39,14 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 
 use crate::error::KeyringError;
+use crate::sealed_seed::{self, Opened, SEED_LEN};
 use crate::signer::{HardwareSigner, KeyGenConfig};
 use crate::software::Ed25519SoftwareSigner;
-use crate::storage::{create_platform_storage, SecureBlobStorage};
+use crate::storage::SecureBlobStorage;
 use crate::types::{ClassicalAlgorithm, HardwareType, PlatformAttestation, StorageDescriptor};
 
 /// SecureBlobStorage key the sealed Ed25519 seed lives under.
 const SEED_KEY_ID: &str = "ed25519.seed";
-/// Ed25519 seed length.
-const SEED_LEN: usize = 32;
 
 /// A [`HardwareSigner`] whose Ed25519 seed is sealed at rest by the platform's
 /// best [`SecureBlobStorage`] tier, while signing in Ed25519.
@@ -59,6 +58,15 @@ pub struct SealedEd25519Signer {
 }
 
 impl SealedEd25519Signer {
+    fn of(alias: String, seed_dir: PathBuf, (storage, seed): Opened) -> Result<Self, KeyringError> {
+        Ok(Self {
+            inner: Ed25519SoftwareSigner::from_bytes(seed.as_ref(), alias.clone())?,
+            storage,
+            alias,
+            seed_dir,
+        })
+    }
+
     /// Open the sealed Ed25519 signer at `seed_dir`.
     ///
     /// Resolution order: a sealed seed already present is adopted verbatim;
@@ -78,55 +86,8 @@ impl SealedEd25519Signer {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let seed_dir = seed_dir.into();
-
-        // Deliberate first-seal: re-open if present, else seal. Re-open paths
-        // must NOT come through here with `None` (that would mint a fresh key
-        // on a missing seed — the #134 hazard); they use `open_existing`.
-        match Self::open_existing(alias.clone(), seed_dir.clone()) {
-            Ok(signer) => Ok(signer),
-            Err(KeyringError::KeyNotFound { .. }) => {
-                // One caller mints. The turn is held from a second look for
-                // the seed until it is stored, so of several callers that
-                // found none, in one process or in several, one seals a seed
-                // and the others open it: none is left signing with a seed
-                // the store does not hold.
-                let _turn = crate::storage::mint_turn(&seed_dir, &alias, SEED_KEY_ID)?;
-                match Self::open_existing(alias.clone(), seed_dir.clone()) {
-                    Err(KeyringError::KeyNotFound { .. }) => {},
-                    opened => return opened,
-                }
-                let storage = create_platform_storage(&alias, &seed_dir)?;
-                let mut s = [0u8; SEED_LEN];
-                match adopt_seed {
-                    Some(existing) => s.copy_from_slice(existing),
-                    None => {
-                        // #207 item 6 / #74: route key material through the SP 800-90B health
-                        // latch. A raw `OsRng` draw here bypassed it, so "no weak key is ever
-                        // produced" held for ciris-crypto keys and NOT for the keyring-sealed
-                        // federation keys — the ones that actually matter.
-                        crate::ensure_rng_health_checked()?;
-                        ciris_crypto::random::fill(&mut s).map_err(|e| {
-                            KeyringError::KeyGenerationFailed {
-                                reason: format!(
-                                    "RNG health check failed; refusing to mint a seed: {e}"
-                                ),
-                            }
-                        })?;
-                    },
-                }
-                storage.store(SEED_KEY_ID, &s)?;
-                let inner = Ed25519SoftwareSigner::from_bytes(&s, alias.clone())?;
-                s.iter_mut().for_each(|b| *b = 0);
-                core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-                Ok(Self {
-                    inner,
-                    storage,
-                    alias,
-                    seed_dir,
-                })
-            },
-            Err(e) => Err(e),
-        }
+        let opened = sealed_seed::open_or_make(&alias, &seed_dir, SEED_KEY_ID, adopt_seed)?;
+        Self::of(alias, seed_dir, opened)
     }
 
     /// **Re-open** an existing sealed Ed25519 signer — **load-only**. Errors
@@ -140,33 +101,9 @@ impl SealedEd25519Signer {
     ) -> Result<Self, KeyringError> {
         let alias = alias.into();
         let seed_dir = seed_dir.into();
-        let storage = create_platform_storage(&alias, &seed_dir)?;
-
-        // `KeyNotFound` propagates — re-open does NOT fabricate a seed (#134).
-        let raw = storage.load(SEED_KEY_ID)?;
-        let mut seed: [u8; SEED_LEN] =
-            raw.as_slice()
-                .try_into()
-                .map_err(|_| KeyringError::InvalidKey {
-                    reason: format!(
-                        "sealed Ed25519 seed is {} bytes, expected {SEED_LEN}",
-                        raw.len()
-                    ),
-                })?;
-
-        let inner = Ed25519SoftwareSigner::from_bytes(&seed, alias.clone())?;
-        // Scrub the local seed copy; the live key now lives in `inner`, the
-        // durable copy is sealed in `storage` (AV-17 carve-out: at-rest is the
-        // threat this closes — the seed is necessarily in memory while held).
-        seed.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-
-        Ok(Self {
-            inner,
-            storage,
-            alias,
-            seed_dir,
-        })
+        // `KeyNotFound` propagates: a re-open makes no seed (#134).
+        let opened = sealed_seed::open(&alias, &seed_dir, SEED_KEY_ID)?;
+        Self::of(alias, seed_dir, opened)
     }
 
     /// **Re-open** an existing sealed signer (load-only). Errors

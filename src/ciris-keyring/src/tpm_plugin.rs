@@ -12,10 +12,13 @@
 //!
 //! ## Loading
 //!
-//! `plugin_path()` resolves the dylib from (in order): the `CIRIS_TPM_PLUGIN`
-//! env var (an explicit path), then the platform library name (so the dynamic
-//! loader searches `LD_LIBRARY_PATH` / the exe directory / system paths). The
-//! plugin ships alongside the main library wherever TPM is wanted.
+//! The `CIRIS_TPM_PLUGIN` environment variable names the plugin by an absolute
+//! path; the Python packages that carry a plugin set it. Without it, Linux and
+//! Android ask the dynamic loader for the library by its name, which looks in
+//! the configured library directories (the working directory is one only where
+//! `LD_LIBRARY_PATH` names it), and Windows looks beside the executable alone. The search of Windows and of
+//! macOS for a bare name takes in the working directory, so neither is asked:
+//! the plugin runs in this process and is handed keys to seal.
 //!
 //! ## ABI safety
 //!
@@ -29,6 +32,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use libloading::{Library, Symbol};
 
@@ -70,20 +74,17 @@ fn not_supported(reason: impl Into<String>) -> KeyringError {
 
 /// Split the plugin's `u32_le(len)‖bytes` × 4 quote framing into a
 /// [`PluginQuote`]. Mirrors the plugin's `frame_fields`.
-fn parse_quote(framed: &[u8]) -> Result<PluginQuote, KeyringError> {
+fn parse_quote(mut framed: &[u8]) -> Result<PluginQuote, KeyringError> {
     let mut fields = Vec::with_capacity(4);
-    let mut i = 0usize;
-    while i + 4 <= framed.len() {
-        let len =
-            u32::from_le_bytes([framed[i], framed[i + 1], framed[i + 2], framed[i + 3]]) as usize;
-        i += 4;
-        if i + len > framed.len() {
-            return Err(err("ciris-tpm-plugin quote framing truncated"));
-        }
-        fields.push(framed[i..i + len].to_vec());
-        i += len;
+    while let Some((len, rest)) = framed.split_first_chunk::<4>() {
+        let len = u32::from_le_bytes(*len) as usize;
+        let (field, rest) = rest
+            .split_at_checked(len)
+            .ok_or_else(|| err("ciris-tpm-plugin quote framing truncated"))?;
+        fields.push(field.to_vec());
+        framed = rest;
     }
-    if fields.len() != 4 || i != framed.len() {
+    if fields.len() != 4 || !framed.is_empty() {
         return Err(err(
             "ciris-tpm-plugin quote framing malformed (expected 4 fields)",
         ));
@@ -115,42 +116,72 @@ fn plugin_lib_name() -> &'static str {
 
 /// Open the plugin library.
 ///
-/// On Windows an absolute path is opened with `LOAD_WITH_ALTERED_SEARCH_PATH`,
-/// so the plugin's own dependent DLLs (tss2-esys, tss2-sys, tss2-mu,
-/// tss2-tctildr, the TCTIs and libcrypto) are found in the plugin's folder,
-/// not only beside the executable. A bare name keeps the default search order.
+/// On Windows the DLLs the plugin is linked with (tss2-esys, tss2-sys,
+/// tss2-mu, tss2-tctildr and libcrypto) are looked for in the plugin's own
+/// folder, beside the executable and in the system's folder, and not in the
+/// working directory or on `PATH`.
 ///
 /// # Safety
 /// As [`Library::new`]: loading runs the library's initialisers.
 unsafe fn open_library(path: &std::ffi::OsStr) -> Result<Library, libloading::Error> {
     #[cfg(windows)]
     {
-        if std::path::Path::new(path).is_absolute() {
-            return libloading::os::windows::Library::load_with_flags(
-                path,
-                libloading::os::windows::LOAD_WITH_ALTERED_SEARCH_PATH,
-            )
-            .map(Into::into);
-        }
+        use libloading::os::windows as win;
+        win::Library::load_with_flags(
+            path,
+            win::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | win::LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+        .map(Into::into)
     }
-    Library::new(path)
+    #[cfg(not(windows))]
+    {
+        Library::new(path)
+    }
 }
 
-/// Resolve where to load the plugin from: `CIRIS_TPM_PLUGIN` (explicit path) if
-/// set, else the bare platform library name (the dynamic loader searches its
-/// standard paths + `LD_LIBRARY_PATH` + the executable directory).
+/// The library through which tpm2-tss reaches the Windows TPM service, from
+/// the plugin's folder. tpm2-tss asks for it by its bare name when a context
+/// is opened, and Windows answers that with the one already loaded instead of
+/// searching the working directory and `PATH`.
+#[cfg(windows)]
+fn windows_tpm_interface(plugin: &std::ffi::OsStr) -> Option<Library> {
+    let path = std::path::Path::new(plugin).with_file_name("tss2-tcti-tbs.dll");
+    // SAFETY: as in `load_from`: part of the plugin, in the plugin's folder.
+    unsafe { open_library(path.as_os_str()) }.ok()
+}
+
+/// Where the plugin is loaded from: `CIRIS_TPM_PLUGIN` where it is set and not
+/// empty, else beside the executable on Windows, else the library's name.
+/// [`TpmPlugin::load_from`] says which of these it loads.
 pub fn plugin_path() -> OsString {
-    if let Some(p) = std::env::var_os("CIRIS_TPM_PLUGIN") {
+    if let Some(p) = std::env::var_os("CIRIS_TPM_PLUGIN").filter(|p| !p.is_empty()) {
         return p;
     }
+    #[cfg(windows)]
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(std::path::Path::parent)
+    {
+        return dir.join(plugin_lib_name()).into_os_string();
+    }
     OsString::from(plugin_lib_name())
+}
+
+/// Whether the system finds `path` without looking in the working directory:
+/// an absolute path, or on Linux and Android the plugin's name alone.
+fn names_one_place(path: &std::ffi::OsStr) -> bool {
+    let loader_keeps_out = cfg!(any(target_os = "linux", target_os = "android"));
+    std::path::Path::new(path).is_absolute() || (loader_keeps_out && path == plugin_lib_name())
 }
 
 /// A loaded `ciris-tpm-plugin` instance — the resolved C ABI behind a safe API.
 pub struct TpmPlugin {
     // The owning library: the resolved fn pointers below are valid only while it
-    // is loaded, so it must outlive them — kept in the same struct, dropped last.
+    // is loaded, so it must outlive them — kept in the same struct.
     _lib: Library,
+    #[cfg(windows)]
+    _tpm_interface: Option<Library>,
     available: AvailableFn,
     seal: BlobOpFn,
     unseal: BlobOpFn,
@@ -180,6 +211,20 @@ pub struct PluginQuote {
     pub ak_public_key: Vec<u8>,
 }
 
+/// Whether a plugin in this process has reached a TPM.
+static REACHED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process reaches a TPM through the plugin.
+///
+/// A yes is kept, from whichever plugin gave it: this is asked each time a key
+/// is described, each asking loads the plugin, and a TPM that is busy for a
+/// moment is no reason to call a key sealed in it a software key. A no is asked
+/// again.
+#[allow(dead_code)] // only Linux and Windows have a TPM to ask for
+pub(crate) fn reached() -> bool {
+    REACHED.load(Ordering::Relaxed) || TpmPlugin::load().is_ok_and(|p| p.available())
+}
+
 impl TpmPlugin {
     /// `dlopen` the plugin and verify its ABI version.
     ///
@@ -194,11 +239,21 @@ impl TpmPlugin {
 
     /// `dlopen` the plugin at an explicit path (the [`Self::load`] core; lets
     /// tests point at a known path without mutating the process-global env).
+    /// The path is absolute, or on Linux and Android the plugin's name alone;
+    /// no other is loaded, since it would be looked for in the working
+    /// directory.
     ///
     /// # Errors
     /// As [`Self::load`].
     pub fn load_from(path: impl AsRef<std::ffi::OsStr>) -> Result<Self, KeyringError> {
         let path = path.as_ref();
+        if !names_one_place(path) {
+            return Err(not_supported(format!(
+                "ciris-tpm-plugin is loaded from an absolute path, which CIRIS_TPM_PLUGIN names; \
+                 {} is none",
+                PathBuf::from(path).display()
+            )));
+        }
         // SAFETY: loading a trusted, version-checked plugin. The library is kept
         // alive in the returned struct.
         let lib = unsafe { open_library(path) }.map_err(|e| {
@@ -275,6 +330,8 @@ impl TpmPlugin {
 
         Ok(Self {
             _lib: lib,
+            #[cfg(windows)]
+            _tpm_interface: windows_tpm_interface(path),
             available,
             seal,
             unseal,
@@ -292,7 +349,11 @@ impl TpmPlugin {
     #[must_use]
     pub fn available(&self) -> bool {
         // SAFETY: resolved, version-checked C fn taking no args.
-        unsafe { (self.available)() == 1 }
+        let available = unsafe { (self.available)() == 1 };
+        if available {
+            REACHED.store(true, Ordering::Relaxed);
+        }
+        available
     }
 
     /// Seal `input` under the TPM SRK; returns the opaque sealed blob.
@@ -450,8 +511,9 @@ impl TpmPlugin {
         self.finish(rc, out, out_len, what)
     }
 
-    /// Common tail for every op: check the return code, copy out the
-    /// plugin-owned buffer, free it, and return the bytes.
+    /// Common tail for every op: copy out the plugin-owned buffer, wipe it and
+    /// give it back, whatever the return code. An older plugin does not wipe
+    /// what it frees, and the buffer may hold an unsealed secret.
     fn finish(
         &self,
         rc: i32,
@@ -459,16 +521,21 @@ impl TpmPlugin {
         out_len: usize,
         what: &str,
     ) -> Result<Vec<u8>, KeyringError> {
+        let mut result = Vec::new();
+        if !out.is_null() && out_len != 0 {
+            // SAFETY: the plugin set both out-params to a buffer of its own
+            // (they were null and 0 before the call). It is ours until `free`.
+            unsafe {
+                let buffer = std::slice::from_raw_parts_mut(out, out_len);
+                if rc == CIRIS_TPM_OK {
+                    result.extend_from_slice(buffer);
+                }
+                zeroize::Zeroize::zeroize(buffer);
+                (self.free)(out, out_len);
+            }
+        }
         if rc != CIRIS_TPM_OK {
             return Err(err(format!("ciris-tpm-plugin {what} failed (code {rc})")));
-        }
-        let result = if out_len == 0 || out.is_null() {
-            Vec::new()
-        } else {
-            unsafe { std::slice::from_raw_parts(out, out_len).to_vec() }
-        };
-        if !out.is_null() && out_len != 0 {
-            unsafe { (self.free)(out, out_len) };
         }
         Ok(result)
     }
@@ -477,6 +544,33 @@ impl TpmPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quote_is_four_fields_and_no_more() {
+        let field = |bytes: &[u8]| {
+            let mut framed = u32::try_from(bytes.len()).unwrap().to_le_bytes().to_vec();
+            framed.extend_from_slice(bytes);
+            framed
+        };
+        let four = [field(b"q"), field(b"sig"), field(b""), field(b"key")].concat();
+        let quote = parse_quote(&four).unwrap();
+        assert_eq!(quote.quoted, b"q");
+        assert_eq!(quote.signature, b"sig");
+        assert!(quote.pcr_selection.is_empty());
+        assert_eq!(quote.ak_public_key, b"key");
+
+        // Fewer, more, a cut one, and a length no buffer has.
+        let past_the_end = [&four[..], &[0xFF; 4]].concat();
+        for bad in [
+            &four[..5],
+            &[four.clone(), field(b"x")].concat(),
+            &four[..four.len() - 1],
+            &past_the_end,
+            &[0xFF; 5],
+        ] {
+            assert!(parse_quote(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn missing_plugin_is_not_supported_not_a_crash() {
@@ -507,13 +601,38 @@ mod tests {
         );
     }
 
+    /// What is looked for in the working directory is not loaded, also where a
+    /// file of that name is there.
     #[test]
-    fn plugin_path_default_is_platform_lib_name() {
-        // With no override set, the default is the bare platform library name.
-        // (The env-override branch is exercised via the FFI/integration path,
-        // not here — mutating CIRIS_TPM_PLUGIN would race parallel tests.)
+    fn a_path_from_the_working_directory_is_not_loaded() {
+        for path in [
+            "./libciris_tpm_plugin.so",
+            "target/debug/libciris_tpm_plugin.so",
+            "Cargo.toml",
+            "",
+        ] {
+            let refused = TpmPlugin::load_from(path).err();
+            assert!(
+                matches!(&refused, Some(KeyringError::NotSupported { operation })
+                    if operation.contains("absolute path")),
+                "{path:?}: {refused:?}"
+            );
+        }
+        let by_name = names_one_place(plugin_lib_name().as_ref());
+        assert_eq!(
+            by_name,
+            cfg!(any(target_os = "linux", target_os = "android"))
+        );
+    }
+
+    /// With no variable set: beside the executable on Windows, else the
+    /// library's name. (Setting the variable here would race other tests.)
+    #[test]
+    fn the_default_path_is_one_the_loader_may_take() {
         if std::env::var_os("CIRIS_TPM_PLUGIN").is_none() {
-            assert_eq!(plugin_path(), OsString::from(plugin_lib_name()));
+            let path = plugin_path();
+            assert!(path.to_string_lossy().ends_with(plugin_lib_name()));
+            assert_eq!(std::path::Path::new(&path).is_absolute(), cfg!(windows));
         }
     }
 }

@@ -64,21 +64,18 @@ pub fn generate_manifest(
     let mut functions = BTreeMap::new();
 
     for func in &parsed.functions {
-        if let Some(bytes) = parsed.function_bytes(func) {
-            let hash = compute_hash(bytes);
-            // Store first 16 bytes for debugging runtime mismatches
-            let first_bytes: Vec<u8> = bytes.iter().take(16).copied().collect();
-            functions.insert(
-                func.name.clone(),
-                FunctionEntry {
-                    name: func.name.clone(),
-                    offset: func.offset,
-                    size: func.size,
-                    hash,
-                    first_bytes: hex::encode(&first_bytes),
-                },
-            );
-        }
+        let bytes = parsed.function_bytes(func)?;
+        functions.insert(
+            func.name.clone(),
+            FunctionEntry {
+                name: func.name.clone(),
+                offset: func.offset,
+                size: func.size,
+                hash: compute_hash(bytes),
+                // The first 16 bytes, to debug a mismatch at run time.
+                first_bytes: hex::encode(&bytes[..bytes.len().min(16)]),
+            },
+        );
     }
 
     // Compute manifest hash from function hashes

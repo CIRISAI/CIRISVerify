@@ -17,6 +17,8 @@ use crate::prelude::*;
 use hkdf::Hkdf;
 use sha2::Sha256;
 use sha3::Sha3_256;
+#[cfg(feature = "x25519")]
+use zeroize::Zeroizing;
 
 use crate::error::CryptoError;
 
@@ -103,6 +105,20 @@ pub fn hkdf_sha3_256(
     let mut out = vec![0u8; out_len];
     hk.expand(info, &mut out)
         .map_err(|e| CryptoError::KdfParameter(format!("hkdf_sha3_256: {e}")))?;
+    Ok(out)
+}
+
+/// A 32-byte key from HKDF-SHA256, wiped when dropped.
+#[cfg(feature = "x25519")]
+pub(crate) fn hkdf_sha256_key(
+    ikm: &[u8],
+    salt: &[u8],
+    info: &[u8],
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let mut out = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(salt), ikm)
+        .expand(info, out.as_mut())
+        .map_err(|e| CryptoError::KdfParameter(format!("hkdf_sha256: {e}")))?;
     Ok(out)
 }
 

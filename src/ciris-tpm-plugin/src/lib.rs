@@ -77,14 +77,15 @@ pub extern "C" fn ciris_tpm_available() -> i32 {
     backend::available()
 }
 
-/// Free a buffer returned by a plugin op (caller-allocated on the plugin heap).
+/// Wipe and free a buffer returned by a plugin op: it may hold an unsealed
+/// secret.
 ///
 /// # Safety
 /// `ptr` must be a pointer returned by this plugin (or null), freed exactly once.
 #[no_mangle]
 pub unsafe extern "C" fn ciris_tpm_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() && len != 0 {
-        drop(Vec::from_raw_parts(ptr, len, len));
+        drop(zeroize::Zeroizing::new(Vec::from_raw_parts(ptr, len, len)));
     }
 }
 
@@ -95,6 +96,14 @@ unsafe fn emit(bytes: Vec<u8>, out: *mut *mut u8, out_len: *mut usize) {
     *out_len = boxed.len();
     *out = boxed.as_mut_ptr();
     std::mem::forget(boxed);
+}
+
+/// Split `u32_le(len) ‖ first (len bytes) ‖ rest` into its two parts; `None`
+/// where the bytes end before the first does.
+#[cfg_attr(not(feature = "real"), allow(dead_code))]
+fn split_framed(blob: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (len, rest) = blob.split_first_chunk::<4>()?;
+    rest.split_at_checked(u32::from_le_bytes(*len) as usize)
 }
 
 /// Seal `input` under the TPM SRK → sealed blob in `out`/`out_len` (stage 2).
@@ -360,6 +369,18 @@ mod tests {
         let data = [1u8, 2, 3];
         let rc = unsafe { ciris_tpm_seal(data.as_ptr(), data.len(), &mut out, &mut out_len) };
         assert_ne!(rc, CIRIS_TPM_OK, "seal must fail closed with no usable TPM");
+    }
+
+    #[test]
+    fn a_blob_shorter_than_it_says_is_refused() {
+        assert_eq!(
+            split_framed(&[2, 0, 0, 0, 7, 8, 9]),
+            Some((&[7u8, 8][..], &[9u8][..]))
+        );
+        assert_eq!(split_framed(&[0, 0, 0, 0]), Some((&[][..], &[][..])));
+        for short in [&[][..], &[1, 0, 0], &[2, 0, 0, 0, 7], &[0xFF; 7]] {
+            assert_eq!(split_framed(short), None, "{short:?}");
+        }
     }
 
     #[test]

@@ -1,0 +1,645 @@
+{
+ "description": "Known answers for what a reader concludes from a held statement the key it names did not sign, and from one whose unprotected header was spoiled (CC 2.6.1.8, CC 2.6.1.7, CC 2.4.1.1, CC 2.6.1.1): the first is no voice of that key and refuses nothing, and no rule reads the second's unprotected header. directory: records (key records, occurrences, owner-bindings, revocations, and held_rows, the rows the caller holds elsewhere). A case names its statements by reference; the pool files give each statement's bytes once (`statements`: reference to hex, the reference being the first 16 hex digits of the statement's SHA-256). expect: valid, waiting:{kid,voice}, or invalid:<token>[:<detail>]. waiting_all: every thing waited on, in order. Keys are from seeds: ML-DSA-65 seed [n]*32, Ed25519 seed [n+100]*32.",
+ "generator": "gen_key_of_iss_v8.py",
+ "pools": [
+  "key_of_iss_v8_pool_0.json"
+ ],
+ "cases": [
+  {
+   "id": "own_record",
+   "section": "signed",
+   "description": "A's record, signed by A: A's statement reads Valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_record_a_stranger_signed",
+   "section": "signed",
+   "description": "The only record held of A names A as its signer, and X signed it. A has no voice here: its statement waits on the key, as with no record held.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "waiting:kid",
+   "records": [
+    "7f0dc1552b510472"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "kid"
+   ]
+  },
+  {
+   "id": "own_record_a_stranger_signed_beside_another_keys_voice",
+   "section": "signed",
+   "description": "The same, with C's own signature over the same row held too. A record only another key signed makes A live nowhere: waits on A's voice over it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "waiting:voice",
+   "records": [
+    "7f0dc1552b510472",
+    "acd1f80b0c9c6c17"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "e76eae3ba9449f70263d97c14026a67cdde81bccbb1698cb4354cd4cf5def20f",
+   "waiting_kid_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "forged_record_beside_the_true_one",
+   "section": "signed",
+   "description": "A's record as A signed it and a copy X signed: the copy changes nothing.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "7f0dc1552b510472",
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_record_at_fault",
+   "section": "signed",
+   "description": "A signed a record whose valid_until is not after its asserted_at. What A signed and is at fault refuses.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:key_not_valid",
+   "records": [
+    "72781f3afef19d28"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "record_at_fault_a_stranger_signed",
+   "section": "signed",
+   "description": "The same record, signed by X in A's name: no word of A's. Waits on the key.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "waiting:kid",
+   "records": [
+    "3fc374fce73f209d"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "kid"
+   ]
+  },
+  {
+   "id": "own_record_relayed_with_a_text_label",
+   "section": "signed",
+   "description": "A's record as A signed it, held with something else in its unprotected header. No rule reads that header: A's statement reads Valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "4a9575e715c56bf7"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_record_relayed_with_an_empty_disclosure_set",
+   "section": "signed",
+   "description": "A's record as A signed it, held with something else in its unprotected header. No rule reads that header: A's statement reads Valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "7ec172a0b091a21a"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_record_relayed_with_a_disclosure_of_nothing",
+   "section": "signed",
+   "description": "A's record as A signed it, held with something else in its unprotected header. No rule reads that header: A's statement reads Valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "64e0018595b6e54e"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_record_relayed_with_an_unknown_label",
+   "section": "signed",
+   "description": "A's record as A signed it, held with something else in its unprotected header. No rule reads that header: A's statement reads Valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "15ad8b64dda8754d"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "own_revocation",
+   "section": "signed",
+   "description": "A revoked itself from T0+60, and its statement is of T0+100.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:kid_not_of_iss:statement_after_revocation",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "ca8cc011c7e57f59"
+   ]
+  },
+  {
+   "id": "revocation_a_stranger_signed",
+   "section": "signed",
+   "description": "A revocation that names A as its signer, and X signed it: no word of A's.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "valid",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "11960493018e1420"
+   ]
+  },
+  {
+   "id": "own_revocation_relayed_with_a_text_label",
+   "section": "signed",
+   "description": "A's revocation as A signed it, held with something else in its unprotected header. It stands: whoever passes it on cannot take it back.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:kid_not_of_iss:statement_after_revocation",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "d0a3df9393f5cbc1"
+   ]
+  },
+  {
+   "id": "own_revocation_relayed_with_an_empty_disclosure_set",
+   "section": "signed",
+   "description": "A's revocation as A signed it, held with something else in its unprotected header. It stands: whoever passes it on cannot take it back.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:kid_not_of_iss:statement_after_revocation",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "48dff7402caf4586"
+   ]
+  },
+  {
+   "id": "own_revocation_relayed_with_a_disclosure_of_nothing",
+   "section": "signed",
+   "description": "A's revocation as A signed it, held with something else in its unprotected header. It stands: whoever passes it on cannot take it back.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:kid_not_of_iss:statement_after_revocation",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "176a01946fe310e6"
+   ]
+  },
+  {
+   "id": "own_revocation_relayed_with_an_unknown_label",
+   "section": "signed",
+   "description": "A's revocation as A signed it, held with something else in its unprotected header. It stands: whoever passes it on cannot take it back.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "dd9d0738027e8a18",
+   "expect": "invalid:kid_not_of_iss:statement_after_revocation",
+   "records": [
+    "1271405b938273cc"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [
+    "4c3792223f546a66"
+   ]
+  },
+  {
+   "id": "rotation",
+   "section": "signed",
+   "description": "A rotated to B: B's record names A's, and both keys signed it. B signs as A.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "valid",
+   "records": [
+    "1271405b938273cc",
+    "2123525a7a1f5c9f",
+    "d728d307cb13348b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "rotation_predecessors_record_a_stranger_signed",
+   "section": "signed",
+   "description": "The record of A that B's names is held with X's signature only: waits on A's voice over it, as where it is not held.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "waiting:voice",
+   "records": [
+    "7f0dc1552b510472",
+    "2123525a7a1f5c9f",
+    "d728d307cb13348b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "e76eae3ba9449f70263d97c14026a67cdde81bccbb1698cb4354cd4cf5def20f",
+   "waiting_kid_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "rotation_predecessors_voice_a_stranger_signed",
+   "section": "signed",
+   "description": "A's voice over B's record is held with X's signature only: waits on A's voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "waiting:voice",
+   "records": [
+    "1271405b938273cc",
+    "2123525a7a1f5c9f",
+    "44d1bf6bcbc156ae"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "e9b40110222cb8b0738817adcbaa20e3452da99e27ef36f8c8c8200803c5df6a",
+   "waiting_kid_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "rotation_new_keys_voice_a_stranger_signed",
+   "section": "signed",
+   "description": "B has a first record of its own. Its voice over the rotation is held with X's signature only: waits on B's voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "waiting:voice",
+   "records": [
+    "1271405b938273cc",
+    "659cd6d48636cf47",
+    "a9b6c47238f1e012",
+    "d728d307cb13348b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "e9b40110222cb8b0738817adcbaa20e3452da99e27ef36f8c8c8200803c5df6a",
+   "waiting_kid_hex": "955d53d728de9405ab2d92c864cef9505ad7c52c19b3e20c833bc419eadc2736",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "rotation_relayed_with_an_empty_disclosure_set",
+   "section": "signed",
+   "description": "Every statement of the rotation as it was signed, each with something else in its unprotected header: valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "valid",
+   "records": [
+    "7ec172a0b091a21a",
+    "5d2d89d35ca5f04e",
+    "00d837929cd9474a"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "rotation_after_the_named_record_ended",
+   "section": "signed",
+   "description": "The record of A that B's names ended before the rotation. A signed it, so the rotation fails on what is held.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "5690e8c24939dd74",
+    "1271405b938273cc",
+    "7acb9e25ffa7e5d9",
+    "7cca81a26b77d518"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "rotation_after_the_named_record_ended_a_stranger_signed",
+   "section": "signed",
+   "description": "The same with the ended record signed by X: waits on A's voice over it.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "waiting:voice",
+   "records": [
+    "dc8265418fb17940",
+    "1271405b938273cc",
+    "7acb9e25ffa7e5d9",
+    "7cca81a26b77d518"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "5296b82aa9e66cede15e52ed08a0b801213a19898c24ca237b98246d4d8cc5b5",
+   "waiting_kid_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "rotation_from_a_record_under_another_identity",
+   "section": "signed",
+   "description": "A signed the named record under C's identity, so the record is not one of A's identity, and the rotation fails.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "c7bcf137f7eff7f2",
+    "2123525a7a1f5c9f",
+    "d728d307cb13348b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "rotation_from_a_record_under_another_identity_and_a_forged_one",
+   "section": "signed",
+   "description": "The same, and a copy under A's identity that X signed: no word of A's, so it does not mend the rotation.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2591b316331ec2bb",
+   "expect": "invalid:kid_not_of_iss",
+   "records": [
+    "c7bcf137f7eff7f2",
+    "7f0dc1552b510472",
+    "2123525a7a1f5c9f",
+    "d728d307cb13348b"
+   ],
+   "occurrences": [],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "device",
+   "section": "signed",
+   "description": "A's roster binds D, by both voices. D signs as A.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "c6d0fb1e569164fd",
+   "expect": "valid",
+   "records": [
+    "1271405b938273cc",
+    "a59cf80a879cb270"
+   ],
+   "occurrences": [
+    "83c99929637126cc",
+    "9b86af88faf9e144"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "device_own_voice_a_stranger_signed",
+   "section": "signed",
+   "description": "D's voice over the row that binds it is held with X's signature only: waits on D's voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "c6d0fb1e569164fd",
+   "expect": "waiting:voice",
+   "records": [
+    "1271405b938273cc",
+    "a59cf80a879cb270"
+   ],
+   "occurrences": [
+    "83c99929637126cc",
+    "4a7cdc2504c54e29"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "4b6433a91b9fd2d89657886cd7b4d8659f6a816271ed147ffb5510e64aa215a3",
+   "waiting_kid_hex": "fc32e5e7ca68187dbeeafa0e45cfa2fdabcca4fa1ae34b6f835526920160061b",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "device_identitys_voice_a_stranger_signed",
+   "section": "signed",
+   "description": "A's voice over the row is held with X's signature only: waits on A's voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "c6d0fb1e569164fd",
+   "expect": "waiting:voice",
+   "records": [
+    "1271405b938273cc",
+    "a59cf80a879cb270"
+   ],
+   "occurrences": [
+    "231741491d781d11",
+    "9b86af88faf9e144"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "4b6433a91b9fd2d89657886cd7b4d8659f6a816271ed147ffb5510e64aa215a3",
+   "waiting_kid_hex": "1f065229c505cee0514e17f4bc1a5b39a53ca70c484fdcf55d42be585f5f60ac",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "device_row_relayed_with_an_empty_disclosure_set",
+   "section": "signed",
+   "description": "Both voices as they were signed, with something else in the unprotected header: valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "c6d0fb1e569164fd",
+   "expect": "valid",
+   "records": [
+    "1271405b938273cc",
+    "a59cf80a879cb270"
+   ],
+   "occurrences": [
+    "d090000ceaa658ab",
+    "6850b65f7d90f434"
+   ],
+   "bindings": [],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "agents_second_key",
+   "section": "signed",
+   "description": "O, G's owner, adds K to G. K signs as G.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2ff2a74ece9f4644",
+   "expect": "valid",
+   "records": [
+    "1a5651f3b34c5859",
+    "c83f3edca31fe0a2",
+    "61a691207d0ac50d"
+   ],
+   "occurrences": [
+    "4b7bf0e12c5b3dd9",
+    "e2126d222bfdd513"
+   ],
+   "bindings": [
+    "8eb08707ed2d17b9",
+    "10177525f088cb86"
+   ],
+   "held_rows": [],
+   "revocations": []
+  },
+  {
+   "id": "agents_binding_cosign_a_stranger_signed",
+   "section": "signed",
+   "description": "G's cosign of the binding the add cites is held with X's signature only: waits on G's voice.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2ff2a74ece9f4644",
+   "expect": "waiting:voice",
+   "records": [
+    "1a5651f3b34c5859",
+    "c83f3edca31fe0a2",
+    "61a691207d0ac50d"
+   ],
+   "occurrences": [
+    "4b7bf0e12c5b3dd9",
+    "e2126d222bfdd513"
+   ],
+   "bindings": [
+    "8eb08707ed2d17b9",
+    "678abdc3501d7291"
+   ],
+   "held_rows": [],
+   "revocations": [],
+   "waiting_on_hex": "2864a2047a060e173cd7b4b0bb80a9f3eac5bb7644c85ffc5308603c17c3a5e6",
+   "waiting_kid_hex": "2b953adbbf9e518616fca155210cf95bb776292adaf7c436873d72988335b0d2",
+   "waiting_all": [
+    "voice"
+   ]
+  },
+  {
+   "id": "agents_binding_relayed_with_an_empty_disclosure_set",
+   "section": "signed",
+   "description": "Both voices of the binding as they were signed, with something else in the unprotected header: valid.",
+   "level": "statement",
+   "directory": "records",
+   "statement": "2ff2a74ece9f4644",
+   "expect": "valid",
+   "records": [
+    "1a5651f3b34c5859",
+    "c83f3edca31fe0a2",
+    "61a691207d0ac50d"
+   ],
+   "occurrences": [
+    "4b7bf0e12c5b3dd9",
+    "e2126d222bfdd513"
+   ],
+   "bindings": [
+    "994db8820a8f3512",
+    "daeb8b5eee6dba8b"
+   ],
+   "held_rows": [],
+   "revocations": []
+  }
+ ]
+}

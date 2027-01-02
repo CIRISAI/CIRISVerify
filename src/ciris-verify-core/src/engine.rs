@@ -214,6 +214,15 @@ impl LicenseEngine {
         &self.hw_signer
     }
 
+    /// Whether no debugger and no hooking tool was found when the engine was
+    /// made ([`crate::security::is_debugger_attached`],
+    /// [`crate::security::detect_hooks`]). A debug build does not look and says
+    /// `true`.
+    #[must_use]
+    pub fn integrity_valid(&self) -> bool {
+        self.integrity_valid
+    }
+
     /// Get the current license status.
     ///
     /// This is the main verification entry point.

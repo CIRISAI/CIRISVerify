@@ -40,6 +40,18 @@ pub enum MaxTier {
 }
 
 impl PlatformCapabilities {
+    /// No hardware that keys can be kept in.
+    #[allow(dead_code)] // not every platform can be without
+    fn software() -> Self {
+        Self {
+            hardware_type: HardwareType::SoftwareOnly,
+            has_hardware: false,
+            supports_user_auth: false,
+            supports_attestation: false,
+            max_tier: MaxTier::CommunityOnly,
+        }
+    }
+
     /// Check if this platform can support professional tier.
     #[must_use]
     pub fn supports_professional(&self) -> bool {
@@ -65,14 +77,9 @@ pub fn detect_hardware_type() -> PlatformCapabilities {
         detect_ios_capabilities()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
-        detect_linux_capabilities()
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        detect_windows_capabilities()
+        detect_tpm_capabilities()
     }
 
     #[cfg(target_os = "macos")]
@@ -88,13 +95,7 @@ pub fn detect_hardware_type() -> PlatformCapabilities {
         target_os = "macos"
     )))]
     {
-        PlatformCapabilities {
-            hardware_type: HardwareType::SoftwareOnly,
-            has_hardware: false,
-            supports_user_auth: false,
-            supports_attestation: false,
-            max_tier: MaxTier::CommunityOnly,
-        }
+        PlatformCapabilities::software()
     }
 }
 
@@ -116,13 +117,7 @@ fn detect_ios_capabilities() -> PlatformCapabilities {
     // Simulator builds have target_abi = "sim" (Rust 1.78+)
     #[cfg(target_abi = "sim")]
     {
-        return PlatformCapabilities {
-            hardware_type: HardwareType::SoftwareOnly,
-            has_hardware: false,
-            supports_user_auth: false,
-            supports_attestation: false,
-            max_tier: MaxTier::CommunityOnly,
-        };
+        return PlatformCapabilities::software();
     }
 
     #[cfg(not(target_abi = "sim"))]
@@ -137,41 +132,13 @@ fn detect_ios_capabilities() -> PlatformCapabilities {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn detect_linux_capabilities() -> PlatformCapabilities {
-    use std::path::Path;
-
-    let has_tpm = Path::new("/dev/tpm0").exists() || Path::new("/dev/tpmrm0").exists();
-
-    if has_tpm {
-        PlatformCapabilities {
-            hardware_type: HardwareType::TpmFirmware, // Assume fTPM, detect discrete at runtime
-            has_hardware: true,
-            supports_user_auth: false, // TPM doesn't have biometrics
-            supports_attestation: true,
-            max_tier: MaxTier::Standard, // Discrete TPM would be Professional
-        }
-    } else {
-        PlatformCapabilities {
-            hardware_type: HardwareType::SoftwareOnly,
-            has_hardware: false,
-            supports_user_auth: false,
-            supports_attestation: false,
-            max_tier: MaxTier::CommunityOnly,
-        }
-    }
-}
-
-/// Whether the runtime TPM plugin reports a usable TPM (v8.0.0, CIRISVerify#141).
-/// Drives Windows hardware detection now that the link-time TBS/tss-esapi probe
-/// is gone — the plugin's `available()` opens a TBS context and answers honestly.
-#[cfg(target_os = "windows")]
+/// Whether the TPM plugin reaches a TPM. The plugin is the keyring's only way
+/// to one, so a device file, or a TPM this process may not open, is none.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn plugin_reports_tpm() -> bool {
     #[cfg(feature = "tpm-plugin")]
     {
-        crate::tpm_plugin::TpmPlugin::load()
-            .map(|p| p.available())
-            .unwrap_or(false)
+        crate::tpm_plugin::reached()
     }
     #[cfg(not(feature = "tpm-plugin"))]
     {
@@ -179,28 +146,19 @@ fn plugin_reports_tpm() -> bool {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn detect_windows_capabilities() -> PlatformCapabilities {
-    // v8.0.0 (CIRISVerify#141): TPM detection now goes through the runtime plugin
-    // (no link-time TBS/tss-esapi). The plugin's `available()` opens a TBS context
-    // and answers honestly; absent plugin/TPM → software tier.
-    let has_tpm = plugin_reports_tpm();
-    if has_tpm {
-        PlatformCapabilities {
-            hardware_type: HardwareType::TpmFirmware,
-            has_hardware: true,
-            supports_user_auth: true, // Windows Hello
-            supports_attestation: true,
-            max_tier: MaxTier::Standard,
-        }
-    } else {
-        PlatformCapabilities {
-            hardware_type: HardwareType::SoftwareOnly,
-            has_hardware: false,
-            supports_user_auth: false,
-            supports_attestation: false,
-            max_tier: MaxTier::CommunityOnly,
-        }
+/// Linux and Windows: a TPM where the plugin reaches one, else software.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn detect_tpm_capabilities() -> PlatformCapabilities {
+    if !plugin_reports_tpm() {
+        return PlatformCapabilities::software();
+    }
+    PlatformCapabilities {
+        hardware_type: HardwareType::TpmFirmware,
+        has_hardware: true,
+        // Windows Hello; a TPM on Linux has no biometrics.
+        supports_user_auth: cfg!(target_os = "windows"),
+        supports_attestation: true,
+        max_tier: MaxTier::Standard,
     }
 }
 

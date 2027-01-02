@@ -61,9 +61,12 @@ CIRISVerify holds an Ed25519 signing key that **is** the agent's identity. The k
 
 **Where the key is.** On disk the key is sealed by the platform's key store where there is one: the TPM on Linux and Windows (through the plugin), the Android Keystore, the Secure Enclave or the keychain on Apple platforms. Elsewhere it is a file only its owner can read, `agent_signing.key` in `CIRIS_DATA_DIR`. While the process runs the key is in its memory, and signing is done in software.
 
-- A key that an earlier version left in a file is sealed at the next start, as the same key. The file stays until it is removed on request: `CIRISVerify.remove_plain_key_file_sync(recovery_copy_saved=True)`. Before that, copy the file to a place off the machine. A key sealed by hardware cannot be read on another machine, nor on this one once its TPM is cleared, and `import_key_sync` takes the key back from the copy.
+- A key that an earlier version left in a file is sealed at the next start, as the same key. The file stays until it is removed on request: `CIRISVerify.remove_plain_key_file_sync(recovery_copy_saved=True)`. Before that, make a recovery copy.
+- A key sealed by hardware cannot be read on another machine, nor on this one once its TPM is cleared. `export_recovery_copy_sync(password)` makes a **recovery copy** for the person to keep off the machine: one text file with the agent's key, encrypted under a password of at least 12 characters. `import_recovery_copy_sync(copy, password)` takes it back, on this machine or another. Neither a key stored under a name nor a wallet seed that an earlier version left is in it. The format is stated in `ciris_keyring::recovery_copy`, and the same two calls are in the C, Kotlin and Swift surfaces.
+- An import replaces no other key unless it is told to (`replace=True`, on the person's word). The reason of a refusal is one word: `wrong_password`, `damaged`, `holds_another_key` and so on.
 - `CIRISVerify.agent_key_status_sync()` says where the key is, whether it opens, and whether the plain file is still there.
-- A sealed key that does not open is kept. `has_key_sync()` stays true, signing fails, no other key is made, and the next use asks the key store again. Only `import_key_sync` replaces a key, and only `delete_key_sync` deletes one.
+- A sealed key that does not open is kept. `has_key_sync()` stays true, signing fails, no other key is made, and the next use asks the key store again. Only an import replaces a key, and only `delete_key_sync` deletes one. `import_key_sync` answers `False` where the key could be neither sealed nor written, and the key in use stays.
+- On Linux and Windows the TPM is reached through the plugin that `CIRIS_TPM_PLUGIN` names by an absolute path. The Python packages that carry one set it. A relative path is not loaded.
 - `CIRIS_KEY_PATH` names a key file outright. On Linux and Windows a key in such a file is used from there and not sealed.
 
 **Storage descriptor (v1.7+):** This describes the platform key (ECDSA P-256), a second key that proves the device. Every signer declares where its identity material lives via `HardwareSigner::storage_descriptor()`. Surfaced through the FFI as `ciris_verify_signer_storage_descriptor()` and through the Python/Swift bindings. Four variants:
@@ -202,7 +205,7 @@ one reading per check, and a `level` field computed from them:
 | Reading | The Check | Car Analogy | CLI Command |
 |---------|-----------|-------------|-------------|
 | `self_verification` | The running module's file and code in memory against its build manifest (Level 1) | Is this a real inspection station? | `self-check`, `function-check` |
-| `key_attestation`, `device_attestation` | Hardware-rooted key; Play Integrity / App Attest | Genuine VIN-locked tools | (in attest flow) |
+| `key_attestation`, `device_attestation` | Hardware-rooted key; App Attest, read by Verify and the registry host, or Play Integrity, the registry host's word (`checked_here` says which) | Genuine VIN-locked tools | (in attest flow) |
 | `sources` | A trust root was selected (the baked genesis reads Valid under the baked holder thumbprints, and no source showed a fork) | The DMV's charter is genuine | `sources` |
 | (licence) | A licensure row is honoured (not evaluated yet, so every deployment is community) | Current driver's licence on file | (in attest flow) |
 | `module_integrity` | Agent files against the registered manifest | Vehicle hasn't been modified since manufacture | `agent-files` |
@@ -216,7 +219,11 @@ The dimension names for these families are in `federation_provenance::dim`
 `level` (0 to 5) and `level_pending` are a cascade over the readings: each
 level needs the one below it (see `CLAUDE.md`, "Attestation Levels"). The
 readings are carried beside it, and a consumer can compose its own policy from
-them.
+them. One function reads them (`ciris_verify_core::level`). `level_pending` says
+that Level 2 was not decided: a phone's device check has not been reported, or
+the caller is the engine on its own (the command line, a Rust host), which holds
+no agent key and so reads Level 1 at most. Level 1 stands meanwhile, without a
+network too.
 
 **Time limits.** The network part of a call (a reachability probe, then the
 fetches side by side) ends after the request's `network_timeout_ms`; through
@@ -913,7 +920,7 @@ CIRISVerify/
 │   ├── ciris-verify-ffi/       # C FFI layer
 │   │   └── src/
 │   │       ├── lib.rs          # FFI functions called by Python
-│   │       ├── android_sync.rs # Android-specific sync I/O
+│   │       ├── mobile_status.rs # The status answer on a phone
 │   └── ciris-manifest-tool/    # Manifest generation tool
 │       └── src/
 │           ├── main.rs         # CLI for generating manifests

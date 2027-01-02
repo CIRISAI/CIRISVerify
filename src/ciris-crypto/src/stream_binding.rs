@@ -277,6 +277,9 @@ pub fn parse_stream_key_binding(bytes: &[u8]) -> Result<StreamKeyBinding, Bindin
 /// Verify a parsed binding's composite signature under the publisher's key,
 /// which the caller resolves from `binding.publisher`.
 ///
+/// The signature is over `body`. The other members are checked to be what
+/// `body` says, so a binding changed after it was parsed does not verify.
+///
 /// # Errors
 ///
 /// [`BindingError::BadSignature`].
@@ -284,6 +287,12 @@ pub fn verify_stream_key_binding(
     binding: &StreamKeyBinding,
     publisher_key: &CompositePublicKey,
 ) -> Result<(), BindingError> {
+    let mut bytes = binding.body.clone();
+    bytes.extend_from_slice(&(SIGNATURE_LEN as u16).to_be_bytes());
+    bytes.extend_from_slice(&binding.signature);
+    if parse_stream_key_binding(&bytes).as_ref() != Ok(binding) {
+        return Err(BindingError::BadSignature);
+    }
     let mut msg = STREAM_KEY_BINDING_LABEL.to_vec();
     msg.extend_from_slice(&binding.body);
     publisher_key

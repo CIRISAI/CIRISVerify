@@ -2,7 +2,7 @@
  "_meta": {
   "cells": "blind",
   "source": "manifests/family_model.json",
-  "source_sha256": "2d029ce07809a1e0d26b2aa4b73a20f3559156b16deb2a0d41dd5bb89b94a65e"
+  "source_sha256": "5a52fabcec26c58d06bf0294e7f3c2cf28201c1aa5f277226bb59e54840a5148"
  },
  "families": {
   "accord:*": [

@@ -41,6 +41,7 @@
 use crate::prelude::*;
 use hkdf::Hkdf;
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::error::CryptoError;
 use crate::ml_kem::{self, ML_KEM_768_PRIVKEY_LEN};
@@ -69,15 +70,13 @@ pub const SELF_ENC_X25519_SECRET_LEN: usize = 32;
 #[must_use]
 pub fn derive_self_enc_x25519(ed25519_seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
     let hkdf = Hkdf::<Sha256>::new(Some(SELF_ENC_HKDF_SALT), ed25519_seed);
-    let mut secret = [0u8; SELF_ENC_X25519_SECRET_LEN];
-    hkdf.expand(X25519_HKDF_INFO, &mut secret)
+    let mut secret = Zeroizing::new([0u8; SELF_ENC_X25519_SECRET_LEN]);
+    hkdf.expand(X25519_HKDF_INFO, secret.as_mut())
         .expect("HKDF-SHA256 expand of 32 bytes never fails");
 
     let public = x25519::public_from_secret(&secret);
-    // Return the secret to the caller (enclave-held); the local copy is zeroed.
-    let out_secret = secret;
-    secret.iter_mut().for_each(|b| *b = 0);
-    (out_secret, public)
+    // The caller's copy is the caller's to wipe; this one is wiped here.
+    (*secret, public)
 }
 
 /// Derive the **self ML-KEM-768 content-encryption keypair** from the Ed25519 base seed.
@@ -95,13 +94,11 @@ pub fn derive_self_enc_mlkem768(
     ed25519_seed: &[u8; 32],
 ) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
     let hkdf = Hkdf::<Sha256>::new(Some(SELF_ENC_HKDF_SALT), ed25519_seed);
-    let mut dz_seed = [0u8; ML_KEM_768_PRIVKEY_LEN]; // d || z, 64 bytes
-    hkdf.expand(ML_KEM_768_HKDF_INFO, &mut dz_seed)
+    let mut dz_seed = Zeroizing::new([0u8; ML_KEM_768_PRIVKEY_LEN]); // d || z, 64 bytes
+    hkdf.expand(ML_KEM_768_HKDF_INFO, dz_seed.as_mut())
         .expect("HKDF-SHA256 expand of 64 bytes never fails");
 
-    let result = ml_kem::generate_keypair_deterministic(&dz_seed);
-    dz_seed.iter_mut().for_each(|b| *b = 0);
-    result
+    ml_kem::generate_keypair_deterministic(dz_seed.as_ref())
 }
 
 #[cfg(test)]

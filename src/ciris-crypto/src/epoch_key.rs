@@ -94,6 +94,9 @@ pub fn derive_epoch_key(stream_root: &[u8; 32], stream_id: &str, epoch: u64) -> 
 /// CC 5.1 — derive the **per-epoch stream nonce** (24 B, XChaCha20-Poly1305) for
 /// `(stream_id, epoch)`. Uses a DISTINCT `info` label from
 /// [`derive_epoch_key`], so the nonce is independent of the DEK.
+///
+/// It is for **one** seal under that epoch's key: the same inputs give the same
+/// nonce, and two messages sealed with it can be read against each other.
 #[must_use]
 pub fn derive_epoch_stream_nonce(
     stream_root: &[u8; 32],

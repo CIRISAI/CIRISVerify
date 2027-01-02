@@ -34,9 +34,9 @@ from pathlib import Path as _Path
 def _point_at_bundled_tpm_plugin() -> None:
     """Make the runtime TPM plugin (CIRISVerify#130) loadable from the wheel.
 
-    The keyring inside the FFI ``dlopen``s ``libciris_tpm_plugin.so`` by bare
-    name, which the dynamic loader won't find in site-packages. When the wheel
-    bundles the plugin next to the FFI, point ``CIRIS_TPM_PLUGIN`` at that exact
+    The keyring inside the FFI loads the plugin from the absolute path that
+    ``CIRIS_TPM_PLUGIN`` names, and does not look in site-packages. When the
+    wheel bundles the plugin next to the FFI, point the variable at that exact
     path so opportunistic TPM custody works out of the box. Respect an operator
     override (never clobber a pre-set value); a no-op where no plugin is bundled
     (macOS / mobile / aarch64) — the keyring then falls back to software.
@@ -102,6 +102,7 @@ from .exceptions import (
     TimeoutError,
     CommunicationError,
     AttestationInProgressError,
+    RecoveryCopyError,
 )
 
 
@@ -208,4 +209,5 @@ __all__ = [
     "TimeoutError",
     "CommunicationError",
     "AttestationInProgressError",
+    "RecoveryCopyError",
 ]

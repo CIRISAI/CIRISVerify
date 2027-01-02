@@ -33,71 +33,30 @@
 //! A malformed request (bad JSON, seed of the wrong length) returns a typed
 //! error code.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
-use base64::Engine;
 use ciris_crypto::self_enc::{derive_self_enc_mlkem768, derive_self_enc_x25519};
 use serde::Deserialize;
+use zeroize::Zeroizing;
 
-use crate::CirisVerifyError;
-
-macro_rules! ffi_guard {
-    ($fn_name:expr, $body:expr) => {{
-        let result = catch_unwind(AssertUnwindSafe(|| $body));
-        match result {
-            Ok(code) => code,
-            Err(e) => {
-                let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                    (*s).to_string()
-                } else if let Some(s) = e.downcast_ref::<String>() {
-                    s.clone()
-                } else {
-                    "unknown panic".to_string()
-                };
-                tracing::error!("PANIC in {}: {}", $fn_name, msg);
-                CirisVerifyError::InternalError as i32
-            },
-        }
-    }};
-}
-
-unsafe fn emit_bytes(bytes: &[u8], result_out: *mut *mut u8, result_len_out: *mut usize) -> i32 {
-    let len = bytes.len();
-    if len == 0 {
-        *result_out = std::ptr::NonNull::dangling().as_ptr();
-        *result_len_out = 0;
-        return CirisVerifyError::Success as i32;
-    }
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-    *result_out = ptr;
-    *result_len_out = len;
-    CirisVerifyError::Success as i32
-}
+use crate::{abi, CirisVerifyError};
 
 #[derive(Deserialize)]
 struct DeriveRequest {
     ed25519_seed: Vec<u8>,
 }
 
-/// Build the base64 JSON envelope from a 32-byte seed, or `None` on a malformed
-/// seed length / unreachable ML-KEM keygen error — fail-closed.
-fn derive_envelope(seed: &[u8; 32]) -> Option<String> {
-    let b64 = base64::engine::general_purpose::STANDARD;
+/// Build the base64 JSON envelope from a 32-byte seed, or `None` on an
+/// unreachable ML-KEM keygen error — fail-closed.
+fn derive_envelope(seed: &[u8; 32]) -> Option<Zeroizing<String>> {
     let (x_secret, x_public) = derive_self_enc_x25519(seed);
+    let x_secret = Zeroizing::new(x_secret);
     let (dk_seed, ek_public) = derive_self_enc_mlkem768(seed).ok()?;
-    Some(
-        serde_json::json!({
-            "x25519_secret_base64": b64.encode(x_secret),
-            "x25519_public_base64": b64.encode(x_public),
-            "ml_kem_768_dk_seed_base64": b64.encode(&dk_seed),
-            "ml_kem_768_ek_public_base64": b64.encode(&ek_public),
-        })
-        .to_string(),
-    )
+    let dk_seed = Zeroizing::new(dk_seed);
+    Some(abi::base64_json(&[
+        ("x25519_secret_base64", x_secret.as_ref()),
+        ("x25519_public_base64", &x_public),
+        ("ml_kem_768_dk_seed_base64", &dk_seed),
+        ("ml_kem_768_ek_public_base64", &ek_public),
+    ]))
 }
 
 /// Derive the self content-encryption keypairs (CIRISVerify#151).
@@ -138,12 +97,11 @@ pub unsafe extern "C" fn ciris_verify_self_enc_derive(
             Ok(v) => v,
             Err(_) => return CirisVerifyError::SerializationError as i32,
         };
-        let seed: [u8; 32] = match <[u8; 32]>::try_from(req.ed25519_seed.as_slice()) {
-            Ok(s) => s,
-            Err(_) => return CirisVerifyError::SerializationError as i32,
+        let Some(seed) = abi::key32(req.ed25519_seed) else {
+            return CirisVerifyError::SerializationError as i32;
         };
         match derive_envelope(&seed) {
-            Some(json) => emit_bytes(json.as_bytes(), result_out, result_len_out),
+            Some(json) => abi::give_bytes(json.as_bytes(), result_out, result_len_out),
             None => CirisVerifyError::InternalError as i32,
         }
     })
@@ -207,14 +165,15 @@ pub unsafe extern "C" fn ciris_verify_self_enc_pubkeys(
             "ml_kem_768_base64": pubs.ml_kem_768_base64,
         })
         .to_string();
-        emit_bytes(json.as_bytes(), result_out, result_len_out)
+        abi::give_bytes(json.as_bytes(), result_out, result_len_out)
     })
 }
 
 /// KEX **respond** by alias, from inside custody (CIRISVerify#183).
 ///
 /// `config_json` = `{"alias":"..","seed_dir":".."}`; `handshake_json` = the
-/// initiator's wire handshake (its `algorithm` selects hybrid vs classical).
+/// initiator's wire handshake, X25519 + ML-KEM-768; one without ML-KEM-768 is
+/// refused (`SerializationError`).
 /// The private halves are derived in-process from the sealed seed, the respond
 /// runs inside keyring, the privs are scrubbed, and **only** the 32-byte
 /// session key is returned: `{"session_key_base64":".."}`. Caller frees via
@@ -249,21 +208,21 @@ pub unsafe extern "C" fn ciris_verify_self_enc_respond(
             Err(code) => return code,
         };
         let session_key = match keys.kex_respond(handshake) {
-            Ok(k) => k,
+            Ok(k) => Zeroizing::new(k),
             Err(ciris_keyring::KeyringError::InvalidKey { .. }) => {
                 return CirisVerifyError::SerializationError as i32
             },
             Err(_) => return CirisVerifyError::InternalError as i32,
         };
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let json = serde_json::json!({ "session_key_base64": b64.encode(session_key) }).to_string();
-        emit_bytes(json.as_bytes(), result_out, result_len_out)
+        let json = abi::base64_json(&[("session_key_base64", session_key.as_ref())]);
+        abi::give_bytes(json.as_bytes(), result_out, result_len_out)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
 
     unsafe fn ffi_derive(json: &str) -> Result<serde_json::Value, i32> {
         let mut out: *mut u8 = std::ptr::null_mut();

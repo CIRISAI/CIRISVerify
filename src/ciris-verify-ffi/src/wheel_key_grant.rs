@@ -45,34 +45,9 @@
 //! the FFI level with a JSON `error.code = "WRAP_UNVERIFIED"`
 //! payload — never distinguishing failure mode in the error code.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
 use ciris_crypto::key_grant::{unwrap_dek, wrap_dek_for_recipient, KeyGrantError, KeyGrantWrap};
 
-use crate::CirisVerifyError;
-
-/// Allocate `bytes` via `libc::malloc` and write them out for the
-/// caller (who frees via `ciris_verify_free`). Returns the success
-/// code, or `InternalError` if malloc fails.
-///
-/// # Safety
-///
-/// `result_out` and `result_len_out` must be valid non-null pointers.
-unsafe fn write_owned_bytes(
-    bytes: &[u8],
-    result_out: *mut *mut u8,
-    result_len_out: *mut usize,
-) -> i32 {
-    let len = bytes.len();
-    let ptr = libc::malloc(len) as *mut u8;
-    if ptr.is_null() {
-        return CirisVerifyError::InternalError as i32;
-    }
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
-    *result_out = ptr;
-    *result_len_out = len;
-    CirisVerifyError::Success as i32
-}
+use crate::{abi, CirisVerifyError};
 
 /// Wrap a 32-byte DEK for a recipient identified by a 32-byte X25519
 /// public key (CIRISVerify#44 / MEDIA_SHARING.md §6.3 v4.4.0+
@@ -97,7 +72,7 @@ pub unsafe extern "C" fn ciris_verify_wrap_dek_for_recipient(
     result_out: *mut *mut u8,
     result_len_out: *mut usize,
 ) -> i32 {
-    let result = catch_unwind(AssertUnwindSafe(|| {
+    ffi_guard!("ciris_verify_wrap_dek_for_recipient", {
         if recipient_pub.is_null()
             || dek.is_null()
             || result_out.is_null()
@@ -112,10 +87,8 @@ pub unsafe extern "C" fn ciris_verify_wrap_dek_for_recipient(
                 Ok(a) => a,
                 Err(_) => return CirisVerifyError::InvalidArgument as i32,
             };
-        let dek_arr: [u8; 32] = match std::slice::from_raw_parts(dek, 32).try_into() {
-            Ok(a) => a,
-            Err(_) => return CirisVerifyError::InvalidArgument as i32,
-        };
+        let mut dek_arr = zeroize::Zeroizing::new([0u8; 32]);
+        dek_arr.copy_from_slice(std::slice::from_raw_parts(dek, 32));
 
         let wrap = match wrap_dek_for_recipient(&recipient_pub_arr, &dek_arr) {
             Ok(w) => w,
@@ -127,22 +100,8 @@ pub unsafe extern "C" fn ciris_verify_wrap_dek_for_recipient(
             Err(_) => return CirisVerifyError::SerializationError as i32,
         };
 
-        write_owned_bytes(&json, result_out, result_len_out)
-    }));
-    match result {
-        Ok(code) => code,
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("PANIC in ciris_verify_wrap_dek_for_recipient: {msg}");
-            CirisVerifyError::InternalError as i32
-        },
-    }
+        abi::give_bytes(json, result_out, result_len_out)
+    })
 }
 
 /// Unwrap a `KeyGrantWrap` (passed as serialized JSON) using a
@@ -173,7 +132,7 @@ pub unsafe extern "C" fn ciris_verify_unwrap_dek(
     result_out: *mut *mut u8,
     result_len_out: *mut usize,
 ) -> i32 {
-    let result = catch_unwind(AssertUnwindSafe(|| {
+    ffi_guard!("ciris_verify_unwrap_dek", {
         if recipient_priv.is_null()
             || wrap_json.is_null()
             || result_out.is_null()
@@ -182,11 +141,8 @@ pub unsafe extern "C" fn ciris_verify_unwrap_dek(
             return CirisVerifyError::InvalidArgument as i32;
         }
 
-        let recipient_priv_arr: [u8; 32] =
-            match std::slice::from_raw_parts(recipient_priv, 32).try_into() {
-                Ok(a) => a,
-                Err(_) => return CirisVerifyError::InvalidArgument as i32,
-            };
+        let mut recipient_priv_arr = zeroize::Zeroizing::new([0u8; 32]);
+        recipient_priv_arr.copy_from_slice(std::slice::from_raw_parts(recipient_priv, 32));
 
         let wrap_bytes = std::slice::from_raw_parts(wrap_json, wrap_json_len);
         let wrap: KeyGrantWrap = match serde_json::from_slice(wrap_bytes) {
@@ -201,7 +157,11 @@ pub unsafe extern "C" fn ciris_verify_unwrap_dek(
         // Python caller can distinguish "the call ran" from "the
         // call failed at the FFI layer".
         let env = match unwrap_dek(&recipient_priv_arr, &wrap) {
-            Ok(dek) => serde_json::json!({ "dek": dek.to_vec() }),
+            Ok(dek) => {
+                let dek = zeroize::Zeroizing::new(dek);
+                let json = abi::secret_array_json("dek", dek.as_ref());
+                return abi::give_bytes(json.as_bytes(), result_out, result_len_out);
+            },
             Err(KeyGrantError::WrapUnverified) => serde_json::json!({
                 "error": {
                     "code": "WRAP_UNVERIFIED",
@@ -241,22 +201,8 @@ pub unsafe extern "C" fn ciris_verify_unwrap_dek(
             Err(_) => return CirisVerifyError::SerializationError as i32,
         };
 
-        write_owned_bytes(&json, result_out, result_len_out)
-    }));
-    match result {
-        Ok(code) => code,
-        Err(e) => {
-            let msg = if let Some(s) = e.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = e.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            tracing::error!("PANIC in ciris_verify_unwrap_dek: {msg}");
-            CirisVerifyError::InternalError as i32
-        },
-    }
+        abi::give_bytes(json, result_out, result_len_out)
+    })
 }
 
 #[cfg(test)]
@@ -269,7 +215,7 @@ mod tests {
     use super::*;
     use ciris_crypto::x25519;
 
-    /// Free a pointer returned by `write_owned_bytes` — mirrors what
+    /// Free a pointer returned by `give_bytes` — mirrors what
     /// the Python wheel does via `ciris_verify_free`.
     unsafe fn free_owned(ptr: *mut u8) {
         if !ptr.is_null() {

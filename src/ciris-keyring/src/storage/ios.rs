@@ -82,10 +82,9 @@ pub struct SecureEnclaveSecureBlobStorage {
 }
 
 /// Whether `storage_dir` holds blobs encrypted under `alias`'s wrapper key.
-fn holds_blobs(alias: &str, storage_dir: &std::path::Path) -> bool {
-    crate::storage::alias_files(alias, storage_dir)
-        .iter()
-        .any(|name| name.ends_with(".blob"))
+fn holds_blobs(alias: &str, storage_dir: &std::path::Path) -> Result<bool, KeyringError> {
+    let files = crate::storage::alias_files(alias, storage_dir)?;
+    Ok(files.iter().any(|name| name.ends_with(".blob")))
 }
 
 impl SecureEnclaveSecureBlobStorage {
@@ -112,7 +111,7 @@ impl SecureEnclaveSecureBlobStorage {
             &alias,
             keychain::BLOB_WRAPPER,
             &storage_dir,
-            holds_blobs(&alias, &storage_dir),
+            holds_blobs(&alias, &storage_dir)?,
             keychain::NAME_PER_HOME,
         )?;
 
@@ -146,25 +145,6 @@ impl SecureEnclaveSecureBlobStorage {
         let safe_id = key_id.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
         self.storage_dir
             .join(format!("{}.{}.blob", self.alias, safe_id))
-    }
-
-    /// Check if Secure Enclave is available.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    #[allow(dead_code)]
-    fn is_se_available() -> bool {
-        // iOS always has SE on supported devices (iPhone 5s+)
-        #[cfg(target_os = "ios")]
-        {
-            true
-        }
-
-        // macOS: T2 chip or Apple Silicon
-        #[cfg(target_os = "macos")]
-        {
-            // Try to detect SE availability by checking system info
-            // For now, assume SE is available and let key generation fail if not
-            true
-        }
     }
 
     /// Ensure the ECIES wrapper key exists, creating it if needed.
@@ -272,7 +252,8 @@ impl SecureEnclaveSecureBlobStorage {
                 return Err(keychain::query_error(
                     &self.wrapper_key_tag,
                     status,
-                    holds_blobs(&self.alias, &self.storage_dir),
+                    // A directory that cannot be listed may hold some.
+                    holds_blobs(&self.alias, &self.storage_dir).unwrap_or(true),
                 ));
             }
 
@@ -612,38 +593,10 @@ impl SecureBlobStorage for SecureEnclaveSecureBlobStorage {
             let path = self.blob_path(key_id);
 
             // Write atomically
-            let temp_path = path.with_extension("blob.tmp");
-
-            #[cfg(unix)]
-            {
-                use std::io::Write;
-                use std::os::unix::fs::OpenOptionsExt;
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .mode(0o600)
-                    .open(&temp_path)
-                    .map_err(|e| KeyringError::StorageFailed {
-                        reason: format!("Failed to create blob file: {e}"),
-                    })?;
-                file.write_all(&encrypted)
-                    .map_err(|e| KeyringError::StorageFailed {
-                        reason: format!("Failed to write blob: {e}"),
-                    })?;
-            }
-
-            #[cfg(not(unix))]
-            {
-                std::fs::write(&temp_path, &encrypted).map_err(|e| {
-                    KeyringError::StorageFailed {
-                        reason: format!("Failed to write blob: {e}"),
-                    }
-                })?;
-            }
-
-            std::fs::rename(&temp_path, &path).map_err(|e| KeyringError::StorageFailed {
-                reason: format!("Failed to rename blob: {e}"),
+            crate::storage::durable::write_private(&path, &encrypted).map_err(|e| {
+                KeyringError::StorageFailed {
+                    reason: format!("Failed to write blob: {e}"),
+                }
             })?;
 
             debug!(

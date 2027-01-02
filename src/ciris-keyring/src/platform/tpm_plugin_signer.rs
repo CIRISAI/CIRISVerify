@@ -162,17 +162,10 @@ impl PluginTpmSigner {
     /// Build a full TPM attestation with a PCR quote bound to `nonce`, falling
     /// back to a no-quote TPM attestation if the quote path is unavailable.
     fn attest(&self, nonce: Option<&[u8]>) -> PlatformAttestation {
-        use rand_core::{OsRng, RngCore};
-
-        if self.plugin.quote_supported() {
-            let mut random = [0u8; 32];
-            let nonce: &[u8] = match nonce {
-                Some(n) => n,
-                None => {
-                    OsRng.fill_bytes(&mut random);
-                    &random
-                },
-            };
+        let mut random = [0u8; 32];
+        let drawn = nonce.is_some() || crate::mint_key_material(&mut random, "a challenge").is_ok();
+        if drawn && self.plugin.quote_supported() {
+            let nonce = nonce.unwrap_or(&random);
             // Serialize TPM access across AK provisioning + quote + EK read.
             let _guard = self.lock.lock();
             if let Ok(ak_blob) = self.ensure_ak_blob() {

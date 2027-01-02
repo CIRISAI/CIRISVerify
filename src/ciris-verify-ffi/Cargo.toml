@@ -66,6 +66,8 @@ ed25519-dalek = { workspace = true }
 # link on the Tier-3 x86_64-win7-windows-msvc target (CIRISVerify#67).
 dirs = "6"
 sha2.workspace = true
+# Seeds, named keys and unwrapped keys are wiped when the library is done.
+zeroize.workspace = true
 rand.workspace = true
 
 # Encryption API (v1.6.0)
@@ -77,25 +79,14 @@ hkdf = "0.12"
 # For mobile targets
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+zeroize = { workspace = true }
 android_logger = "0.13"
 log = "0.4"
 tracing-log = "0.2"
-# Blocking HTTP client with rustls (ring backend works on Android)
-ureq = { version = "2.9", default-features = false, features = ["tls", "json"] }
-# Bundled Mozilla CA certs (native-certs doesn't work on Android)
-webpki-roots = { workspace = true }
-# Force ring backend for rustls (aws-lc-rs has Android issues)
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 oslog = "0.2"
 log = "0.4"
-# Blocking HTTP client with rustls (same pattern as Android — bypasses tokio)
-ureq = { version = "2.9", default-features = false, features = ["tls", "json"] }
-# Bundled Mozilla CA certs (rustls-native-certs may not find iOS system certs)
-webpki-roots = { workspace = true }
-# Force ring backend for rustls (consistent with Android)
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
 # Seal a temp identity seed for the by-alias self-enc custody FFI tests (#183).

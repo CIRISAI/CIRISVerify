@@ -47,7 +47,8 @@ use std::path::PathBuf;
 use crate::error::KeyringError;
 #[cfg(feature = "fs")]
 use crate::storage::create_platform_storage;
-use crate::storage::SecureBlobStorage;
+use crate::storage::{load_secret, store_lasting, SecureBlobStorage};
+use zeroize::Zeroizing;
 
 /// Length of an RNS transport identity: `x25519_priv (32) ‖ ed25519_priv (32)`.
 pub const TRANSPORT_IDENTITY_LEN: usize = 64;
@@ -132,24 +133,12 @@ impl TransportIdentityKeystore for BlobTransportKeystore {
         key_id: &str,
         bytes: &[u8; TRANSPORT_IDENTITY_LEN],
     ) -> Result<(), KeyringError> {
-        self.storage.store(key_id, &bytes[..])
+        store_lasting(self.storage.as_ref(), key_id, &bytes[..])
     }
 
     fn load(&self, key_id: &str) -> Result<Option<[u8; TRANSPORT_IDENTITY_LEN]>, KeyringError> {
-        match self.storage.load(key_id) {
-            Ok(raw) => {
-                let arr: [u8; TRANSPORT_IDENTITY_LEN] =
-                    raw.as_slice()
-                        .try_into()
-                        .map_err(|_| KeyringError::InvalidKey {
-                            reason: format!(
-                                "transport identity {key_id} is {} bytes, expected {}",
-                                raw.len(),
-                                TRANSPORT_IDENTITY_LEN
-                            ),
-                        })?;
-                Ok(Some(arr))
-            },
+        match load_secret(self.storage.as_ref(), key_id) {
+            Ok(identity) => Ok(Some(*identity)),
             // Absent entry is a normal "fresh install" signal, not an error.
             Err(KeyringError::KeyNotFound { .. }) => Ok(None),
             Err(e) => Err(e),
@@ -157,21 +146,9 @@ impl TransportIdentityKeystore for BlobTransportKeystore {
     }
 
     fn generate_and_store(&self, key_id: &str) -> Result<(), KeyringError> {
-        let mut bytes = [0u8; TRANSPORT_IDENTITY_LEN];
-        // #207 item 6 / #74: key material goes through the SP 800-90B health
-        // latch. A raw `OsRng` draw bypassed it, so "no weak key is ever
-        // produced" held for ciris-crypto keys and NOT for keyring-minted ones.
-        crate::ensure_rng_health_checked()?;
-        ciris_crypto::random::fill(&mut bytes).map_err(|e| KeyringError::KeyGenerationFailed {
-            reason: format!("RNG health check failed; refusing to mint: {e}"),
-        })?;
-        let result = self.storage.store(key_id, &bytes[..]);
-        // Best-effort scrub of the transient buffer. The threat model this
-        // closes is at-rest exfil (the AV-17 carve-out concedes transient
-        // in-memory exposure), so this is hygiene, not a load-bearing barrier.
-        bytes.iter_mut().for_each(|b| *b = 0);
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-        result
+        let mut bytes = Zeroizing::new([0u8; TRANSPORT_IDENTITY_LEN]);
+        crate::mint_key_material(bytes.as_mut(), "a transport identity")?;
+        store_lasting(self.storage.as_ref(), key_id, bytes.as_ref())
     }
 
     fn delete(&self, key_id: &str) -> Result<(), KeyringError> {

@@ -31,6 +31,9 @@ env:
   CARGO_HTTP_MULTIPLEXING: "false"
   CARGO_NET_TIMEOUT: "60"
 
+permissions:
+  contents: read
+
 jobs:
   live-verify:
     if: >
@@ -41,10 +44,15 @@ jobs:
     steps:
       - name: Resolve published version
         id: ver
-        run: |
+        env:
           # workflow_run's head_branch is the tag name (e.g. "v1.12.0").
-          VER="${{ github.event.workflow_run.head_branch }}"
-          VER="${VER#v}"
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          VER="${TAG#v}"
+          # The later steps write the version into commands.
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::the release's tag names no version"; exit 1
+          fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
           echo "Verifying v$VER end-to-end against live registry"
@@ -54,46 +62,20 @@ jobs:
         # but NOT the ciris-verify CLI itself (that's a Rust-only artifact, see
         # release.yml's tarball uploads). For the cross-project attest gate
         # we need the version-pinned CLI source so cargo can build it.
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.ver.outputs.tag }}
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore failures degrade to
         # fresh-build, not job-abort. See ci.yml note for rationale.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: post-release-verify
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build ciris-verify CLI from the v$tag source
         # Locked build off the tagged source so the CLI matches the published
@@ -150,7 +132,7 @@ jobs:
           exit 1
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -180,7 +162,7 @@ jobs:
         # without retrying (observed on v8.6.0). `retry_on: any` retries it —
         # safe, because the poll already proved the version is installable, so
         # any failure here is transient CDN-edge lag, not a real bad wheel.
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
         with:
           timeout_minutes: 5
           max_attempts: 4

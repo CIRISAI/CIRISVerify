@@ -97,7 +97,7 @@ jobs:
     name: Version Consistency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check version consistency
         run: |
           set -e
@@ -138,7 +138,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Require a changelog delta on authoritative-doc edits
@@ -178,81 +178,33 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           components: rustfmt
 
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
       - run: cargo fmt --all -- --check
 
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
       # Note: --all-features excluded because TPM feature requires system libs
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
+
       - run: cargo clippy --all-targets -- -D warnings
       # CIRISVerify#189: every #[no_mangle] extern "C" fn must be referenced by
       # ciris_verify_ffi_link_anchor() or it dead-strips out of ciris-server's
@@ -293,10 +245,10 @@ jobs:
       # replay only ever ran on a developer's machine. CC is checked out at a
       # pinned commit — moving the pin is a deliberate re-target of the
       # registry — and CIRIS_CC_REQUIRED makes an absent matcher a failure.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: CIRISAI/CIRISConstitution
-          ref: 5d946ed1bb0d6eb784c1f349c2893e1dcf1d432e # the branch rc25, not a tag (the commit 27.4.0 vendors)
+          ref: 61b58543ea72425bdaa81317f9f9b4e2e597e08d # the tag v1.0-rc26 (the commit 27.7.0 vendors)
           path: .cc
       - name: CC registry tokens — every emitted family (matcher replay)
         env:
@@ -317,6 +269,12 @@ jobs:
       # un-catching a case someone already paid to find (#268).
       - name: Secret-logging guard self-test (#268)
         run: bash scripts/test-secret-logging-guard.sh
+      # Actions by commit, no download piped into a shell, and no name somebody
+      # else chooses inside a script.
+      - name: Workflows name what they run (#458)
+        run: |
+          python3 -I tools/check_workflows.py --self-test
+          python3 -I tools/check_workflows.py
       - name: CC evidence citations resolve (#233)
         run: python3 tools/check_evidence.py
       # CIRISVerify#250: prove the guard still rejects what it claims to —
@@ -351,43 +309,19 @@ jobs:
     name: Security Audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
       # CI hardening (v2.1.1+): retry on transient timeout only.
       # Real install failures (404, auth, typo) still fail immediately.
       - name: Install cargo-audit (retried)
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
         with:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 30
           retry_on: any
-          command: cargo install cargo-audit
+          command: cargo install cargo-audit --locked --version 0.23.0
       - name: Run security audit
         run: cargo audit
 
@@ -395,7 +329,7 @@ jobs:
     name: Cargo Deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Run cargo-deny RUNNER-NATIVE, not via EmbarkStudios/cargo-deny-action@v2.
       # That action is a Docker container action whose *musl* rustup reads our
       # rust-toolchain.toml and emits a spurious
@@ -404,8 +338,10 @@ jobs:
       # it does NOT inherit this workflow's CARGO_NET_* crates.io-flake hardening.
       # Native uses the installed gnu stable toolchain (zero override noise) and
       # inherits the flake env for the advisory-DB fetch. (CIRISVerify CI hardening)
-      - uses: dtolnay/rust-toolchain@1.97.0
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+      - uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2
+        with:
+          tool: cargo-deny@0.22.3
       - run: cargo deny check
 
   # ==========================================================================
@@ -426,40 +362,21 @@ jobs:
         # ubuntu and windows always; macos-latest only on request (see `plan`).
         os: ${{ fromJSON(needs.plan.outputs.test_os) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
       # CIRISCache (CIRISVerify#126) — GHCR-backed cross-repo Rust cache,
       # replacing Swatinem/rust-cache (unlimited GHCR storage, survives the
       # tag-ref boundary, cross-repo-capable). Hardened continue-on-error so a
       # cache miss/infra hiccup downgrades to a cold build, never failing the
       # job; real test/lint/compile failures still fail as before.
-      - uses: CIRISAI/CIRISCache/restore@v1
+      - uses: CIRISAI/CIRISCache/restore@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         continue-on-error: true
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners can restore a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Active heal: probe via `cargo build --help`, nuke ~/.cargo/bin,
-        # reinstall the toolchain. Kept defensive across the cache swap.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
+        uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2
+        with:
+          tool: nextest@0.9.155
       # The `macos: test` dispatch (`plan`'s `slot_only`) runs only the keyring
       # link-slot step on macOS: the one macOS check a release needs, on a
       # short run.
@@ -484,7 +401,7 @@ jobs:
         run: cargo nextest run -p ciris-keyring --profile ci --features link --no-fail-fast
 
       # Save the warmed cache (main only; PRs restore but never save).
-      - uses: CIRISAI/CIRISCache/save@v1
+      - uses: CIRISAI/CIRISCache/save@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         if: github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
@@ -505,14 +422,16 @@ jobs:
     name: Crypto feature-gated tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         continue-on-error: true
         with:
           cache-bin: false
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
+        uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2
+        with:
+          tool: nextest@0.9.155
       - name: Test ciris-crypto with full crypto feature set
         run: |
           cargo nextest run -p ciris-crypto --profile ci \
@@ -557,8 +476,8 @@ jobs:
       matrix:
         toolchain: ["1.97.0", "1.89"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ matrix.toolchain }}
           targets: wasm32-unknown-unknown,x86_64-unknown-uefi,aarch64-unknown-uefi
@@ -607,9 +526,9 @@ jobs:
         # x86_64 and ARM64 only on request (see `plan`, which lists the entries).
         include: ${{ fromJSON(needs.plan.outputs.native) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           targets: ${{ matrix.target }}
 
@@ -650,40 +569,16 @@ jobs:
           esac
           KEY="ciris-substrate-v1-${PLAT}-release-rustc${RUSTC}-p${P:-none}-e${E:-none}-v${V:-none}"
           echo "CIRISCACHE_KEY=${KEY}" >> "$GITHUB_ENV"
-      - uses: CIRISAI/CIRISCache/restore@v1
+      - uses: CIRISAI/CIRISCache/restore@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         continue-on-error: true
         with:
           key: ${{ env.CIRISCACHE_KEY }}
 
       # Install cross for ARM64 Linux
 
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
       - name: Install cross (retried)
         if: matrix.cross
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
         with:
           timeout_minutes: 10
           max_attempts: 3
@@ -694,7 +589,7 @@ jobs:
       # Build with cross for ARM64 Linux
       - name: Build (cross)
         if: matrix.cross
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
         with:
           timeout_minutes: 45
           max_attempts: 3
@@ -709,14 +604,14 @@ jobs:
 
       # Upload artifacts
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ciris-verify-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/${{ matrix.artifact }}
           if-no-files-found: warn
 
       # Save the warmed cache under the canonical key (main only).
-      - uses: CIRISAI/CIRISCache/save@v1
+      - uses: CIRISAI/CIRISCache/save@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         if: github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
@@ -744,21 +639,20 @@ jobs:
             abi: x86_64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           targets: ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           key: android-${{ matrix.abi }}
 
@@ -775,38 +669,13 @@ jobs:
           P=$(ver ciris-persist); E=$(ver ciris-edge); V=$(ver ciris-verify-core)
           KEY="ciris-substrate-v1-android-${{ matrix.abi }}-release-rustc${RUSTC}-p${P:-none}-e${E:-none}-v${V:-none}"
           echo "CIRISCACHE_KEY=${KEY}" >> "$GITHUB_ENV"
-      - uses: CIRISAI/CIRISCache/restore@v1
+      - uses: CIRISAI/CIRISCache/restore@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         continue-on-error: true
         with:
           key: ${{ env.CIRISCACHE_KEY }}
 
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
-
       - name: Setup Android NDK
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         id: setup-ndk
         with:
           ndk-version: r26b
@@ -818,7 +687,7 @@ jobs:
           echo "NDK_HOME=${{ steps.setup-ndk.outputs.ndk-path }}" >> $GITHUB_ENV
 
       - name: Install cargo-ndk (retried)
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
         with:
           timeout_minutes: 10
           max_attempts: 3
@@ -830,7 +699,7 @@ jobs:
         run: cargo ndk -t ${{ matrix.abi }} build --release -p ciris-verify-ffi --features android
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ciris-verify-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/libciris_verify_ffi.so
@@ -840,7 +709,7 @@ jobs:
       # only) so downstream mobile lanes (CIRISEdge android-ndk, sibling repos)
       # HIT the substrate-leaf verify layer on android instead of recompiling
       # ML-DSA / ML-KEM / HPKE / Ed25519 / X25519 + keyring from scratch.
-      - uses: CIRISAI/CIRISCache/save@v1
+      - uses: CIRISAI/CIRISCache/save@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         if: github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
@@ -869,21 +738,20 @@ jobs:
             sdk: iphonesimulator
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           targets: ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
           # Partition the cache by runner arch. Swatinem only bakes CPU arch into
           # the key for arm64 *Linux*; on macOS (macos-latest is now arm64;
@@ -909,41 +777,16 @@ jobs:
           P=$(ver ciris-persist); E=$(ver ciris-edge); V=$(ver ciris-verify-core)
           KEY="ciris-substrate-v1-ios-${{ matrix.target }}-release-rustc${RUSTC}-p${P:-none}-e${E:-none}-v${V:-none}"
           echo "CIRISCACHE_KEY=${KEY}" >> "$GITHUB_ENV"
-      - uses: CIRISAI/CIRISCache/restore@v1
+      - uses: CIRISAI/CIRISCache/restore@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         continue-on-error: true
         with:
           key: ${{ env.CIRISCACHE_KEY }}
-
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build for iOS
         run: cargo build --release --target ${{ matrix.target }} -p ciris-verify-ffi --features ios
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ciris-verify-ios-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/libciris_verify_ffi.a
@@ -953,7 +796,7 @@ jobs:
       # only) so downstream mobile lanes (CIRISEdge build-ios / ios-pyo3, sibling
       # repos) HIT the substrate-leaf verify layer on ios instead of recompiling
       # ML-DSA / ML-KEM / HPKE / Ed25519 / X25519 + keyring from scratch.
-      - uses: CIRISAI/CIRISCache/save@v1
+      - uses: CIRISAI/CIRISCache/save@ff52ca36a621be681fc6e0c4fd90c227dade0c40 # v1
         if: github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
@@ -975,43 +818,18 @@ jobs:
     # 25 min gives a cold build headroom. (CIRISVerify CI hardening)
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build FFI library
         run: cargo build --release -p ciris-verify-ffi
@@ -1025,43 +843,18 @@ jobs:
     name: Documentation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Build docs
         run: cargo doc --no-deps
@@ -1081,43 +874,18 @@ jobs:
     name: Benchmark Compile Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Compile benchmarks (no run)
         run: |
@@ -1143,17 +911,18 @@ jobs:
     name: MSRV (1.89)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.89"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
       - run: cargo check
 
@@ -1166,55 +935,32 @@ jobs:
     timeout-minutes: 20
     continue-on-error: true  # Don't block CI on coverage
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
           components: llvm-tools-preview
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # CI hardening (v2.1.1+): cache restore is a speedup, not a
         # correctness gate. A flaky runner / Actions infra hiccup should
         # downgrade to "build from scratch this run", not abort the job.
         # Real test/lint/compile failures still fail as before.
         continue-on-error: true
         with:
-          # v2.1.4+: exclude ~/.cargo/bin to prevent rustup-init shadow
-          # poisoning. See ci.yml comment block above.
+          # Never ~/.cargo/bin: a cached shim there shadows the real cargo.
           cache-bin: false
-      - name: Repair toolchain if rustup-init shadow (cache-poison heal)
-        # macOS runners occasionally cache a `~/.cargo/bin/cargo` that IS the
-        # rustup-init shim binary. The shim passes `cargo --version` through
-        # (any CLI accepts --version), but `cargo build` triggers the shim's
-        # argv parser and fails with "unexpected argument 'build' found".
-        # Passive `rustup default stable` doesn't help because the rustup
-        # binary may share the same shim. Active heal: probe via
-        # `cargo build --help` output, nuke ~/.cargo/bin, reinstall toolchain.
-        # Seen on x86_64 + arm64 macOS. The cache-bin: false on the Swatinem
-        # step above prevents poison-then-restore cycles.
-        # shell: bash forces Git Bash on Windows runners (default is pwsh,
-        # which can't parse the if/then/fi syntax below).
-        shell: bash
-        run: |
-          if cargo build --help 2>&1 | grep -q "rustup-init"; then
-            echo "::warning::Detected rustup-init shadow in ~/.cargo/bin; reinstalling toolchain"
-            rm -rf "$HOME/.cargo/bin"
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-              sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup default stable
-          cargo --version
-          cargo build --help >/dev/null
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+        uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
       - name: Generate coverage
         # Only run lib tests on core crates (skip external tests/*.rs to avoid proptest hang)
         run: cargo llvm-cov --package ciris-crypto --package ciris-keyring --package ciris-verify-core --lib --lcov --output-path lcov.info
         env:
           PROPTEST_CASES: 16
       - name: Upload coverage
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           files: lcov.info
           fail_ci_if_error: false

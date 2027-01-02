@@ -69,6 +69,31 @@ fn signatures_verify_under_the_publisher() {
     }
 }
 
+/// The signature is over the bytes that were parsed. A member changed since is
+/// not signed, so the binding no longer verifies.
+#[test]
+fn a_binding_changed_after_parsing_does_not_verify() {
+    let f: Value = serde_json::from_str(FILE).unwrap();
+    let pk = CompositePublicKey::from_bytes(&h(&f["_meta"]["publisher_composite_public_key_hex"]))
+        .unwrap();
+    let good = f["signature"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["expect"] == "ok")
+        .unwrap();
+    let b = parse_stream_key_binding(&h(&good["encoding_hex"])).unwrap();
+    assert_eq!(verify_stream_key_binding(&b, &pk), Ok(()));
+    let mut changed = [b.clone(), b.clone(), b.clone()];
+    changed[0].chunk_key[0] ^= 1;
+    changed[1].epoch += 1;
+    changed[2].publisher.push('x');
+    for c in &changed {
+        let got = verify_stream_key_binding(c, &pk);
+        assert_eq!(got.map_err(|e| e.token()), Err("binding_bad_signature"));
+    }
+}
+
 #[test]
 fn file_stream_ids() {
     let f: Value = serde_json::from_str(FILE).unwrap();

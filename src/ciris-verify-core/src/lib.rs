@@ -69,9 +69,14 @@ pub mod accord_custody_attestation;
 /// (CIRISVerify#305, CIRISConstitution#146).
 pub mod accord_halt_latch;
 pub mod announce_policy;
+#[cfg(feature = "host")]
+mod answer;
 pub mod app_attest;
 #[cfg(feature = "host")]
 pub mod attest_heartbeat;
+// One walk over an attestation certificate chain, for every vendor (#438).
+#[cfg(feature = "std")]
+pub mod attestation_chain;
 #[cfg(feature = "host")]
 pub mod audit;
 #[cfg(feature = "host")]
@@ -87,8 +92,8 @@ pub mod cde;
 pub mod classification;
 #[cfg(feature = "host")]
 pub mod config;
-/// Device-attestation chain validation (#199) — Android Key Attestation to a
-/// pinned vendor root. Hardware is a trust signal, never a requirement.
+// Device-attestation chain validation (#199) — Android Key Attestation to a
+// pinned vendor root. Hardware is a trust signal, never a requirement.
 #[cfg(feature = "host")]
 pub mod device_attestation;
 /// The edition-2 signed row: COSE_Sign1 over deterministic CBOR, composite signature (CC 2.6.1, #326).
@@ -101,12 +106,15 @@ pub mod fedcode;
 pub mod federation_provenance;
 #[cfg(feature = "host")]
 pub mod hardware_info;
-#[cfg(feature = "host")]
+// The desktops' HTTP client. Phones have `mobile_http`.
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 pub mod http_client;
 #[cfg(feature = "host")]
 pub mod https;
 #[cfg(feature = "host")]
 pub mod keys;
+#[cfg(feature = "host")]
+pub mod level;
 pub mod license;
 #[cfg(feature = "host")]
 pub mod manifest_cache;

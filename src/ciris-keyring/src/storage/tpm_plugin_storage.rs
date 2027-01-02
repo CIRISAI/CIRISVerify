@@ -30,18 +30,17 @@ use std::path::PathBuf;
 use crate::error::KeyringError;
 use crate::storage::SecureBlobStorage;
 use crate::tpm_plugin::TpmPlugin;
+use zeroize::Zeroizing;
 
-const AES_GCM_NONCE_SIZE: usize = 12;
 const MASTER_SECRET_SIZE: usize = 32;
-/// HKDF info domain — identical to the link-time TPM backend so a blob is
-/// format-compatible given the same master.
-const BLOB_HKDF_INFO: &[u8] = b"CIRIS-TPM-blob-v2";
+/// The HKDF salt of a blob's key. Every blob on disk was sealed under this one.
+const BLOB_KEY_SALT: &[u8] = b"CIRIS-TPM-blob-v2";
 
 /// TPM-sealed blob storage backed by the runtime-loaded `ciris-tpm-plugin`.
 pub struct PluginTpmSecureBlobStorage {
     alias: String,
     storage_dir: PathBuf,
-    master: [u8; MASTER_SECRET_SIZE],
+    master: Zeroizing<[u8; MASTER_SECRET_SIZE]>,
     /// Prior-install key material superseded at genesis (CIRISVerify#292
     /// ask 4). Always empty: this storage archives nothing.
     superseded: Vec<super::SupersededLegacyKey>,
@@ -94,23 +93,20 @@ impl PluginTpmSecureBlobStorage {
         let seal_path = super::tpm_seal_file(&storage_dir, &alias);
         let superseded: Vec<super::SupersededLegacyKey> = Vec::new();
         // The master the seal file holds.
-        let open_sealed = || -> Result<[u8; MASTER_SECRET_SIZE], KeyringError> {
+        let open_sealed = || -> Result<Zeroizing<[u8; MASTER_SECRET_SIZE]>, KeyringError> {
             let sealed = std::fs::read(&seal_path).map_err(|e| KeyringError::StorageFailed {
                 reason: format!("read seal file: {e}"),
             })?;
             // Wrong-TPM / tamper → unseal Errs; we propagate, never re-mint (#134).
-            let unsealed = plugin.unseal(&sealed)?;
-            if unsealed.len() != MASTER_SECRET_SIZE {
-                return Err(KeyringError::HardwareError {
+            let unsealed = Zeroizing::new(plugin.unseal(&sealed)?);
+            <[u8; MASTER_SECRET_SIZE]>::try_from(unsealed.as_slice())
+                .map(Zeroizing::new)
+                .map_err(|_| KeyringError::HardwareError {
                     reason: format!(
                         "unsealed master has {} bytes, expected {MASTER_SECRET_SIZE}",
                         unsealed.len()
                     ),
-                });
-            }
-            let mut m = [0u8; MASTER_SECRET_SIZE];
-            m.copy_from_slice(&unsealed);
-            Ok(m)
+                })
         };
         let master = if seal_path.exists() {
             open_sealed()?
@@ -118,9 +114,9 @@ impl PluginTpmSecureBlobStorage {
             // Genesis: mint a FRESH TPM master. Of several callers that find
             // no seal file, one stores its master and the others unseal that
             // one: a blob sealed under a master no file holds would be lost.
-            let mut m = [0u8; MASTER_SECRET_SIZE];
-            crate::mint_key_material(&mut m, "a TPM blob master secret")?;
-            let sealed = plugin.seal(&m)?;
+            let mut m = Zeroizing::new([0u8; MASTER_SECRET_SIZE]);
+            crate::mint_key_material(m.as_mut(), "a TPM blob master secret")?;
+            let sealed = plugin.seal(m.as_ref())?;
             let created = super::durable::create_private(&seal_path, &sealed).map_err(|e| {
                 KeyringError::StorageFailed {
                     reason: format!("write {}: {e}", seal_path.display()),
@@ -161,54 +157,8 @@ impl PluginTpmSecureBlobStorage {
         super::tpm_blob_file(&self.storage_dir, &self.alias, key_id)
     }
 
-    fn derive_aes_key(&self, key_id: &str) -> [u8; 32] {
-        use hkdf::Hkdf;
-        use sha2::Sha256;
-        let hkdf = Hkdf::<Sha256>::new(Some(BLOB_HKDF_INFO), &self.master);
-        let mut key = [0u8; 32];
-        hkdf.expand(key_id.as_bytes(), &mut key)
-            .expect("32 is a valid HKDF-SHA256 output length");
-        key
-    }
-
-    fn encrypt(&self, key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, KeyringError> {
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-        let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("aes init: {e}"),
-        })?;
-        let mut nonce_bytes = [0u8; AES_GCM_NONCE_SIZE];
-        use rand_core::{OsRng, RngCore};
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let ciphertext =
-            cipher
-                .encrypt(nonce, plaintext)
-                .map_err(|e| KeyringError::StorageFailed {
-                    reason: format!("encrypt: {e}"),
-                })?;
-        let mut result = Vec::with_capacity(AES_GCM_NONCE_SIZE + ciphertext.len());
-        result.extend_from_slice(&nonce_bytes);
-        result.extend_from_slice(&ciphertext);
-        Ok(result)
-    }
-
-    fn decrypt(&self, key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>, KeyringError> {
-        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
-        if encrypted.len() < AES_GCM_NONCE_SIZE {
-            return Err(KeyringError::StorageFailed {
-                reason: "ciphertext too short".to_string(),
-            });
-        }
-        let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| KeyringError::StorageFailed {
-            reason: format!("aes init: {e}"),
-        })?;
-        let nonce = Nonce::from_slice(&encrypted[..AES_GCM_NONCE_SIZE]);
-        let ciphertext = &encrypted[AES_GCM_NONCE_SIZE..];
-        cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|e| KeyringError::StorageFailed {
-                reason: format!("decrypt (wrong key / corrupt): {e}"),
-            })
+    fn derive_aes_key(&self, key_id: &str) -> Zeroizing<[u8; 32]> {
+        super::blob_key(BLOB_KEY_SALT, &self.master, key_id)
     }
 }
 
@@ -222,8 +172,7 @@ fn write_atomic(path: &std::path::Path, data: &[u8]) -> Result<(), KeyringError>
 
 impl SecureBlobStorage for PluginTpmSecureBlobStorage {
     fn store(&self, key_id: &str, data: &[u8]) -> Result<(), KeyringError> {
-        let key = self.derive_aes_key(key_id);
-        let encrypted = self.encrypt(&key, data)?;
+        let encrypted = super::seal_blob(&self.derive_aes_key(key_id), data)?;
         write_atomic(&self.blob_path(key_id), &encrypted)
     }
 
@@ -245,8 +194,7 @@ impl SecureBlobStorage for PluginTpmSecureBlobStorage {
                 })
             },
         };
-        let key = self.derive_aes_key(key_id);
-        self.decrypt(&key, &encrypted)
+        super::open_blob(&self.derive_aes_key(key_id), &encrypted)
     }
 
     fn exists(&self, key_id: &str) -> bool {
@@ -296,8 +244,7 @@ impl SecureBlobStorage for PluginTpmSecureBlobStorage {
         let seal_path = super::tpm_seal_file(&self.storage_dir, &self.alias);
         durable::flush_existing(&seal_path)
             .map_err(|e| durable_write_failed("the seal file", &e))?;
-        let key = self.derive_aes_key(key_id);
-        let encrypted = self.encrypt(&key, data)?;
+        let encrypted = super::seal_blob(&self.derive_aes_key(key_id), data)?;
         durable::write(&self.blob_path(key_id), &encrypted)
             .map_err(|e| durable_write_failed(key_id, &e))
     }
@@ -322,6 +269,20 @@ impl SecureBlobStorage for PluginTpmSecureBlobStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A blob of an earlier release opens under the master its seal file holds:
+    /// made with Python's `cryptography`, and not by this code.
+    #[test]
+    fn a_blob_on_disk_opens_as_it_did() {
+        let blob = hex::decode(
+            "2424242424242424242424247e1d84a043d9e260976d8ae9aca70db4434f\
+             3cc0b63620e5777b964ca71484bf1777860e15c08b85827e43d7f4fb3e2c",
+        )
+        .unwrap();
+        let master: [u8; 32] = std::array::from_fn(|i| i as u8);
+        let key = super::super::blob_key(BLOB_KEY_SALT, &master, "ed25519.seed");
+        assert_eq!(super::super::open_blob(&key, &blob).unwrap(), [7u8; 32]);
+    }
 
     #[test]
     fn new_degrades_to_not_supported_without_plugin() {
@@ -364,7 +325,7 @@ mod tests {
         PluginTpmSecureBlobStorage {
             alias: "contract".to_string(),
             storage_dir: dir.to_path_buf(),
-            master: [7u8; MASTER_SECRET_SIZE],
+            master: [7u8; MASTER_SECRET_SIZE].into(),
             superseded: Vec::new(),
         }
     }

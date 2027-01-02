@@ -36,6 +36,9 @@ serde_json.workspace = true
 # Hashing
 sha2.workspace = true
 
+# Seeds are wiped when they are dropped
+zeroize.workspace = true
+
 # Encoding
 base64.workspace = true
 hex.workspace = true

@@ -27,7 +27,7 @@ software = []
 # traits, the in-memory software signers from caller-supplied seeds, the custody
 # types and the `hw_token` taxonomy, building for `wasm32-unknown-unknown` with
 # no wasm-bindgen. Every feature that needs files implies `fs`.
-fs = ["software", "dep:dirs", "dep:zeroize"]
+fs = ["software", "dep:dirs", "dep:argon2", "dep:unicode-normalization"]
 android = ["jni", "fs"]
 ios = ["fs"]
 # Runtime-loaded TPM backend (CIRISVerify#130/#141): dlopen `libciris_tpm_plugin.so`
@@ -50,7 +50,7 @@ pqc-ml-dsa = ["ciris-crypto/pqc-ml-dsa", "ciris-crypto/ed25519", "ciris-crypto/c
 # keyring selected, behind an exclusive lock on its directory. Draws every
 # fresh string and trade half from the health-latched RNG (`random`, already
 # on in the base ciris-crypto dependency).
-link = ["fs", "ciris-crypto/link", "ciris-crypto/transit", "dep:zeroize"]
+link = ["fs", "ciris-crypto/link", "ciris-crypto/transit"]
 
 [dependencies]
 async-trait.workspace = true
@@ -93,10 +93,15 @@ aes-gcm = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
 # Wipes a seed or a slot's stored state once used (`fs`, `link`).
-zeroize = { workspace = true, optional = true }
+zeroize = { workspace = true }
+
+# The password of a recovery copy (`recovery_copy`): RFC 9106, and one spelling
+# of a password whatever keyboard it was typed on.
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"], optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 
 # Hex encoding for fingerprints
-hex = "0.4"
+hex = { version = "0.4", features = ["serde"] }
 base64 = { workspace = true }
 
 # Cross-platform keyring for key storage (macOS Keychain, Windows Credential Manager, Linux Secret Service)

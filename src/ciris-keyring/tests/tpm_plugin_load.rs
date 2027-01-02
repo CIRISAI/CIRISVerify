@@ -76,6 +76,20 @@ fn loads_real_plugin_and_completes_abi_handshake() {
     );
 }
 
+/// A TPM the keyring cannot reach is not reported, whether or not the machine
+/// has a device file for one.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn without_a_plugin_the_platform_has_no_tpm() {
+    std::env::set_var("CIRIS_TPM_PLUGIN", "/nonexistent/libciris_tpm_plugin.so");
+    let found = ciris_keyring::detect_hardware_type();
+    assert_eq!(
+        found.hardware_type,
+        ciris_keyring::HardwareType::SoftwareOnly
+    );
+    assert!(!found.has_hardware && !found.supports_attestation);
+}
+
 /// Hardware validation of the ABI-v2 signer path (#141) against a **real** TPM.
 ///
 /// `#[ignore]`d so it never runs in normal `cargo test` / CI (which load the
@@ -83,7 +97,7 @@ fn loads_real_plugin_and_completes_abi_handshake() {
 ///
 /// ```text
 /// cargo build -p ciris-tpm-plugin --features real
-/// CIRIS_TPM_PLUGIN=target/debug/libciris_tpm_plugin.so \
+/// CIRIS_TPM_PLUGIN=$PWD/target/debug/libciris_tpm_plugin.so \
 ///   cargo test -p ciris-keyring --features tpm-plugin \
 ///   --test tpm_plugin_load -- --ignored --nocapture
 /// ```

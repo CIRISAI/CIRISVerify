@@ -53,6 +53,7 @@ from .exceptions import (
     TimeoutError as CIRISTimeoutError,
     CommunicationError,
     AttestationInProgressError,
+    RecoveryCopyError,
 )
 
 # FFI error codes
@@ -560,6 +561,30 @@ class CIRISVerify:
                     ctypes.c_int,  # recovery_copy_saved
                 ]
                 self._lib.ciris_verify_remove_plain_key_file.restype = ctypes.c_int
+
+            # The password-protected recovery copy (27.7.0)
+            if hasattr(self._lib, "ciris_verify_recovery_copy_export"):
+                answer = [
+                    ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),  # result_out
+                    ctypes.POINTER(ctypes.c_size_t),  # result_len_out
+                ]
+                self._lib.ciris_verify_recovery_copy_export.argtypes = [
+                    ctypes.c_void_p,  # handle
+                    ctypes.c_char_p,  # password
+                    ctypes.c_size_t,  # password_len
+                    *answer,
+                ]
+                self._lib.ciris_verify_recovery_copy_export.restype = ctypes.c_int
+                self._lib.ciris_verify_recovery_copy_import.argtypes = [
+                    ctypes.c_void_p,  # handle
+                    ctypes.c_char_p,  # copy
+                    ctypes.c_size_t,  # copy_len
+                    ctypes.c_char_p,  # password
+                    ctypes.c_size_t,  # password_len
+                    ctypes.c_int,  # replace
+                    *answer,
+                ]
+                self._lib.ciris_verify_recovery_copy_import.restype = ctypes.c_int
 
             # ciris_verify_sign_ed25519(handle, data, data_len, sig_data, sig_len) -> i32
             self._lib.ciris_verify_sign_ed25519.argtypes = [
@@ -2408,13 +2433,15 @@ class CIRISVerify:
         """Import an Ed25519 signing key from Portal.
 
         This imports a 32-byte Ed25519 seed/private key issued by CIRISPortal.
-        The key is stored in memory and used for agent identity signing.
+        It becomes the agent's key, in place of any other: sealed by the
+        platform's key store where there is one, else in the key file.
 
         Args:
             key_bytes: 32-byte Ed25519 seed/private key
 
         Returns:
-            True if key was imported successfully, False otherwise.
+            True if the key was sealed or written. False otherwise: the key is
+            then not taken, and the one in use stays.
 
         Raises:
             ValueError: If key_bytes is not 32 bytes.
@@ -2556,7 +2583,7 @@ class CIRISVerify:
         key in the file. A key sealed by hardware cannot be read on another
         machine, nor on this one once its TPM is cleared, so ask the person
         first whether a recovery copy is saved off this machine, and pass their
-        answer. `import_key_sync` takes the key back from such a copy.
+        answer. `export_recovery_copy_sync` makes such a copy.
 
         Args:
             recovery_copy_saved: The person's word that a copy is saved.
@@ -2585,6 +2612,74 @@ class CIRISVerify:
                 "open, or is not the one in the file",
             )
         return ret == 1
+
+    def export_recovery_copy_sync(self, password: str) -> str:
+        """Make a password-protected copy of the agent's key (27.7.0).
+
+        A key sealed by hardware opens on that hardware and nowhere else. The
+        copy holds the agent's Ed25519 key, and is what brings it to another
+        machine. Neither a key stored under a name nor a wallet seed is in it.
+
+        Args:
+            password: At least 12 characters. Whoever has the file can try
+                passwords for as long as they like, so a long one matters.
+
+        Returns:
+            The text of a file, for the person to keep off this machine.
+
+        Raises:
+            RecoveryCopyError: No copy was made; `reason` says why.
+            NotImplementedError: If the library is older than 27.7.0.
+            AttestationInProgressError: If attestation is currently running.
+        """
+        return self._recovery_copy("export", "copy", password)
+
+    def import_recovery_copy_sync(
+        self, copy: str, password: str, *, replace: bool = False
+    ) -> bytes:
+        """Take the agent's key back from a recovery copy (27.7.0).
+
+        A home that holds another key keeps it and the call raises
+        `holds_another_key`, unless `replace` is True. Ask the person first: what
+        is replaced is gone unless they have a copy of it.
+
+        Returns:
+            The public key now in use, 32 bytes.
+
+        Raises:
+            RecoveryCopyError: The key was not taken; `reason` says why.
+            NotImplementedError: If the library is older than 27.7.0.
+            AttestationInProgressError: If attestation is currently running.
+        """
+        return bytes.fromhex(
+            self._recovery_copy("import", "public_key", copy, password, replace=replace is True)
+        )
+
+    def _recovery_copy(self, call: str, member: str, *texts: str, **flags: bool) -> str:
+        """Make one of the two calls and return the answer's `member`."""
+        if not hasattr(self._lib, f"ciris_verify_recovery_copy_{call}"):
+            raise NotImplementedError("recovery copies need ciris-verify >= 27.7.0")
+        given: list = []
+        for text in texts:
+            raw = text.encode("utf-8")
+            given += [raw, len(raw)]
+        given += [int(flag) for flag in flags.values()]
+        out = ctypes.POINTER(ctypes.c_uint8)()
+        size = ctypes.c_size_t()
+        ret = getattr(self._lib, f"ciris_verify_recovery_copy_{call}")(
+            self._handle, *given, ctypes.byref(out), ctypes.byref(size)
+        )
+        if ret == CIRIS_ERROR_ATTESTATION_IN_PROGRESS:
+            raise AttestationInProgressError(f"{call}_recovery_copy")
+        if ret != 0:
+            raise VerificationFailedError(ret, f"{call}_recovery_copy failed")
+        try:
+            answer = json.loads(ctypes.string_at(out, size.value))
+        finally:
+            self._lib.ciris_verify_free(out)
+        if "error" in answer:
+            raise RecoveryCopyError(answer["error"], answer["detail"])
+        return answer[member]
 
     def delete_key_sync(self) -> bool:
         """Delete the Ed25519 signing key, sealed and plain.

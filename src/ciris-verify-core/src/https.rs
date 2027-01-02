@@ -29,12 +29,13 @@
 
 use std::time::Duration;
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use reqwest::{Client, ClientBuilder};
 use serde_json::Value;
 use tracing::{debug, info, instrument, warn};
 
+use crate::answer::check_status;
 use crate::error::VerifyError;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::http_client;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::mobile_http;
 
@@ -99,47 +100,34 @@ pub fn fetch_trust_root_blocking(
     agent: &ureq::Agent,
     base_url: &str,
 ) -> Result<TrustRootAnswer, VerifyError> {
-    use std::io::Read as _;
-
     let url = format!(
         "{}{}",
         base_url.trim_end_matches('/'),
         TRUST_ROOT_STATEMENTS_PATH
     );
     let response = match agent.get(&url).call() {
-        Ok(response) => response,
-        Err(ureq::Error::Status(404, _)) => {
-            return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}")));
-        },
-        // A host with no genesis in force answers 409 (CC 5.3.4).
-        Err(ureq::Error::Status(409, _)) => return Ok(TrustRootAnswer::Statements(Vec::new())),
-        Err(ureq::Error::Status(code, _)) => {
-            return Err(VerifyError::HttpsError {
-                message: format!("HTTP {code} from {url}"),
-            });
-        },
+        // ureq gives a status of 400 and above as an error that holds the answer.
+        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
         Err(e) => {
             return Err(VerifyError::HttpsError {
                 message: format!("Request to {url} failed: {e}"),
-            });
+            })
         },
     };
-    // One byte past the bound, so an over-long body is seen as over-long.
-    let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(MAX_TRUST_ROOT_BODY as u64 + 1)
-        .read_to_end(&mut body)
-        .map_err(|e| VerifyError::HttpsError {
-            message: format!("Read body from {url} failed: {e}"),
-        })?;
+    match response.status() {
+        404 => return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}"))),
+        // A host with no genesis in force answers 409 (CC 5.3.4).
+        409 => return Ok(TrustRootAnswer::Statements(Vec::new())),
+        status => check_status(status, &url, response.header("Retry-After"))?,
+    }
+    let body = mobile_http::read_body(response, &url, MAX_TRUST_ROOT_BODY)?;
     Ok(answer_from_bytes(&body))
 }
 
 /// HTTPS client for one trust-root host.
 pub struct HttpsClient {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    client: Client,
+    client: reqwest::Client,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     agent: ureq::Agent,
     /// Base URL for the API.
@@ -150,26 +138,8 @@ impl HttpsClient {
     /// Create a new HTTPS client (desktop).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn new(base_url: &str, timeout: Duration) -> Result<Self, VerifyError> {
-        // Aggressive timeouts so an unreachable host fails fast (emulators can
-        // hang a TCP connect indefinitely).
-        let connect_timeout = Duration::from_secs(3);
-        let read_timeout = timeout.min(Duration::from_secs(8));
-
-        let client = ClientBuilder::new()
-            .timeout(read_timeout)
-            .connect_timeout(connect_timeout)
-            .read_timeout(read_timeout)
-            .pool_idle_timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(1)
-            .tcp_nodelay(true)
-            .user_agent(format!("CIRISVerify/{}", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| VerifyError::HttpsError {
-                message: format!("Failed to create HTTP client: {}", e),
-            })?;
-
         Ok(Self {
-            client,
+            client: http_client::create_client(timeout)?,
             base_url: base_url.trim_end_matches('/').to_string(),
         })
     }
@@ -198,48 +168,17 @@ impl HttpsClient {
         let url = format!("{}{}", self.base_url, TRUST_ROOT_STATEMENTS_PATH);
         debug!(url = %url, "HTTPS: fetching trust-root statements");
 
-        let mut response = self.client.get(&url).send().await.map_err(|e| {
+        let response = self.client.get(&url).send().await.map_err(|e| {
             warn!(url = %url, error = %e, "HTTPS request failed");
-            request_failure("Request to", &url, &e)
+            http_client::request_failure("Request to", &url, &e)
         })?;
-
-        let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
-            return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}")));
+        match response.status().as_u16() {
+            404 => return Ok(TrustRootAnswer::NotServed(format!("HTTP 404 from {url}"))),
+            // A host with no genesis in force answers 409 (CC 5.3.4).
+            409 => return Ok(TrustRootAnswer::Statements(Vec::new())),
+            status => check_status(status, &url, http_client::retry_after(&response))?,
         }
-        // A host with no genesis in force answers 409 (CC 5.3.4).
-        if status == reqwest::StatusCode::CONFLICT {
-            return Ok(TrustRootAnswer::Statements(Vec::new()));
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok());
-            return Err(VerifyError::RateLimited {
-                url,
-                retry_after_secs: retry_after,
-            });
-        }
-        if !status.is_success() {
-            return Err(VerifyError::HttpsError {
-                message: format!("HTTP {} from {}", status, url),
-            });
-        }
-
-        // One chunk past the bound is enough to see an over-long body.
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| request_failure("Read body from", &url, &e))?
-        {
-            body.extend_from_slice(&chunk);
-            if body.len() > MAX_TRUST_ROOT_BODY {
-                break;
-            }
-        }
+        let body = http_client::read_body(response, &url, MAX_TRUST_ROOT_BODY).await?;
         let answer = answer_from_bytes(&body);
         info!(url = %url, "HTTPS: trust-root answer received");
         Ok(answer)
@@ -260,20 +199,6 @@ impl HttpsClient {
             Err(e) => warn!(base_url = %self.base_url, error = %e, "trust-root fetch failed"),
         }
         answer
-    }
-}
-
-/// What a failed request is reported as. A timeout is named: reqwest's own
-/// text for one does not say it, and the report's category is read from the
-/// text.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn request_failure(what: &str, url: &str, e: &reqwest::Error) -> VerifyError {
-    VerifyError::HttpsError {
-        message: if e.is_timeout() {
-            format!("{what} {url} timed out")
-        } else {
-            format!("{what} {url} failed: {e}")
-        },
     }
 }
 
