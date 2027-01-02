@@ -189,6 +189,11 @@ CIRISVerify includes a standalone CLI (`ciris-verify`) for running inspections m
 | `ciris-verify audit-trail` | Verify audit log integrity | Review complete service history |
 | `ciris-verify list-manifests` | List available manifests | Check what records exist |
 
+The check commands (`attest`, `self-check`, `sources`, `function-check`,
+`agent-files`, `audit-trail`) exit 0 when the check passed, 1 when it failed and
+2 when it could not be made (no answer from a host, an unreadable file, no
+registered build to compare with).
+
 ### Attestation Readings
 
 `run_attestation` (CLI `attest`) returns a `FullAttestationResult`. It carries
@@ -727,9 +732,11 @@ An unlisted `.py` file under a directory the manifest names fails the check whoe
 | **Full check** | Hash every file in the manifest + scan for unexpected files | Startup, periodic deep scan |
 | **Spot check** | Hash a random subset of files | Runtime monitoring (e.g., every 5 minutes) |
 
+A directory link is followed only where the manifest lists files under it. Any other link to a directory, or to a `.py` file, is unexpected. A listed path that leads out of the root, or that holds something other than a readable file, fails. A partial check (`partial_file_check`, mobile) tolerates missing files, but one that finds none of the listed files fails.
+
 ### Exempt Files
 
-These files are **not checked** because they change during normal operation:
+These files are left out of a generated manifest because they change during normal operation. A listed file is checked whatever its name, and a directory in this table is looked at where the manifest lists files in it:
 
 | Pattern | Reason |
 |---------|--------|

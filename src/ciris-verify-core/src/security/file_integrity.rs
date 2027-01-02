@@ -7,7 +7,8 @@
 //!
 //! ## Rules
 //!
-//! - ANY file change triggers immediate forced shutdown
+//! - Any change to a listed file, and any Python file the list leaves out,
+//!   fails the check. What follows from that is the caller's.
 //! - Exceptions: `.env`, log files (`*.log`), audit files (`*.audit`)
 //! - Supports full check (all files) and spot check (random subset)
 //!
@@ -27,8 +28,8 @@
 //! ```
 
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 /// Status of a single file check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -167,53 +168,52 @@ const EXEMPT_DIRS: &[&str] = &[
     "*.egg-info",
 ];
 
-/// Check if a file path is exempt from integrity checking.
-fn is_exempt(relative_path: &str) -> bool {
-    let path = Path::new(relative_path);
-
-    // Check exempt extensions
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        let dot_ext = format!(".{}", ext);
-        if EXEMPT_EXTENSIONS.contains(&dot_ext.as_str()) {
-            return true;
-        }
-    }
-
-    // Check if filename itself is exempt (e.g., ".env")
-    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-        if EXEMPT_EXTENSIONS.contains(&name) {
-            return true;
-        }
-    }
-
-    // Check exempt directories
-    for component in path.components() {
-        if let std::path::Component::Normal(c) = component {
-            if let Some(dir_name) = c.to_str() {
-                for exempt in EXEMPT_DIRS {
-                    if let Some(suffix) = exempt.strip_prefix('*') {
-                        // Wildcard suffix match (e.g., "*.egg-info")
-                        if dir_name.ends_with(suffix) {
-                            return true;
-                        }
-                    } else if dir_name == *exempt {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-
-    false
+/// Whether a directory of this name is left out where the manifest lists
+/// nothing in it.
+fn is_exempt_directory(name: &str) -> bool {
+    EXEMPT_DIRS
+        .iter()
+        .any(|exempt| match exempt.strip_prefix('*') {
+            Some(suffix) => name.ends_with(suffix),
+            None => name == *exempt,
+        })
 }
 
-/// Compute SHA-256 hash of a file, returning hex string.
-fn hash_file(path: &Path) -> std::io::Result<String> {
-    let data = std::fs::read(path)?;
+/// Whether a file of this name is left out of a generated manifest.
+fn is_exempt_file(name: &str) -> bool {
+    EXEMPT_EXTENSIONS.contains(&name)
+        || name
+            .rfind('.')
+            .is_some_and(|dot| dot > 0 && EXEMPT_EXTENSIONS.contains(&&name[dot..]))
+}
+
+/// Where a file a manifest lists stands under `root`, or `None` for a listed
+/// path that is empty, absolute or climbs out of the root. The manifest is an
+/// input: it may name files of the install and no other.
+pub(crate) fn listed_path(root: &Path, listed: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let listed = Path::new(listed);
+    let mut names = 0usize;
+    for component in listed.components() {
+        match component {
+            Component::Normal(_) => names += 1,
+            Component::CurDir => {},
+            _ => return None,
+        }
+    }
+    (names > 0).then(|| root.join(listed))
+}
+
+/// The SHA-256 of a regular file in lowercase hex. A link is followed, so what
+/// is hashed is what a reader of the path gets. Anything that is no regular
+/// file is an error and is not opened (opening a pipe would wait for a writer).
+pub(crate) fn hash_file(path: &Path) -> std::io::Result<String> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
     let mut hasher = Sha256::new();
-    hasher.update(&data);
-    let hash = hasher.finalize();
-    Ok(hex::encode(hash))
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// Whether `actual`, the lowercase hex [`hash_file`] gives, is the digest a
@@ -320,6 +320,106 @@ pub fn load_manifest(manifest_path: &Path) -> Result<FileManifest, String> {
     Ok(manifest)
 }
 
+/// How the listed files compare with the ones under the root.
+#[derive(Default)]
+struct Comparison {
+    passed: usize,
+    failed: usize,
+    missing: usize,
+    per_file: BTreeMap<String, FileCheckStatus>,
+}
+
+/// Compare each listed file with the one under `root`. A file that is there
+/// and cannot be read, or a listed path that leads out of the root, counts as
+/// failed and never as missing.
+fn compare_files<'a>(
+    listed: impl IntoIterator<Item = (&'a String, &'a String)>,
+    root: &Path,
+) -> Comparison {
+    let mut c = Comparison::default();
+    for (path, digest) in listed {
+        let read = listed_path(root, path)
+            .ok_or_else(|| std::io::Error::other("a listed path outside the root"))
+            .and_then(|at| hash_file(&at));
+        let status = match read {
+            Ok(actual) if digest_matches(&actual, digest) => FileCheckStatus::Passed,
+            Ok(_) => FileCheckStatus::Failed,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileCheckStatus::Missing,
+            Err(_) => FileCheckStatus::Unreadable,
+        };
+        match status {
+            FileCheckStatus::Passed => c.passed += 1,
+            FileCheckStatus::Missing => c.missing += 1,
+            FileCheckStatus::Failed | FileCheckStatus::Unreadable => c.failed += 1,
+        }
+        c.per_file.insert(path.clone(), status);
+    }
+    c
+}
+
+/// Whether a listed file that is not there fails the check.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Missing {
+    Fails,
+    /// The install holds part of the list (mobile). A check that found no
+    /// listed file at all still fails: it compared nothing.
+    Tolerated,
+}
+
+fn conclude(
+    manifest_hash_check: ManifestHashCheck,
+    total_files: usize,
+    c: Comparison,
+    unexpected_files: Vec<String>,
+    missing: Missing,
+) -> FileIntegrityResult {
+    let found = c.passed + c.failed;
+    let partial_check = missing == Missing::Tolerated;
+    let failure_reason = if c.failed > 0 {
+        "modified"
+    } else if c.missing > 0 && (!partial_check || found == 0) {
+        "missing"
+    } else if !unexpected_files.is_empty() {
+        "unexpected"
+    } else {
+        ""
+    };
+    FileIntegrityResult {
+        manifest_hash_check,
+        integrity_valid: failure_reason.is_empty(),
+        total_files,
+        files_checked: if partial_check {
+            found
+        } else {
+            found + c.missing
+        },
+        files_passed: c.passed,
+        files_failed: c.failed,
+        files_missing: c.missing,
+        files_unexpected: unexpected_files.len(),
+        failure_reason: failure_reason.to_string(),
+        files_found: found,
+        partial_check,
+        per_file_results: c.per_file,
+        unexpected_files,
+    }
+}
+
+/// The answer for a manifest that cannot be checked at all.
+fn malformed(total_files: usize, missing: Missing) -> FileIntegrityResult {
+    FileIntegrityResult {
+        integrity_valid: false,
+        failure_reason: "manifest".to_string(),
+        ..conclude(
+            ManifestHashCheck::Unrecognized,
+            total_files,
+            Comparison::default(),
+            Vec::new(),
+            missing,
+        )
+    }
+}
+
 /// Perform a FULL integrity check of all files in the manifest.
 ///
 /// Checks every file in the manifest against its expected hash (bare hex or
@@ -327,192 +427,9 @@ pub fn load_manifest(manifest_path: &Path) -> Result<FileManifest, String> {
 /// the manifest, under the directories the manifest names (the whole root
 /// where it names a file at the root's own level).
 ///
-/// Any failure = integrity_valid: false → agent must shut down.
+/// Any failure gives `integrity_valid: false`.
 pub fn check_full(manifest: &FileManifest, agent_root: &Path) -> FileIntegrityResult {
-    tracing::info!(
-        "check_full: starting full check, agent_root={:?}, manifest_files={}",
-        agent_root,
-        manifest.files.len()
-    );
-
-    // First, verify the manifest itself
-    // Only a STRUCTURALLY malformed manifest short-circuits now. An
-    // unrecognized manifest_hash construction does not: it is not evidence of
-    // tampering, and returning early here skipped the per-file check entirely
-    // — a false alarm that also disabled the real alarm (CIRISVerify#224).
-    let Some(manifest_hash_check) = verify_manifest_integrity(manifest) else {
-        tracing::error!("check_full: manifest is malformed (no files, or empty manifest_hash)");
-        return FileIntegrityResult {
-            manifest_hash_check: ManifestHashCheck::Unrecognized,
-            integrity_valid: false,
-            total_files: manifest.files.len(),
-            files_checked: 0,
-            files_passed: 0,
-            files_failed: 0,
-            files_missing: 0,
-            files_unexpected: 0,
-            failure_reason: "manifest".to_string(),
-            files_found: 0,
-            partial_check: false,
-            per_file_results: BTreeMap::new(),
-            unexpected_files: Vec::new(),
-        };
-    };
-    tracing::info!("check_full: manifest integrity OK");
-
-    let mut files_checked = 0usize;
-    let mut files_passed = 0usize;
-    let mut files_failed = 0usize;
-    let mut files_missing = 0usize;
-    let mut per_file_results = BTreeMap::new();
-
-    // Check every file in the manifest
-    for (relative_path, expected_hash) in &manifest.files {
-        let full_path = agent_root.join(relative_path);
-        files_checked += 1;
-
-        match hash_file(&full_path) {
-            Ok(actual_hash) => {
-                if digest_matches(&actual_hash, expected_hash) {
-                    files_passed += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Passed);
-                } else {
-                    files_failed += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Failed);
-                }
-            },
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    files_missing += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Missing);
-                } else {
-                    files_failed += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Unreadable);
-                }
-            },
-        }
-    }
-
-    // Scan for unexpected Python files not in the manifest
-    let unexpected_files = collect_unexpected_files(agent_root, &manifest.files);
-    let files_unexpected = unexpected_files.len();
-
-    let integrity_valid = files_failed == 0 && files_missing == 0 && files_unexpected == 0;
-
-    let failure_reason = if integrity_valid {
-        String::new()
-    } else if files_failed > 0 {
-        "modified".to_string()
-    } else if files_missing > 0 {
-        "missing".to_string()
-    } else {
-        "unexpected".to_string()
-    };
-
-    FileIntegrityResult {
-        manifest_hash_check,
-        integrity_valid,
-        total_files: manifest.files.len(),
-        files_checked,
-        files_passed,
-        files_failed,
-        files_missing,
-        files_unexpected,
-        failure_reason,
-        files_found: files_passed + files_failed, // files that exist on disk
-        partial_check: false,
-        per_file_results,
-        unexpected_files,
-    }
-}
-
-/// Perform a SPOT CHECK of a random subset of files.
-///
-/// Checks `count` randomly selected files from the manifest.
-/// More efficient for periodic runtime checks.
-pub fn check_spot(manifest: &FileManifest, agent_root: &Path, count: usize) -> FileIntegrityResult {
-    use rand::seq::SliceRandom;
-
-    // Verify manifest integrity first
-    let Some(manifest_hash_check) = verify_manifest_integrity(manifest) else {
-        return FileIntegrityResult {
-            manifest_hash_check: ManifestHashCheck::Unrecognized,
-            integrity_valid: false,
-            total_files: manifest.files.len(),
-            files_checked: 0,
-            files_passed: 0,
-            files_failed: 0,
-            files_missing: 0,
-            files_unexpected: 0,
-            failure_reason: "manifest".to_string(),
-            files_found: 0,
-            partial_check: false,
-            per_file_results: BTreeMap::new(),
-            unexpected_files: Vec::new(),
-        };
-    };
-
-    let file_list: Vec<(&String, &String)> = manifest.files.iter().collect();
-    let check_count = count.min(file_list.len());
-
-    let mut rng = rand::thread_rng();
-    let selected: Vec<_> = file_list.choose_multiple(&mut rng, check_count).collect();
-
-    let mut files_passed = 0usize;
-    let mut files_failed = 0usize;
-    let mut files_missing = 0usize;
-    let mut per_file_results = BTreeMap::new();
-
-    for (relative_path, expected_hash) in &selected {
-        let full_path = agent_root.join(relative_path);
-
-        match hash_file(&full_path) {
-            Ok(actual_hash) => {
-                if digest_matches(&actual_hash, expected_hash) {
-                    files_passed += 1;
-                    per_file_results.insert((*relative_path).clone(), FileCheckStatus::Passed);
-                } else {
-                    files_failed += 1;
-                    per_file_results.insert((*relative_path).clone(), FileCheckStatus::Failed);
-                }
-            },
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    files_missing += 1;
-                    per_file_results.insert((*relative_path).clone(), FileCheckStatus::Missing);
-                } else {
-                    files_failed += 1;
-                    per_file_results.insert((*relative_path).clone(), FileCheckStatus::Unreadable);
-                }
-            },
-        }
-    }
-
-    let integrity_valid = files_failed == 0 && files_missing == 0;
-
-    let failure_reason = if integrity_valid {
-        String::new()
-    } else if files_failed > 0 {
-        "modified".to_string()
-    } else {
-        "missing".to_string()
-    };
-
-    FileIntegrityResult {
-        manifest_hash_check,
-        integrity_valid,
-        total_files: manifest.files.len(),
-        files_checked: check_count,
-        files_passed,
-        files_failed,
-        files_missing,
-        files_unexpected: 0, // Spot check doesn't scan for unexpected files
-        failure_reason,
-        files_found: files_passed + files_failed,
-        partial_check: false,
-        per_file_results,
-        unexpected_files: Vec::new(),
-    }
+    check_tree(manifest, agent_root, Missing::Fails)
 }
 
 /// Perform a PARTIAL integrity check of only files that exist on disk.
@@ -521,171 +438,76 @@ pub fn check_spot(manifest: &FileManifest, agent_root: &Path, count: usize) -> F
 /// files are lazily extracted and not all manifest files exist at runtime.
 ///
 /// - Only checks files that exist on disk
-/// - Fails if any existing file has a hash mismatch
-/// - Does NOT fail for missing files (reports them as `files_missing`)
+/// - Fails if any existing file has a hash mismatch or cannot be read
+/// - Does NOT fail for missing files (reports them as `files_missing`), except
+///   where no listed file was found at all
 /// - Reports coverage: `files_found` / `total_files`
 ///
 /// Security note: This provides weaker guarantees than `check_full` since
 /// missing files could be maliciously removed. Use in conjunction with
 /// binary integrity and Play Integrity on mobile platforms.
 pub fn check_available(manifest: &FileManifest, agent_root: &Path) -> FileIntegrityResult {
-    tracing::info!(
-        "check_available: === STARTING PARTIAL FILE CHECK ===\n  \
-         agent_root={:?}\n  \
-         manifest_files={}\n  \
-         manifest_hash='{}'",
-        agent_root,
-        manifest.files.len(),
-        &manifest.manifest_hash
-    );
-
-    // Log if agent_root exists and list first few entries
-    if !agent_root.exists() {
-        tracing::error!(
-            "check_available: agent_root does NOT exist: {:?}",
-            agent_root
-        );
-    } else {
-        tracing::info!("check_available: agent_root exists: {:?}", agent_root);
-        // Try to list first few entries
-        if let Ok(entries) = std::fs::read_dir(agent_root) {
-            let first_entries: Vec<_> = entries
-                .take(5)
-                .filter_map(|e| e.ok())
-                .map(|e| e.file_name())
-                .collect();
-            tracing::info!(
-                "check_available: agent_root contains (first 5): {:?}",
-                first_entries
-            );
-        }
-    }
-
-    // First, verify the manifest itself
-    tracing::info!("check_available: verifying manifest integrity...");
-    let Some(manifest_hash_check) = verify_manifest_integrity(manifest) else {
-        tracing::error!(
-            "check_available: manifest is malformed (no files, or empty manifest_hash) — \
-             returning files_checked=0"
-        );
-        return FileIntegrityResult {
-            manifest_hash_check: ManifestHashCheck::Unrecognized,
-            integrity_valid: false,
-            total_files: manifest.files.len(),
-            files_checked: 0,
-            files_passed: 0,
-            files_failed: 0,
-            files_missing: 0,
-            files_unexpected: 0,
-            failure_reason: "manifest".to_string(),
-            files_found: 0,
-            partial_check: true,
-            per_file_results: BTreeMap::new(),
-            unexpected_files: Vec::new(),
-        };
-    };
-    tracing::info!("check_available: manifest integrity PASSED, now checking files...");
-
-    let mut files_checked = 0usize;
-    let mut files_passed = 0usize;
-    let mut files_failed = 0usize;
-    let mut files_missing = 0usize;
-    let mut files_found = 0usize;
-    let mut per_file_results = BTreeMap::new();
-
-    // Log first few paths for debugging
-    let mut sample_logged = 0;
-
-    // Check every file in the manifest, but only verify files that exist
-    for (relative_path, expected_hash) in &manifest.files {
-        let full_path = agent_root.join(relative_path);
-
-        // Log first 3 paths for debugging
-        if sample_logged < 3 {
-            tracing::info!(
-                "check_available: sample path #{}: relative={:?}, full={:?}, exists={}",
-                sample_logged + 1,
-                relative_path,
-                full_path,
-                full_path.exists()
-            );
-            sample_logged += 1;
-        }
-
-        // Check if file exists first
-        if !full_path.exists() {
-            files_missing += 1;
-            per_file_results.insert(relative_path.clone(), FileCheckStatus::Missing);
-            continue; // Skip missing files in partial check
-        }
-
-        files_found += 1;
-        files_checked += 1;
-
-        match hash_file(&full_path) {
-            Ok(actual_hash) => {
-                if digest_matches(&actual_hash, expected_hash) {
-                    files_passed += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Passed);
-                } else {
-                    files_failed += 1;
-                    per_file_results.insert(relative_path.clone(), FileCheckStatus::Failed);
-                    tracing::warn!("check_available: hash mismatch for {:?}", relative_path);
-                }
-            },
-            Err(_) => {
-                // File exists but can't be read - treat as failure
-                files_failed += 1;
-                per_file_results.insert(relative_path.clone(), FileCheckStatus::Unreadable);
-            },
-        }
-    }
-
-    // Scan for unexpected Python files not in the manifest
-    let unexpected_files = collect_unexpected_files(agent_root, &manifest.files);
-    let files_unexpected = unexpected_files.len();
-
-    // Only fail if files that exist have hash mismatches or there are unexpected files
-    // Missing files do NOT cause failure in partial check mode
-    let integrity_valid = files_failed == 0 && files_unexpected == 0;
-
-    let failure_reason = if integrity_valid {
-        String::new()
-    } else if files_failed > 0 {
-        "modified".to_string()
-    } else {
-        "unexpected".to_string()
-    };
-
-    tracing::info!(
-        "check_available: complete - found={}, missing={}, passed={}, failed={}, unexpected={}, valid={}",
-        files_found,
-        files_missing,
-        files_passed,
-        files_failed,
-        files_unexpected,
-        integrity_valid
-    );
-
-    FileIntegrityResult {
-        manifest_hash_check,
-        integrity_valid,
-        total_files: manifest.files.len(),
-        files_checked,
-        files_passed,
-        files_failed,
-        files_missing,
-        files_unexpected,
-        failure_reason,
-        files_found,
-        partial_check: true,
-        per_file_results,
-        unexpected_files,
-    }
+    check_tree(manifest, agent_root, Missing::Tolerated)
 }
 
-/// Collect Python files on disk that are NOT in the manifest and NOT exempt.
-/// Returns a Vec of relative file paths.
+fn check_tree(manifest: &FileManifest, root: &Path, missing: Missing) -> FileIntegrityResult {
+    let total_files = manifest.files.len();
+    // An unrecognized manifest_hash construction does not end the check: it is
+    // not evidence of tampering, and the per-file check below is the control
+    // that can detect it (CIRISVerify#224).
+    let Some(manifest_hash_check) = verify_manifest_integrity(manifest) else {
+        return malformed(total_files, missing);
+    };
+    let compared = compare_files(&manifest.files, root);
+    let unexpected = unlisted_python_files(root, manifest.files.keys().map(String::as_str));
+    let result = conclude(
+        manifest_hash_check,
+        total_files,
+        compared,
+        unexpected,
+        missing,
+    );
+    tracing::info!(
+        root = %root.display(),
+        partial = result.partial_check,
+        listed = total_files,
+        passed = result.files_passed,
+        failed = result.files_failed,
+        missing = result.files_missing,
+        unexpected = result.files_unexpected,
+        valid = result.integrity_valid,
+        "file integrity check complete"
+    );
+    result
+}
+
+/// Perform a SPOT CHECK of a random subset of files.
+///
+/// Checks `count` randomly selected files from the manifest.
+/// More efficient for periodic runtime checks. It does not look for
+/// unexpected files.
+pub fn check_spot(manifest: &FileManifest, agent_root: &Path, count: usize) -> FileIntegrityResult {
+    use rand::seq::IteratorRandom;
+
+    let total_files = manifest.files.len();
+    let Some(manifest_hash_check) = verify_manifest_integrity(manifest) else {
+        return malformed(total_files, Missing::Fails);
+    };
+    let selected = manifest
+        .files
+        .iter()
+        .choose_multiple(&mut rand::thread_rng(), count);
+    conclude(
+        manifest_hash_check,
+        total_files,
+        compare_files(selected, agent_root),
+        Vec::new(),
+        Missing::Fails,
+    )
+}
+
+/// The Python files under `root` that the list does not name, as paths
+/// relative to it.
 ///
 /// What is walked follows CC 3.1.2.1: no unlisted file may stand "under a
 /// directory the list occupies".
@@ -701,79 +523,86 @@ pub fn check_available(manifest: &FileManifest, agent_root: &Path) -> FileIntegr
 /// An unlisted file under a directory the list names is unexpected whoever
 /// shipped it: a package that installs files its manifest leaves out fails
 /// this check on every install.
-fn collect_unexpected_files(
-    agent_root: &Path,
-    manifest_files: &BTreeMap<String, String>,
+///
+/// A directory named in [`EXEMPT_DIRS`] is left out only where the list names
+/// nothing in it. A link is followed only where the list names files through
+/// it; any other link to a directory, or to a Python file, is unexpected.
+pub(crate) fn unlisted_python_files<'a>(
+    root: &Path,
+    listed: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
+    let listed = Listed::of(listed);
     let mut unexpected = Vec::new();
-    let Some(top_directories) = listed_top_directories(manifest_files) else {
-        walk_python_files(agent_root, agent_root, manifest_files, &mut unexpected);
-        return unexpected;
-    };
-    for top in top_directories {
-        let dir = agent_root.join(top);
-        // The names a directory holds are skipped by `is_exempt` one level
-        // up in a whole-root walk; the same holds for a named top directory.
-        if is_exempt(top) || !dir.is_dir() {
-            continue;
+    if listed.occupies_root {
+        listed.walk(root, "", &mut unexpected);
+    } else {
+        for top in listed.directories.iter().filter(|d| !d.contains('/')) {
+            listed.walk(&root.join(top), top, &mut unexpected);
         }
-        walk_python_files(agent_root, &dir, manifest_files, &mut unexpected);
     }
     unexpected
 }
 
-/// The top-level directories the manifest's paths name, or `None` where a
-/// path names a file at the root's own level (the list then occupies the
-/// root itself).
-fn listed_top_directories(
-    manifest_files: &BTreeMap<String, String>,
-) -> Option<std::collections::BTreeSet<&str>> {
-    let mut tops = std::collections::BTreeSet::new();
-    for path in manifest_files.keys() {
-        let path = path.strip_prefix("./").unwrap_or(path);
-        let (top, rest) = path.split_once(['/', '\\'])?;
-        if top.is_empty() || rest.is_empty() {
-            return None;
-        }
-        tops.insert(top);
-    }
-    Some(tops)
+/// The paths a manifest names, and every directory that holds one.
+struct Listed {
+    files: BTreeSet<String>,
+    directories: BTreeSet<String>,
+    /// A path names a file at the root's own level, or is none that stands
+    /// under it.
+    occupies_root: bool,
 }
 
-/// Recursively walk directory for .py files not in manifest.
-fn walk_python_files(
-    root: &Path,
-    dir: &Path,
-    manifest_files: &BTreeMap<String, String>,
-    unexpected: &mut Vec<String>,
-) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-
-        // Get relative path
-        let relative = match path.strip_prefix(root) {
-            Ok(r) => r.to_string_lossy().replace('\\', "/"),
-            Err(_) => continue,
+impl Listed {
+    fn of<'a>(paths: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut listed = Self {
+            files: BTreeSet::new(),
+            directories: BTreeSet::new(),
+            occupies_root: false,
         };
-
-        // Skip exempt paths
-        if is_exempt(&relative) {
-            continue;
+        for path in paths {
+            let path = path.replace('\\', "/");
+            let path = path.strip_prefix("./").unwrap_or(&path);
+            match path.split_once('/') {
+                Some((top, rest)) if !top.is_empty() && !rest.is_empty() => {},
+                _ => listed.occupies_root = true,
+            }
+            for (at, _) in path.match_indices('/') {
+                listed.directories.insert(path[..at].to_string());
+            }
+            listed.files.insert(path.to_string());
         }
+        listed
+    }
 
-        if path.is_dir() {
-            walk_python_files(root, &path, manifest_files, unexpected);
-        } else if path.is_file() {
-            // Check .py files that aren't in manifest
-            if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                if ext == "py" && !manifest_files.contains_key(&relative) {
+    /// Add what `dir` (`relative` to the root) holds and the list does not
+    /// name. Only a directory the list names is entered through a link, so the
+    /// walk ends whatever the links lead to.
+    fn walk(&self, dir: &Path, relative: &str, unexpected: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let path = entry.path();
+            let relative = if relative.is_empty() {
+                name.to_string()
+            } else {
+                format!("{relative}/{name}")
+            };
+            let is_link = kind.is_symlink();
+            if kind.is_dir() || (is_link && path.is_dir()) {
+                let named = self.directories.contains(&relative);
+                if named || !(is_link || is_exempt_directory(&name)) {
+                    self.walk(&path, &relative, unexpected);
+                } else if is_link && !is_exempt_directory(&name) {
                     unexpected.push(relative);
                 }
+            } else if name.ends_with(".py") && !self.files.contains(&relative) {
+                unexpected.push(relative);
             }
         }
     }
@@ -814,19 +643,19 @@ fn collect_files(
 
     for entry in entries.flatten() {
         let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
 
         let relative = match path.strip_prefix(root) {
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
             Err(_) => continue,
         };
 
-        if is_exempt(&relative) {
-            continue;
-        }
-
         if path.is_dir() {
-            collect_files(root, &path, files)?;
-        } else if path.is_file() {
+            if !is_exempt_directory(&name) {
+                collect_files(root, &path, files)?;
+            }
+        } else if path.is_file() && !is_exempt_directory(&name) && !is_exempt_file(&name) {
             let hash = hash_file(&path).map_err(|e| format!("Cannot hash {:?}: {}", path, e))?;
             files.insert(relative, hash);
         }
@@ -1091,7 +920,7 @@ mod tests {
         fs::write(dir.path().join("main.py"), b"# entry").unwrap();
         let manifest = served_manifest(dir.path());
         assert!(manifest.files.contains_key("main.py"));
-        assert!(listed_top_directories(&manifest.files).is_none());
+        assert!(Listed::of(manifest.files.keys().map(String::as_str)).occupies_root);
         assert!(check_full(&manifest, dir.path()).integrity_valid);
 
         fs::create_dir_all(dir.path().join("other_package")).unwrap();
@@ -1104,19 +933,147 @@ mod tests {
 
     /// The directories a list names.
     #[test]
-    fn the_top_directories_a_list_names() {
-        let list = |paths: &[&str]| -> BTreeMap<String, String> {
-            paths
-                .iter()
-                .map(|p| ((*p).to_string(), String::new()))
-                .collect()
-        };
-        let named = list(&["a/x.py", "a/b/y.py", "./c/z.py", "d\\w.py"]);
-        let tops = listed_top_directories(&named).unwrap();
-        assert_eq!(tops.into_iter().collect::<Vec<_>>(), ["a", "c", "d"]);
-        assert!(listed_top_directories(&list(&["a/x.py", "main.py"])).is_none());
-        assert!(listed_top_directories(&list(&["/abs.py"])).is_none());
-        assert!(listed_top_directories(&list(&["a/"])).is_none());
+    fn the_directories_a_list_names() {
+        let named = Listed::of(["a/x.py", "a/b/y.py", "./c/z.py", "d\\w.py"]);
+        assert!(!named.occupies_root);
+        assert_eq!(
+            named.directories.iter().collect::<Vec<_>>(),
+            ["a", "a/b", "c", "d"]
+        );
+        for with_root in [&["a/x.py", "main.py"][..], &["/abs.py"], &["a/"]] {
+            assert!(
+                Listed::of(with_root.iter().copied()).occupies_root,
+                "{with_root:?}"
+            );
+        }
+    }
+
+    /// A directory named `data` is left out where the list names nothing in
+    /// it, and looked at where it does.
+    #[test]
+    fn a_directory_is_exempt_by_name_only_where_the_list_names_nothing_in_it() {
+        let dir = create_test_dir();
+        let data = dir.path().join("ciris_engine/data");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("tables.py"), b"# shipped").unwrap();
+        fs::write(data.join("added.py"), b"# added").unwrap();
+        let logs = dir.path().join("ciris_engine/logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("run.py"), b"# not looked at").unwrap();
+
+        let mut manifest = served_manifest(dir.path());
+        assert!(manifest.files.keys().all(|p| !p.contains("data/")));
+        assert!(check_full(&manifest, dir.path()).integrity_valid);
+
+        let digest = hash_file(&data.join("tables.py")).unwrap();
+        manifest
+            .files
+            .insert("ciris_engine/data/tables.py".to_string(), digest);
+        let full = check_full(&manifest, dir.path());
+        assert!(!full.integrity_valid);
+        assert_eq!(full.unexpected_files, ["ciris_engine/data/added.py"]);
+    }
+
+    /// An unlisted link to a directory or to a Python file is reported and
+    /// not followed; a listed directory may be reached through one.
+    #[cfg(unix)]
+    #[test]
+    fn an_unlisted_link_is_unexpected_and_a_listed_directory_is_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = create_test_dir();
+        let manifest = served_manifest(dir.path());
+        let engine = dir.path().join("ciris_engine");
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("evil.py"), b"# evil").unwrap();
+        symlink(elsewhere.path(), engine.join("plugin")).unwrap();
+        symlink(elsewhere.path().join("evil.py"), engine.join("one.py")).unwrap();
+        symlink("no/such/file", engine.join("gone.py")).unwrap();
+        symlink(".", engine.join("again")).unwrap();
+        symlink(elsewhere.path(), engine.join("logs")).unwrap(); // exempt by name
+        let mut full = check_full(&manifest, dir.path());
+        full.unexpected_files.sort();
+        assert!(!full.integrity_valid);
+        assert_eq!(
+            full.unexpected_files,
+            [
+                "ciris_engine/again",
+                "ciris_engine/gone.py",
+                "ciris_engine/one.py",
+                "ciris_engine/plugin"
+            ]
+        );
+
+        // The whole listed directory behind a link: its files are compared,
+        // and an added one is found.
+        let other = tempfile::tempdir().unwrap();
+        let moved = create_test_dir();
+        symlink(
+            moved.path().join("ciris_engine"),
+            other.path().join("ciris_engine"),
+        )
+        .unwrap();
+        assert!(check_full(&manifest, other.path()).integrity_valid);
+        fs::write(moved.path().join("ciris_engine/added.py"), b"# added").unwrap();
+        let full = check_full(&manifest, other.path());
+        assert_eq!(full.unexpected_files, ["ciris_engine/added.py"]);
+    }
+
+    /// A listed path may not lead out of the root, and what stands at a listed
+    /// path has to be a file that can be read.
+    #[test]
+    fn a_listed_path_stays_under_the_root_and_names_a_file() {
+        let root = Path::new("/srv/agent");
+        assert_eq!(
+            listed_path(root, "./a/b.py"),
+            Some(PathBuf::from("/srv/agent/./a/b.py"))
+        );
+        for out in ["", ".", "/etc/passwd", "../x.py", "a/../../x.py"] {
+            assert_eq!(listed_path(root, out), None, "{out:?}");
+        }
+
+        let dir = create_test_dir();
+        let outside = dir.path().join("outside.py");
+        fs::write(&outside, b"# theirs").unwrap();
+        let root = dir.path().join("ciris_engine");
+        let mut manifest = generate_manifest(&root, "2.0.0").unwrap();
+        manifest
+            .files
+            .insert("../outside.py".into(), hash_file(&outside).unwrap());
+        for result in [
+            check_full(&manifest, &root),
+            check_available(&manifest, &root),
+        ] {
+            assert!(!result.integrity_valid);
+            assert_eq!(result.failure_reason, "modified");
+            assert_eq!(
+                result.per_file_results["../outside.py"],
+                FileCheckStatus::Unreadable
+            );
+        }
+
+        // A directory where a listed file should be is no missing file.
+        let manifest = generate_manifest(&root, "2.0.0").unwrap();
+        fs::remove_file(root.join("main.py")).unwrap();
+        fs::create_dir(root.join("main.py")).unwrap();
+        let result = check_available(&manifest, &root);
+        assert!(!result.integrity_valid);
+        assert_eq!(
+            result.per_file_results["main.py"],
+            FileCheckStatus::Unreadable
+        );
+    }
+
+    /// A partial check that found none of the listed files compared nothing.
+    #[test]
+    fn a_partial_check_that_found_no_file_is_no_pass() {
+        let dir = create_test_dir();
+        let manifest = generate_manifest(dir.path(), "2.0.0").unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let result = check_available(&manifest, empty.path());
+        assert!(!result.integrity_valid);
+        assert_eq!(result.failure_reason, "missing");
+        assert_eq!((result.files_found, result.files_checked), (0, 0));
     }
 
     /// **The #224 scenario itself.** A manifest whose `manifest_hash` was
@@ -1217,17 +1174,25 @@ mod tests {
     }
 
     #[test]
-    fn test_is_exempt() {
-        assert!(is_exempt(".env"));
-        assert!(is_exempt("logs/agent.log"));
-        assert!(is_exempt("data/ciris.db"));
-        assert!(is_exempt("__pycache__/main.cpython-312.pyc"));
-        assert!(is_exempt("ciris_engine/__pycache__/foo.pyc"));
-        assert!(is_exempt("ciris_agent.egg-info/PKG-INFO"));
-
-        assert!(!is_exempt("ciris_engine/main.py"));
-        assert!(!is_exempt("ciris_engine/engine.py"));
-        assert!(!is_exempt("requirements.txt"));
+    fn what_is_exempt_by_name() {
+        for file in [
+            ".env",
+            "prod.env",
+            "agent.log",
+            "ciris.db",
+            "main.cpython-312.pyc",
+        ] {
+            assert!(is_exempt_file(file), "{file}");
+        }
+        for file in ["main.py", "requirements.txt", "env", "logs"] {
+            assert!(!is_exempt_file(file), "{file}");
+        }
+        for dir in ["logs", "data", "__pycache__", "ciris_agent.egg-info"] {
+            assert!(is_exempt_directory(dir), "{dir}");
+        }
+        for dir in ["ciris_engine", "database", "egg-info"] {
+            assert!(!is_exempt_directory(dir), "{dir}");
+        }
     }
 
     #[test]

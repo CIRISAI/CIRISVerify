@@ -71,11 +71,11 @@ Verify fetches two records for its own version and project (`ciris-verify` by de
 - `GET /v1/verify/binary-manifest/{version}?project={project}`: a hash per target. See [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md).
 - `GET /v1/verify/function-manifest/{version}/{target}?project={project}`: the function table for this target. See [REGISTRY_BINARY_MANIFEST.md](./REGISTRY_BINARY_MANIFEST.md).
 
-`binary_valid` is true when the module's hash equals the binary manifest's entry for the current target (a plain string comparison; the hashes are public). `functions_valid` comes from `function_integrity::verify_functions`, which hashes each listed function in memory.
+`binary_valid` is true when the module's hash equals the binary manifest's entry for the current target (a plain string comparison; the hashes are public). `functions_valid` comes from `function_integrity::verify_functions`, which hashes each listed function in memory through the same bounds as the host-build path: the executable segment that holds verify's code on ELF, `__TEXT` on Mach-O, the module's readable pages on Windows. An entry that reaches outside them fails and is not read, and a manifest that lists no function is no match.
 
 **Neither record is signed, or neither signature is checked.** The binary manifest is plain JSON. The function manifest carries a signature field, and nothing on the Level 1 path verifies it. Both arrive over TLS with the bundled web-PKI roots and no pinned certificate. Whoever controls a registry host, or can present a web-PKI certificate for one, can serve records that name a replaced binary (THREAT_MODEL AV-5). The host build manifest above, whose row the Kernel reads, is the path that does not rest on the registry.
 
-If a fetch fails, the last manifests this process fetched are used. If the network is unreachable, the module is still hashed and reported (`binary_hash`), but with no manifest `binary_valid` is false.
+If no host answers, the last manifests this process fetched for the same project, version and target are used. A host that answers that it has none ends the kept copy. If the network is unreachable, the module is still hashed and reported (`binary_hash`), but with no manifest `binary_valid` is false.
 
 ### Embedded in a host the registry has no manifest for
 
@@ -97,7 +97,7 @@ When verify is folded into a host binary (`embedded_in_host` is true) and the re
 | `registry_reachable` | A registry manifest was read, also one kept from an earlier run (false on the host-build path). `false` says nothing of the network |
 | `registry_manifests` | What the registry hosts said in this run (27.5.0): `found`; `not_published`, a host answered and a manifest of this version is not there; `no_answer`, no host could be asked. Absent on the host-build path |
 | `error` | Why it is not a pass; `None` when it is |
-| `module_path` | The file found by address, or `None` |
+| `module_path` | The file found by address, or `None`. Where that file was replaced or removed since it was loaded (Linux, Android), or none is found, nothing is hashed in its place: `binary_hash` is empty and `error` says why, until the process starts again |
 | `embedded_in_host` | `module_path` is not one of verify's own artifacts. A measurement, not a pass |
 | `host_build` | The host-build reading, present only when a host build was given |
 

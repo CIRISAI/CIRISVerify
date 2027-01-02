@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info, instrument, warn};
 
 use crate::error::VerifyError;
-use crate::security::function_integrity::self_code_address;
+use crate::security::own_code::self_code_address;
 
 // Use shared mobile_http module for Android/iOS
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -57,6 +57,17 @@ pub struct BuildRecord {
     /// Status: active, deprecated, revoked.
     #[serde(default)]
     pub status: String,
+}
+
+impl BuildRecord {
+    /// Whether an install may be compared with this record: its status is
+    /// `active`, `deprecated` (superseded, its bytes still the published ones)
+    /// or not given. A revoked record, and a status this version does not
+    /// know, are no reference.
+    #[must_use]
+    pub fn is_reference(&self) -> bool {
+        matches!(self.status.as_str(), "" | "active" | "deprecated")
+    }
 }
 
 /// File integrity manifest.
@@ -1150,40 +1161,24 @@ pub struct FunctionManifestTargets {
 /// `libciris_verify_ffi.so`, a cdylib that statically folds verify in (e.g.
 /// `ciris_server/_native.abi3.so`, CIRISVerify#210), an Apple framework and the
 /// `ciris-verify` executable all hash the file verify actually runs from.
-/// `current_exe()` is used only when that lookup fails, and is logged at warn:
-/// when verify is a library it names the host process.
+///
+/// No other file is hashed in its place. Where that file was replaced or
+/// removed since it was loaded (Linux, Android), the file now at its path is
+/// not the one running, so this is an error until the process starts again.
+/// Where none is found (an Android library mapped out of its package) it is an
+/// error too.
 ///
 /// The hash is `binary_format::canonical_binary_hash` over the whole file
 /// (the Mach-O `__TEXT` region on Apple, the whole file elsewhere).
 pub fn compute_self_hash() -> Result<String, VerifyError> {
-    let exe_path = match self_module_path() {
-        Some(path) => {
-            tracing::debug!(path = %path.display(), "compute_self_hash: located own module");
-            path
-        },
-        None => {
-            let exe = std::env::current_exe().map_err(|e| VerifyError::IntegrityError {
-                message: format!("Cannot determine executable path: {}", e),
-            })?;
-            tracing::warn!(
-                fallback = %exe.display(),
-                "compute_self_hash: module holding CIRISVerify code not found; hashing current_exe(), which is the host process when CIRISVerify is a library"
-            );
-            exe
-        },
-    };
-
-    let file_bytes = std::fs::read(&exe_path).map_err(|e| VerifyError::IntegrityError {
-        message: format!("Cannot read executable for hashing: {}", e),
-    })?;
-
-    // v2.0.5+: federation-wide canonical binary hash via
-    // `binary_format::canonical_binary_hash` (CIRISVerify#19). On Mach-O
-    // (iOS/macOS) this is the __TEXT page-aligned region, code-sign-stable.
-    // On ELF/PE/everything else it's the whole-file hash. Single source of
-    // truth shared with sign-time (ciris-manifest-tool).
-    let hash = crate::binary_format::canonical_binary_hash(&file_bytes);
-    Ok(hex::encode(hash))
+    crate::running_build::own_file_hash()
+        .map(hex::encode)
+        .map_err(|why| VerifyError::IntegrityError {
+            message: format!(
+                "the file this code runs from was not hashed: {}",
+                why.token()
+            ),
+        })
 }
 
 /// Whether the module at `path` (from [`self_module_path`]) is a host binary

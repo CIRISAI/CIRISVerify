@@ -418,7 +418,8 @@ impl ExtrasValidator for FileTreeExtrasValidator {
 /// applies `extras.exempt_rules` to the on-disk tree at `fs_root`,
 /// hashes each surviving file, and compares against `extras.files`.
 /// Any missing file, extra file, or hash mismatch is a verification
-/// failure.
+/// failure, and so is a link or another special file, which no manifest
+/// lists.
 ///
 /// # Errors
 ///
@@ -435,7 +436,13 @@ pub fn verify_file_tree(
     extras: &FileTreeExtras,
     fs_root: &std::path::Path,
 ) -> Result<(), VerifyError> {
-    let actual_files = walk_file_tree(fs_root, &extras.exempt_rules)?;
+    let walked = walk_tree(fs_root, &extras.exempt_rules)?;
+    if let Some(path) = walked.others.first() {
+        return Err(VerifyError::IntegrityError {
+            message: format!("verify_file_tree: {path} is a link or another special file"),
+        });
+    }
+    let actual_files = walked.files;
 
     if actual_files.len() != extras.files.len() {
         return Err(VerifyError::IntegrityError {
@@ -474,7 +481,8 @@ pub fn verify_file_tree(
 ///
 /// Paths in the returned map are relative to `fs_root`, with forward
 /// slashes regardless of platform, for canonical cross-platform
-/// hashing.
+/// hashing. Links and other special files are not in it
+/// ([`verify_file_tree`] and `tree_verify::verify_tree` refuse them).
 ///
 /// # Errors
 ///
@@ -484,10 +492,27 @@ pub fn walk_file_tree(
     fs_root: &std::path::Path,
     rules: &ExemptRules,
 ) -> Result<std::collections::BTreeMap<String, String>, VerifyError> {
+    walk_tree(fs_root, rules).map(|walked| walked.files)
+}
+
+/// What stands under the walked roots.
+pub(crate) struct WalkedTree {
+    /// Each regular file, as [`walk_file_tree`] gives it.
+    pub(crate) files: std::collections::BTreeMap<String, String>,
+    /// Each link and special file that the rules do not exempt by name, a
+    /// walked root that is a link among them.
+    pub(crate) others: Vec<String>,
+}
+
+pub(crate) fn walk_tree(
+    fs_root: &std::path::Path,
+    rules: &ExemptRules,
+) -> Result<WalkedTree, VerifyError> {
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
 
     let mut out = BTreeMap::new();
+    let mut others = Vec::new();
 
     if !fs_root.is_dir() {
         return Err(VerifyError::IntegrityError {
@@ -517,7 +542,17 @@ pub fn walk_file_tree(
             // can validate completeness via file_count if they care).
             continue;
         }
-        walk_dir_recursive(&root, fs_root, &exempt_dirs, &exempt_exts, &mut out)?;
+        if root != fs_root && root.is_symlink() {
+            others.push(relative_path(&root, fs_root)?);
+        }
+        walk_dir_recursive(
+            &root,
+            fs_root,
+            &exempt_dirs,
+            &exempt_exts,
+            &mut out,
+            &mut others,
+        )?;
     }
 
     // Compute hashes
@@ -529,7 +564,28 @@ pub fn walk_file_tree(
         let hash = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
         hashed.insert(path.clone(), hash);
     }
-    Ok(hashed)
+    Ok(WalkedTree {
+        files: hashed,
+        others,
+    })
+}
+
+/// `path` relative to `fs_root`, with forward slashes.
+fn relative_path(path: &std::path::Path, fs_root: &std::path::Path) -> Result<String, VerifyError> {
+    let relative = path
+        .strip_prefix(fs_root)
+        .map_err(|_| VerifyError::IntegrityError {
+            message: format!(
+                "walk_file_tree: {} not under root {}",
+                path.display(),
+                fs_root.display()
+            ),
+        })?;
+    Ok(relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/"))
 }
 
 fn walk_dir_recursive(
@@ -538,6 +594,7 @@ fn walk_dir_recursive(
     exempt_dirs: &std::collections::HashSet<&str>,
     exempt_exts: &std::collections::HashSet<&str>,
     out: &mut std::collections::BTreeMap<String, std::path::PathBuf>,
+    others: &mut Vec<String>,
 ) -> Result<(), VerifyError> {
     let entries = std::fs::read_dir(dir).map_err(|e| VerifyError::IntegrityError {
         message: format!("walk_file_tree: read_dir {}: {}", dir.display(), e),
@@ -551,6 +608,7 @@ fn walk_dir_recursive(
         let file_name = entry.file_name();
         let name_str = file_name.to_string_lossy();
 
+        // Of the entry itself: a link is not followed.
         let metadata = entry.metadata().map_err(|e| VerifyError::IntegrityError {
             message: format!("walk_file_tree: metadata {}: {}", path.display(), e),
         })?;
@@ -559,33 +617,22 @@ fn walk_dir_recursive(
             if exempt_dirs.contains(name_str.as_ref()) {
                 continue;
             }
-            walk_dir_recursive(&path, fs_root, exempt_dirs, exempt_exts, out)?;
-        } else if metadata.is_file() {
-            // Check extension exempt list
-            if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                if exempt_exts.contains(ext) {
-                    continue;
-                }
-            }
-
-            let rel = path
-                .strip_prefix(fs_root)
-                .map_err(|_| VerifyError::IntegrityError {
-                    message: format!(
-                        "walk_file_tree: {} not under root {}",
-                        path.display(),
-                        fs_root.display()
-                    ),
-                })?;
-            let rel_str = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().to_string())
-                .collect::<Vec<_>>()
-                .join("/");
-
-            out.insert(rel_str, path.clone());
+            walk_dir_recursive(&path, fs_root, exempt_dirs, exempt_exts, out, others)?;
+            continue;
         }
-        // Skip symlinks and other special files.
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| exempt_exts.contains(ext))
+        {
+            continue;
+        }
+        let relative = relative_path(&path, fs_root)?;
+        if metadata.is_file() {
+            out.insert(relative, path);
+        } else if !exempt_dirs.contains(name_str.as_ref()) {
+            others.push(relative);
+        }
     }
     Ok(())
 }
