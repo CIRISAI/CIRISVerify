@@ -17,6 +17,9 @@
 //! both walks, the pipeline's approval (`agent_files:build:{target}`)
 //! through `evaluate_approval_standing` (each case names its `evaluator`),
 //! and cited rows folded by `fold_cited` (a case's `fold`).
+//!
+//! And `grant_withdrawal_head_v1.json` (`gen_grant_withdrawal_head_v1.py`):
+//! which bundle a grant's withdrawal may act from.
 #![cfg(feature = "pqc")]
 
 use std::collections::BTreeMap;
@@ -46,12 +49,25 @@ const FM_CASES: &str =
     include_str!("vectors/edition2/build_standing/file_manifest_standing_v1.json");
 const POOL_FM: &str =
     include_str!("vectors/edition2/build_standing/build_standing_pool_fm1_0.json");
+/// The bundle a grant's withdrawal acts from (`gen_grant_withdrawal_head_v1.py`).
+const GW_CASES: &str =
+    include_str!("vectors/edition2/build_standing/grant_withdrawal_head_v1.json");
+const POOL_GW: &str =
+    include_str!("vectors/edition2/build_standing/build_standing_pool_gw1_0.json");
 /// The installer's scope token beside the others (`gen_installer_v1.py`).
 const SCOPE_CASES: &str = include_str!("vectors/edition2/installer/pipeline_scopes_v1.json");
 const POOL_INSTALLER: &str = include_str!("vectors/edition2/installer/installer_pool_v1.json");
 /// SHA-256 of each file, pinned so a regeneration is a visible change.
 /// `installer_pool_v1.json` is pinned in `edition2_installer_vectors.rs`.
-const PINS: [(&str, &str); 10] = [
+const PINS: [(&str, &str); 12] = [
+    (
+        GW_CASES,
+        "af00010c7355a85780de1e91f77a334245659f60203e2d967aaf7fda47e5656e",
+    ),
+    (
+        POOL_GW,
+        "b2b1411697fe081e11169a5ce6db55b296ecd892ae725c0c3af5aad028134081",
+    ),
     (
         SCOPE_CASES,
         "7f437f477fbf52ab360b70a0b17c3278254eb01c490157b0c4b3a21715264209",
@@ -108,6 +124,7 @@ fn pool() -> BTreeMap<String, Vec<u8>> {
         POOL_4,
         POOL_5,
         POOL_FM,
+        POOL_GW,
         POOL_INSTALLER,
     ] {
         let j: J = serde_json::from_str(p).unwrap();
@@ -213,6 +230,14 @@ fn file_manifest_standing_cases() {
           refused:build_row_statement_invalid:edition2_payload_invalid:refs.also.cites"
         ]
     );
+}
+
+/// A grant's withdrawal counts at a bundle the grant names or a later one of
+/// its lineage, and at no other (CC 4.2.1 (3)).
+#[test]
+fn a_withdrawal_acts_from_the_grants_bundle_or_a_later_one() {
+    let off = replay(GW_CASES, 13);
+    assert!(off.is_empty(), "answers off the file: {off:#?}");
 }
 
 /// A pipeline's grant may carry the installer's scope: the rows it signs under

@@ -46,7 +46,8 @@
 //!    one, and then the other decides. Rows carry no arrival order, so an
 //!    acceptance appearing after a decline is that same contested case.
 //! 6. **How a grant ends**: a counted `withdraws` of the grant row by a strict
-//!    majority of the holders of the bundle it names in `refs.head`
+//!    majority of the holders of the bundle it names in `refs.head`, which is
+//!    one the grant names or a later one of its lineage
 //!    ([`read_grant_withdrawal`]), or the owner's own `withdraws` of the
 //!    acceptance ([`read_reply_withdrawal`]). Either ends that one grant.
 //! 7. **Row state** ([`build_row_state`]): the pipeline's `withdraws` of the
@@ -358,6 +359,10 @@ pub enum StandingRefusal {
     /// A counted withdrawal of the grant by a strict majority of the holders
     /// of the bundle it names: `grant_withdrawn`.
     GrantWithdrawn,
+    /// A withdrawal of the grant acts from a bundle that is neither one the
+    /// grant names nor a later one of its lineage, so it ends nothing:
+    /// `withdrawal_not_from_grant_bundle` (the Kernel's name).
+    WithdrawalNotFromGrantBundle,
     /// The owner declined the grant: `grant_declined`. A decline is terminal
     /// for that grant; the holders grant again.
     GrantDeclined,
@@ -446,6 +451,7 @@ impl StandingRefusal {
             Self::ScopeNotGranted => "build_manifest_scope_not_granted".into(),
             Self::ProjectNotGranted => "build_manifest_project_not_granted".into(),
             Self::GrantWithdrawn => "grant_withdrawn".into(),
+            Self::WithdrawalNotFromGrantBundle => "withdrawal_not_from_grant_bundle".into(),
             Self::GrantDeclined => "grant_declined".into(),
             Self::GrantContested => "grant_contested".into(),
             Self::AcceptanceWithdrawn => "acceptance_withdrawn".into(),
@@ -1252,7 +1258,8 @@ pub trait BundleLookup {
     /// Is `head` the same bundle as `from`, or a later bundle of the same
     /// lineage? A build row names the bundle in force when it was signed, so
     /// its `refs.head` is the grant's or descends from it (a grant counted
-    /// under bundle 3 stands under bundle 5).
+    /// under bundle 3 stands under bundle 5). A grant's withdrawal is asked
+    /// the same.
     fn descends(&self, head: &Digest32, from: &Digest32) -> Descent;
 }
 
@@ -1304,12 +1311,14 @@ fn unverified_row_id(statement: &[u8]) -> Option<Digest32> {
 }
 
 /// Count the statements of one counted row over the bundles their `refs.head`
-/// names. `shape` checks a valid voice's row beyond the family rules.
+/// names. `line` says whether the row may act from that bundle, and `shape`
+/// checks a valid voice's row beyond the family rules.
 fn count_row(
     part: Part,
     statements: &[&[u8]],
     bundles: &dyn BundleLookup,
     ctx: &SelectContext,
+    line: &dyn Fn(&Digest32) -> Descent,
     shape: &dyn Fn(&VerifiedRow) -> Result<(), StandingRefusal>,
 ) -> Reading<CountedRow> {
     let ctx = SelectContext {
@@ -1345,6 +1354,17 @@ fn count_row(
                 continue;
             },
         };
+        match line(&head) {
+            Descent::SameOrLater => {},
+            Descent::NotHeld => {
+                waits.push(StandingWait::Bundle(head));
+                continue;
+            },
+            Descent::Not => {
+                refused.push((i, StandingRefusal::WithdrawalNotFromGrantBundle));
+                continue;
+            },
+        }
         match verify_row_in_family_with(s, &roster, &VendoredFamilyModel, &ctx) {
             FamilyVerdict::Valid { row, .. } => {
                 if roster.holder_of_kid(&row.kid) != Some(row.iss.as_str()) {
@@ -1558,6 +1578,8 @@ pub fn grant_counted(statements: &[&[u8]], bundles: &dyn BundleLookup) -> Readin
         statements,
         bundles,
         &SelectContext::default(),
+        // A grant may be made under any bundle the caller holds.
+        &|_| Descent::SameOrLater,
         &grant_shape
     ));
     let p = &counted.row.payload;
@@ -1625,6 +1647,13 @@ pub fn grant_confers<'g>(
 /// at a strict majority of that bundle's holders as [`grant_counted`] counts.
 /// Statements naming another target are refused
 /// (`grant_withdrawal_malformed:refs.target`).
+///
+/// That bundle is one the grant names or a later one of its lineage
+/// ([`BundleLookup::descends`]), as a build row's is (CC 4.2.1 (3): the count
+/// is over the bundle in force): a statement under an older bundle, or
+/// another lineage's, is refused (`withdrawal_not_from_grant_bundle`), so
+/// holders who are seated no more end no grant made after them. It waits on a
+/// bundle the reader does not hold.
 pub fn read_grant_withdrawal(
     statements: &[&[u8]],
     grant: &Grant,
@@ -1653,7 +1682,10 @@ pub fn read_grant_withdrawal(
         refs_member(&row.payload, "head").ok_or(m("refs.head"))?;
         Ok(())
     };
-    count_row(part, statements, bundles, &ctx, &shape)
+    let line = |head: &Digest32| {
+        descent_from_any(grant.named_heads().map(|from| bundles.descends(head, from)))
+    };
+    count_row(part, statements, bundles, &ctx, &line, &shape)
 }
 
 // ---------------------------------------------------------------- the answer
