@@ -253,6 +253,62 @@ class TheSet(unittest.TestCase):
                 self.assertRegex(str(was["functions"]), r"^[0-9a-f]{64}$", f"{version} {target}")
 
 
+class Assets(unittest.TestCase):
+    """A file of the release counts only with release.yml's signature over it, at the version's tag and commit."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.seen: List[Tuple[object, ...]] = []
+
+    def put(self, *ends: str) -> None:
+        for end in ends:
+            (self.dir / f"ciris-verify-v{VERSION}-ios.tar.gz{end}").write_bytes(b"held" + end.encode())
+
+    def read(self) -> Optional[bytes]:
+        return rb.signed_asset(VERSION, "ios.tar.gz", self.dir, "c0", check=lambda *a: self.seen.append(a))
+
+    def test_the_signature_is_asked_before_the_file_is_used(self) -> None:
+        self.put("", ".sig", ".pem")
+        self.assertEqual(self.read(), b"held")
+        self.assertEqual(self.seen, [(VERSION, "ios.tar.gz", b"held", b"held.sig", b"held.pem", "c0")])
+
+    def test_a_platform_the_release_has_not_is_no_error(self) -> None:
+        self.assertIsNone(self.read())
+
+    def test_a_file_without_its_signature_is_refused(self) -> None:
+        for ends in (("",), ("", ".sig"), ("", ".pem")):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.dir = Path(tmp)
+                self.put(*ends)
+                with self.assertRaisesRegex(rb.RegisterError, "no signature"):
+                    self.read()
+        self.assertEqual(self.seen, [])
+
+    def tool(self, text: str) -> str:
+        path = self.dir / "cosign"
+        path.write_text("#!/bin/sh\n" + text)
+        path.chmod(0o755)
+        return str(path)
+
+    def test_who_signed_and_at_what_commit_is_part_of_the_question(self) -> None:
+        said = self.dir / "said"
+        rb.check_signature(VERSION, "ios.tar.gz", b"d", b"s", b"p", "c0ffee", cosign=self.tool(f'echo "$@" > {said}\n'))
+        asked = said.read_text()
+        for part in (f"release.yml@refs/tags/v{VERSION} ", f"--certificate-oidc-issuer {rb.SIGNED_BY_ISSUER} ", "--certificate-github-workflow-sha c0ffee "):
+            self.assertIn(part, asked)
+
+    def test_a_refusal_or_no_tool_at_all_stops_the_run(self) -> None:
+        with self.assertRaisesRegex(rb.RegisterError, "not signed by release.yml"):
+            rb.check_signature(VERSION, "ios.tar.gz", b"d", b"s", b"p", "c0", cosign=self.tool("echo no >&2; exit 1\n"))
+        with self.assertRaisesRegex(rb.RegisterError, "could not be checked"):
+            rb.check_signature(VERSION, "ios.tar.gz", b"d", b"s", b"p", "c0", cosign=str(self.dir / "none"))
+
+    def test_the_summary_names_the_platforms_left_out(self) -> None:
+        self.assertIn("aarch64-apple-ios,", rb.table(VERSION, whole_set()))
+
+
 class Sending(unittest.TestCase):
     def setUp(self) -> None:
         self.rows = rows_of(whole_set())

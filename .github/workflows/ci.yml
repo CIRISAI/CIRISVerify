@@ -38,10 +38,10 @@ env:
 # CIRISCache (CIRISVerify#126 / CIRISServer#99): the GHCR-backed cross-repo Rust
 # build cache. `restore` is anonymous (public package); `save` (main only)
 # pushes to ghcr.io/cirisai/ciriscache via GITHUB_TOKEN, which needs
-# packages:write. PRs restore but never save, so fork PRs are unaffected.
+# packages:write. Only the four jobs that hold a `save` step have that right;
+# the rest may read the repository and nothing else. PRs restore but never save.
 permissions:
   contents: read
-  packages: write
 
 jobs:
   # ==========================================================================
@@ -415,6 +415,9 @@ jobs:
     name: Test (${{ matrix.os }})
     needs: plan
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write  # CIRISCache save, on main
     # A cold macOS runner needs more than 15 minutes for the whole suite.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 15 }}
     strategy:
@@ -594,6 +597,9 @@ jobs:
     name: Build (${{ matrix.target }})
     needs: plan
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write  # CIRISCache save, on main
     strategy:
       fail-fast: false
       matrix:
@@ -683,7 +689,7 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 30
           retry_on: any
-          command: cargo install cross --git https://github.com/cross-rs/cross
+          command: cargo install cross --locked --git https://github.com/cross-rs/cross --rev c6efdb2f20a51d552338ba95cbc51de406a944aa
 
       # Build with cross for ARM64 Linux
       - name: Build (cross)
@@ -723,6 +729,9 @@ jobs:
   build-android:
     name: Build (Android ${{ matrix.abi }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write  # CIRISCache save, on main
     strategy:
       fail-fast: false
       matrix:
@@ -815,7 +824,7 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 30
           retry_on: any
-          command: cargo install cargo-ndk
+          command: cargo install cargo-ndk --locked --version 4.1.2
 
       - name: Build for Android
         run: cargo ndk -t ${{ matrix.abi }} build --release -p ciris-verify-ffi --features android
@@ -847,6 +856,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.macos == 'true'
     runs-on: macos-latest
+    permissions:
+      contents: read
+      packages: write  # CIRISCache save, on main
     strategy:
       fail-fast: false
       matrix:

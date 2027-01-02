@@ -5,9 +5,11 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-9 says how a release's files are checked before a build is registered: each must carry the signature of the release workflow at the version's tag and commit.
 
-**Before that:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
+**Before that:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+
+**Earlier:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
 
 **Earlier:** 2026-12-31 (27.4.1): AV-84 is new: a key that signs, later, its own word that it is a machine's. Through 27.4.0 such a word was read wherever it was held, so one record by a person's removed first device left unproven what the person's other devices sign. It is now read only in the row that gives the key its place and in that row's past. AV-82 and AV-83 are restated to that rule, and `machine_key_under_person` may now be lifted by a row held later.
 
@@ -190,7 +192,7 @@ A build's provenance on the mesh is its pipeline's own signed row (`provenance:b
 
 **Attack**: A registered build manifest's original CI signature is lost on registry round-trip, so per-primitive attribution ("CIRISVerify's pipeline signed this") collapses into "registry vouches for this", and an auditor asking which primitive's CI signed a binary gets the wrong answer.
 
-**Primary mitigation**: A build is registered as its pipeline's own signed edition-2 row, `provenance:build_manifest:{target}` (CC 3.1.2.1), over a `ciris-binary-manifest/1` blob, sent to the registry nodes by `ciris-build-sign register-edition2` (for this repository, from the `register-builds.yml` workflow and `tools/release/register_builds.py`). The row carries the pipeline's composite signature wherever it is stored or served, so attribution does not depend on the store. Its standing is read from a counted `trust:confers` grant (`edition2::build_standing`; in a running node, the Kernel's verdict).
+**Primary mitigation**: A build is registered as its pipeline's own signed edition-2 row, `provenance:build_manifest:{target}` (CC 3.1.2.1), over a `ciris-binary-manifest/1` blob, sent to the registry nodes by `ciris-build-sign register-edition2` (for this repository, from the `register-builds.yml` workflow and `tools/release/register_builds.py`, which takes a file of the release only with the Sigstore signature the release workflow gave it at the version's tag and commit, since a release's files can be replaced by whoever may write to the repository). The row carries the pipeline's composite signature wherever it is stored or served, so attribution does not depend on the store. Its standing is read from a counted `trust:confers` grant (`edition2::build_standing`; in a running node, the Kernel's verdict).
 
 **Secondary**: the GitHub release artifact `ciris-verify-{tag}-signed-build-manifests.tar.gz` carries a pipeline-signed JSON `BuildManifest` for each target (checked by `verify_build_manifest` / `ciris-build-verify`).
 

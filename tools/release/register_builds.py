@@ -69,6 +69,10 @@ from typing import Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
 PROJECT = "ciris-verify"
 RELEASES = "https://github.com/CIRISAI/CIRISVerify/releases/download"
 
+#: Who signs a release's files: release.yml of this repository, run at the version's tag (Sigstore keyless signing).
+SIGNED_BY = "https://github.com/CIRISAI/CIRISVerify/.github/workflows/release.yml@refs/tags/v{version}"
+SIGNED_BY_ISSUER = "https://token.actions.githubusercontent.com"
+
 #: One address per node. `registry.` and `api.registry.` spread over several and are never written to. The node
 #: reached over plain HTTP is last: by then the other two hold every row it is sent.
 NODES = (
@@ -269,13 +273,19 @@ def numbers(version: str) -> Tuple[int, ...]:
     return tuple(int(n) for n in version.split("."))
 
 
+REPO = str(Path(__file__).resolve().parents[2])
+
+
+def tag_commit(version: str) -> Optional[str]:
+    """The commit tagged v`version` in this checkout, or None when it has no such tag."""
+    tag = subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", f"refs/tags/v{version}^{{commit}}"], capture_output=True, text=True)  # fmt: skip
+    return tag.stdout.strip() if tag.returncode == 0 else None
+
+
 def tag_is_on_main(version: str) -> bool:
     """Whether the commit tagged v`version` is part of `origin/main`'s history."""
-    repo = str(Path(__file__).resolve().parents[2])
-    tag = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/tags/v{version}^{{commit}}"], capture_output=True, text=True)  # fmt: skip
-    if tag.returncode != 0:
-        return False
-    return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tag.stdout.strip(), "origin/main"]).returncode == 0
+    commit = tag_commit(version)
+    return commit is not None and subprocess.run(["git", "-C", REPO, "merge-base", "--is-ancestor", commit, "origin/main"]).returncode == 0
 
 
 def check_new(version: str, on_main: Callable[[str], bool] = tag_is_on_main) -> None:
@@ -355,6 +365,39 @@ def fetch_asset(version: str, asset: str, assets: Optional[Path]) -> Optional[by
     raise RegisterError(f"{url}: {failure}")
 
 
+def check_signature(version: str, asset: str, data: bytes, signature: bytes, certificate: bytes, commit: str, cosign: str = "cosign") -> None:
+    """Refuse `data` unless release.yml signed it at the tag of `version`, in a run on `commit`.
+
+    A release's files can be replaced by whoever may write to the repository, and a platform is registered once for
+    good, so the file's own signature is asked and not the page it lies on.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = {"data": data, "sig": signature, "pem": certificate}
+        for name, held in paths.items():
+            (Path(tmp) / name).write_bytes(held)
+        argv = [cosign, "verify-blob", "--certificate", f"{tmp}/pem", "--signature", f"{tmp}/sig",
+                "--certificate-identity", SIGNED_BY.format(version=version), "--certificate-oidc-issuer", SIGNED_BY_ISSUER,
+                "--certificate-github-workflow-sha", commit, f"{tmp}/data"]  # fmt: skip
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RegisterError(f"{version} {asset}: its signature could not be checked: {e}") from None
+    if done.returncode != 0:
+        raise RegisterError(f"{version} {asset}: not signed by release.yml at v{version} on {commit[:12]}: {shown((done.stderr or done.stdout).strip())}")
+
+
+def signed_asset(version: str, asset: str, assets: Optional[Path], commit: str, check: Callable[..., None] = check_signature) -> Optional[bytes]:
+    """One asset of the release with its signature checked, or None when the release has none by that name."""
+    data = fetch_asset(version, asset, assets)
+    if data is None:
+        return None
+    signature, certificate = (fetch_asset(version, f"{asset}.{end}", assets) for end in ("sig", "pem"))
+    if signature is None or certificate is None:
+        raise RegisterError(f"{version} {asset}: the release holds no signature of it")
+    check(version, asset, data, signature, certificate, commit)
+    return data
+
+
 def library(archive: bytes, asset: str, member: str) -> Optional[bytes]:
     """One file out of a release archive, read in memory: nothing of the archive is unpacked to disk."""
     try:
@@ -374,12 +417,15 @@ def library(archive: bytes, asset: str, member: str) -> Optional[bytes]:
 def stage(version: str, out: Path, manifest_tool: str, assets: Optional[Path] = None) -> Dict[str, Blob]:
     """Make the blob of every platform the release of `version` has, from its released binaries, and check the set."""
     check_new(version)
+    commit = tag_commit(version)
+    if commit is None:
+        raise RegisterError(f"this checkout has no tag v{version}")
     archives: Dict[str, Optional[bytes]] = {}
     blobs: Dict[str, Blob] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for target, (asset, member) in LIBS.items():
             if asset not in archives:
-                archives[asset] = fetch_asset(version, asset, assets)
+                archives[asset] = signed_asset(version, asset, assets, commit)
             binary = library(archives[asset], asset, member) if archives[asset] else None
             if binary is None:
                 continue  # check_set says whether the version may be without it
@@ -409,6 +455,9 @@ def table(version: str, blobs: Dict[str, Blob]) -> str:
     for target, blob in sorted(blobs.items()):
         functions = "root only" if blob.functions is None else str(len(blob.functions))
         lines.append(f"| {target} | `{blob.binary_hash}` | {functions} | `{blob.digest}` |")
+    absent = sorted(set(LIBS) - set(blobs))
+    if absent:
+        lines += ["", f"**Not in this release, so not registered: {', '.join(absent)}.** One built later needs a run of its own."]
     return "\n".join(lines) + "\n"
 
 
