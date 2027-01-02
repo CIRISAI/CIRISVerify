@@ -34,8 +34,9 @@ use ciris_crypto::composite::CompositeSigningKey;
 use ciris_verify_core::accord_halt_latch::{ForwardRow, HaltLatch, LatchOutcome, MonotonicReading};
 use ciris_verify_core::cde;
 use ciris_verify_core::edition2::accord_halt::{
-    named_accord_root, named_head, verify_invocation_row, verify_lifecycle_row, HaltReading,
-    HaltRefusal, HaltRoster, InvocationRow, InvokeKind, LifecycleKind, LifecycleRow, RosterHolder,
+    count_lifecycle_row, named_accord_root, named_head, verify_invocation_row,
+    verify_lifecycle_row, HaltReading, HaltRefusal, HaltRoster, InvocationRow, InvokeKind,
+    LifecycleKind, LifecycleRow, RosterHolder,
 };
 use ciris_verify_core::edition2::{sign_row_statement, thumbprint};
 use serde_json::Value as J;
@@ -481,6 +482,73 @@ fn latch_sequences() {
         }
     }
     assert_eq!(moved, MOVED.len());
+}
+
+/// A lifecycle row is counted without its halt as it is with it, but for the
+/// two answers that turn on the halt itself (CC 4.2.1.3).
+#[test]
+fn a_lifecycle_row_is_counted_without_its_halt() {
+    let f: J = serde_json::from_str(FILE).unwrap();
+    let rs = rosters(&f);
+    let (halts, _) = read_invocations(&f, &rs);
+    let mut turns_on_the_halt = Vec::new();
+    for c in f["lifecycles"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let (roster, sts) = (roster_of(&rs, c), statements(c));
+        let with = verify_lifecycle_row(&sts, roster, &halts[c["halt"].as_str().unwrap()]);
+        let without = count_lifecycle_row(&sts, roster);
+        if with != without {
+            assert!(matches!(without, HaltReading::Valid(_)), "{id}");
+            turns_on_the_halt.push((id, with.token()));
+        }
+    }
+    let tokens: Vec<&str> = turns_on_the_halt.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(
+        tokens,
+        ["refused:other_halt", "refused:target_not_a_halt"],
+        "{turns_on_the_halt:?}"
+    );
+}
+
+/// A lifecycle row that arrives before its halt is counted over the bundle in
+/// force then, and a bundle that arrives between the two changes nothing
+/// (CC 4.2.1.3): the confirmation confirms the halt as it latches, and the
+/// resumption keeps it from latching.
+#[test]
+fn a_bundle_between_a_lifecycle_row_and_its_halt_changes_nothing() {
+    let f: J = serde_json::from_str(FILE).unwrap();
+    let rs = rosters(&f);
+    let (halts, _) = read_invocations(&f, &rs);
+    let (held, next) = (&rs["genesis"], &rs["rotated"]);
+    assert_ne!(held.bundle(), next.bundle());
+    let fuse = u64::from(held.halt_fuse_secs());
+    let case = |kind: &str| {
+        let is = |c: &&J| {
+            c["expect"] == "valid" && c["kind"] == kind && c["roster"].as_str() != Some("rotated")
+        };
+        let all = f["lifecycles"].as_array().unwrap();
+        all.iter().find(is).unwrap_or_else(|| panic!("{kind}"))
+    };
+    for (kind, standing) in [("confirmed", Some(true)), ("active", None)] {
+        let c = case(kind);
+        let halt = &halts[c["halt"].as_str().unwrap()];
+        let HaltReading::Valid(row) = count_lifecycle_row(&statements(c), held) else {
+            panic!("{kind}")
+        };
+        // Read only once the halt is here, over the bundle in force by then,
+        // the same row waits on the bundle it names, and on a key that bundle
+        // replaced.
+        let late = verify_lifecycle_row(&statements(c), next, halt).token();
+        assert!(
+            late.starts_with("waiting:") && late.ends_with("bundle"),
+            "{kind}: {late}"
+        );
+        let mut latch = HaltLatch::new();
+        let _ = latch.apply_forward(ForwardRow::Lifecycle(&row), at(0), None, fuse);
+        let _ = latch.apply_forward(ForwardRow::Invocation(halt), at(1_000), None, fuse);
+        let confirmed = latch.active_halt(fuse).map(|h| h.confirmed);
+        assert_eq!(confirmed, standing, "{kind}");
+    }
 }
 
 /// The latch sequences of the rule as it stands: each halt its own latch and
