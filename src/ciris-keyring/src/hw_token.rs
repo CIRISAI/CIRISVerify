@@ -94,7 +94,7 @@ pub struct ProbedToken {
     /// The interface standard the probe could speak to the token over.
     pub interface: TokenInterface,
     /// Vendor / application identifier read from the card, if any (e.g. an
-    /// OpenPGP-card AID prefix `d2:76:00:01:24` for Yubico, or a PKCS#11
+    /// OpenPGP-card AID, or a PKCS#11
     /// manufacturer string). Used only to refine the class label.
     pub vendor_aid: Option<String>,
     /// Free-form model string read from the token, if any (e.g.
@@ -172,10 +172,8 @@ pub struct HardwareClassRule {
 /// falls through to [`GENERIC_EXTERNAL_TOKEN_CLASS`].
 #[must_use]
 pub fn hardware_class_table() -> &'static [HardwareClassRule] {
-    // Yubico OpenPGP-card AID prefix (RID d2:76:00:01:24 = FSFE/Yubico OpenPGP
-    // application). Lowercase, colon-free for prefix matching.
-    const YUBICO_OPENPGP_AID: &str = "d2760001240103";
-
+    // No row names an AID. The OpenPGP application's is answered by every
+    // maker's card, and it says nothing of FIPS.
     &[
         // YubiKey 5 FIPS — the canonical reference device. One row.
         HardwareClassRule {
@@ -185,7 +183,7 @@ pub fn hardware_class_table() -> &'static [HardwareClassRule] {
                 TokenInterface::Pkcs11,
             ],
             model_substrings: &["yubikey 5 fips", "yubikey 5c fips", "yubikey 5 nfc fips"],
-            vendor_aid_prefixes: &[YUBICO_OPENPGP_AID],
+            vendor_aid_prefixes: &[],
             hardware_class: "YubiKey_5_FIPS",
         },
         // Non-FIPS YubiKey 5 — distinct class (no FIPS Approved Mode boundary).
@@ -275,17 +273,13 @@ mod tests {
         assert_eq!(resolve_hardware_class(&probe_lc), "YubiKey_5_FIPS");
     }
 
+    /// The OpenPGP application's identifier is answered by every maker's
+    /// card, so it is no word on FIPS, nor on the brand.
     #[test]
-    fn yubikey_fips_resolves_by_vendor_aid_when_no_model() {
-        // A bare OpenPGP card that only surfaces the Yubico AID, no model.
-        // AID prefix match lands on the first (FIPS) row in the table and
-        // never on the generic default.
-        let probe = ProbedToken {
-            interface: TokenInterface::OpenPgpCard,
-            vendor_aid: Some("d2760001240103040006".to_string()),
-            model: None,
-        };
-        assert_eq!(resolve_hardware_class(&probe), "YubiKey_5_FIPS");
+    fn an_openpgp_card_is_no_fips_yubikey_by_its_application() {
+        let probe =
+            ProbedToken::bare(TokenInterface::OpenPgpCard).with_vendor_aid("d2760001240103040006");
+        assert_eq!(resolve_hardware_class(&probe), GENERIC_EXTERNAL_TOKEN_CLASS);
     }
 
     #[test]
