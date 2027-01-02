@@ -63,7 +63,8 @@ CIRISVerify holds an Ed25519 signing key that **is** the agent's identity. The k
 
 - A key that an earlier version left in a file is sealed at the next start, as the same key. The file stays until it is removed on request: `CIRISVerify.remove_plain_key_file_sync(recovery_copy_saved=True)`. Before that, copy the file to a place off the machine. A key sealed by hardware cannot be read on another machine, nor on this one once its TPM is cleared, and `import_key_sync` takes the key back from the copy.
 - `CIRISVerify.agent_key_status_sync()` says where the key is, whether it opens, and whether the plain file is still there.
-- A sealed key that does not open is kept. `has_key_sync()` stays true, signing fails, no other key is made, and the next use asks the key store again. Only `import_key_sync` replaces a key, and only `delete_key_sync` deletes one.
+- A sealed key that does not open is kept. `has_key_sync()` stays true, signing fails, no other key is made, and the next use asks the key store again. Only `import_key_sync` replaces a key, and only `delete_key_sync` deletes one. `import_key_sync` answers `False` where the key could be neither sealed nor written, and the key in use stays.
+- On Linux and Windows the TPM is reached through the plugin that `CIRIS_TPM_PLUGIN` names by an absolute path. The Python packages that carry one set it. A relative path is not loaded.
 - `CIRIS_KEY_PATH` names a key file outright. On Linux and Windows a key in such a file is used from there and not sealed.
 
 **Storage descriptor (v1.7+):** This describes the platform key (ECDSA P-256), a second key that proves the device. Every signer declares where its identity material lives via `HardwareSigner::storage_descriptor()`. Surfaced through the FFI as `ciris_verify_signer_storage_descriptor()` and through the Python/Swift bindings. Four variants:

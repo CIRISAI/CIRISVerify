@@ -244,6 +244,38 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     })
 }
 
+/// [`write_private`], and into the file that is there where no other can take
+/// its place: a file mounted into a container on its own, which the system
+/// renames nothing over, or one in a directory this process may not write to.
+///
+/// Written in place, the file is not whole for a moment, and keeps its mode
+/// and its owner. So this is for a file of a few bytes, and only after the
+/// rename was refused for the place's sake. A full disk is no such reason: the
+/// bytes that are there stay.
+///
+/// # Errors
+/// That of [`write_private`], where the file cannot be written in place either.
+pub(crate) fn replace_private(path: &Path, data: &[u8]) -> io::Result<()> {
+    write_private(path, data).or_else(|refused| {
+        let for_the_place = matches!(
+            refused.kind(),
+            io::ErrorKind::ResourceBusy
+                | io::ErrorKind::PermissionDenied
+                | io::ErrorKind::ReadOnlyFilesystem
+        );
+        if !for_the_place || !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+            return Err(refused);
+        }
+        let Ok(mut file) = OpenOptions::new().write(true).open(path) else {
+            return Err(refused);
+        };
+        file.write_all(data)?;
+        file.set_len(data.len() as u64)?;
+        let _ = flush(&file);
+        Ok(())
+    })
+}
+
 /// Rename `from` over `to` for a private write, which promises no flush.
 ///
 /// On Windows a rename is refused for an instant though nothing is wrong

@@ -564,8 +564,7 @@ impl CirisVerifyHandle {
             .map_err(|_| CirisVerifyError::InternalError)?;
         let storage = storage_guard.as_ref().ok_or(CirisVerifyError::NoKey)?;
 
-        storage
-            .store(key_id, seed)
+        ciris_keyring::storage::store_lasting(storage.as_ref(), key_id, seed)
             .map_err(|_| CirisVerifyError::IoError)
     }
 
@@ -2299,7 +2298,8 @@ unsafe fn export_attestation_inner(
 /// Import an Ed25519 signing key from Portal.
 ///
 /// This function imports a 32-byte Ed25519 seed/private key issued by CIRISPortal.
-/// The key is stored in memory and used for agent identity signing.
+/// It becomes the agent's key, in place of any other: sealed by the platform's
+/// key store where there is one, else in the key file.
 ///
 /// # Arguments
 ///
@@ -7908,7 +7908,9 @@ unsafe fn store_named_key_inner(
 
     // Store with "named." prefix to avoid collisions
     let storage_key = format!("named.{}", key_id_str);
-    if let Err(e) = storage.store(&storage_key, seed_bytes) {
+    if let Err(e) =
+        ciris_keyring::storage::store_lasting(storage.as_ref(), &storage_key, seed_bytes)
+    {
         tracing::error!("store_named_key: storage failed: {}", e);
         return CirisVerifyError::InternalError as i32;
     }

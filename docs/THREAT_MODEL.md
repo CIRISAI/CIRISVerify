@@ -5,7 +5,9 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from.
+
+**Earlier:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
 **Before that:** 2027-01-01 (27.5.0): AV-85 is new: the agent's own Ed25519 key, lost or replaced on a start that cannot reach the key store, and the key at rest. Through 27.4.1 Android deleted the sealed key where the Keystore could not be asked or the key did not open, and made another; on Linux and Windows the key was an unencrypted file although a TPM was there. AV-14 drops the marker and the cache it named, which are gone.
 
@@ -546,9 +548,12 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 
 1. Whether a key is here is read from the files and asks no key store. Where one is here and does not open, no call makes another: `has_key` answers yes, `generate_key`, signing and the attestation export fail, and the full attestation reports `key_type: none` with an error. A key file that is no key, cannot be read, or is a link to a file that is not there counts as a key that does not open.
 2. A sealed key that does not open is left as it is, and each later use asks again.
-3. Only an import, which a caller asks for with the key in hand, replaces a key. A sealed one gives way only to one that was sealed, opened again and written; an import that cannot be sealed in its place is refused. If the earlier one did not open, a copy of its files is kept (`.unreadable`). A break at any point leaves a home that holds a key. A key that is made or taken from an earlier place replaces none.
+3. Only an import, which a caller asks for with the key in hand, replaces a key. A sealed one gives way only to one that was sealed, opened again and written; an import that cannot be sealed in its place is refused, and so is one that can be neither sealed nor written. If the earlier one did not open, a copy of its files is kept (`.unreadable`). A break at any point leaves a home that holds a key. A key that is made or taken from an earlier place replaces none.
 4. The key is sealed by default: by the TPM on Linux and Windows where the plugin reaches one, by the Android Keystore, by the Secure Enclave or the macOS keychain. A key found in a plain file is sealed as the same key.
-5. The plain file goes only on request, with the caller's word that the person has saved a recovery copy, and only where the sealed key opens from disk and is the key in the file (`remove_plain_key_file`).
+5. A seed that is made once (the agent's key, the sealed Ed25519 and ML-DSA-65 seeds, the wallet's, the transport identity, a named key) is written durably where the medium can: flushed, renamed into place, and the directory flushed (`storage::store_lasting`). A power cut leaves the old file or the new one. A plain key file that nothing can be renamed over, such as one mounted into a container on its own, is written in place.
+6. A directory that is there and cannot be listed is an error and not a new home (`storage::tier_in_use`), so no second identity is made beside keys that were not seen.
+7. The TPM plugin runs in this process and is handed the key to seal, so it is loaded from one place: the absolute path in `CIRIS_TPM_PLUGIN`, else beside the executable on Windows, else by its name through the loader's configured directories on Linux. The working directory is never searched, nor is `PATH` on Windows for the plugin's own libraries.
+8. The plain file goes only on request, with the caller's word that the person has saved a recovery copy, and only where the sealed key opens from disk and is the key in the file (`remove_plain_key_file`).
 
 **Secondary**: where a sealed key does not open and the plain file holds the same key, that one is used and reported as software; which key is sealed is known from its public key, noted beside it. A plain file with another key is never used in its place. A recovery copy of the sealed key is taken back also on a machine that cannot open the sealed one. `storage_mode`, `hardware_backed` and `ciris_verify_agent_key_status` state where the key in use is and not what the platform could do.
 
@@ -562,6 +567,8 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 - **`CIRIS_KEY_PATH` names a file outright** on Linux and Windows. A sealed key in the home is then not looked at, and a named file that is not there is a home with no key.
 - **Another user's key file is not sealed** (Linux), so a start as root does not lock the agent out of its own home. Its key stays in the file.
 - **An earlier release finds no key** in a home whose key is sealed by the TPM and whose plain file is gone, and makes another.
+- **Whoever sets this process's environment or may write beside its executable chooses the TPM plugin**, and the plugin sees the keys. Its ABI version is checked and its origin is not.
+- **A process that knows no home keeps its keys in the working directory** (no `CIRIS_DATA_DIR`, and none of the system's). There, and for a home without a key, an `agent_signing.key` in the working directory is taken as the agent's (#434).
 - **Whoever can write to the home can delete the sealed key.** The next start then makes another; a deletion is not told from a first start.
 - **Releases through 27.4.1 are affected on Android.** Where the copy of Verify in use has no JavaVM, the first call that needs a key (an attestation) deletes the sealed one and makes another, and so does every later start.
 
