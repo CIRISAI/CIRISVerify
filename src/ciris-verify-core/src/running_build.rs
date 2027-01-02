@@ -144,6 +144,15 @@ pub enum Compared {
 }
 
 impl Compared {
+    /// Whether it matched; `None` where it was not compared.
+    pub(crate) fn matched(self) -> Option<bool> {
+        match self {
+            Self::Matched => Some(true),
+            Self::Mismatched => Some(false),
+            Self::NotChecked(_) => None,
+        }
+    }
+
     /// `matched`, `mismatched` or `not_checked:{reason}`.
     #[must_use]
     pub fn token(self) -> String {

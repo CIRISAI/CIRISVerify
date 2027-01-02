@@ -276,6 +276,7 @@ macro_rules! ffi_guard_ptr {
 use ciris_keyring::storage::{create_platform_storage, SecureBlobStorage};
 use ciris_keyring::MutableEd25519Signer;
 use ciris_verify_core::config::VerifyConfig;
+use ciris_verify_core::level::HardwareEvidence;
 use ciris_verify_core::license::LicenseStatus;
 use ciris_verify_core::security::is_emulator;
 use ciris_verify_core::types::{
@@ -490,18 +491,24 @@ impl tracing::field::Visit for FfiLogVisitor {
     }
 }
 
-/// Magic number to detect corrupted/freed handles.
+/// What a handle from `ciris_verify_init` begins with. A pointer to something
+/// else (arguments in the wrong order, a wrong type) is told by it.
 const HANDLE_MAGIC: u64 = 0xC121_5BEE_FCAF_E000;
 
-/// Sentinel value written to handle magic when freed (use-after-free detection).
+/// What a destroyed handle's memory begins with until it is used again. Reading
+/// it is not allowed to the caller and not relied on here: it names the mistake
+/// in the log where the memory happens to be untouched, and a use after
+/// `ciris_verify_destroy` can just as well crash or reach another handle.
 const HANDLE_FREED: u64 = 0xDEAD_BEEF_DEAD_BEEF;
 
 /// Opaque handle to the CIRISVerify instance.
 #[repr(C)]
 pub struct CirisVerifyHandle {
-    /// Magic number for corruption detection. Must be HANDLE_MAGIC.
+    /// [`HANDLE_MAGIC`].
     magic: u64,
-    runtime: Runtime,
+    /// Shared with the thread of a status call that timed out, which may outlive
+    /// the handle.
+    runtime: Arc<Runtime>,
     engine: Arc<LicenseEngine>,
     /// Optional Ed25519 signer for Portal-issued keys.
     /// This is separate from the hardware signer and used for agent identity.
@@ -756,8 +763,12 @@ impl CirisVerifyHandle {
     }
 }
 
-/// Validate a handle pointer and return a reference if valid.
-/// Returns InvalidArgument error code if handle is null or corrupted.
+/// The handle behind `handle`, or `InvalidArgument` where the pointer is null or
+/// does not point to one.
+///
+/// # Safety
+/// `handle` is null or points to memory this process may read. A handle that was
+/// destroyed is neither, and this cannot find out (see [`HANDLE_FREED`]).
 unsafe fn validate_handle(
     handle: *mut CirisVerifyHandle,
 ) -> Result<&'static CirisVerifyHandle, i32> {
@@ -765,30 +776,17 @@ unsafe fn validate_handle(
         tracing::error!("Handle is null");
         return Err(CirisVerifyError::InvalidArgument as i32);
     }
-
-    // Read magic number carefully to avoid crash on corrupted pointer
-    // First check if we can read the magic field at all
-    let magic_ptr = handle as *const u64;
-
-    // Try to read magic - this could still crash if handle points to unmapped memory
-    // but at least we'll catch use-after-free where memory is zeroed
-    let magic = *magic_ptr;
-
-    if magic == HANDLE_FREED {
-        tracing::error!("Handle has been freed (use-after-free detected) - magic is DEAD_BEEF");
-        return Err(CirisVerifyError::InvalidArgument as i32);
+    match *(handle as *const u64) {
+        HANDLE_MAGIC => Ok(&*handle),
+        HANDLE_FREED => {
+            tracing::error!("The handle was destroyed (ciris_verify_destroy)");
+            Err(CirisVerifyError::InvalidArgument as i32)
+        },
+        other => {
+            tracing::error!("No handle of this library: it begins with {other:x}");
+            Err(CirisVerifyError::InvalidArgument as i32)
+        },
     }
-
-    if magic != HANDLE_MAGIC {
-        tracing::error!(
-            "Handle magic mismatch: expected {:x}, got {:x} - handle may be corrupted",
-            HANDLE_MAGIC,
-            magic
-        );
-        return Err(CirisVerifyError::InvalidArgument as i32);
-    }
-
-    Ok(&*handle)
 }
 
 /// Minimum valid pointer address.
@@ -1073,11 +1071,6 @@ fn ciris_verify_init_inner() -> *mut CirisVerifyHandle {
         env!("CARGO_PKG_VERSION")
     );
 
-    // Create tokio runtime
-    // On Android, we MUST use current_thread runtime because:
-    // 1. JNI threads have special characteristics
-    // 2. Multi-threaded runtime spawns worker threads that aren't JNI-attached
-    // 3. Those worker threads hang when trying to do I/O operations
     // v4.9.0 (CIRISVerify#55, Gap H): SP 800-90B startup RNG health-check.
     // Runs here — after platform logging is wired so the verdict reaches
     // logcat/console, and before any crypto draws entropy. Latches its
@@ -1099,21 +1092,8 @@ fn ciris_verify_init_inner() -> *mut CirisVerifyHandle {
     }
 
     tracing::info!("Creating async runtime");
-    #[cfg(target_os = "android")]
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            tracing::error!("Failed to create tokio runtime: {}", e);
-            return ptr::null_mut();
-        },
-    };
-    #[cfg(not(target_os = "android"))]
-    let runtime = match Runtime::new() {
-        Ok(rt) => rt,
+    let runtime = match new_runtime() {
+        Ok(rt) => Arc::new(rt),
         Err(e) => {
             tracing::error!("Failed to create tokio runtime: {}", e);
             return ptr::null_mut();
@@ -1179,6 +1159,36 @@ fn ciris_verify_init_inner() -> *mut CirisVerifyHandle {
         named_key_storage: std::sync::Mutex::new(None),
     });
     Box::into_raw(handle)
+}
+
+/// The runtime of a handle. On Android it has no thread of its own, since one
+/// would not be attached to the JavaVM, which the key store needs.
+fn new_runtime() -> std::io::Result<Runtime> {
+    if cfg!(target_os = "android") {
+        single_thread_runtime()
+    } else {
+        Runtime::new()
+    }
+}
+
+fn single_thread_runtime() -> std::io::Result<Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+}
+
+/// Wait for `work`, `cap` at most.
+///
+/// Through the runtime and not its handle, as every wait here: on a runtime with
+/// no thread of its own only [`Runtime::block_on`] drives the clock and the
+/// sockets, and under `Handle::block_on` no time limit ever ends.
+fn wait_within<F: std::future::Future>(
+    runtime: &Runtime,
+    cap: std::time::Duration,
+    work: F,
+) -> Option<F::Output> {
+    runtime.block_on(async { tokio::time::timeout(cap, work).await.ok() })
 }
 
 /// Get or initialize the named key storage.
@@ -1395,18 +1405,15 @@ unsafe fn get_status_inner(
             },
         };
 
-    // Execute request with THREAD-BASED 15s timeout
-    // Timeout handling differs by platform:
-    // - Android: Run directly on JNI thread with tokio timeout (worker threads hang)
-    // - Other platforms: Use worker thread for hard timeout (can interrupt blocking syscalls)
+    // 15 seconds at most. A phone's call runs on this thread and ends by the
+    // blocking client's own limit; elsewhere a thread is given up on, since a
+    // blocking system call cannot be cut off.
     tracing::info!("FFI: Starting get_license_status with 15s timeout");
     let start = std::time::Instant::now();
 
     #[cfg(target_os = "android")]
     let response = {
-        // On Android, bypass tokio entirely and use blocking I/O.
-        // Tokio's async I/O doesn't work on Android JNI threads because the
-        // event loop/epoll doesn't poll correctly in the JNI context.
+        // The status call of a phone goes through the blocking client.
         tracing::info!("FFI (Android): Using blocking I/O (ureq) - bypassing tokio");
         let result =
             android_sync::get_license_status_blocking(&request, std::time::Duration::from_secs(10));
@@ -1433,31 +1440,14 @@ unsafe fn get_status_inner(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let response = {
-        // On non-Android platforms, use worker thread for hard timeout.
-        // tokio::time::timeout can't interrupt blocking syscalls, so we use a real thread timeout.
         let (tx, rx) = std::sync::mpsc::channel();
+        // A thread that is given up on goes on until its network calls end, and the
+        // handle may be destroyed by then: it takes its own hold of what it uses.
+        let (runtime, engine) = (Arc::clone(&handle.runtime), Arc::clone(&handle.engine));
         let request_clone = request.clone();
-
-        // Convert pointer to usize for thread safety - SAFETY:
-        // 1. The handle outlives this function call (it's from ciris_verify_init)
-        // 2. We only read from it (no mutation)
-        // 3. If timeout fires, worker thread continues but result is dropped
-        // 4. The handle contains thread-safe internals (Runtime, Engine)
-        let handle_addr = handle as *const CirisVerifyHandle as usize;
-
-        // Spawn worker thread
         std::thread::spawn(move || {
-            // SAFETY: handle_addr was valid when we captured it, and the handle
-            // outlives this FFI call. We reconstruct the pointer here.
-            let handle = unsafe { &*(handle_addr as *const CirisVerifyHandle) };
-
-            tracing::info!("FFI worker thread: starting engine call");
-            let result = handle
-                .runtime
-                .block_on(async { handle.engine.get_license_status(request_clone).await });
-            tracing::info!("FFI worker thread: engine call complete");
-
-            // Send result - if receiver is gone (timeout), this just fails silently
+            let result = runtime.block_on(engine.get_license_status(request_clone));
+            // Nobody listens any more after a timeout.
             let _ = tx.send(result);
         });
 
@@ -1583,14 +1573,11 @@ unsafe fn check_capability_inner(
         Err(_) => return CirisVerifyError::InvalidArgument as i32,
     };
 
-    let result = match handle
-        .runtime
-        .handle()
-        .block_on(
-            handle
-                .engine
-                .check_capability(capability_str, action_str, required_tier as u8),
-        ) {
+    let result = match handle.runtime.block_on(handle.engine.check_capability(
+        capability_str,
+        action_str,
+        required_tier as u8,
+    )) {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("Capability check failed: {}", e);
@@ -1846,11 +1833,7 @@ unsafe fn sign_inner(
     let data_bytes = std::slice::from_raw_parts(data, data_len);
 
     // Sign using the hardware signer
-    let sig = match handle
-        .runtime
-        .handle()
-        .block_on(handle.engine.sign(data_bytes))
-    {
+    let sig = match handle.runtime.block_on(handle.engine.sign(data_bytes)) {
         Ok(s) => s,
         Err(e) => {
             tracing::error!("Signing failed: {}", e);
@@ -1938,7 +1921,7 @@ unsafe fn get_public_key_inner(
     let handle = &*handle;
 
     // Get public key
-    let pubkey = match handle.runtime.handle().block_on(handle.engine.public_key()) {
+    let pubkey = match handle.runtime.block_on(handle.engine.public_key()) {
         Ok(k) => k,
         Err(e) => {
             tracing::error!("Failed to get public key: {}", e);
@@ -3446,37 +3429,26 @@ unsafe fn run_attestation_inner(
     const _: () = assert!((NETWORK_BUDGET_MS as u128) < ATTESTATION_TIMEOUT.as_millis());
     request.network_timeout_ms = Some(network_budget_ms(request.network_timeout_ms));
 
-    let mut result: FullAttestationResult = match handle.runtime.handle().block_on(async {
-        tokio::time::timeout(ATTESTATION_TIMEOUT, engine.run_attestation(request)).await
-    }) {
-        Ok(Ok(r)) => r,
-        Ok(Err(e)) => {
+    let mut result: FullAttestationResult = match wait_within(
+        &handle.runtime,
+        ATTESTATION_TIMEOUT,
+        engine.run_attestation(request),
+    ) {
+        Some(Ok(r)) => r,
+        Some(Err(e)) => {
             tracing::error!("ciris_verify_run_attestation: attestation failed: {}", e);
             return CirisVerifyError::RequestFailed as i32;
         },
-        Err(_timeout) => {
+        None => {
             tracing::error!(
                 "ciris_verify_run_attestation: TIMEOUT after {}s - the checks did not finish",
                 ATTESTATION_TIMEOUT.as_secs()
             );
-            // The engine was cut off, so nothing it held is known here: the
-            // result carries no check.
-            FullAttestationResult {
-                valid: false,
-                level: 0,
-                level_pending: false,
-                self_verification: None,
-                key_attestation: None,
-                registry_key_status: "timeout".to_string(),
-                device_attestation: None,
-                file_integrity: None,
-                python_integrity: None,
-                module_integrity: None,
-                sources: ciris_verify_core::unified::SourceCheckResult::not_run("timeout"),
-                audit_trail: None,
-                checks_passed: 0,
-                checks_total: 0,
-                diagnostics: format!(
+            // The engine was cut off, so nothing it held is known here.
+            FullAttestationResult::without_checks(
+                "timeout",
+                ciris_verify_core::unified::SourceCheckResult::not_run("timeout"),
+                format!(
                     "TIMEOUT: Attestation did not complete within {}s.\n\
                      The wait on the network ends after {}ms at most, so the checks \
                      that follow it did not finish in the time left.\n\
@@ -3484,9 +3456,8 @@ unsafe fn run_attestation_inner(
                     ATTESTATION_TIMEOUT.as_secs(),
                     NETWORK_BUDGET_MS
                 ),
-                errors: vec!["Attestation timeout: the checks did not finish".to_string()],
-                timestamp: ciris_verify_core::utc::UtcDateTime::now().timestamp(),
-            }
+                "Attestation timeout: the checks did not finish".to_string(),
+            )
         },
     };
 
@@ -3657,202 +3628,31 @@ unsafe fn run_attestation_inner(
         }
     }
 
-    if let Some(ref da) = device_attestation {
-        // Add device attestation as a check
+    if let Some(da) = device_attestation {
         result.checks_total += 1;
-        if da.verified {
-            result.checks_passed += 1;
-        }
-        result.device_attestation = Some(da.clone());
-
-        // Recalculate level with device attestation factored in
-        // On iOS, function integrity always fails (Xcode code signing relocates addresses).
-        // App Attest (L2) acts as a compensating trust signal: when device attestation
-        // is verified, L1 passes with binary_valid alone (function integrity forgiven).
-        #[cfg(target_os = "ios")]
-        let l1_pass = result
-            .self_verification
-            .as_ref()
-            .map(|sv| sv.binary_valid)
-            .unwrap_or(false);
-        #[cfg(not(target_os = "ios"))]
-        let l1_pass = result
-            .self_verification
-            .as_ref()
-            .map(|sv| sv.binary_valid && sv.functions_valid)
-            .unwrap_or(false);
-        // L2 requires: L1 + device attestation + hardware platform + hardware-backed key
-        let l2_pass = l1_pass && da.verified && !running_in_vm && hardware_backed;
-        let l3_pass = l2_pass && result.sources.trust_root_verified();
-        // L4: File integrity (MUST be checked and valid - if not checked, level caps at L3)
-        // Prefer module_integrity (handles server-only exclusions), fall back to legacy
-        let l4_pass = if result.module_integrity.is_some() {
-            // Unified check: module_integrity covers everything
-            l3_pass
-                && result
-                    .module_integrity
-                    .as_ref()
-                    .map(|mi| mi.valid)
-                    .unwrap_or(false)
-        } else {
-            // Legacy fallback: require both file_integrity AND python_integrity
-            l3_pass
-                && result
-                    .file_integrity
-                    .as_ref()
-                    .map(|fi| fi.full.as_ref().map(|f| f.valid).unwrap_or(false))
-                    .unwrap_or(false)
-                && result
-                    .python_integrity
-                    .as_ref()
-                    .map(|pi| pi.valid)
-                    .unwrap_or(false)
-        };
-        // L5: Audit trail (MUST be checked and valid) + registry key (must be active)
-        let audit_valid = result
-            .audit_trail
-            .as_ref()
-            .map(|a| a.valid)
-            .unwrap_or(false);
-        let key_active = result.registry_key_status == "active";
-        tracing::debug!(
-            l4_pass = l4_pass,
-            audit_valid = audit_valid,
-            audit_present = result.audit_trail.is_some(),
-            key_status = %result.registry_key_status,
-            key_active = key_active,
-            "L5 calculation inputs"
-        );
-        let l5_pass = l4_pass && audit_valid && key_active;
-
-        result.level = if l5_pass {
-            5
-        } else if l4_pass {
-            4
-        } else if l3_pass {
-            3
-        } else if l2_pass {
-            2
-        } else if l1_pass {
-            1
-        } else {
-            0
-        };
-        result.valid = result.checks_passed == result.checks_total && result.errors.is_empty();
-        // Device attestation is present, so level is no longer pending
-        result.level_pending = false;
-    } else {
-        // No device attestation cached yet - app hasn't attempted Play Integrity / App Attest.
-        // Once attempted (success OR failure), the result gets cached and level_pending=false.
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            result.level_pending = true;
-            tracing::info!("Mobile: no device attestation cached yet, level_pending=true");
-        }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            // Desktop: L2 = hardware environment detected (TPM + hardware-backed key)
-            // This is separate from TPM PCR attestation which adds confidence but isn't required
-            let has_tpm = matches!(
-                ciris_keyring::detect_hardware_type().hardware_type,
-                ciris_keyring::HardwareType::TpmDiscrete | ciris_keyring::HardwareType::TpmFirmware
-            );
-
-            // Recalculate levels for desktop based on hardware detection
-            let l1_pass = result
-                .self_verification
-                .as_ref()
-                .map(|sv| sv.binary_valid && sv.functions_valid)
-                .unwrap_or(false);
-            // L2: Hardware environment detected (TPM + not VM + hardware-backed key)
-            let l2_pass = l1_pass && has_tpm && !running_in_vm && hardware_backed;
-            let l3_pass = l2_pass && result.sources.trust_root_verified();
-            // L4: File integrity (MUST be checked and valid)
-            // Prefer module_integrity (handles server-only exclusions), fall back to legacy
-            let l4_pass = if result.module_integrity.is_some() {
-                // Unified check: module_integrity covers everything
-                l3_pass
-                    && result
-                        .module_integrity
-                        .as_ref()
-                        .map(|mi| mi.valid)
-                        .unwrap_or(false)
-            } else {
-                // Legacy fallback: require both file_integrity AND python_integrity
-                l3_pass
-                    && result
-                        .file_integrity
-                        .as_ref()
-                        .map(|fi| fi.full.as_ref().map(|f| f.valid).unwrap_or(false))
-                        .unwrap_or(false)
-                    && result
-                        .python_integrity
-                        .as_ref()
-                        .map(|pi| pi.valid)
-                        .unwrap_or(true) // Python integrity optional on desktop
-            };
-            // L5: Audit trail + registry key
-            let audit_valid = result
-                .audit_trail
-                .as_ref()
-                .map(|a| a.valid)
-                .unwrap_or(false);
-            let key_active = result.registry_key_status == "active";
-            tracing::debug!(
-                l4_pass = l4_pass,
-                audit_valid = audit_valid,
-                audit_present = result.audit_trail.is_some(),
-                key_status = %result.registry_key_status,
-                key_active = key_active,
-                "L5 calculation inputs (desktop)"
-            );
-            let l5_pass = l4_pass && audit_valid && key_active;
-
-            result.level = if l5_pass {
-                5
-            } else if l4_pass {
-                4
-            } else if l3_pass {
-                3
-            } else if l2_pass {
-                2
-            } else if l1_pass {
-                1
-            } else {
-                0
-            };
-            result.valid = result.checks_passed == result.checks_total && result.errors.is_empty();
-
-            if has_tpm && hardware_backed {
-                // TPM available - level calculation is complete, not pending
-                result.level_pending = false;
-                tracing::info!(
-                    "Desktop level calculated: L1={}, L2={} (TPM), L3={} (verified hosts={}), level={}",
-                    l1_pass,
-                    l2_pass,
-                    l3_pass,
-                    result.sources.verified_count(),
-                    result.level
-                );
-            } else {
-                // No TPM or software-only key - L1 is max
-                result.level_pending = false;
-                tracing::info!(
-                    "Desktop software-only: L1={}, level={}",
-                    l1_pass,
-                    result.level
-                );
-            }
-        }
+        result.checks_passed += u32::from(da.verified);
+        result.device_attestation = Some(da);
     }
+    result.settle_level(Some(HardwareEvidence::measured(
+        signer_hw_backed,
+        capabilities.hardware_type,
+        running_in_vm,
+    )));
 
     // Prepend key attestation info to diagnostics
     let key_diag = format!(
-        "=== KEY ATTESTATION ===\n\
+        "Level: {}/5{}\n\n\
+         === KEY ATTESTATION ===\n\
          Key type: {} ({})\n\
          Storage: {}\n\
          Ed25519 fingerprint: {}\n\
          Public key: {}...\n\n",
+        result.level,
+        if result.level_pending {
+            " (the device check has not been reported)"
+        } else {
+            ""
+        },
         key_type,
         if hardware_backed {
             "hardware-backed"
@@ -4890,7 +4690,7 @@ unsafe fn ciris_verify_get_integrity_nonce_inner(
     let handle = &*handle;
 
     // Create registry client and fetch nonce
-    let result = handle.runtime.handle().block_on(async {
+    let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
             "https://api.registry.ciris-services-1.ai",
             std::time::Duration::from_secs(10),
@@ -5119,7 +4919,7 @@ unsafe fn verify_integrity_token_inner(
         ciris_verify_core::VerifyError,
     > = {
         // Desktop: use async with timeout protection
-        handle_ref.runtime.handle().block_on(async {
+        handle_ref.runtime.block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(20), async {
                 let client = ciris_verify_core::RegistryClient::new(
                     "https://api.registry.ciris-services-1.ai",
@@ -5330,7 +5130,7 @@ unsafe fn ciris_verify_get_app_attest_nonce_inner(
     let handle = &*handle;
 
     // Create registry client and fetch nonce
-    let result = handle.runtime.handle().block_on(async {
+    let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
             "https://api.registry.ciris-services-1.ai",
             std::time::Duration::from_secs(10),
@@ -5510,7 +5310,7 @@ unsafe fn ciris_verify_app_attest_inner(
     );
 
     // Call registry to verify attestation
-    let result = handle.runtime.handle().block_on(async {
+    let result = handle.runtime.block_on(async {
         let client = ciris_verify_core::RegistryClient::new(
             "https://api.registry.ciris-services-1.ai",
             std::time::Duration::from_secs(30),
@@ -8961,6 +8761,34 @@ mod tests {
 
             ciris_verify_free(result_json as *mut libc::c_void);
         }
+    }
+
+    /// On the runtime an Android handle has, whose clock and sockets only the
+    /// waiting thread drives, a host that takes the connection and never
+    /// answers costs the time limit and no more, and an answer in time is given.
+    #[test]
+    fn a_wait_ends_on_a_runtime_with_no_thread_of_its_own() {
+        use std::time::Duration;
+        use tokio::io::AsyncReadExt;
+        let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = host.local_addr().unwrap();
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = single_thread_runtime().unwrap();
+            let stalled = wait_within(&runtime, Duration::from_millis(200), async {
+                let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+                stream.read_u8().await.is_ok()
+            });
+            let slow = wait_within(&runtime, Duration::from_secs(30), async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                7
+            });
+            done.send((stalled, slow)).unwrap();
+        });
+        assert_eq!(
+            ended.recv_timeout(Duration::from_secs(20)),
+            Ok((None, Some(7)))
+        );
     }
 
     #[test]

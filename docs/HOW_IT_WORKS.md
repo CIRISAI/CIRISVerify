@@ -216,7 +216,11 @@ The dimension names for these families are in `federation_provenance::dim`
 `level` (0 to 5) and `level_pending` are a cascade over the readings: each
 level needs the one below it (see `CLAUDE.md`, "Attestation Levels"). The
 readings are carried beside it, and a consumer can compose its own policy from
-them.
+them. One function reads them (`ciris_verify_core::level`). `level_pending` says
+that Level 2 was not decided: a phone's device check has not been reported, or
+the caller is the engine on its own (the command line, a Rust host), which holds
+no agent key and so reads Level 1 at most. Level 1 stands meanwhile, without a
+network too.
 
 **Time limits.** The network part of a call (a reachability probe, then the
 fetches side by side) ends after the request's `network_timeout_ms`; through
