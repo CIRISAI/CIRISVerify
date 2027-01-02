@@ -727,6 +727,137 @@ fn the_wallet_of_the_first_start_stays() {
     }
 }
 
+const WORD: &str = "correct horse battery";
+
+/// What a refusal is called, and that the key files are as they were.
+fn refused(home: &Home, copy: &str, replace: bool) -> &'static str {
+    let before = home.files();
+    let why = home
+        .start()
+        .import_recovery_copy(copy, WORD, replace)
+        .unwrap_err()
+        .token();
+    assert_eq!(home.files(), before, "{why}");
+    why
+}
+
+/// The one way a sealed key gets to another machine.
+#[test]
+fn a_recovery_copy_brings_the_key_to_another_home() {
+    for custody in [KeyCustody::Tpm, KeyCustody::AndroidKeystore] {
+        let mut old = Home::new(Store::Works);
+        old.custody = custody;
+        let signer = old.start();
+        signer.generate_key().unwrap();
+        let (key, files) = (signer.get_public_key().unwrap(), old.files());
+        let copy = signer.export_recovery_copy(WORD).unwrap();
+        // The home is as it was; no wallet seed is made for the copy.
+        assert_eq!(old.files(), files);
+        assert!(!signer.has_wallet_seed());
+
+        let new = Home::new(Store::Works);
+        let taken = new.start().import_recovery_copy(&copy, WORD, false);
+        assert_eq!(taken.unwrap().to_vec(), key);
+        let next = new.start();
+        assert_eq!(next.get_public_key().unwrap(), key);
+        assert_eq!(next.custody(), KeyCustody::Tpm);
+        assert!(!next.has_wallet_seed());
+        // Once more changes nothing, and a home with no key store takes it too.
+        let files = new.files();
+        next.import_recovery_copy(&copy, WORD, false).unwrap();
+        assert_eq!(new.files(), files);
+        let plain = Home::new(Store::Missing);
+        plain
+            .start()
+            .import_recovery_copy(&copy, WORD, false)
+            .unwrap();
+        assert_eq!(plain.start().get_public_key().unwrap(), key);
+        assert_eq!(plain.start().custody(), KeyCustody::PlainFile);
+    }
+}
+
+#[test]
+fn a_recovery_copy_replaces_no_other_key_unasked() {
+    let old = Home::new(Store::Works);
+    old.start().import_key(&[7; 32]).unwrap();
+    let copy = old.start().export_recovery_copy(WORD).unwrap();
+
+    let other = Home::new(Store::Works);
+    other.start().import_key(&[8; 32]).unwrap();
+    assert_eq!(refused(&other, &copy, false), "holds_another_key");
+
+    let signer = other.start();
+    signer.import_recovery_copy(&copy, WORD, true).unwrap();
+    assert_eq!(signer.get_public_key().unwrap(), public([7; 32]));
+    assert_eq!(other.start().get_public_key().unwrap(), public([7; 32]));
+}
+
+/// A wallet seed that an earlier release left in a home is neither read into a
+/// copy nor changed by one, whichever key the copy brings.
+#[test]
+fn a_recovery_copy_leaves_an_old_wallet_seed_as_it_is() {
+    let home = Home::new(Store::Works);
+    home.start().import_key(&[7; 32]).unwrap();
+    let wallet = home.start().get_wallet_seed().unwrap();
+    let copy = home.start().export_recovery_copy(WORD).unwrap();
+    home.start()
+        .import_recovery_copy(&copy, WORD, false)
+        .unwrap();
+    assert_eq!(home.start().get_wallet_seed().unwrap(), wallet);
+
+    let other = Home::new(Store::Works);
+    other.start().import_key(&[8; 32]).unwrap();
+    let own = other.start().get_wallet_seed().unwrap();
+    assert_ne!(own, wallet);
+    other
+        .start()
+        .import_recovery_copy(&copy, WORD, true)
+        .unwrap();
+    assert_eq!(other.start().get_wallet_seed().unwrap(), own);
+}
+
+/// A TPM that was cleared, or a board that was replaced: the key does not open,
+/// and the copy brings it back with no further question.
+#[test]
+fn a_recovery_copy_restores_a_home_that_no_longer_opens() {
+    let home = Home::new(Store::Works);
+    home.start().generate_key().unwrap();
+    let (key, copy) = (
+        home.start().get_public_key().unwrap(),
+        home.start().export_recovery_copy(WORD).unwrap(),
+    );
+    home.store_is(Store::KeyGone);
+    let signer = home.start();
+    assert!(signer.get_public_key().is_none());
+    signer.import_recovery_copy(&copy, WORD, false).unwrap();
+    assert_eq!(home.start().get_public_key().unwrap(), key);
+
+    // Another machine's sealed key, with nothing that says whose it is.
+    let home = Home::new(Store::Works);
+    std::fs::write(home.sealed(), "another machine's").unwrap();
+    assert_eq!(refused(&home, &copy, false), "holds_unread_key");
+    home.start()
+        .import_recovery_copy(&copy, WORD, true)
+        .unwrap();
+    assert_eq!(home.start().get_public_key().unwrap(), key);
+    assert_eq!(
+        std::fs::read(home.path().join("agent.sealed.unreadable")).unwrap(),
+        b"another machine's"
+    );
+}
+
+#[test]
+fn no_recovery_copy_is_made_without_the_key() {
+    let why = |home: &Home| home.start().export_recovery_copy(WORD).unwrap_err().token();
+    let home = Home::new(Store::Works);
+    assert_eq!(why(&home), "keyring");
+    assert!(!home.start().has_key(), "asking makes no key");
+
+    home.start().generate_key().unwrap();
+    home.store_is(Store::KeyGone);
+    assert_eq!(why(&home), "keyring");
+}
+
 /// Needs a TPM and `CIRIS_TPM_PLUGIN`:
 /// `cargo test -p ciris-keyring --lib agent_key -- --ignored`
 #[cfg(all(

@@ -45,6 +45,21 @@ class CommunicationError(CIRISVerifyError):
         super().__init__(message)
 
 
+class RecoveryCopyError(CIRISVerifyError):
+    """A recovery copy of the agent's key was not made, not read or not taken.
+
+    Nothing was changed, except with `reason` `keyring`: there the key store or
+    the disk did not do its part, and the same call can be made again.
+
+    Attributes:
+        reason: `password_too_short`, `not_a_copy`, `unknown_form`, `damaged`,
+            `wrong_password`, `holds_another_key`, `holds_unread_key` or `keyring`.
+    """
+    def __init__(self, reason: str, detail: str):
+        self.reason = reason
+        super().__init__(detail)
+
+
 class AttestationInProgressError(CIRISVerifyError):
     """Key operation blocked because attestation is currently running.
 

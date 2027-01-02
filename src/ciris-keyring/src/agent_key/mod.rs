@@ -13,12 +13,14 @@
 //! Sealing is the default: a new key is sealed where that is possible, and a
 //! key found in a plain file is sealed as the same key. The plain file stays
 //! until [`MutableEd25519Signer::remove_plain_key_file`] is called, which the
-//! host does once the person has saved a recovery copy.
+//! host does once the person has saved a recovery copy
+//! ([`MutableEd25519Signer::export_recovery_copy`]).
 //!
 //! # Rules
 //!
 //! 1. A key that is here is never deleted or replaced on a guess. Only
-//!    [`MutableEd25519Signer::import_key`] replaces one and only
+//!    [`MutableEd25519Signer::import_key`] and, where it is asked to,
+//!    [`MutableEd25519Signer::import_recovery_copy`] replace one, and only
 //!    [`MutableEd25519Signer::clear_key`] deletes one. A sealed file gives way
 //!    only to one that was sealed, opened again and written, and where it did
 //!    not open a copy of it is kept (`{name}.unreadable`).
@@ -35,6 +37,7 @@
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
 mod tpm;
 
+mod recovery;
 #[cfg(test)]
 mod tests;
 mod wallet;

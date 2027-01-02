@@ -5,7 +5,7 @@
 > aggregation pyramid (CC 6.1.2), replication (CC 6.1.5), recursive bootstrap and
 > ALM capacity — lives in **[`SUBSTRATE.md`](SUBSTRATE.md)**.
 
-**Last updated:** 2027-01-02 (after 27.6.0): AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from.
+**Last updated:** 2027-01-02 (after 27.6.0): AV-85 covers every key and seed this crate keeps: how one is written, what an unreadable home and a failed import answer, and where the TPM plugin is loaded from. It covers the password-protected recovery copy of the agent's key too.
 
 **Earlier:** 2027-01-01 (27.6.0): AV-86 is new: a byte stream on a link between two nodes, which had the carrier's classical encryption alone, and what its seal leaves to the carrier.
 
@@ -554,13 +554,18 @@ The hardened link (FSD-009, feature `link`, no FFI, Python or CLI surface) is a 
 6. A directory that is there and cannot be listed is an error and not a new home (`storage::tier_in_use`), so no second identity is made beside keys that were not seen.
 7. The TPM plugin runs in this process and is handed the key to seal, so it is loaded from one place: the absolute path in `CIRIS_TPM_PLUGIN`, else beside the executable on Windows, else by its name through the loader's configured directories on Linux. The working directory is never searched, nor is `PATH` on Windows for the plugin's own libraries.
 8. The plain file goes only on request, with the caller's word that the person has saved a recovery copy, and only where the sealed key opens from disk and is the key in the file (`remove_plain_key_file`).
+9. A recovery copy (`ciris_keyring::recovery_copy`) holds the agent's key and nothing else. It is AES-256-GCM under Argon2id (RFC 9106: 64 MiB, 3 passes, 4 lanes, a fresh salt) of a password of at least 12 characters; the cost, the salt and the public key are authenticated with the key. A reader takes one format, refuses a cost that would exhaust it, and tells a damaged file from a wrong password.
+10. An import from a copy replaces another key only when told to, and touches nothing but the key. Where the home's key is the copy's and does not open, it is taken back without a question, and what did not open is kept beside it.
 
 **Secondary**: where a sealed key does not open and the plain file holds the same key, that one is used and reported as software; which key is sealed is known from its public key, noted beside it. A plain file with another key is never used in its place. A recovery copy of the sealed key is taken back also on a machine that cannot open the sealed one. `storage_mode`, `hardware_backed` and `ciris_verify_agent_key_status` state where the key in use is and not what the platform could do.
 
 **Residual**:
 
 - **The key is in memory while the process runs.** Sealing protects the key at rest. Whoever reads the process's memory has it, and whoever may use the TPM as this user can have it unseal the key: the seal carries no password and no boot-state policy.
-- **A sealed key is bound to its machine.** It is lost when the TPM is cleared, the machine dies or the home moves, unless a recovery copy exists. A key made on a machine with a TPM never was in a file, and Verify offers no export of it.
+- **A sealed key is bound to its machine.** It is lost when the TPM is cleared, the machine dies or the home moves, unless the person made a recovery copy. Verify does not make one on its own; the host has to ask.
+- **A recovery copy is as strong as its password.** Whoever has the file can try passwords for as long as they like; Argon2id makes each try cost 64 MiB and a fraction of a second. Verify checks the length and nothing else of a password. A lost password is not recoverable.
+- **A copy is the identity.** Two machines that took the same copy are one agent to everybody else, and nothing in Verify notices.
+- **Keys stored under a name** (`store_named_key`), the platform key and a wallet seed that an earlier release left in the home are not in the copy.
 - **The plain file stays until it is removed on request**, and removing it does not overwrite its bytes on the medium.
 - **The two files can hold different keys**: after an import, or where an earlier release imported or deleted a key in the plain file alone. The sealed one counts, the log says so, and `plain_key_file_matches` is false.
 - **A home an earlier release sealed has no note of its public key** until the sealed key opens once under 27.5.0. Until then the plain file does not stand in for it, and the agent signs again when the key store answers.

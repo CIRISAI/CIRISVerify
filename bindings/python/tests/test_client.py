@@ -1,5 +1,7 @@
 """Tests for CIRISVerify client."""
 
+import ctypes
+import json
 import os
 import tempfile
 import pytest
@@ -590,6 +592,77 @@ class TestDefaultDisclosure:
         client = MockCIRISVerify()
         disclosure = client.get_mandatory_disclosure(LicenseStatus.LOCKDOWN_INTEGRITY_FAILURE)
         assert "critical" in disclosure.text.lower() or "failed" in disclosure.text.lower()
+
+
+class TestRecoveryCopy:
+    """What the two calls hand to the library, and what they make of its answer."""
+
+    class _Lib:
+        def __init__(self, code, answer):
+            self.code, self.answer = code, json.dumps(answer).encode()
+            self.given, self.freed = [], 0
+
+        def _call(self, handle, *args):
+            *given, out, size = args
+            self.given.append(given)
+            if self.code == 0:
+                self.buffer = (ctypes.c_uint8 * len(self.answer)).from_buffer_copy(self.answer)
+                out._obj.contents = ctypes.cast(
+                    self.buffer, ctypes.POINTER(ctypes.c_uint8)
+                ).contents
+                size._obj.value = len(self.answer)
+            return self.code
+
+        ciris_verify_recovery_copy_export = _call
+        ciris_verify_recovery_copy_import = _call
+
+        def ciris_verify_free(self, data):
+            self.freed += 1
+
+    def _client(self, code, answer=None):
+        from ciris_verify.client import CIRISVerify
+
+        client = CIRISVerify.__new__(CIRISVerify)
+        client._lib, client._handle = self._Lib(code, answer), 1
+        return client
+
+    def test_export(self):
+        client = self._client(0, {"copy": "the file"})
+        assert client.export_recovery_copy_sync("caf\u00e9 au lait 12") == "the file"
+        raw = "caf\u00e9 au lait 12".encode()
+        assert client._lib.given == [[raw, len(raw)]]
+        assert client._lib.freed == 1
+
+    def test_import_replaces_only_on_the_persons_word(self):
+        client = self._client(0, {"public_key": "ab" * 32})
+        assert client.import_recovery_copy_sync("c", "pw") == b"\xab" * 32
+        for word, passed in ((True, 1), (False, 0), (1, 0), ("yes", 0)):
+            client.import_recovery_copy_sync("c", "pw", replace=word)
+            assert client._lib.given[-1] == [b"c", 1, b"pw", 2, passed]
+
+    def test_a_refusal_names_its_reason(self):
+        from ciris_verify import RecoveryCopyError
+
+        client = self._client(0, {"error": "wrong_password", "detail": "it does not open"})
+        with pytest.raises(RecoveryCopyError, match="it does not open") as refused:
+            client.import_recovery_copy_sync("c", "pw")
+        assert refused.value.reason == "wrong_password"
+        assert client._lib.freed == 1
+
+    def test_a_call_that_was_not_made(self):
+        from ciris_verify.exceptions import (
+            AttestationInProgressError,
+            VerificationFailedError,
+        )
+
+        with pytest.raises(AttestationInProgressError):
+            self._client(-100).export_recovery_copy_sync("pw")
+        with pytest.raises(VerificationFailedError):
+            self._client(-1).export_recovery_copy_sync("pw")
+        client = self._client(0)
+        client._lib = object()
+        with pytest.raises(NotImplementedError):
+            client.export_recovery_copy_sync("pw")
 
 
 class TestPlainKeyFileRemoval:

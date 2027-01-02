@@ -128,6 +128,8 @@ pub extern "C" fn ciris_verify_ffi_link_anchor() -> usize {
     acc ^= ciris_verify_list_named_keys as usize;
     acc ^= ciris_verify_load_manifest_cache as usize;
     acc ^= ciris_verify_manifest_cache_exists as usize;
+    acc ^= recovery_copy::ciris_verify_recovery_copy_export as usize;
+    acc ^= recovery_copy::ciris_verify_recovery_copy_import as usize;
     acc ^= ciris_verify_remove_plain_key_file as usize;
     acc ^= ciris_verify_run_attestation as usize;
     acc ^= ciris_verify_run_conformance_tests as usize;
@@ -272,6 +274,10 @@ macro_rules! ffi_guard_ptr {
         }
     }};
 }
+
+// After the guards it uses.
+mod recovery_copy;
+pub use recovery_copy::{ciris_verify_recovery_copy_export, ciris_verify_recovery_copy_import};
 
 use ciris_keyring::storage::{create_platform_storage, SecureBlobStorage};
 use ciris_keyring::MutableEd25519Signer;
@@ -3149,7 +3155,7 @@ pub unsafe extern "C" fn ciris_verify_agent_key_status(
 /// the file. Hardware-sealed keys cannot be read on another machine, nor on
 /// this one once its TPM is cleared, so the caller first asks the person
 /// whether a recovery copy is saved off this machine and passes their answer.
-/// `ciris_verify_import_key` takes the key back from such a copy.
+/// `ciris_verify_recovery_copy_export` makes such a copy.
 ///
 /// # Arguments
 ///
@@ -6154,6 +6160,94 @@ mod android {
         };
 
         ciris_verify_import_key(handle, key_data.as_ptr(), key_data.len())
+    }
+
+    /// A call's JSON as a byte array, empty where the call was not made.
+    unsafe fn json_answer<'local>(
+        env: &JNIEnv<'local>,
+        call: &str,
+        make: impl FnOnce(*mut *mut u8, *mut usize) -> i32,
+    ) -> JByteArray<'local> {
+        let (mut data, mut len) = (std::ptr::null_mut(), 0);
+        let code = make(&mut data, &mut len);
+        if code != CirisVerifyError::Success as i32 || data.is_null() {
+            tracing::error!("JNI: {call} was not made (code {code})");
+            return JByteArray::default();
+        }
+        let answer = env
+            .byte_array_from_slice(std::slice::from_raw_parts(data, len))
+            .unwrap_or_else(|e| {
+                tracing::error!("JNI: {call}: no byte array for the answer: {e}");
+                JByteArray::default()
+            });
+        ciris_verify_free(data.cast());
+        answer
+    }
+
+    /// Make a recovery copy of the agent's key
+    /// (`ciris_verify_recovery_copy_export`). `password` is UTF-8; the answer is
+    /// JSON.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeExportRecoveryCopy<
+        'local,
+    >(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        handle: jlong,
+        password: JByteArray<'local>,
+    ) -> JByteArray<'local> {
+        let Ok(password) = env
+            .convert_byte_array(&password)
+            .map(zeroize::Zeroizing::new)
+        else {
+            tracing::error!("JNI: nativeExportRecoveryCopy - no password bytes");
+            return JByteArray::default();
+        };
+        json_answer(&env, "nativeExportRecoveryCopy", |data, len| {
+            ciris_verify_recovery_copy_export(
+                handle as *mut CirisVerifyHandle,
+                password.as_ptr(),
+                password.len(),
+                data,
+                len,
+            )
+        })
+    }
+
+    /// Take the agent's key back from a recovery copy
+    /// (`ciris_verify_recovery_copy_import`). `copy` and `password` are UTF-8;
+    /// the answer is JSON.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ai_ciris_verify_CirisVerify_nativeImportRecoveryCopy<
+        'local,
+    >(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        handle: jlong,
+        copy: JByteArray<'local>,
+        password: JByteArray<'local>,
+        replace: jni::sys::jboolean,
+    ) -> JByteArray<'local> {
+        let (Ok(copy), Ok(password)) = (
+            env.convert_byte_array(&copy),
+            env.convert_byte_array(&password)
+                .map(zeroize::Zeroizing::new),
+        ) else {
+            tracing::error!("JNI: nativeImportRecoveryCopy - no bytes of the copy or password");
+            return JByteArray::default();
+        };
+        json_answer(&env, "nativeImportRecoveryCopy", |data, len| {
+            ciris_verify_recovery_copy_import(
+                handle as *mut CirisVerifyHandle,
+                copy.as_ptr(),
+                copy.len(),
+                password.as_ptr(),
+                password.len(),
+                i32::from(replace != 0),
+                data,
+                len,
+            )
+        })
     }
 
     /// Check if key is loaded
