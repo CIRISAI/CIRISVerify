@@ -11,27 +11,28 @@ use std::time::Duration;
 
 use ciris_verify_core::config::VerifyConfig;
 use ciris_verify_core::https::fetch_trust_root_blocking;
+use ciris_verify_core::mobile_http::create_tls_agent;
 use ciris_verify_core::validation::{
     select_trust_root, source_report_from_answer, SourceOutcome, SourceReport, ValidationResult,
 };
 use tracing::{info, warn};
 
 /// Query every configured trust-root host in parallel and select the root.
-/// `make_agent` builds a fresh agent per thread (ureq agents are built per
-/// platform by the caller).
 pub(crate) fn validate_trust_root_blocking(
     timeout: Duration,
-    make_agent: fn(Duration) -> ureq::Agent,
     tag: &'static str,
 ) -> ValidationResult {
     let hosts = VerifyConfig::default().trust_root_endpoints();
+    let agent = create_tls_agent(timeout).map_err(|e| e.to_string());
     let handles: Vec<_> = hosts
         .iter()
         .cloned()
         .map(|host| {
+            let agent = agent.clone();
             std::thread::spawn(move || {
-                let agent = make_agent(timeout);
-                let fetched = fetch_trust_root_blocking(&agent, &host).map_err(|e| e.to_string());
+                let fetched = agent.and_then(|agent| {
+                    fetch_trust_root_blocking(&agent, &host).map_err(|e| e.to_string())
+                });
                 source_report_from_answer(host, fetched)
             })
         })

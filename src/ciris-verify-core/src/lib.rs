@@ -69,6 +69,8 @@ pub mod accord_custody_attestation;
 /// (CIRISVerify#305, CIRISConstitution#146).
 pub mod accord_halt_latch;
 pub mod announce_policy;
+#[cfg(feature = "host")]
+mod answer;
 pub mod app_attest;
 #[cfg(feature = "host")]
 pub mod attest_heartbeat;
@@ -101,7 +103,8 @@ pub mod fedcode;
 pub mod federation_provenance;
 #[cfg(feature = "host")]
 pub mod hardware_info;
-#[cfg(feature = "host")]
+// The desktops' HTTP client. Phones have `mobile_http`.
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 pub mod http_client;
 #[cfg(feature = "host")]
 pub mod https;
